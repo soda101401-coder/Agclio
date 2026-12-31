@@ -59,7 +59,7 @@ pub(crate) fn build_codex_snapshot_with_store(
             }
             if let Some(items) = turn["items"].as_array() {
                 let first = snapshot.messages.len();
-                let mut turn_msg: Option<SessionMessage> = None;
+                let mut turn_msg_index: Option<usize> = None;
                 let mut seen_user_in_turn = false;
                 for item in items {
                     if item["type"] == "reasoning" {
@@ -76,19 +76,18 @@ pub(crate) fn build_codex_snapshot_with_store(
                             }
                             seen_user_in_turn = true;
                         }
-                        if let Some(prev) = turn_msg.take() {
-                            snapshot.messages.push(prev);
-                        }
                         snapshot.messages.push(msg);
                     } else if let Some(tool) = parse_codex_tool_item(item) {
-                        let target = turn_msg.get_or_insert_with(|| {
-                            empty_turn_message(turn_id.as_deref().unwrap_or("codex-turn"))
+                        // Match the live ToolRecordUpsert owner (turn:<id>).
+                        // Interleaved prose must not create another message with
+                        // that same identity when the native history is reloaded.
+                        let index = *turn_msg_index.get_or_insert_with(|| {
+                            let index = snapshot.messages.len();
+                            snapshot.messages.push(empty_turn_message(turn_id.as_deref().unwrap_or("codex-turn")));
+                            index
                         });
-                        upsert_tool_dedup(&mut target.tool_calls, tool);
+                        upsert_tool_dedup(&mut snapshot.messages[index].tool_calls, tool);
                     }
-                }
-                if let Some(prev) = turn_msg.take() {
-                    snapshot.messages.push(prev);
                 }
                 let started=crate::session_runtime::native_history::seconds(&turn["startedAt"]);
                 let completed=crate::session_runtime::native_history::seconds(&turn["completedAt"]);

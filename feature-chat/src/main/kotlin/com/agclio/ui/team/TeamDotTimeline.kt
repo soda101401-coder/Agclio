@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +66,10 @@ private fun TeamDotImeBottomFollower(
 internal fun TeamDotGroupReadingStripHost(
     controller: TeamDotController,
     members: List<GroupMemberConfig>,
+    roomId: String,
 ) {
     val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    if (presence.readingMemberIds.isNotEmpty()) {
+    if (presence.roomId == roomId && presence.readingMemberIds.isNotEmpty()) {
         val readingMembers = remember(members, presence.readingMemberIds) {
             members.filter { it.memberId in presence.readingMemberIds }
         }
@@ -137,8 +139,8 @@ internal fun TeamDotPullDownHudHost(
     val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
     val hudState = remember(chromeState, presence) {
         chromeState.copy(
-            groupReadingMemberIds = presence.readingMemberIds,
-            groupReceipts = presence.receipts,
+            groupReadingMemberIds = presence.readingMemberIds.takeIf { presence.roomId == chromeState.activeThreadId }.orEmpty(),
+            groupReceipts = presence.receipts.takeIf { presence.roomId == chromeState.activeThreadId }.orEmpty(),
         )
     }
     TeamDotPullDownHudOverlay(
@@ -188,9 +190,9 @@ internal fun TeamDotTimelineHost(
     }
     val visibleItemCount = timeline.size
     var isUserDragging by remember { mutableStateOf(false) }
-    var shouldAutoScroll by remember(activeThreadId) { mutableStateOf(true) }
+    var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
-        derivedStateOf { !listState.canScrollForward }
+        derivedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
     }
 
     LaunchedEffect(listState) {
@@ -214,12 +216,10 @@ internal fun TeamDotTimelineHost(
         }
     }
 
-    // Always jump to bottom when switching threads.
+    // New rooms and rooms already following the tail settle directly. A
+    // restored reader away from the tail keeps their saved index/offset.
     LaunchedEffect(activeThreadId) {
-        shouldAutoScroll = true
-        if (visibleItemCount > 0) {
-            listState.scrollToItem(visibleItemCount - 1)
-        }
+        if (shouldAutoScroll && visibleItemCount > 0) listState.scrollToItem(visibleItemCount - 1)
     }
 
     // Follow newly arriving bubbles or typing indicator only when anchored and user is not scrolling.

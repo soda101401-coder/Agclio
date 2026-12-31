@@ -286,6 +286,63 @@ fn only_turn_completion_settles_the_codex_reply() {
 }
 
 #[test]
+fn interleaved_codex_tools_share_the_live_turn_message_when_history_reloads() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-interleaved").unwrap();
+    let notify = |method: &str, data: Value| {
+        let mut params = data;
+        params["threadId"] = json!("thr-interleaved");
+        project_codex_bridge_frame(&store, "default", &json!({
+            "type": "bridge_line", "payload": {"method": method, "params": params}
+        }));
+    };
+    let user = json!({"type":"userMessage","id":"prompt","content":[{"type":"text","text":"work"}]});
+    let a = json!({"type":"commandExecution","id":"a","command":"printf a","status":"completed","aggregatedOutput":"a"});
+    let note = json!({"type":"agentMessage","id":"note","text":"checking files","phase":"commentary"});
+    let partial = json!({"type":"agentMessage","id":"partial","text":"First result","phase":"partial_answer"});
+    let b = json!({"type":"commandExecution","id":"b","command":"printf b","status":"completed","aggregatedOutput":"b"});
+    let answer = json!({"type":"agentMessage","id":"answer","text":"Done","phase":"final_answer"});
+    notify("turn/started", json!({"turn":{"id":"t"}}));
+    for item in [&user, &a, &note, &partial, &b, &answer] {
+        if item["type"] == "agentMessage" {
+            let mut started = item.clone();
+            started["text"] = json!("");
+            notify("item/started", json!({"turnId":"t","item":started}));
+            notify("item/agentMessage/delta", json!({"turnId":"t","itemId":item["id"],"delta":item["text"]}));
+            let mid = store.snapshot(&key).unwrap();
+            let message = mid.messages.iter().find(|m| m.id == item["id"].as_str().unwrap()).unwrap();
+            // app-server carries phase on item/started, not on text delta.
+            assert_eq!(message.meta["phase"], item["phase"]);
+        } else {
+            notify("item/started", json!({"turnId":"t","item":item}));
+        }
+        notify("item/completed", json!({"turnId":"t","item":item}));
+    }
+    notify("turn/completed", json!({"turn":{"id":"t","status":"completed"}}));
+    let live = store.snapshot(&key).unwrap();
+    let history = build_codex_snapshot(&key, &json!({"turns":[
+        {"id":"t","status":"completed","items":[user,a,note,partial,b,answer]}
+    ]}));
+    let ids = |snapshot: &SessionSnapshot| snapshot.messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&live), ["prompt","turn:t","note","partial","answer"]);
+    assert_eq!(ids(&history), ids(&live));
+    for snap in [&live, &history] {
+        let tools = &snap.messages.iter().find(|m| m.id == "turn:t").unwrap().tool_calls;
+        assert_eq!(tools.iter().map(|tool|tool.id.as_str()).collect::<Vec<_>>(), ["a","b"]);
+        assert_eq!(snap.messages.iter().filter(|m| m.meta["replyFinal"] == true).map(|m|m.id.as_str()).collect::<Vec<_>>(), ["answer"]);
+    }
+
+    // Silent tools have the same synthetic turn identity and never produce a duplicate.
+    let silent = build_codex_snapshot(&key,&json!({"turns":[{"id":"s","status":"completed","items":[
+        {"type":"userMessage","id":"prompt","content":[{"type":"text","text":"work"}]},
+        {"type":"commandExecution","id":"a","command":"printf a","status":"completed"},
+        {"type":"commandExecution","id":"b","command":"printf b","status":"completed"}
+    ]}]}));
+    assert_eq!(ids(&silent), ["prompt","turn:s"]);
+    assert_eq!(silent.messages[1].tool_calls.len(), 2);
+}
+
+#[test]
 fn history_settles_only_a_finished_turn_with_an_answer() {
     let key = SessionKey::validated("default", ProviderId::Codex, "thr").unwrap();
     let snapshot = build_codex_snapshot(

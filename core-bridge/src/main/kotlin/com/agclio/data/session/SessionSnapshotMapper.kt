@@ -287,8 +287,12 @@ private fun SessionMessage.projectPresentedDeliverables(
 }
 
 private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
-    val commentary = meta.objOrNull()?.str("phase") == "commentary"
-    val source = if (blocks.isEmpty() && commentary && text.isNotBlank()) listOf(MessageBlock.Text(text)) else blocks
+    val phase = meta.objOrNull()?.str("phase")
+    val commentary = phase == "commentary"
+    val partialAnswer = phase == "partial_answer"
+    // Partial answers are stable prose (not optional narration), but may be
+    // followed by more tools. Preserve their text and do not declare them final.
+    val source = if (blocks.isEmpty() && (commentary || partialAnswer) && text.isNotBlank()) listOf(MessageBlock.Text(text)) else blocks
     if (source.isEmpty()) return emptyList()
     val toolsById = mappedToolCalls.associateBy(ToolCall::id)
     val recordsById = toolCalls.associateBy(ToolRecord::id)
@@ -345,8 +349,8 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                         timestampMs = updatedAtMs,
                         status = if (isTailStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
                         markdown = block.text,
-                        isIntermediate = commentary || hasLaterTool,
-                        isFinal = !streaming && !isReplyFragment && !commentary && !hasLaterTool && index == lastIndex,
+                        isIntermediate = commentary || (hasLaterTool && !partialAnswer),
+                        isFinal = !streaming && !isReplyFragment && !commentary && !partialAnswer && !hasLaterTool && index == lastIndex,
                         isStreaming = isTailStreaming,
                     )
                 )
@@ -364,6 +368,19 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
         }
     }
     return result
+}
+
+/** Restore the actual ACP identity from a focused native receipt, not from
+ * a selected agent preference. A cold catalog may initially know only "acp". */
+internal fun Conversation.withConfirmedAcpIdentity(key: SessionKey, nativeExt: JsonElement): Conversation {
+    if (key.provider != ProviderId.ACP || toProviderId() != ProviderId.ACP || id != key.conversationId) return this
+    val ext = nativeExt as? JsonObject ?: return this
+    val confirmed = ext.str("acpProvider") ?: ext.str("providerId") ?: return this
+    val name = ext.str("acpProviderName") ?: ext.str("providerName")
+    return copy(
+        acpProvider = confirmed,
+        acpProviderName = name ?: acpProviderName.takeIf { acpProvider == confirmed },
+    )
 }
 
 fun SessionSummary.toConversation(): Conversation {

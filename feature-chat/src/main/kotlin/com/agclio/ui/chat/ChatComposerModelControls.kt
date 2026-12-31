@@ -518,8 +518,8 @@ internal fun rememberDraftQuickPanelControls(
     val staged = (if (handoff == null) selection?.takeIf { it.owner == target }
         else currentConv?.id?.let { backend.promotedDraftSelection(target, it) })
         ?.choices.orEmpty()
-    fun visibleModel(): String = staged.values.firstOrNull { it.modelControl }?.id ?: currentModel.ifBlank {
-        backend.selectedModelId.value.ifBlank { currentConv?.modelId.orEmpty() }
+    fun visibleModel(): String = staged.values.firstOrNull { it.modelControl }?.id ?: backend.selectedModelId.value.ifBlank {
+        currentConv?.modelId.orEmpty().ifBlank { currentModel }
     }.ifBlank {
         if (panelProvider == ProviderId.DSH) {
             val default = currentCatalog.configOptions.firstOrNull { it.id == "model" }?.value

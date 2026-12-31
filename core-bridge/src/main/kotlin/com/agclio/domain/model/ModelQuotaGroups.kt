@@ -142,8 +142,24 @@ object AgyQuotaGroups {
         )
     }
 
-    fun groupOf(m: AiModel, groups: List<QuotaGroup>, overrides: Map<String, String>): QuotaGroup? =
-        resolveQuotaGroup(groups, modelKey(m), overrides) { autoGroup(m, groups) }
+    fun groupOf(m: AiModel, groups: List<QuotaGroup>, overrides: Map<String, String>): QuotaGroup? {
+        val override = overrides[modelKey(m)]
+        groups.singleOrNull { it.id == override }?.let { return it }
+        // Older AGY receipts collapsed families into these IDs. Migrate only
+        // when the new authentic group catalog still has one matching bucket.
+        if (override in setOf("gemini", "argon", "claude_gpt")) {
+            groups.filter { group ->
+                val title = words(group.title)
+                when (override) {
+                    "gemini" -> "gemini" in title && "argon" !in title
+                    "argon" -> "argon" in title
+                    "claude_gpt" -> "claude" in title || "gpt" in title
+                    else -> false
+                }
+            }.singleOrNull()?.let { return it }
+        }
+        return autoGroup(m, groups)
+    }
 
     /** Match the native model identity to an unambiguous reported group's title or listed models.
      * A legacy single family bucket remains usable; an unrelated or ambiguous bucket never supplies a ring.

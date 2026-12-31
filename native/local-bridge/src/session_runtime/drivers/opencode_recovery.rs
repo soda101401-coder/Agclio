@@ -382,7 +382,14 @@ pub(super) async fn load_transcript(
 pub(super) fn project_transcript(snapshot: &mut SessionSnapshot, items: &[Value]) {
     let projected = parse_opencode_messages(&snapshot.key, items);
     snapshot.messages = projected.messages;
-    snapshot.usage = projected.usage;
+    // History owns message receipts; an existing native absolute usage
+    // observation additionally covers title/background requests not in messages.
+    if snapshot.native_ext["opencodeCumulativeUsage"] != true {
+        snapshot.usage = projected.usage;
+    } else {
+        snapshot.usage.total_requests = projected.usage.total_requests;
+        snapshot.usage.total_duration_ms = projected.usage.total_duration_ms;
+    }
     snapshot.context_state.used_tokens = projected.context_state.used_tokens;
     snapshot.plans = projected.plans;
 }

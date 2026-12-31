@@ -116,6 +116,7 @@ internal fun chatDisplayModel(
                 val fallback = AiModel(selectedModelId.ifBlank { "default" }, name)
                 when {
                     mode.isClaude -> fallback.copy(family = com.agclio.domain.model.ModelFamily.CLAUDE)
+                    mode.isOpenCode -> fallback.copy(family = com.agclio.domain.model.ModelFamily.OTHER, supportsThinking = false)
                     mode.isCodex || mode.isDsh -> fallback.copy(family = com.agclio.domain.model.ModelFamily.OTHER)
                     else -> fallback
                 }

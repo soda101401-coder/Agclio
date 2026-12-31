@@ -133,6 +133,8 @@ data class UsageSummary(
     val costCurrency: String? = null,
     val costEstimated: Boolean = false,
     val quotaDeltaLabel: String? = null,
+    val equivalentCostUsd: Double? = null,
+    val equivalentCostCny: Double? = null,
 )
 
 @Serializable

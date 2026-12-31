@@ -318,62 +318,58 @@ class ChatTailWorkingRowTest {
         assertEquals(AgentRunPhase.GENERATING, phase(listOf(user, reply.copy(content = "Checking files"))))
     }
 
-    @Test fun traceStaysCollapsedWhileLiveExpandsOnTapAndFoldsOnSettle() {
-        // Live trace stays collapsed by default so the header shows only live action
-        assertFalse(
-            resolveTraceExpanded(
-                isLiveTrace = true,
-                hasRecords = true,
-                feedExpanded = false,
-                firstBlockKey = "w1",
-                expandedToolRuns = emptySet(),
-                expandedLiveTraceKeys = emptySet()
-            )
+    @Test fun explicitTraceDisclosureDoesNotDependOnLiveOrSettledPhase() {
+        assertFalse(resolveTraceExpanded(true, false, "w1", emptySet()))
+        assertFalse(resolveTraceExpanded(false, false, "w1", setOf("w1")))
+        assertTrue(resolveTraceExpanded(true, false, "w1", setOf("w1")))
+        assertFalse(resolveTraceExpanded(true, false, "w2", setOf("w1")))
+    }
+
+    @Test fun toolCommentaryPartialAnswerAndFurtherToolsKeepOneExpandedTraceAcrossReload() {
+        val user = ChatFeedItem.User(message("prompt"))
+        fun tool(id: String, index: Int, running: Boolean) = ChatFeedItem.AssistantBlock(
+            "turn:native", index, MarkdownBlock.AgentTool(ToolCall(id = id, toolType = ToolType.BASH,
+                command = "printf $id", status = if (running) "RUNNING" else "SUCCESS")),
+            isFirst = index == 0, isLast = true
         )
-        // Live trace without records stays collapsed even if tapped
-        assertFalse(
-            resolveTraceExpanded(
-                isLiveTrace = true,
-                hasRecords = false,
-                feedExpanded = false,
-                firstBlockKey = "w1",
-                expandedToolRuns = emptySet(),
-                expandedLiveTraceKeys = setOf("w1")
-            )
-        )
-        // User taps live trace -> expands in place to show counts + steps/changes
-        assertTrue(
-            resolveTraceExpanded(
-                isLiveTrace = true,
-                hasRecords = true,
-                feedExpanded = false,
-                firstBlockKey = "w1",
-                expandedToolRuns = emptySet(),
-                expandedLiveTraceKeys = setOf("w1")
-            )
-        )
-        // Turn settles or prose starts -> auto-folds shut in place
-        assertFalse(
-            resolveTraceExpanded(
-                isLiveTrace = false,
-                hasRecords = true,
-                feedExpanded = false,
-                firstBlockKey = "w1",
-                expandedToolRuns = emptySet(),
-                expandedLiveTraceKeys = setOf("w1")
-            )
-        )
-        // User taps settled trace -> opens vertical rail on demand
-        assertTrue(
-            resolveTraceExpanded(
-                isLiveTrace = false,
-                hasRecords = true,
-                feedExpanded = false,
-                firstBlockKey = "w1",
-                expandedToolRuns = setOf("w1"),
-                expandedLiveTraceKeys = emptySet()
-            )
-        )
+        val a = tool("a", 0, false)
+        val b = tool("b", 1, true)
+        val commentary = ChatFeedItem.AssistantBlock("commentary", 0, MarkdownBlock.Paragraph("Checking files"),
+            true, true, isIntermediate = true)
+        val partial = ChatFeedItem.AssistantBlock("partial", 0, MarkdownBlock.Paragraph("First result"), true, true)
+        val final = partial.copy(messageId = "answer", block = MarkdownBlock.Paragraph("Done"))
+        val reading = AgentRunSnapshot(conversationId = "chat", agent = AgentKind.CODEX, phase = AgentRunPhase.READING)
+        val generating = reading.copy(phase = AgentRunPhase.GENERATING)
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        fun feed(vararg steps: ChatFeedItem) =
+            applyDisplayPolicyAndFolding(listOf(user) + steps, policy, expandedKeys = emptySet())
+        val first = feed(a)
+        val anchor = first.filterIsInstance<ChatFeedItem.CompletedTools>().single().firstBlockKey
+        val selected = setOf(anchor)
+        fun assertTrace(rows: List<ChatFeedItem>, run: AgentRunSnapshot?, live: Boolean, records: List<ChatFeedItem>, prose: List<String>) {
+            val trace = rows.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+            assertEquals(anchor, trace.firstBlockKey)
+            assertEquals(first[1].key, trace.key)
+            assertEquals(records, trace.records)
+            assertEquals(prose, rows.filterIsInstance<ChatFeedItem.AssistantBlock>().map { it.messageId })
+            assertEquals(if (live) trace.key else null, activeTailTraceKey(rows, run))
+            assertTrue(resolveTraceExpanded(trace.records.isNotEmpty(), trace.expanded, trace.firstBlockKey, selected))
+            assertFalse(resolveTraceExpanded(trace.records.isNotEmpty(), trace.expanded, trace.firstBlockKey, emptySet()))
+        }
+        assertTrace(first, reading, true, listOf(a), emptyList())
+        assertTrace(feed(a, commentary), generating, true, listOf(a), listOf("commentary"))
+        // The declared partial answer is substantive visible prose; even when
+        // active status yields to the output, explicit disclosure persists.
+        assertTrace(feed(a, commentary, partial), generating, false, listOf(a), listOf("commentary", "partial"))
+        assertTrace(feed(a, commentary, partial, b), reading, true, listOf(a, b), listOf("commentary", "partial"))
+        val doneB = tool("b", 1, false)
+        assertTrace(feed(a, commentary, partial, doneB, final), generating, false,
+            listOf(a, doneB), listOf("commentary", "partial", "answer"))
+        // Native history uses the same turn-level tool container as live deltas;
+        // the visible order of the prose stays unchanged, and reload keeps the key.
+        assertTrace(feed(a, doneB, commentary, partial, final), null, false,
+            listOf(a, doneB), listOf("commentary", "partial", "answer"))
+        assertTrace(feed(a, b), reading, true, listOf(a, b), emptyList())
     }
 
     @Test

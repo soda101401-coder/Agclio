@@ -223,6 +223,10 @@ pub struct UsageSummary {
     pub cost_estimated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_delta_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equivalent_cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equivalent_cost_cny: Option<f64>,
 }
 
 /// First-class typed decision option on an `ApprovalItem`, aligned with

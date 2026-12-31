@@ -41,6 +41,8 @@ import com.agclio.data.remote.services.AgyHubPinnedOperation
 import com.agclio.data.agent.team.formatTeamPromptWithAttachments
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AiModel
+import com.agclio.domain.model.nativeCatalogDisplayName
+import com.agclio.core.resources.R
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
@@ -138,7 +140,8 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             models.distinctBy { it.id }.map { model ->
                 TeamMemberProfile(
                     id = "agy-hub:${model.id}",
-                    displayName = model.displayName.ifBlank { model.id },
+                    displayName = model.nativeCatalogDisplayName(AgentKind.AGY)
+                        ?: app.getString(R.string.chat_local_team_mention_model_unsynced),
                     agentKind = AgentKind.AGY,
                     modelId = model.id,
                 )

@@ -641,6 +641,9 @@ internal fun Modifier.dsInsetMaterialSurface(
 
 enum class DsEdge { Top, Bottom }
 
+/** Shared solid plateau for chat timelines fading under the floating top bar. */
+const val DS_CHAT_TOP_EDGE_SOLID_FRACTION = 0.24f
+
 /**
  * Lightweight zero-offscreen-layer vertical edge scrim (top or bottom) protecting floating chrome
  * legibility without stacking a second full-screen RenderEffect on top of [DsMaterialHost].
@@ -650,7 +653,8 @@ fun Modifier.dsEdgeMaterial(
     base: Color,
     edge: DsEdge = DsEdge.Top,
     backdrop: Boolean = true,
-    solidFraction: Float = 0f
+    solidFraction: Float = 0f,
+    fadeFrostedBoundary: Boolean = false,
 ): Modifier {
     val isDark = isAppInDarkTheme()
     val deepChromaActive = isDark && ThemeManager.deepChromaEnabled
@@ -703,6 +707,7 @@ fun Modifier.dsEdgeMaterial(
             edge = edge,
             isDark = isDark,
             fallbackFade = fade,
+            fadeOpenBoundary = fadeFrostedBoundary && !isDark && edge == DsEdge.Top,
         )
     }
     return background(fade)

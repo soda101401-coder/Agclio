@@ -161,7 +161,7 @@ impl CodexCounters {
             total_tokens: self.total_tokens,
             model,
             duration_ms,
-            request_count: 1,
+            request_count: 0,
             updated_at_ms,
             ..TurnUsageInput::default()
         }
@@ -225,7 +225,7 @@ fn settle(
             duration_ms: dur_ms
                 .map(|v| v as u64)
                 .or_else(|| existing["durationMs"].as_u64()),
-            request_count: existing["requestCount"].as_u64().unwrap_or(1) as u32,
+            request_count: existing["requestCount"].as_u64().unwrap_or(0) as u32,
             native_cost_usd: existing["costUsd"]
                 .as_f64()
                 .filter(|_| existing["costEstimated"].as_bool() != Some(true)),
@@ -267,6 +267,32 @@ pub(super) fn completed_reply(
     (message != snapshot.messages[i]).then_some(message)
 }
 
+/// Reconcile completed turn timing independently of provider API request count.
+/// Native completion follows the tokenUsage event, so the cumulative summary
+/// cannot rely on a later tokenUsage event to acquire its final duration.
+pub(super) fn completed_usage(snapshot: &SessionSnapshot) -> Option<UsageSummary> {
+    let mut by_turn = BTreeMap::<&str, u64>::new();
+    for message in &snapshot.messages {
+        if message.role != "assistant" || message.meta["replyFinal"] != true {
+            continue;
+        }
+        let Some(turn_id) = message.turn_id.as_deref() else { continue; };
+        let Some(duration) = message.meta["responseDurationMs"].as_u64()
+            .or_else(|| message.meta["turnUsage"]["durationMs"].as_u64()) else { continue; };
+        let previous = by_turn.entry(turn_id).or_default();
+        *previous = (*previous).max(duration);
+    }
+    // History may have only a partial set of rendered replies. Do not reduce
+    // a more complete cumulative duration recovered from native rollout data.
+    let known = by_turn.values().copied().fold(0u64, u64::saturating_add);
+    if known <= snapshot.usage.total_duration_ms {
+        return None;
+    }
+    let mut usage = snapshot.usage.clone();
+    usage.total_duration_ms = known;
+    Some(usage)
+}
+
 /// Hydrates per-turn usage, duration, model, and cumulative session usage on a resumed
 /// Codex snapshot from its local rollout telemetry (`codex_turn_meta.rs`).
 pub(crate) fn hydrate_rollout_telemetry(
@@ -285,7 +311,6 @@ pub(crate) fn hydrate_rollout_telemetry(
     let mut total_reasoning: u64 = 0;
     let mut total_tokens: u64 = 0;
     let mut total_duration_ms: u64 = 0;
-    let mut total_requests: u32 = 0;
     let mut latest_model: Option<String> = None;
 
     let turn_ids: Vec<String> = snapshot
@@ -322,7 +347,6 @@ pub(crate) fn hydrate_rollout_telemetry(
             total_cache_write = total_cache_write.saturating_add(c.cache_write_input);
             total_reasoning = total_reasoning.saturating_add(c.reasoning_output);
             total_tokens = total_tokens.saturating_add(c.total_tokens);
-            total_requests = total_requests.saturating_add(1);
         }
         if let Some(idx) = reply_index(&snapshot.messages, Some(&tid)) {
             let msg = &mut snapshot.messages[idx];
@@ -355,7 +379,6 @@ pub(crate) fn hydrate_rollout_telemetry(
             cache_write_input_tokens: total_cache_write,
             reasoning_tokens: total_reasoning,
             total_duration_ms,
-            total_requests,
             ..UsageSummary::default()
         };
     }
@@ -423,6 +446,7 @@ pub(super) fn project_token_usage_updated(
                 cost_currency: None,
                 cost_estimated: false,
                 quota_delta_label: prev_usage.quota_delta_label,
+                ..UsageSummary::default()
             },
         },
     );
@@ -570,6 +594,7 @@ mod tests {
         assert_eq!(snap.usage.reasoning_tokens, 150);
         assert_eq!(snap.usage.total_tokens, 3600);
         assert_eq!(snap.usage.total_duration_ms, 5000);
+        assert_eq!(snap.usage.total_requests, 0);
         // Context state tracks last.totalTokens against modelContextWindow + active model
         assert_eq!(snap.context_state.used_tokens, 1250);
         assert_eq!(snap.context_state.max_tokens, 272000);
@@ -585,6 +610,33 @@ mod tests {
         assert_eq!(tu["durationMs"], 5000);
         assert_eq!(tu["model"], "gpt-5.4");
         assert!(tu["tokensPerSecond"].as_f64().unwrap() > 100.0);
+        assert!(tu.get("requestCount").is_none());
+
+        // Terminal replay must not add the duration twice.
+        let terminal = frame("turn/completed", json!({
+            "threadId": "th-telemetry",
+            "turn": {"id": "turn-1", "status": "completed", "durationMs": 5000}
+        }));
+        project_codex_bridge_frame(&store, "default", &terminal);
+        assert_eq!(store.snapshot(&key).unwrap().usage.total_duration_ms, 5000);
+
+        // A second terminal receipt updates the summary even when there is no
+        // tokenUsage event after terminal completion.
+        project_codex_bridge_frame(&store, "default", &frame("turn/started", json!({
+            "threadId": "th-telemetry", "turn": {"id": "turn-2"}
+        })));
+        project_codex_bridge_frame(&store, "default", &frame("item/completed", json!({
+            "threadId": "th-telemetry", "turnId": "turn-2",
+            "item": {"id": "msg-2", "type": "agentMessage", "phase": "final_answer", "text": "Done again"}
+        })));
+        project_codex_bridge_frame(&store, "default", &frame("turn/completed", json!({
+            "threadId": "th-telemetry",
+            "turn": {"id": "turn-2", "status": "completed", "durationMs": 1200}
+        })));
+        let latest = store.snapshot(&key).unwrap();
+        assert_eq!(latest.usage.total_duration_ms, 6200);
+        assert_eq!(latest.usage.total_tokens, 3600);
+        assert_eq!(latest.usage.total_requests, 0);
     }
 
     #[test]
@@ -626,6 +678,7 @@ mod tests {
         assert_eq!(snap.usage.reasoning_tokens, 200);
         assert_eq!(snap.usage.total_tokens, 5900);
         assert_eq!(snap.usage.total_duration_ms, 8400);
+        assert_eq!(snap.usage.total_requests, 0);
         assert_eq!(snap.messages[0].meta["responseDurationMs"], 8400);
         assert_eq!(snap.messages[0].meta["turnUsage"]["model"], "gpt-5.4");
         assert_eq!(snap.messages[0].meta["turnUsage"]["cachedTokens"], 3500);

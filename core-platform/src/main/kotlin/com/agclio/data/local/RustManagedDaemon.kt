@@ -133,6 +133,7 @@ internal class RustManagedDaemon(
         terminated = { it.exited.get() },
     )
 
+    private val statePublicationLock = Any()
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
     val bindingRevision = inventory.bindingRevision
@@ -154,6 +155,7 @@ internal class RustManagedDaemon(
     /** Probes CLI installation and syncs running state for the active runtime from the Rust host. */
     suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
         val runtime = currentSupportedRuntime(context)
+        val before = _state.value
 
         val installation = runtime?.let { SharedTools.inspectSelectedCli(context, it, spec.cliName) }
         val binary = installation?.takeIf { it.installed }?.path
@@ -164,7 +166,10 @@ internal class RustManagedDaemon(
         val nativeHost = nativeStatus?.host
         if (currentSupportedRuntime(context)?.identity != runtime?.identity) return@withContext _state.value
 
-        val current = _state.value
+        // A passive read started before an install/stop/start transition
+        // cannot replace the newer explicit outcome with stale inventory.
+        if (_state.value !== before) return@withContext _state.value
+        val current = before
         val sameRuntime = current.runtimeId == runtime?.id
         val updated = if (runtime != null && nativeSession != null && nativeHost != null) {
             val binding = syncBinding(context, nativeHost, nativeSession)
@@ -197,7 +202,7 @@ internal class RustManagedDaemon(
                 error = if (sameRuntime) current.error else null,
             )
         }
-        publishState(updated)
+        publishState(updated, expected = before)
     }
 
     /** Installs or updates [Spec.npmPackage] inside the active supported runtime. */
@@ -220,10 +225,19 @@ internal class RustManagedDaemon(
                 publishInstallLogLine(line)
                 onProgressLine(line)
             }
-            val customResult = spec.customInstall?.invoke(
-                context, runtime, forceUpdate, sanitizedBaseEnv(runtime), progress
-            )
-            (customResult ?: installInRuntime(context, runtime, progress)).fold(
+            val outcome = try {
+                spec.customInstall?.invoke(context, runtime, forceUpdate, sanitizedBaseEnv(runtime), progress)
+                    ?: installInRuntime(context, runtime, progress)
+            } catch (cancelled: CancellationException) {
+                publishState(_state.value.copy(
+                    phase = if (currentBinding(runtime.id) != null) Phase.RUNNING else Phase.STOPPED,
+                    runtimeId = runtime.id,
+                ))
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            outcome.fold(
                 onSuccess = { binary ->
                     publishState(
                         _state.value.copy(
@@ -238,7 +252,13 @@ internal class RustManagedDaemon(
                     Result.success(binary)
                 },
                 onFailure = { failure ->
-                    if (failure is CancellationException) throw failure
+                    if (failure is CancellationException) {
+                        publishState(_state.value.copy(
+                            phase = if (currentBinding(runtime.id) != null) Phase.RUNNING else Phase.STOPPED,
+                            runtimeId = runtime.id,
+                        ))
+                        throw failure
+                    }
                     failInstall(failure.message ?: "安装 ${spec.npmPackage} 异常")
                 },
             )
@@ -704,10 +724,11 @@ internal class RustManagedDaemon(
         recentLogs = recentLogs,
     )
 
-    private fun publishState(next: State): State {
+    private fun publishState(next: State, expected: State? = null): State = synchronized(statePublicationLock) {
+        if (expected != null && _state.value !== expected) return@synchronized _state.value
         _state.value = next
-        onStateChanged(next)
-        return next
+        onStateChanged(_state.value)
+        _state.value
     }
 
     private fun sanitizedBaseEnv(runtime: RuntimeEnvironment, context: Context? = null, storageProfile: String? = null): Map<String, String> =

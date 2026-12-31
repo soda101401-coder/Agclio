@@ -1,5 +1,6 @@
 package com.agclio.data.agent.opencode
 
+import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentControlChoice
 import com.agclio.data.remote.SlashCommandItem
 import com.agclio.domain.model.AiModel
@@ -33,6 +34,14 @@ internal fun readOpenCodeCatalog(catalog: com.agclio.data.session.ProviderContro
     val connected=catalog.nativeExt.obj().a("connectedProviders").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     return OpenCodeCatalog(models,variants,speeds,agents,connected,catalog)
 }
+
+/** The native server calls these variants; the shared composer presents them as reasoning. */
+internal fun openCodeChatVariantControl(variants: List<String>, selected: String?): AgentControl? =
+    variants.takeIf { it.isNotEmpty() }?.let {
+        AgentControl("reasoning", "模型变体", selected ?: "default-model-variant",
+            listOf(AgentControlChoice("default-model-variant", "默认")) + it.map { id -> AgentControlChoice(id, id) },
+            category = "thought_level")
+    }
 
 internal fun readNativeOpenCodeCommands(commands: JsonElement, skills: JsonElement?): List<SlashCommandItem> {
     val native = commands.obj().a("data") ?: error("OpenCode 未返回命令目录。")

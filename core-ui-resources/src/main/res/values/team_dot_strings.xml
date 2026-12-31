@@ -331,4 +331,5 @@
     <string name="team_dot_tool_video_transcript">Reading transcript</string>
     <string name="team_dot_tool_video_trends">Checking trends</string>
     <string name="team_dot_tool_video_session">Reading video draft</string>
+    <string name="team_dot_import_cancelled_room_changed">Import cancelled because you switched rooms. Select the file again.</string>
 </resources>

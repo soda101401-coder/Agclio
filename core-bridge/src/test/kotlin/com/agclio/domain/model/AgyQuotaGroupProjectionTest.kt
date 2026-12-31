@@ -36,4 +36,22 @@ class AgyQuotaGroupProjectionTest {
         assertEquals("Gemini Flash", agyModelDisplayTitle("Gemini Flash"))
         assertEquals("Gemini Neon Preview", agyModelDisplayTitle("Gemini Neon Preview"))
     }
+
+    @Test fun legacyOverrideMigratesOnlyWhenItsFamilyIsUnambiguous() {
+        val model = AiModel("unknown", "Unreported")
+        val overrides = mapOf(AgyQuotaGroups.modelKey(model) to "gemini")
+        val neon = QuotaGroup("native-neon", "Gemini 4 Neon")
+        val flash = QuotaGroup("native-flash", "Gemini 3 Flash")
+        assertEquals(neon.id, AgyQuotaGroups.groupOf(model, listOf(neon), overrides)!!.id)
+        assertNull(AgyQuotaGroups.groupOf(model, listOf(neon, flash), overrides))
+    }
+
+    @Test fun fullModelPickerNameKeepsExistingGroupKey() {
+        val model = AiModel("MODEL_PLACEHOLDER_M37", "Gemini Neon (High)", key = "gemini-4-neon-high",
+            baseName = "Gemini Neon", tier = "High")
+        val group = groupModelsByBaseName(listOf(model)).single()
+        assertEquals("Gemini 4 Neon (High)", group.baseName)
+        assertEquals(agyModelKey(model), group.baseId)
+        assertEquals(model.id, group.variants.single().model.id)
+    }
 }

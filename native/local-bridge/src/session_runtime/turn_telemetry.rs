@@ -142,6 +142,20 @@ pub(crate) fn build_turn_usage_json(
     if let Some(cost) = cost_usd {
         obj.insert("costUsd".to_owned(), json!(cost));
     }
+    if let Some(svc) = pricing {
+        let disjoint = input.input_tokens.saturating_add(input.output_tokens)
+            .saturating_add(input.reasoning_tokens).saturating_add(input.cached_tokens)
+            .saturating_add(input.cache_creation_tokens);
+        if disjoint == total_tokens && disjoint > 0 {
+            if let Some(usd) = svc.estimate_cost_usd(provider.as_str(), model, input.input_tokens,
+                input.output_tokens, input.reasoning_tokens, input.cached_tokens, input.cache_creation_tokens) {
+                obj.insert("equivalentCostUsd".to_owned(), json!(usd));
+                if let Some(fx) = svc.usd_to_cny() {
+                    obj.insert("equivalentCostCny".to_owned(), json!(usd * fx));
+                }
+            }
+        }
+    }
     if let Some(cur) = cost_currency {
         obj.insert("costCurrency".to_owned(), json!(cur));
     }
@@ -245,6 +259,7 @@ fn choice_context_window(choice: &Value) -> Option<u64> {
         choice.get("limit").and_then(|l| l.get("context")),
         choice.get("native").and_then(|n| n.get("contextWindow")),
         choice.get("native").and_then(|n| n.get("maxContextTokens")),
+        choice.get("native").and_then(|n| n.get("nativeMaxTokens")),
         choice.get("native").and_then(|n| n.get("context_window")),
         choice
             .get("native")
@@ -291,22 +306,12 @@ pub(crate) fn enrich_context_state(
     snapshot: &SessionSnapshot,
     pricing: Option<&PricingService>,
 ) {
-    let active_model = active_model_from_snapshot(snapshot);
-    let model_changed = match (
-        context.model_id.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-        active_model.as_deref(),
-    ) {
-        (Some(prev), Some(next)) => !prev.eq_ignore_ascii_case(next),
-        _ => false,
-    };
-
-    if context.model_id.as_deref().is_none_or(|s| s.trim().is_empty()) || model_changed {
-        if let Some(ref m) = active_model {
-            context.model_id = Some(m.clone());
-        }
+    // An explicitly labeled provider context receipt belongs to its native
+    // model; a later UI selection must not overwrite that measured capacity.
+    if context.model_id.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        context.model_id = active_model_from_snapshot(snapshot);
     }
-
-    let needs_resolution = context.max_tokens == 0 || (model_changed && context.max_tokens_estimated);
+    let needs_resolution = context.max_tokens == 0;
     if needs_resolution {
         if let Some(model) = context.model_id.as_deref() {
             if let Some(from_config) = model_context_window_from_config(snapshot, model) {
@@ -329,6 +334,23 @@ pub(crate) fn enrich_context_state(
     }
 }
 
+/// Older DSH display snapshots stored an official CNY price-table estimate in
+/// the generic cost field without a provenance flag. Recover only receipts
+/// with that exact marker; do not assume an historical exchange rate.
+pub(crate) fn normalize_legacy_dsh_prices(snapshot:&mut SessionSnapshot) {
+    if snapshot.key.provider != ProviderId::Dsh { return; }
+    for msg in &mut snapshot.messages {
+        let Some(tu)=msg.meta.get_mut("turnUsage") else {continue;};
+        if tu["costCurrency"]=="CNY" && matches!(tu["costDetail"].as_str(),Some("DeepSeek 标准时段"|"DeepSeek 优惠时段")) {
+            if let Some(cny)=tu["costUsd"].as_f64().filter(|v|v.is_finite()&&*v>=0.0) {
+                tu["costEstimated"]=json!(true);
+                tu["equivalentCostCny"]=json!(cny);
+            }
+        }
+    }
+    if snapshot.usage.cost_usd.is_some() { snapshot.usage.cost_estimated=true; }
+}
+
 /// Fills missing cumulative cost / duration / requests on `UsageSummary` from per-turn
 /// `meta["turnUsage"]` entries or `PricingService` equivalent API rates.
 pub(crate) fn enrich_usage_summary(
@@ -341,7 +363,12 @@ pub(crate) fn enrich_usage_summary(
     let mut sum_cost_usd: f64 = 0.0;
     let mut any_cost = false;
     let mut any_estimated_cost = false;
+    let mut any_reported_cost = false;
+    let mut cost_rows = 0usize;
     let mut currency: Option<String> = None;
+    let mut mixed_currency = false;
+    let (mut equivalent_usd, mut equivalent_cny) = (0.0, 0.0);
+    let (mut all_usd, mut all_cny, mut metered_rows) = (true, true, 0usize);
 
     for msg in &snapshot.messages {
         if msg.role != "assistant" {
@@ -355,20 +382,55 @@ pub(crate) fn enrich_usage_summary(
             sum_duration_ms = sum_duration_ms.saturating_add(ms);
         }
         if tu.is_object() {
-            sum_requests = sum_requests.saturating_add(tu["requestCount"].as_u64().unwrap_or(1) as u32);
+            if tu["totalTokens"].as_u64().is_some_and(|n| n > 0) {
+                metered_rows += 1;
+                // Restored per-message native counters can be priced here
+                // without pricing all historical traffic at the selected model.
+                let recovered = pricing.and_then(|svc| {
+                    let input = tu["inputTokens"].as_u64()?;
+                    let output = tu["outputTokens"].as_u64()?;
+                    let reasoning = tu["reasoningTokens"].as_u64().unwrap_or(0);
+                    let cached = tu["cachedTokens"].as_u64().unwrap_or(0);
+                    let write = tu["cacheCreationInputTokens"].as_u64().or_else(||tu["cacheCreationTokens"].as_u64()).unwrap_or(0);
+                    let sum = input.saturating_add(output).saturating_add(reasoning).saturating_add(cached).saturating_add(write);
+                    if sum != tu["totalTokens"].as_u64()? { return None; }
+                    if matches!(snapshot.key.provider,ProviderId::Dsh|ProviderId::Acp) { return None; } // use only proved native receipt-specific partition prices
+                    svc.estimate_cost_usd(snapshot.key.provider.as_str(),tu["model"].as_str(),input,output,reasoning,cached,write)
+                });
+                let usd = tu["equivalentCostUsd"].as_f64().or(recovered);
+                let cny = tu["equivalentCostCny"].as_f64().or_else(|| {
+                    if snapshot.key.provider==ProviderId::Dsh{return None;}
+                    usd.zip(pricing.and_then(|svc|svc.usd_to_cny())).map(|(usd,fx)|usd*fx)
+                });
+                if let Some(usd)=usd { equivalent_usd += usd; } else { all_usd = false; }
+                if let Some(cny)=cny { equivalent_cny += cny; } else { all_cny = false; }
+            }
+            sum_requests = sum_requests.saturating_add(tu["requestCount"].as_u64().unwrap_or(0) as u32);
             if let Some(c) = tu["costUsd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
                 sum_cost_usd += c;
                 any_cost = true;
-                if tu["costEstimated"].as_bool().unwrap_or(false) {
+                if tu["totalTokens"].as_u64().is_some_and(|n|n>0) {cost_rows+=1;}
+                if tu["costEstimated"].as_bool().unwrap_or(false) || snapshot.key.provider==ProviderId::Dsh {
                     any_estimated_cost = true;
-                }
-                if currency.is_none() {
-                    currency = tu["costCurrency"].as_str().map(str::to_owned);
-                }
+                } else { any_reported_cost = true; }
+                let cur = tu["costCurrency"].as_str().unwrap_or("USD");
+                if currency.as_deref().is_some_and(|previous|previous != cur) {
+                    mixed_currency = true;
+                } else { currency = Some(cur.to_owned()); }
+                // Old DSH projections marked price-table estimates as exact.
+                if snapshot.key.provider == ProviderId::Dsh { any_estimated_cost = true; }
             }
         }
     }
 
+    // A history containing unpriced or missing rows is not a complete estimate.
+    let metered_total: u64 = snapshot.messages.iter().filter(|m| m.role=="assistant")
+        .map(|m| m.meta["turnUsage"]["totalTokens"].as_u64().unwrap_or(0))
+        .fold(0u64,u64::saturating_add);
+    if metered_rows > 0 && metered_total == usage.total_tokens {
+        if usage.equivalent_cost_usd.is_none() {usage.equivalent_cost_usd = all_usd.then_some(equivalent_usd);}
+        if usage.equivalent_cost_cny.is_none() {usage.equivalent_cost_cny = all_cny.then_some(equivalent_cny);}
+    }
     if usage.total_duration_ms == 0 && sum_duration_ms > 0 {
         usage.total_duration_ms = sum_duration_ms;
     }
@@ -376,28 +438,19 @@ pub(crate) fn enrich_usage_summary(
         usage.total_requests = sum_requests;
     }
     if usage.cost_usd.is_none() {
-        if any_cost && sum_cost_usd > 0.0 {
+        if any_cost && !mixed_currency && !(any_estimated_cost&&any_reported_cost)
+            && metered_total==usage.total_tokens && cost_rows==metered_rows && metered_rows>0 && sum_cost_usd>=0.0 {
             usage.cost_usd = Some(sum_cost_usd);
             usage.cost_currency = currency.or_else(|| Some("USD".to_owned()));
             usage.cost_estimated = any_estimated_cost;
-        } else if usage.total_tokens > 0 || usage.input_tokens > 0 || usage.output_tokens > 0 {
-            if let Some(svc) = pricing {
-                let model = active_model_from_snapshot(snapshot);
-                if let Some(est) = svc.estimate_cost_usd(
-                    snapshot.key.provider.as_str(),
-                    model.as_deref(),
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.reasoning_tokens,
-                    usage.cached_input_tokens,
-                    usage.cache_write_input_tokens,
-                ) {
-                    usage.cost_usd = Some(est);
-                    usage.cost_currency = Some("USD".to_owned());
-                    usage.cost_estimated = true;
-                }
-            }
+        } else if let Some(est) = usage.equivalent_cost_usd {
+            usage.cost_usd = Some(est);
+            usage.cost_currency = Some("USD".to_owned());
+            usage.cost_estimated = true;
         }
+    }
+    if matches!(snapshot.key.provider, ProviderId::Dsh) && usage.cost_usd.is_some() {
+        usage.cost_estimated = true;
     }
     if usage.quota_delta_label.is_none() {
         if let Some(prev) = snapshot
@@ -416,6 +469,18 @@ mod tests {
     use super::*;
     use crate::services::pricing_catalog::parse_models_dev_json;
     use crate::session_runtime::types::{ConfigOption, SessionKey};
+
+    #[test]
+    fn native_context_model_and_capacity_are_not_replaced_by_stale_selection() {
+        let key = SessionKey::validated("default",ProviderId::Claude,"native-context").unwrap();
+        let mut session=SessionSnapshot::empty(key);
+        session.native_ext=json!({"modelId":"old-model"});
+        let mut ctx=ContextWindowState{model_id:Some("new-model".into()),max_tokens:400_000,used_tokens:100_000,..Default::default()};
+        enrich_context_state(&mut ctx,&session,None);
+        assert_eq!(ctx.model_id.as_deref(),Some("new-model"));
+        assert_eq!(ctx.max_tokens,400_000);
+        assert_eq!(ctx.percent,Some(25.0));
+    }
 
     #[test]
     fn enriches_context_window_from_config_and_pricing_catalog() {

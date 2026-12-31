@@ -283,10 +283,7 @@ class OpenCodeSessionFacade(
             buildList {
                 if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "模式",
                     selected("agent"), catalog.agents, category = "mode"))
-                if (variants.isNotEmpty()) add(AgentControl("reasoning", "模型变体",
-                    selected("variant") ?: "default-model-variant",
-                    listOf(AgentControlChoice("default-model-variant", "默认")) + variants.map { AgentControlChoice(it, it) },
-                    category = "model_config"))
+                openCodeChatVariantControl(variants, selected("variant"))?.let(::add)
                 add(AgentControl("permission", "权限", selected("permission"),
                     permissionChoices(), category = "permission"))
             }
@@ -481,12 +478,28 @@ class OpenCodeSessionFacade(
                 _chatModelsError.value = null
             }
             try {
+                // The draft catalog is already persisted by Rust under its exact owner.
+                // Do not require an active OpenCode process to read it or drop its draft ID.
+                val draftOwner = if (chat && nativeChange == null) conversation?.id?.let(rustBackend::draftControlOwner) else null
+                if (draftOwner != null) {
+                    val reply = rustBackend.readProviderControls(draftOwner.conversationId, draftOwner.runtimeId,
+                        cwd = draftOwner.cwd, allowWake = false).getOrThrow()
+                    check(reply.source in setOf("native", "atRestCached")) {
+                        reply.catalogError ?: "OpenCode 模型目录尚未确认。"
+                    }
+                    val catalog = readOpenCodeCatalog(reply.catalog)
+                    if (!current() || rustBackend.draftControlOwner(draftOwner.conversationId) != draftOwner) return@launch
+                    chatCatalog.value = catalog
+                    _connectedProviders.value = catalog.connected
+                    if (catalog.models.isEmpty()) _chatModelsError.value = "OpenCode 未返回可用模型。"
+                    return@launch
+                }
                 val location = catalogLocation(conversation, start = !chat && nativeChange==null)
                 if (nativeChange!=null && !nativeChange.matches(location)) return@launch
                 val ownerScope = RustPublicServices.sharedBridgeScope()
                 val realId=conversation?.id?.takeUnless(rustBackend::isDraft)
                 val proof=location.connection?.let { connection -> mapOf("x-agclio-opencode-generation" to connection.generation) }.orEmpty()
-                val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory,
+                val reply=rustBackend.readProviderControls(if (chat) conversation?.id else realId,location.runtimeId,proof,cwd=location.directory,
                     allowWake=nativeChange==null,refresh=nativeChange!=null).getOrThrow()
                 val catalogError = reply.catalogError
                 if (!catalogError.isNullOrBlank() && reply.catalog.configOptions.isEmpty() && reply.catalog.nativeExt == null) error(catalogError)

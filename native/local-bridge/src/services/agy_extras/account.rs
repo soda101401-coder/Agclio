@@ -246,12 +246,24 @@ pub(crate) fn project_quota_windows(quota: &Value) -> Vec<QuotaWindow> {
 }
 
 pub(crate) fn project_quota(response: &Value) -> Option<Value> {
-    let groups = response["groups"].as_array()?.iter().map(|group| {
-        let name = text(&group["displayName"]);
+    let raw = response["groups"].as_array()?;
+    let family = |name: &str| {
         let lower = name.to_ascii_lowercase();
-        let id = if lower.contains("argon") { "argon".into() }
-            else if lower.contains("claude") || lower.contains("gpt") { "claude_gpt".into() }
-            else if lower.contains("gemini") { "gemini".into() } else { lower.replace(' ', "_") };
+        if lower.contains("argon") { "argon".to_owned() }
+        else if lower.contains("claude") || lower.contains("gpt") { "claude_gpt".to_owned() }
+        else if lower.contains("gemini") { "gemini".to_owned() } else { lower.replace(' ', "_") }
+    };
+    let groups = raw.iter().map(|group| {
+        let name = text(&group["displayName"]);
+        let legacy = family(name);
+        // A native identity is authoritative. Without one, retain the old
+        // family alias only if it identifies a single distinct quota group.
+        let id = group["groupId"].as_str().or_else(||group["id"].as_str())
+            .filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(|| {
+                if raw.iter().filter(|g|family(text(&g["displayName"]))==legacy).count()==1 {
+                    legacy
+                } else { name.to_ascii_lowercase().replace(' ', "_") }
+            });
         let (mut five_hour, mut weekly) = (None, None);
         for bucket in group["buckets"].as_array().into_iter().flatten() {
             let Some(share) = bucket["remainingFraction"].as_f64().filter(|n| (0.0..=1.0).contains(n)) else { continue; };
@@ -320,6 +332,21 @@ mod tests {
         assert_eq!(models[1]["isDefault"], true);
         assert_eq!(models[1]["nativeContextOptions"][0]["name"], "long");
         assert!(project_models(&Value::Null,&configs).is_none());
+    }
+
+    #[test]
+    fn preserves_distinct_same_family_quota_groups_and_native_catalog_key() {
+        let groups = project_quota(&json!({"groups":[
+            {"displayName":"Gemini 4 Neon","buckets":[{"window":"5h","remainingFraction":0.4}]},
+            {"displayName":"Gemini Flash","buckets":[{"window":"5h","remainingFraction":0.9}]}
+        ]})).unwrap();
+        assert_ne!(groups["groups"][0]["groupId"], groups["groups"][1]["groupId"]);
+        let models=project_models(&json!({"models":{
+            "gemini-4-neon-xhigh":{"displayName":"Gemini Neon (XHigh)","model":"MODEL_NATIVE"}}}),&Value::Null).unwrap();
+        assert_eq!(models[0]["key"],"gemini-4-neon-xhigh");
+        assert_eq!(models[0]["id"],"MODEL_NATIVE");
+        let native=project_quota(&json!({"groups":[{"id":"native-id","displayName":"Gemini 4 Neon","buckets":[]}]})).unwrap();
+        assert_eq!(native["groups"][0]["groupId"],"native-id");
     }
 
     #[test]

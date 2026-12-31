@@ -24,4 +24,5 @@
     <string name="chat_local_team_mention_empty">No available roles or models for this session.</string>
     <string name="chat_local_team_mention_dispatched">Dispatched %1$d child worker(s) without switching main model.</string>
     <string name="chat_local_team_mention_dispatch_failed">Could not dispatch %1$s.</string>
+    <string name="chat_local_team_mention_model_unsynced">Model name not synced</string>
 </resources>

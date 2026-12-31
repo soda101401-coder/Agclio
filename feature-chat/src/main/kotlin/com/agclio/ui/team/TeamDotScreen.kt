@@ -33,6 +33,8 @@ import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.LocalPageFooterHeight
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
+import com.agclio.ui.designsystem.LocalMaterialPageActive
+import com.agclio.ui.designsystem.DS_CHAT_TOP_EDGE_SOLID_FRACTION
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +87,26 @@ internal fun TeamDotConversation(
     isBrowserSurfaceVisible: Boolean = true,
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
+    val roomStates = rememberSaveableStateHolder()
+    roomStates.SaveableStateProvider(state.activeThreadId) {
+        TeamDotRoomConversation(state, controller, onBackToChat, onStartVoiceCall,
+            onOpenVideoStudio, modifier, isBrowserSurfaceVisible)
+    }
+}
+
+/** A room owns its transient page/overlay instances; only its draft and scroll
+ * are saveable across a switch. An outgoing room cannot reuse the next room's UI. */
+@Composable
+private fun TeamDotRoomConversation(
+    state: TeamDotUiState,
+    controller: TeamDotController,
+    onBackToChat: () -> Unit,
+    onStartVoiceCall: (() -> Unit)?,
+    onOpenVideoStudio: (() -> Unit)?,
+    modifier: Modifier,
+    isBrowserSurfaceVisible: Boolean,
+) {
+    fun ownsRoom() = controller.convStore.activeThreadId.value == state.activeThreadId
     TeamDotScheduleConfirmation(controller, state.activeThreadId)
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
@@ -102,6 +125,13 @@ internal fun TeamDotConversation(
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val reducedMotion = AgclioDesign.reducedMotion
+    fun addPickedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (ownsRoom()) controller.addAttachmentsFromUris(uris)
+        else AppToastHelper.showToast(
+            context.getString(R.string.team_dot_import_cancelled_room_changed), ChatToastType.ERROR,
+        )
+    }
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
     val selfSenderLabel = if (inGroup) {
         state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
@@ -117,12 +147,12 @@ internal fun TeamDotConversation(
     val membersById = remember(members) { members.associateBy { it.memberId } }
     val sendEnabled = if (inGroup) members.size >= 2 else true
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
-    var activePage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
-    var hubReturnPage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
+    var activePage by remember { mutableStateOf(TeamDotScreenPage.CHAT) }
+    var hubReturnPage by remember { mutableStateOf(TeamDotScreenPage.CHAT) }
     var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
-    var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
+    var showQuickAnnouncementEditor by remember { mutableStateOf(false) }
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
-    var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
+    var showDotBuiltInPromptSheet by remember { mutableStateOf(false) }
     var showRoomSwitcher by remember { mutableStateOf(false) }
     var roomSwitcherSource by remember { mutableStateOf<TeamDotRoomSwitcherSource?>(null) }
     val roomHeaderTrigger = rememberDsPopupTriggerState()
@@ -137,9 +167,6 @@ internal fun TeamDotConversation(
         showRoomSwitcher = false
         roomSwitcherSource = null
     }
-    LaunchedEffect(activePage, isBrowserSurfaceVisible) {
-        if (activePage != TeamDotScreenPage.CHAT || !isBrowserSurfaceVisible) roomSwitcherClosed()
-    }
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
@@ -148,6 +175,17 @@ internal fun TeamDotConversation(
     var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     val listState = rememberLazyListState()
+    LaunchedEffect(activePage, isBrowserSurfaceVisible) {
+        if (activePage != TeamDotScreenPage.CHAT || !isBrowserSurfaceVisible) {
+            roomSwitcherClosed()
+            showAttachPicker = false
+            contextTarget = null
+            receiptSheetMessageId = null
+            selectTextContent = null
+            previewImage = null
+            showQuickAnnouncementEditor = false
+        }
+    }
     val uiScope = rememberCoroutineScope()
     val runtimeHomePath = remember(context) {
         runCatching { RuntimeEnvironments.current(context).homePath }.getOrNull()
@@ -156,7 +194,7 @@ internal fun TeamDotConversation(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
     ) { uris ->
-        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+        addPickedUris(uris)
     }
 
     val cameraPhotoLauncher = rememberLauncherForActivityResult(
@@ -164,9 +202,7 @@ internal fun TeamDotConversation(
     ) { success ->
         val uri = tempCameraUri
         tempCameraUri = null
-        if (success && uri != null) {
-            controller.addAttachmentsFromUris(listOf(uri))
-        }
+        if (success && uri != null) addPickedUris(listOf(uri))
     }
 
     val launchCameraCapture: () -> Unit = {
@@ -184,6 +220,7 @@ internal fun TeamDotConversation(
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        if (!ownsRoom()) return@rememberLauncherForActivityResult
         if (granted) {
             launchCameraCapture()
         } else {
@@ -218,7 +255,7 @@ internal fun TeamDotConversation(
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
-        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+        addPickedUris(uris)
     }
 
     val saveFileLauncher = rememberLauncherForActivityResult(
@@ -352,6 +389,10 @@ internal fun TeamDotConversation(
     DsPageFrame(
         modifier = Modifier.fillMaxSize().then(blurModifier),
         overlayHeader = true,
+        // Same progressive fade as the regular chat toolbar, over Dot's own canvas.
+        overlayHeaderSolidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
+        overlayHeaderBackdrop = LocalMaterialPageActive.current ?: isBrowserSurfaceVisible,
+        overlayHeaderFadeFrostedBoundary = true,
         header = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TeamDotTopHeader(
@@ -434,6 +475,7 @@ internal fun TeamDotConversation(
                     TeamDotGroupReadingStripHost(
                         controller = controller,
                         members = members,
+                        roomId = state.activeThreadId,
                     )
                 }
                 TeamDotGroupNativeRequests(controller, state.activeThreadId)
@@ -507,7 +549,7 @@ internal fun TeamDotConversation(
                     val toSend = draft.trim()
                     val hasReadyAtt = state.pendingAttachments.any { !it.isUploading }
                     val anyUploading = state.pendingAttachments.any { it.isUploading }
-                    if (sendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
+                    if (ownsRoom() && sendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
                         val activeReply = replyTarget
                         draft = ""
                         replyTarget = null
@@ -654,7 +696,7 @@ internal fun TeamDotConversation(
     TeamDotMessageContextOverlay(
         target = contextTarget,
         onReply = { target ->
-            selectReply(target)
+            if (ownsRoom()) selectReply(target)
             contextTarget = null
         },
         onCopy = { target ->
@@ -667,14 +709,14 @@ internal fun TeamDotConversation(
             contextTarget = null
         },
         onSelectText = { target ->
-            selectTextContent = target.text
+            if (ownsRoom()) selectTextContent = target.text
             contextTarget = null
         },
         onDismiss = { contextTarget = null },
         isPinned = inGroup && contextTarget?.let { t -> state.pinnedMessages.any { it.sourceMessageId == t.messageId } } == true,
         onTogglePin = if (inGroup) {
             { target ->
-                controller.togglePinMessage(target)
+                if (ownsRoom()) controller.togglePinMessage(target)
                 contextTarget = null
             }
         } else null,

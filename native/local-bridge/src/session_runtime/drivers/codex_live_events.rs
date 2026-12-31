@@ -189,6 +189,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             }).flatten() {
                 apply(&key, SessionDelta::MessageUpsert { message });
             }
+            if let Some(usage) = store.inspect_snapshot(&key, reply::completed_usage).flatten() {
+                apply(&key, SessionDelta::UsageUpdated { usage });
+            }
             // Late completion can finish its own reply text. It cannot clear a
             // different active turn, its approvals, or its current tool flags.
             if !store.settle_native_turn(&key, native_turn, run_state, |current| owns_frame(current, owner)) {
@@ -259,8 +262,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 apply(&key, SessionDelta::MessageUpsert { message });
                 return;
             }
-            // Carry commentary through the first text delta, before item/completed.
-            if item["type"] == "agentMessage" && item["phase"] == "commentary" {
+            // Preserve the native phase from item/started; text deltas do not
+            // carry it. Partial answers, like commentary, may precede more tools.
+            if item["type"] == "agentMessage" && item["phase"].is_string() {
                 if let Some(mut message) = parse_codex_text_item_with_store(
                     Some(store), Some(&key), item, params["turnId"].as_str(),
                 ) {

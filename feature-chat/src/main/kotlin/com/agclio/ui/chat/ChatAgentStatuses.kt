@@ -375,8 +375,9 @@ internal fun rememberChatAgentStatuses(
     }
     val selectedAgyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         com.agclio.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp"
-    val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
-        (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
+    // The new-chat transport preference does not override an existing
+    // conversation, including an unsent native Hub draft.
+    val agyAcpMode = if (currentConv != null) currentConv.acpProvider == "agy" else selectedAgyAcpMode
     val cachedAgyAcpAccount by viewModel.observedAgyAcpAccount.collectAsStateWithLifecycle()
     val observedAgyAcpAccount = activeProfile?.takeIf { localEndpoint }?.let { profile ->
         val owner = AgyAcpAccountOwner(profile, runtimeSelection.id, RustBridgeControlStore.authProjectionScope())
@@ -436,7 +437,7 @@ internal fun rememberChatAgentStatuses(
     val openCodeStatus = selectedOpenCode?.status
     val openCodeChatState = focusedOpenCode?.state ?: OpenCodeState.OFFLINE
     val openCodeRustAuth = if (foreignOpenCode && openCodeOwner == null) null else authFor(ProviderId.OPENCODE, runtimeId = openCodeOwner ?: runtimeSelection.id)
-    val agyIsAcpRoute = isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))
+    val agyIsAcpRoute = agyAcpMode
     val selectedCodexState = projectCodexAccountState(codexState, codexRustAuth)
     // Local login admission belongs to the provider/runtime, not profile preflight.
     val focusedRustAuth = if (localEndpoint || currentConv?.acpProvider != null) null else when {

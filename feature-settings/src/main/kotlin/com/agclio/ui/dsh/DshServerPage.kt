@@ -67,12 +67,18 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun DshServerPage(backend: DshChatBackend) {
     val context = LocalContext.current
-    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val observedRuntimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val installProgress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
+    val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val runtimeStatus = observedRuntimeStatus.takeIf { it.runtimeId == currentRuntime.id }
+        ?: DshLocalRuntime.Status(runtimeId = currentRuntime.id)
     val connected by backend.connected.collectAsStateWithLifecycle()
     val models by backend.availableModels.collectAsStateWithLifecycle()
     val remoteBaseUrl by backend.remoteBaseUrl.collectAsStateWithLifecycle()
     val remoteHostHeader by backend.remoteHostHeader.collectAsStateWithLifecycle()
-    val serviceError by backend.conversationError.collectAsStateWithLifecycle()
+    val serviceError by backend.localEngineError.collectAsStateWithLifecycle()
+    val installError = installProgress?.takeIf { it.runtimeId == currentRuntime.id && it.finished }?.error
 
     var showRemoteForm by remember { mutableStateOf(false) }
     var remoteUrlInput by remember(remoteBaseUrl) { mutableStateOf(remoteBaseUrl) }
@@ -98,8 +104,6 @@ internal fun DshServerPage(backend: DshChatBackend) {
     }
 
     val sharedToolStates by SharedTools.states.collectAsStateWithLifecycle()
-    val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val localRuntimeReady = remoteBaseUrl.isBlank() && currentRuntime.isInstalled && currentRuntime.supportsStdio
     val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
@@ -157,7 +161,7 @@ internal fun DshServerPage(backend: DshChatBackend) {
 
             DshEngineWorkStatus(runtimeStatus, busy = busy, showLocalVersion = remoteBaseUrl.isBlank())
 
-            val err = runtimeStatus.error ?: serviceError
+            val err = installError ?: runtimeStatus.error ?: serviceError
             if (!err.isNullOrBlank() && !busy) {
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 com.agclio.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_service), err)

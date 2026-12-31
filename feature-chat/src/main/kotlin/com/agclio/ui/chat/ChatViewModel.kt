@@ -454,12 +454,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     ) { snapshot, conversation, activeModelId, models ->
         val matched = snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }
         val effectiveModel = activeModelId.ifBlank { conversation?.modelId.orEmpty() }
-        val modelWindow = models.firstOrNull {
-            it.id.equals(effectiveModel, ignoreCase = true) ||
-                it.id.substringAfterLast('/').equals(effectiveModel.substringAfterLast('/'), ignoreCase = true)
-        }?.nativeMaxTokens?.takeIf { it > 0 }
+        // Do not combine the old model's context receipt with a newly selected model's limit.
+        val snapshotModel = matched?.contextState?.modelId?.takeIf { it.isNotBlank() }
+        val wanted = snapshotModel ?: effectiveModel
+        val candidate = models.firstOrNull { it.id.equals(wanted, ignoreCase = true) }
+            ?: models.singleOrNull { it.key.equals(wanted, ignoreCase = true) && wanted.isNotBlank() }
+            ?: models.singleOrNull { '/' !in wanted && it.id.substringAfterLast('/').equals(wanted, ignoreCase = true) }
+        val modelWindow = candidate?.nativeMaxTokens?.takeIf { it > 0 }
         when {
-            matched != null -> matched.toContextWindowState(effectiveModel, modelWindow)
+            matched != null -> matched.toContextWindowState(wanted, modelWindow)
             modelWindow != null -> ContextWindowState(
                 maxContextTokens = com.agclio.domain.model.MetricValue.estimated(modelWindow),
                 modelId = effectiveModel.takeIf { it.isNotBlank() },

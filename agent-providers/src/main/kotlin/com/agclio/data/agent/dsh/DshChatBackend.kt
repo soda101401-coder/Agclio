@@ -115,6 +115,8 @@ class DshChatBackend(
 
     val accountManager: DshAccountManager get() = service.accountManager
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> get() = service.runtimeStatus
+    // Local install/start errors are not conversation errors from the selected native route.
+    val localEngineError: StateFlow<String?> get() = service.error
     val accountState: StateFlow<DshAccountManager.State> get()=service.accountState
     val pendingInteractions: StateFlow<DshPendingInteractions> = project(nativeChat.pending, DshPendingInteractions())
     val connected: StateFlow<Boolean> = project(service.accountState.map { it.connected }, false)

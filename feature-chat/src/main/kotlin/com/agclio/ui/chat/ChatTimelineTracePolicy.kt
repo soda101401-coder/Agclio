@@ -66,22 +66,13 @@ internal fun isStreamingProseAtTail(
 }
 
 /**
- * Determines whether a unified Trace block should display its vertical-rail step list:
- * - While actively running at the turn tail, it stays collapsed by default (showing only
- *   the live action and recent calls) and expands on tap to switch to counts + step/diff details.
- * - When the final answer starts or the turn settles, it folds shut in place
- *   unless explicitly expanded in settled history.
+ * Explicit disclosure belongs to the stable turn anchor, not to the current
+ * presentation phase. Streaming prose may hide the default live preview, but
+ * must never collapse a record list the user opened (or reopen a closed one).
  */
 internal fun resolveTraceExpanded(
-    isLiveTrace: Boolean,
     hasRecords: Boolean,
     feedExpanded: Boolean,
     firstBlockKey: String,
     expandedToolRuns: Set<String>,
-    expandedLiveTraceKeys: Set<String>
-): Boolean {
-    if (isLiveTrace && hasRecords) {
-        return firstBlockKey in expandedLiveTraceKeys
-    }
-    return feedExpanded || firstBlockKey in expandedToolRuns
-}
+): Boolean = hasRecords && (feedExpanded || firstBlockKey in expandedToolRuns)

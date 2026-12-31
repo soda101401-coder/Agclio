@@ -22,7 +22,7 @@
   - `DsHintBanner` 仅用于动态反馈或强提醒（`DANGER` / `WARNING` / `SUCCESS`，或带 `actionLabel`/`onAction` 动作的引导横幅）；服务断连（含可折叠长原因）用 `DsConnectionNotice`；聊天运行失败与离线 Outbox 恢复统一提供一键恢复动作。
 - **顶部通知位置**：所有窗口共用 `DsWindowNotificationOverlay` 的 `64dp` 公共顶部偏移与原阴影补偿。Activity、半屏与全屏确认弹窗从状态栏/屏幕挖孔安全顶部计入一次；已由平台适配系统栏的窗口不重复计入 inset，禁止业务页面独立设置通知位置。
 - **顶部通知去重与优先级防抢占（`DsToastCollector` / `collectAppToasts`）**：短时结果及浮层反馈走 `DsNotificationCard`（支持展开短详情并暂停自动消失，上滑关闭；完整日志走三级阅读）。相同 `dedupeKey + message + detail` 自动去重；正在展示 `ERROR` 或带可交互恢复按钮（`actionLabel != null && onAction != null`）的高优先级通知时，低优先级 `INFO` / `SUCCESS` **禁止抢占**当前通知。
-- **语义色与仓库安装任务**：`DsStatusTone`（`NEUTRAL` / `SUCCESS` / `WARNING` / `DANGER`）只给状态图标或圆点，不加彩色描边；窄屏及大字体操作可纵排。组件与工具仓库安装中仅展示传输进度与阶段，成功后显示版本、大小及必要环境导入提示，原始下载日志不铺在列表中，失败保留诊断信息；同一环境重读保留最近真实结果，切换环境不沿用旧状态。
+- **语义色与仓库安装任务**：`DsStatusTone`（`NEUTRAL` / `SUCCESS` / `WARNING` / `DANGER`）只给状态图标或圆点，不加彩色描边；窄屏及大字体操作可纵排。组件与工具仓库安装中仅展示传输进度与阶段，成功后显示版本、大小及必要环境导入提示，原始下载日志不铺在列表中，失败保留诊断信息；同一环境重读保留最近真实结果，切换环境不沿用旧状态。安装任务正式受理后立即投射真实状态，后台 daemon 探测不得覆盖仍在执行的安装进度，失败显示安装原始结果。
 
 ### 通知三级阅读
 

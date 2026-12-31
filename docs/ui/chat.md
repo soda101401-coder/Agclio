@@ -45,7 +45,7 @@
 
 - 复用 `AgentExecutionGroup`、`AgentToolCallCard`、`AgentThinkingDisclosure`、`ThinkingAccordion`。常规记录默认收起且不套叠卡；审批、计划、产物、失败可独立成卡。
 - **轮次顶部锚定与扁平执行记录**：标准与简洁模式下，同一助手轮次的执行步骤由 `TurnExecutionSummaryCard` 扁平聚合并**锚定在轮次顶部**（紧随非补充用户消息边界），正文、审批、提问、媒体与错误保持原序紧随其后。`TurnExecutionSummaryCard` 使用无边框低对比度全宽嵌入条，点击原位展开记录列表，再点单项查看输入、输出或文件变更；历史摘要保留调用次数、分类与未通过数，不加玻璃高光；补充指令不另起一轮，单项失败不等于整轮失败。
-- **单一运行状态与最近调用**：同轮执行摘要承载当前阶段、重试倒计时与 S01 扫光；已有实时摘要、流式思考行或正在输出的正文时不重复显示尾部运行行，缺失时由 `AgentWorkingSpinner` 兜底。标准模式默认显示最近 3 条工具或子智能体记录（进行中动作、思考与通知不计入调用次数），相邻图标用细线连接，满 3 条顶部渐隐并按稳定标识上移（M16）+ 滚动变化文字（M04）；最终正文开始输出或回合结束后收起预览。简洁模式仅留摘要，详细模式不聚合。
+- **单一运行状态与最近调用**：同轮执行摘要承载当前阶段、重试倒计时与 S01 扫光；已有实时摘要、流式思考行或正在输出的正文时不重复显示尾部运行行，缺失时由 `AgentWorkingSpinner` 兜底。标准模式默认显示最近 3 条工具或子智能体记录（进行中动作、思考与通知不计入调用次数），相邻图标用细线连接，满 3 条顶部渐隐并按稳定标识上移（M16）+ 滚动变化文字（M04）；最终正文开始输出或回合结束后收起默认预览；用户显式展开的同轮执行列表保持原锚点与展开状态，不随中途正文、后续工具或历史重读切换。简洁模式仅留摘要，详细模式不聚合。
 - **纯思考过程与动作语义图标**：标准模式下纯思考沿用同一个原位折叠胶囊 `AgentThinkingDisclosure`（实色、细描边、标准圆角、无玻璃高光，实时入场仅播一次，默认收起）。`AgentThinkingDisclosure` 固定用 `16.dp` `DsRoundedIcons.Reasoning`（流式态取 `chatContentColors().activity`，完成后回落 `onSurfaceVariant`，不得回退为 `Terminal`）；`AgentToolCallCard` 16dp 动作语义图标映射见 [图标规范](icons.md#语义与特殊几何)，运行中取行为语义色、成功转 `success` 语义色，仅失败/终止/取消/等待切状态图标。
 - **上下文压缩与文件改动 Diff**：上下文压缩默认显示简短结果与前后 Token，原生摘要点开查看（保留 DSH 推荐操作）。非详细模式下同轮 `FileDiff` 合并为轮次底部默认收起的 `TurnFileDiffSummaryBar`（复用 `ChatInlineStatusCard` `AgclioDesign.radii.md` 圆角与 `hairline` 描边，展示文件数及 `+added / -removed`，缺失时从 `diffPreview` 兜底解析），展开为扁平列表 `CompactFileDiffList`（默认前 6 项），点击进 `FileDiffPreviewSheet`；详细模式与独立块用 `FileDiffCard`。
 - **首发交接与无骨架规则**：首发需创建原生会话时，Codex、DSH 按确认新会话 ID 与客户端消息 ID 交接气泡，保留消息键、滚动状态与入场动效。Codex 聊天不展示会话骨架，同会话刷新保留已展示记录直至新快照成功，仅新空草稿显示欢迎页；Codex 子 Agent 按已确认原生子会话计数。连接状态复用 `DsConnectionNotice`。

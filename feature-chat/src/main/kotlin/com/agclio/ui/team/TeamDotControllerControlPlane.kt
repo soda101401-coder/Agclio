@@ -246,6 +246,7 @@ internal fun TeamDotController.observeUnifiedState() {
                 _timelineMessagesFlow.value = timeline
             }
             val nextPresence = TeamDotGroupPresenceState(
+                roomId = projected.activeThreadId,
                 readingMemberIds = projected.groupReadingMemberIds,
                 receipts = projected.groupReceipts,
             )
@@ -278,11 +279,12 @@ private fun TeamDotController.projectUiState(
     extras: UiExtrasSlice,
     grp: GroupStateSlice,
 ): TeamDotUiState {
-    val groupRunning = grp.running
-    val pending = grp.pending
+    val groupRunning = grp.running && group.ownsRunningRoom(conv.activeThreadId)
+    val pending = pendingAttachments.value.takeIf { pendingAttachmentRoomId == conv.activeThreadId }.orEmpty()
     val isSummarizingGroup = grp.isSummarizing
     val snap = ctrl.graph ?: TeamControlSnapshot()
     val thread = conv.threads.firstOrNull { it.id == conv.activeThreadId }
+    val config = extras.config.forRoomProjection(thread)
     val ownedRoots = snap.nodes.filter {
         it.parentSessionId == null && it.nativeOwner?.runtimeId == ctrl.runtimeId &&
             it.sessionId in thread?.boundTeamRootIds.orEmpty()
@@ -310,10 +312,10 @@ private fun TeamDotController.projectUiState(
     val interrupted = childNodes.filter { it.status == TeamControlNodeStatus.INTERRUPTED }
 
     val enabledSet = ctrl.enabledAgents.ifEmpty { setOf(ctrl.coordinator) }
-    val activeCoord = extras.config.dotAgent?.takeIf { it in enabledSet }
+    val activeCoord = config.dotAgent?.takeIf { it in enabledSet }
         ?: ctrl.coordinator.takeIf { it in enabledSet }
         ?: enabledSet.first()
-    val selectedModelId = if (extras.config.dotAgent == activeCoord) extras.config.dotModelId else ""
+    val selectedModelId = if (config.dotAgent == activeCoord) config.dotModelId else ""
     val modelOptions = TeamDotModelRouter.collectAvailableModels(
         viewModel = viewModel,
         selectedAgent = activeCoord,
@@ -338,13 +340,13 @@ private fun TeamDotController.projectUiState(
 
     val mode = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.mode ?: TeamDotMode.COORDINATOR
     val roomSummaries = conv.threads.map { meta ->
-        val profile = extras.config.roomProfiles[meta.id]
+        val profile = config.roomProfiles[meta.id]
         val resolvedPreset = profile?.groupPresetId?.takeIf { it.isNotBlank() } ?: meta.presetId
         val resolvedTitle = profile?.groupName?.takeIf { it.isNotBlank() } ?: meta.title
         val resolvedAvatar = profile?.groupAvatarEmoji?.takeIf { it.isNotBlank() } ?: meta.avatarEmoji
         val memberCount = when {
             meta.mode == TeamDotMode.COORDINATOR -> 1
-            meta.id == conv.activeThreadId -> extras.config.groupMembers.size.coerceAtLeast(1)
+            meta.id == conv.activeThreadId -> config.groupMembers.size.coerceAtLeast(1)
             else -> (profile?.groupMembers?.size ?: 0).coerceAtLeast(1)
         }
         TeamDotRoomSummary(
@@ -369,46 +371,46 @@ private fun TeamDotController.projectUiState(
     return TeamDotUiState(
         rooms = roomSummaries,
         mode = mode,
-        groupPresetId = extras.config.groupPresetId,
-        groupName = extras.config.groupName,
-        groupAvatarEmoji = extras.config.groupAvatarEmoji,
-        ownerNickname = extras.config.ownerNickname,
-        ownerAvatarEmoji = extras.config.ownerAvatarEmoji,
-        groupAnnouncement = extras.config.groupAnnouncement,
-        groupAnnouncementUpdatedAtMs = extras.config.groupAnnouncementUpdatedAtMs,
-        pinnedMessages = extras.config.pinnedMessages,
-        groupFiles = extras.config.groupFiles,
+        groupPresetId = config.groupPresetId,
+        groupName = config.groupName,
+        groupAvatarEmoji = config.groupAvatarEmoji,
+        ownerNickname = config.ownerNickname,
+        ownerAvatarEmoji = config.ownerAvatarEmoji,
+        groupAnnouncement = config.groupAnnouncement,
+        groupAnnouncementUpdatedAtMs = config.groupAnnouncementUpdatedAtMs,
+        pinnedMessages = config.pinnedMessages,
+        groupFiles = config.groupFiles,
         isSummarizingGroup = isSummarizingGroup,
-        groupMembers = extras.config.groupMembers,
+        groupMembers = config.groupMembers,
         groupModelOptions = groupOptions,
-        groupRoutingPolicy = extras.config.groupRoutingPolicy,
-        maxRelayRounds = extras.config.maxRelayRounds,
+        groupRoutingPolicy = config.groupRoutingPolicy,
+        maxRelayRounds = config.maxRelayRounds,
         groupRunning = groupRunning,
-        groupReadingMemberIds = grp.readingMemberIds,
-        groupReceipts = grp.receipts,
+        groupReadingMemberIds = if (groupRunning) grp.readingMemberIds else emptySet(),
+        groupReceipts = grp.receipts.filterKeys { id -> timeline.any { it.id == id } },
         rootSessionId = activeRootId,
         activeThreadId = conv.activeThreadId,
         coordinatorAgent = activeCoord,
         coordinatorModelId = activeModelOption?.modelId.orEmpty(),
         coordinatorDisplayName = coordDisplay,
-        dotNickname = extras.config.dotNickname,
-        dotAvatarEmoji = extras.config.dotAvatarEmoji,
+        dotNickname = config.dotNickname,
+        dotAvatarEmoji = config.dotAvatarEmoji,
         modelOptions = modelOptions,
         reasoningOption = extras.reasoningOption?.projectDotSelection(
             TeamDotModelRouter.reasoningOwner(appContext, viewModel, activeCoord, selectedModelId),
-            extras.config.dotReasoningOptionId, extras.config.dotReasoningChoiceId,
+            config.dotReasoningOptionId, config.dotReasoningChoiceId,
         ),
-        isAutoReasoning = extras.config.dotReasoningChoiceId.isBlank(),
-        dotWorkProfile = extras.config.dotWorkProfile,
-        dotBuiltInEnabled = extras.config.dotBuiltInEnabled,
-        dotBuiltInTemplate = extras.config.dotBuiltInTemplate,
-        dotChatStyle = extras.config.dotChatStyle,
-        dotBubbleStyle = extras.config.dotBubbleStyle,
-        dotCustomInstructions = extras.config.dotCustomInstructions,
-        pinnedModelKeys = extras.config.pinnedModelKeys,
+        isAutoReasoning = config.dotReasoningChoiceId.isBlank(),
+        dotWorkProfile = config.dotWorkProfile,
+        dotBuiltInEnabled = config.dotBuiltInEnabled,
+        dotBuiltInTemplate = config.dotBuiltInTemplate,
+        dotChatStyle = config.dotChatStyle,
+        dotBubbleStyle = config.dotBubbleStyle,
+        dotCustomInstructions = config.dotCustomInstructions,
+        pinnedModelKeys = config.pinnedModelKeys,
         fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
             viewModel = viewModel,
-            config = extras.config,
+            config = config,
             fallbackAgent = activeCoord,
             modelOptions = modelOptions,
         ),

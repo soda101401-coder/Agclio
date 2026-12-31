@@ -44,7 +44,9 @@ import java.util.Locale
 
 /** Prefer reported monetary cost; otherwise show only an observed quota delta. */
 internal fun replyConsumptionLabel(usage: TokenUsage?): String? =
-    replyCostLabel(usage) ?: usage?.quotaDeltaLabel?.takeIf(String::isNotBlank)
+    replyCostLabel(usage) ?: usage?.equivalentApiUsd?.let { "≈" + formatTelemetryCost(it, "USD") }
+        ?: usage?.equivalentApiCny?.let { "≈" + formatTelemetryCost(it, "CNY") }
+        ?: usage?.quotaDeltaLabel?.takeIf(String::isNotBlank)
 
 private fun replyCostLabel(usage: TokenUsage?): String? {
     val cost = usage?.costUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
@@ -109,38 +111,54 @@ internal fun CleanStatRow(
 @Composable
 private fun ReplyConsumptionRows(usage: TokenUsage?) {
     if (usage == null) return
-    replyCostLabel(usage)?.let { costValue ->
-        val label = if (usage.isEstimated) R.string.reply_usage_api_equiv_cost else R.string.reply_usage_cost
-        CleanStatRow(stringResource(label), costValue)
+    if (!usage.isEstimated) replyCostLabel(usage)?.let { costValue ->
+        CleanStatRow(stringResource(R.string.reply_usage_cost), costValue)
     }
+    EquivalentApiCostRows(usage.equivalentApiCny, usage.equivalentApiUsd)
     usage.quotaDeltaLabel?.takeIf(String::isNotBlank)?.let { quotaDelta ->
         CleanStatRow(stringResource(R.string.reply_usage_quota_consumption), quotaDelta)
     }
     usage.costDetail?.takeIf(String::isNotBlank)?.let { detail ->
-        CleanStatRow(stringResource(R.string.reply_usage_balance_change), detail)
+        if (!detail.startsWith("≈¥") || usage.equivalentApiCny == null) {
+            CleanStatRow(stringResource(R.string.reply_usage_balance_change), detail)
+        }
     }
 }
 
-internal fun TokenUsage.cacheReadFraction(): Float? {
-    val total = promptTokens.toLong() + cachedTokens.toLong()
-    return if (cachedTokens > 0 && total > 0L) (cachedTokens.toDouble() / total).toFloat().coerceIn(0f, 1f) else null
+/** Two currencies of the same Rust pricing projection; no local conversion or assumed FX. */
+@Composable
+internal fun EquivalentApiCostRows(cny: Double?, usd: Double?) {
+    cny?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+        CleanStatRow(stringResource(R.string.reply_usage_api_equiv_cost_cny), "≈" + formatTelemetryCost(it, "CNY"))
+    }
+    usd?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+        CleanStatRow(stringResource(R.string.reply_usage_api_equiv_cost_usd), "≈" + formatTelemetryCost(it, "USD"))
+    }
 }
 
+internal fun TokenUsage.cacheReadFraction(): Float? =
+    com.agclio.domain.model.normalizedCacheHit(promptTokens.toLong(), cachedTokens.toLong(), cacheCreationTokens.toLong())
+
 @Composable
-internal fun UsageTokenPair(input: Long?, output: Long?, cumulative: Boolean = false) {
+internal fun UsageTokenPair(input: Long?, output: Long?, cumulative: Boolean = false, normalized: Boolean = true) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         DsMetricTile(
-            label = if (cumulative) "累计输入" else stringResource(R.string.reply_usage_input),
+            label = stringResource(when {
+                cumulative && normalized -> R.string.reply_usage_cumulative_uncached_input
+                cumulative -> R.string.reply_usage_cumulative_input
+                normalized -> R.string.reply_usage_uncached_input
+                else -> R.string.reply_usage_input
+            }),
             value = input?.let(::formatMetricTileCount) ?: "—",
             detail = "tokens",
             rollingValue = true,
             modifier = Modifier.weight(1f)
         )
         DsMetricTile(
-            label = if (cumulative) "累计输出" else stringResource(R.string.reply_usage_output),
+            label = stringResource(if (cumulative) R.string.reply_usage_cumulative_output else R.string.reply_usage_output),
             value = output?.let(::formatMetricTileCount) ?: "—",
             detail = "tokens",
             rollingValue = true,
@@ -154,8 +172,9 @@ internal fun TurnUsageTotals(usage: TokenUsage?, nativeCounters: Map<String, out
     if (nativeCounters == null && usage == null) return
     // Never fill a missing native counter from an unrelated fallback estimate.
     UsageTokenPair(
-        input = if (nativeCounters != null) nativeCounters["inputTokens"]?.toLong() else usage?.promptTokens?.toLong(),
-        output = if (nativeCounters != null) nativeCounters["outputTokens"]?.toLong() else usage?.outputTokens?.toLong()
+        input = if (nativeCounters != null) nativeCounters["inputTokens"]?.toLong() else usage?.reportedPromptTokens,
+        output = if (nativeCounters != null) nativeCounters["outputTokens"]?.toLong() else usage?.reportedOutputTokens,
+        normalized = nativeCounters == null,
     )
 }
 
@@ -202,14 +221,12 @@ internal fun TurnUsageDetailsBody(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else if (usage != null) {
-            if (usage.cachedTokens > 0) {
-                val fraction = usage.cacheReadFraction()
-                val pctLabel = fraction?.let { "${(it * 100f).toInt()}%" } ?: grouped(usage.cachedTokens)
+            usage.cacheReadFraction()?.let { fraction ->
                 DsGroupedCard {
                     Column(Modifier.padding(AgclioDesign.spacing.md)) {
                         DsMetricBar(
                             label = stringResource(R.string.reply_usage_cache_share),
-                            value = pctLabel,
+                            value = "${(fraction * 100f).toInt()}%",
                             fraction = fraction,
                             tone = DsStatusTone.SUCCESS
                         )
@@ -222,7 +239,7 @@ internal fun TurnUsageDetailsBody(
                 (usage.firstTokenLatencyMs?.let { it > 0L } == true) ||
                 (usage.tokensPerSecond?.let { it > 0.0 } == true)
             val hasCacheGroup = usage.reasoningTokens > 0 || usage.cachedTokens > 0 || usage.cacheCreationTokens > 0
-            val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
+            val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 || usage.totalTokens > 0 ||
                 replyConsumptionLabel(usage) != null ||
                 !usage.costDetail.isNullOrBlank() ||
                 usage.updatedAtMs > 0L
@@ -273,6 +290,9 @@ internal fun TurnUsageDetailsBody(
                         }
                         if (usage.requestCount > 0) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_requests), value = usage.requestCount.toString())
+                        }
+                        if (usage.totalTokens > 0) {
+                            CleanStatRow(stringResource(R.string.reply_usage_turn_total), "${grouped(usage.totalTokens)} tokens")
                         }
                         ReplyConsumptionRows(usage)
                         val updatedStr = formatTelemetryTime(usage.updatedAtMs)

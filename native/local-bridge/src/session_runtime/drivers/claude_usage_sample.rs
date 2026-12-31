@@ -113,27 +113,18 @@ pub(crate) fn project_result_telemetry(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let duration_ms = ev["duration_ms"].as_u64().filter(|&v| v > 0);
-    let num_turns = ev["num_turns"].as_u64().filter(|&v| v > 0).unwrap_or(1) as u32;
     let total_cost_usd = ev["total_cost_usd"]
         .as_f64()
         .filter(|v| v.is_finite() && *v >= 0.0);
 
-    // Extract active model & contextWindow from modelUsage if present.
-    let mut model_from_usage: Option<String> = None;
-    let mut context_window: Option<u64> = None;
-    if let Some(mu) = ev["modelUsage"].as_object() {
-        for (model_id, entry) in mu {
-            if model_from_usage.is_none() && !model_id.trim().is_empty() {
-                model_from_usage = Some(model_id.clone());
-            }
-            if let Some(cw) = entry["contextWindow"].as_u64().filter(|&v| v > 0) {
-                context_window = Some(context_window.map_or(cw, |cur| cur.max(cw)));
-            }
-        }
-    }
-    let model = snapshot
-        .and_then(active_model_from_snapshot)
-        .or(model_from_usage);
+    // modelUsage may include several distinct models across the stream.
+    // Choose only the current exact native model (or a sole unambiguous model).
+    let entries = ev["modelUsage"].as_object();
+    let model = snapshot.and_then(active_model_from_snapshot).or_else(|| {
+        entries.filter(|m|m.len()==1).and_then(|m|m.keys().next()).cloned()
+    });
+    let context_window = model.as_deref().and_then(|id|entries?.get(id))
+        .and_then(|entry|entry["contextWindow"].as_u64()).filter(|&v|v>0);
 
     let turn_total = input
         .saturating_add(output)
@@ -165,13 +156,14 @@ pub(crate) fn project_result_telemetry(
             cache_write_input_tokens: cum_cw,
             reasoning_tokens: prev.map_or(0, |u| u.reasoning_tokens),
             total_duration_ms: prev_dur.saturating_add(duration_ms.unwrap_or(0)),
-            total_requests: prev_req.saturating_add(num_turns),
+            total_requests: prev_req,
             cost_usd: total_cost_usd.or_else(|| prev.and_then(|u| u.cost_usd)),
             cost_currency: total_cost_usd
                 .map(|_| "USD".to_owned())
                 .or_else(|| prev.and_then(|u| u.cost_currency.clone())),
             cost_estimated: total_cost_usd.is_none() && prev.is_some_and(|u| u.cost_estimated),
             quota_delta_label: prev.and_then(|u| u.quota_delta_label.clone()),
+                ..UsageSummary::default()
         })
     } else {
         None
@@ -183,7 +175,7 @@ pub(crate) fn project_result_telemetry(
             .map(|mut msg| {
                 // Claude's `total_cost_usd` is cumulative for the stream; compute single-turn
                 // delta against previous session cost when available, else let PricingService estimate.
-                let prev_cost = snapshot.and_then(|s| s.usage.cost_usd);
+                let prev_cost = snapshot.and_then(|s|s.usage.cost_usd.filter(|_|!s.usage.cost_estimated));
                 let turn_native_cost = match (total_cost_usd, prev_cost) {
                     (Some(cur), Some(prev)) if cur >= prev => Some(cur - prev).filter(|&d| d > 0.0),
                     (Some(cur), None) => Some(cur),
@@ -198,7 +190,7 @@ pub(crate) fn project_result_telemetry(
                     total_tokens: turn_total,
                     model: model.clone(),
                     duration_ms,
-                    request_count: num_turns,
+                    request_count: 0,
                     native_cost_usd: turn_native_cost,
                     cost_currency: turn_native_cost.map(|_| "USD".to_owned()),
                     updated_at_ms: now_ms(),
@@ -220,7 +212,7 @@ pub(crate) fn project_result_telemetry(
         let used = existing
             .map(|c| c.used_tokens)
             .filter(|&u| u > 0)
-            .unwrap_or_else(|| input.saturating_add(cached).saturating_add(cache_write));
+            .unwrap_or(0);
         ContextWindowState {
             used_tokens: used,
             max_tokens: cw,
@@ -252,6 +244,23 @@ mod tests {
                 "server_tool_use":{"web_search_requests":2}
             }
         })
+    }
+
+    #[test]
+    fn result_does_not_count_turns_as_api_requests_or_choose_other_model_capacity() {
+        let key=crate::session_runtime::types::SessionKey::validated("default",crate::session_runtime::types::ProviderId::Claude,THREAD).unwrap();
+        let mut snapshot=crate::session_runtime::types::SessionSnapshot::empty(key);
+        snapshot.context_state.model_id=Some("claude-one".to_owned());
+        let mut ev=result();
+        ev["modelUsage"]["claude-one"]["contextWindow"]=json!(100_000);
+        ev["modelUsage"]["claude-two"]["contextWindow"]=json!(500_000);
+        let (usage,_,ctx)=project_result_telemetry(Some(&snapshot),&ev,None);
+        assert_eq!(usage.unwrap().total_requests,0);
+        let ctx=ctx.unwrap();
+        assert_eq!(ctx.max_tokens,100_000);
+        assert_eq!(ctx.used_tokens,0);
+        let (_,_,unknown)=project_result_telemetry(None,&ev,None);
+        assert!(unknown.is_none());
     }
 
     #[test]

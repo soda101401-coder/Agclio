@@ -19,6 +19,7 @@ import com.agclio.theme.AppMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import com.agclio.ui.designsystem.DsEdge
+import com.agclio.ui.designsystem.DS_CHAT_TOP_EDGE_SOLID_FRACTION
 import com.agclio.ui.designsystem.dsHeldImePadding
 import com.agclio.ui.designsystem.LocalMaterialPageActive
 import com.agclio.ui.designsystem.dsEdgeMaterial
@@ -250,7 +251,8 @@ internal fun ChatScreenScaffold(
                                             base = MaterialTheme.colorScheme.background,
                                             edge = DsEdge.Top,
                                             backdrop = materialVisible,
-                                            solidFraction = 0.24f
+                                            solidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
+                                            fadeFrostedBoundary = true,
                                         )
                                 )
                             }

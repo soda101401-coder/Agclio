@@ -2331,6 +2331,16 @@ class RustAgentChatBackend(
         if (configChanged) {
             _configOptions.value = snapshotWithCatalog(snap).configOptions
         }
+        // Unresolved cold ACP history has only an "acp" placeholder.
+        // A same-route native session receipt restores its exact provider,
+        // while a native AGY receipt can never opt into ACP.
+        if (provider == ProviderId.ACP &&
+            (nativeExtChanged || store.currentConversation.value?.acpProvider == "acp") &&
+            focus?.takeIf(::isCurrentFocus)?.key == snap.key) {
+            store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
+                it.withConfirmedAcpIdentity(snap.key, snap.nativeExt)
+            }
+        }
         refreshBoundControlCatalog(snap)
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt

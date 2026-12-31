@@ -955,7 +955,7 @@ fn acp_token_usage_update_projects_usage_summary_and_model_metadata() {
             "sessionUpdate": "token_usage",
             "model": "claude-opus-5-5",
             "usage": {
-                "totalTokens": 21000,
+                "totalTokens": 20500,
                 "inputTokens": 18000,
                 "outputTokens": 2500,
                 "cachedReadTokens": 12000,
@@ -964,9 +964,9 @@ fn acp_token_usage_update_projects_usage_summary_and_model_metadata() {
         }),
     );
     let snap = store.snapshot(&key).unwrap();
-    assert_eq!(snap.usage.total_tokens, 21_000);
-    assert_eq!(snap.usage.input_tokens, 18_000);
-    assert_eq!(snap.usage.output_tokens, 2_500);
+    assert_eq!(snap.usage.total_tokens, 20_500);
+    assert_eq!(snap.usage.input_tokens, 6_000);
+    assert_eq!(snap.usage.output_tokens, 2_000);
     assert_eq!(snap.usage.cached_input_tokens, 12_000);
     assert_eq!(snap.native_ext["lastTokenUsage"]["model"], "claude-opus-5-5");
     assert_eq!(snap.native_ext["lastTokenUsage"]["usage"]["thoughtTokens"], 500);

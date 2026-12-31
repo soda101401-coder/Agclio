@@ -8,6 +8,8 @@ import com.agclio.core.resources.R
 import com.agclio.data.local.TeamControlNode
 import com.agclio.data.local.TeamControlNodeStatus
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.nativeModelDisplayName
+import com.agclio.domain.model.isOpaqueNativeModelLabel
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.ui.components.AgentBrandLogo
@@ -487,10 +489,15 @@ private fun DotWorkFeedRow(
     onDismiss: (() -> Unit)?,
 ) {
     val kind = parseAgentKindOrDefault(node.agentKind, fallbackAgent)
-    val title = node.title.ifBlank { node.modelId.ifBlank { agentDisplayName(kind) } }
+    val modelLabel = if (node.modelId.isBlank()) null else {
+        nativeModelDisplayName(node.modelId, kind)
+            ?: stringResource(R.string.chat_local_team_mention_model_unsynced)
+    }
+    val title = node.title.takeUnless { isOpaqueNativeModelLabel(it) }.orEmpty()
+        .ifBlank { modelLabel ?: agentDisplayName(kind) }
     val summary = node.lastSummary.ifBlank {
         node.error?.takeIf { it.isNotBlank() }
-            ?: listOfNotNull(providerDisplayName(kind), node.modelId.takeIf { it.isNotBlank() }).joinToString(" · ")
+            ?: listOfNotNull(providerDisplayName(kind), modelLabel).joinToString(" · ")
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {

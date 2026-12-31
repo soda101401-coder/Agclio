@@ -126,7 +126,7 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
                             .inspect_snapshot(key, crate::session_runtime::turn_telemetry::active_model_from_snapshot)
                             .flatten()
                     }),
-                    request_count: 1,
+                    request_count: 0,
                     updated_at_ms: now_ms(),
                     ..Default::default()
                 };

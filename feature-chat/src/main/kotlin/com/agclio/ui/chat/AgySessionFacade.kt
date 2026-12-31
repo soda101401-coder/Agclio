@@ -107,8 +107,12 @@ class AgySessionFacade(
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     val availableModels: StateFlow<List<AiModel>> = combine(
         rustBackend.availableModels, _availableModels,
-    ) { rust, facade -> rust.ifEmpty { facade } }
-        .distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    ) { rust, facade ->
+        rust.ifEmpty { facade }.map { model ->
+            val title = com.agclio.domain.model.agyModelDisplayTitle(model.displayName)
+            if (title == model.displayName) model else model.copy(displayName = title)
+        }
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val enabledModels: StateFlow<List<AiModel>> = combine(availableModels, authPrefs.enabledModelIds) { models, enabled ->
         if (enabled.isNullOrEmpty()) models
         else models.filter { it.id in enabled || it.key in enabled }.ifEmpty { models }

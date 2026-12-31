@@ -69,9 +69,11 @@ fn projects_v2_execution_step_reasoning_usage_context_and_compaction() {
     assert_eq!(msg.text, "Answer");
     assert!(!msg.streaming);
     assert_eq!(snap.usage.input_tokens, 1000);
-    assert_eq!(snap.usage.output_tokens, 250);
+    assert_eq!(snap.usage.output_tokens, 200);
+    assert_eq!(snap.usage.reasoning_tokens, 50);
+    assert_eq!(snap.usage.cache_write_input_tokens,100);
     assert_eq!(snap.usage.cached_input_tokens, 300);
-    assert_eq!(snap.usage.total_tokens, 1250);
+    assert_eq!(snap.usage.total_tokens, 1650);
     assert_eq!(snap.context_state.used_tokens, 1400);
     assert_eq!(snap.context_state.max_tokens, 200000);
     assert!(snap.messages.iter().any(|m| m.role == "summary" && m.text == "Trimmed history"));
@@ -244,4 +246,50 @@ fn native_failure_survives_legacy_idle_until_new_execution() {
     project_opencode_sse_event(&store,"default",&json!({"type":"session.execution.started","data":{"sessionID":"ses-fail"}}));
     assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Running);
     assert!(store.snapshot(&key).unwrap().run_state.error.is_none());
+}
+
+#[test]
+fn v1_step_receipts_replace_duplicate_and_message_summary_and_match_hydration() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Opencode,"ses-usage").unwrap();
+    let tokens=json!({"input":100,"output":20,"reasoning":5,"cache":{"read":30,"write":10}});
+    let info=json!({"sessionID":"ses-usage","id":"msg-1","role":"assistant","tokens":tokens,"cost":0.01});
+    let text=json!({"sessionID":"ses-usage","messageID":"msg-1","id":"text","type":"text","text":"reply"});
+    project_opencode_sse_event(&store,"default",&json!({"type":"message.part.updated","properties":{"part":text}}));
+    let mut items=Vec::new();
+    for id in ["step-a","step-b"] {
+        let part=json!({"sessionID":"ses-usage","messageID":"msg-1","id":id,"type":"step-finish","tokens":tokens,"cost":0.01});
+        for event in [
+            json!({"type":"message.updated","properties":{"info":info}}),
+            json!({"type":"message.part.updated","properties":{"part":part}}),
+            json!({"type":"message.part.updated","properties":{"part":part}}),
+        ] {project_opencode_sse_event(&store,"default",&event);}
+        items.push(part);
+    }
+    let snapshot=store.snapshot(&key).unwrap();
+    let hydrated=parse_opencode_messages(&key,&[json!({"info":info,"parts":items})]);
+    assert_eq!(snapshot.usage.total_tokens,330);
+    assert_eq!(snapshot.usage.input_tokens,200);
+    assert_eq!(snapshot.usage.output_tokens,40);
+    assert_eq!(snapshot.usage.reasoning_tokens,10);
+    assert_eq!(snapshot.usage.cached_input_tokens,60);
+    assert_eq!(snapshot.usage.cache_write_input_tokens,20);
+    assert_eq!(snapshot.usage.total_requests,2);
+    assert_eq!(snapshot.usage,hydrated.usage);
+}
+
+#[test]
+fn v2_replayed_terminal_and_absolute_usage_do_not_double_count() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Opencode,"ses-usage").unwrap();
+    let tokens=json!({"input":100,"output":20,"reasoning":5,"cache":{"read":30,"write":10}});
+    project_opencode_sse_event(&store,"default",&json!({"type":"session.text.delta","data":{"sessionID":"ses-usage","assistantMessageID":"msg-1","delta":"x"}}));
+    let step=json!({"type":"session.step.ended","id":"evt-1","data":{"sessionID":"ses-usage","assistantMessageID":"msg-1","tokens":tokens,"cost":0.01}});
+    let aggregate=json!({"type":"session.usage.updated","data":{"sessionID":"ses-usage","tokens":{"input":120,"output":25,"reasoning":5,"cache":{"read":30,"write":10}},"cost":0.015}});
+    for e in [&step,&step,&aggregate,&aggregate,&step] {project_opencode_sse_event(&store,"default",e);}
+    let snap=store.snapshot(&key).unwrap();
+    assert_eq!(snap.usage.total_tokens,190);
+    assert_eq!(snap.usage.total_requests,1);
+    assert_eq!(snap.usage.cost_usd,Some(0.015));
+    assert_eq!(snap.messages[0].meta["turnUsage"]["totalTokens"],165);
 }

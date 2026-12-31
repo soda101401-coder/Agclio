@@ -63,6 +63,24 @@ internal data class TeamDotConfig(
     val pinnedModelKeys: List<String> = emptyList(),
 )
 
+/** combine() may see the next transcript before activateRoom publishes its
+ * profile. Resolve that room's own saved metadata, never the previous team's. */
+internal fun TeamDotConfig.forRoomProjection(thread: TeamDotThreadMeta?): TeamDotConfig {
+    if (thread == null || thread.mode != TeamDotMode.GROUP_CHAT ||
+        activeRoomProfileId == thread.id ||
+        (activeRoomProfileId.isBlank() && thread.id == TeamDotConversationStore.GROUP_STREAM_ID)) return this
+    val room = roomProfiles[thread.id] ?: TeamDotRoomProfile(
+        groupName = thread.title, groupPresetId = thread.presetId, groupAvatarEmoji = thread.avatarEmoji,
+    )
+    return copy(
+        activeRoomProfileId = thread.id,
+        groupPresetId = room.groupPresetId, groupName = room.groupName, groupAvatarEmoji = room.groupAvatarEmoji,
+        groupAnnouncement = room.groupAnnouncement, groupAnnouncementUpdatedAtMs = room.groupAnnouncementUpdatedAtMs,
+        pinnedMessages = room.pinnedMessages, groupFiles = room.groupFiles, groupMembers = room.groupMembers,
+        groupRoutingPolicy = room.groupRoutingPolicy, dotWorkProfile = room.dotWorkProfile,
+    )
+}
+
 internal class TeamDotPreferences private constructor(appContext: Context) {
     private val dir = File(appContext.filesDir, "team_dot")
     private val file = File(dir, "team_dot_prefs.json")

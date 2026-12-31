@@ -32,4 +32,23 @@ class TelemetryFormattingTest {
         assertEquals("", formatTelemetryTime(0))
         assertEquals("", formatTelemetryTime(-1))
     }
+
+    @Test fun turnRoundTripPreservesPricingBasisAndBothCurrencies() {
+        val turn = com.agclio.domain.model.TurnUsageStats(inputTokens = 4, outputTokens = 2,
+            costUsd = .12, source = com.agclio.domain.model.MetricSource.ESTIMATED,
+            equivalentCostCny = .85, equivalentCostUsd = .12)
+        val usage = turn.toTokenUsage()
+        assertEquals(true, usage.isEstimated)
+        assertEquals(6, usage.totalTokens)
+        assertEquals(.12, usage.equivalentApiUsd!!, 1e-8)
+        assertEquals(.85, usage.equivalentApiCny!!, 1e-8)
+        assertEquals("≈\$0.1200", replyConsumptionLabel(usage))
+        assertNull(TokenUsage(totalTokens = 900).reportedPromptTokens)
+        assertNull(TokenUsage(totalTokens = 900).reportedOutputTokens)
+    }
+
+    @Test fun cacheRateIncludesWritesAndRejectsUnknownInput() {
+        assertEquals(.5f, TokenUsage(promptTokens = 40, cachedTokens = 100, cacheCreationTokens = 60).cacheReadFraction()!!, .0001f)
+        assertNull(TokenUsage(cachedTokens = 100).cacheReadFraction())
+    }
 }

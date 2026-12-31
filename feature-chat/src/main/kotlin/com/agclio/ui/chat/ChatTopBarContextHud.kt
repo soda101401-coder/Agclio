@@ -320,14 +320,8 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
             state.onOpenTelemetry()
         }
     )
-    val creditsSummary = state.liveRunSnapshot?.consumedCreditsSummary?.trim()?.takeIf { it.isNotBlank() }
-    val effectiveUsage = if (usage.quotaDeltaLabel.isNullOrBlank() && creditsSummary != null) {
-        usage.copy(quotaDeltaLabel = creditsSummary)
-    } else {
-        usage
-    }
-    if (effectiveUsage.hasAnyData) {
-        HudUsage(effectiveUsage)
+    if (usage.hasAnyData) {
+        HudUsage(usage)
     } else {
         val status = state.agentStatus
         val detail = status?.detail?.takeIf { it.isNotBlank() }
@@ -643,16 +637,19 @@ private fun HudMcpServerRow(server: CodexSessionMcpServer, okColor: Color) {
 
 @Composable
 private fun HudUsage(usage: SessionUsageSummary) {
-    val cost = usage.totalCostUsd
+    val cost = usage.totalCostUsd ?: usage.equivalentApiUsd
+    val currency = if (usage.totalCostUsd != null) usage.costCurrency else "USD"
+    val estimated = usage.totalCostUsd == null || usage.source == com.agclio.domain.model.MetricSource.ESTIMATED
     val thirdLabel = when {
-        cost != null -> stringResource(R.string.agclio_capsule_hud_estimated_cost)
+        cost != null && estimated -> stringResource(R.string.agclio_capsule_hud_estimated_cost)
+        cost != null -> stringResource(R.string.chat_telemetry_total_cost)
         !usage.quotaDeltaLabel.isNullOrBlank() -> stringResource(R.string.agclio_capsule_hud_quota_change)
         else -> stringResource(R.string.agclio_capsule_hud_total_duration)
     }
     val thirdValue = when {
         cost != null -> {
-            val prefix = if (usage.source == com.agclio.domain.model.MetricSource.ESTIMATED) "≈" else ""
-            prefix + com.agclio.ui.components.formatTelemetryCost(cost, usage.costCurrency)
+            val prefix = if (estimated) "≈" else ""
+            prefix + com.agclio.ui.components.formatTelemetryCost(cost, currency)
         }
         !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
         usage.totalDurationMs > 0L -> formatDurationCompact(usage.totalDurationMs)
@@ -685,9 +682,9 @@ private fun HudUsage(usage: SessionUsageSummary) {
     if (usage.totalInputTokens > 0L || usage.totalOutputTokens > 0L || usage.totalCacheReadTokens > 0L) {
         val breakdown = stringResource(
             R.string.agclio_capsule_hud_token_breakdown,
-            formatTokensCompact(usage.totalInputTokens),
-            formatTokensCompact(usage.totalOutputTokens),
-            formatTokensCompact(usage.totalCacheReadTokens),
+            usage.reportedInputTokens?.let(::formatTokensCompact) ?: "—",
+            usage.reportedOutputTokens?.let(::formatTokensCompact) ?: "—",
+            usage.totalCacheReadTokens.takeIf { it > 0L }?.let(::formatTokensCompact) ?: "—",
         )
         val cacheHitSuffix = usage.cacheHitFraction?.let { frac ->
             " · " + stringResource(R.string.agclio_capsule_hud_cache_hit, (frac * 100f).toInt())

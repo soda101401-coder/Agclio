@@ -88,8 +88,20 @@ data class TokenUsage(
     val updatedAtMs: Long = 0L,
     val firstTokenLatencyMs: Long? = null,
     val tokensPerSecond: Double? = null,
-    val stepCount: Int? = null
-)
+    val stepCount: Int? = null,
+    val equivalentCostUsd: Double? = null,
+    val equivalentCostCny: Double? = null,
+) {
+    // Legacy normalized snapshots cannot distinguish zero defaults from unavailable counts.
+    val reportedPromptTokens: Long? get() = promptTokens.toLong().takeIf { it > 0 }
+    val reportedOutputTokens: Long? get() = outputTokens.toLong().takeIf { it > 0 }
+    val equivalentApiUsd: Double? get() = equivalentCostUsd ?: costUsd?.takeIf {
+        isEstimated && (costCurrency.isNullOrBlank() || costCurrency.equals("USD", true))
+    }
+    val equivalentApiCny: Double? get() = equivalentCostCny ?: costUsd?.takeIf {
+        isEstimated && (costCurrency.equals("CNY", true) || costCurrency.equals("RMB", true))
+    }
+}
 
 @Serializable
 data class ArtifactSnapshot(
@@ -507,7 +519,7 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
 
     return map.flatMap { (baseId, modelList) ->
         val first = modelList.first()
-        val cleanBaseName = first.baseName.ifBlank { first.displayName }
+        val cleanBaseName = agyModelDisplayTitle(first.baseName.ifBlank { first.displayName })
             .replace(TIER_LABEL_REGEX, "")
             .trim()
         val variants = modelList.map { m ->
@@ -534,7 +546,7 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
                 val model = variant.model
                 SubGroupedModel(
                     baseId = "$baseId:${model.id}",
-                    baseName = model.displayName,
+                    baseName = agyModelDisplayTitle(model.displayName),
                     description = model.description,
                     family = model.family,
                     variants = listOf(variant)
@@ -542,7 +554,7 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
             }
         } else listOf(SubGroupedModel(
             baseId = baseId,
-            baseName = if (variants.size == 1) first.displayName else cleanBaseName,
+            baseName = if (variants.size == 1) agyModelDisplayTitle(first.displayName) else cleanBaseName,
             description = first.description,
             family = first.family,
             variants = variants

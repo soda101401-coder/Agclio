@@ -204,27 +204,8 @@ class AcpPreferences private constructor(context: Context) {
             mutableMemoryMcpAutoInject.value = value
         }
 
-    fun selection(agent: AgentKind): String {
-        // Keep an explicitly chosen protocol, including the old native Hub.
-        prefs.getString(agent.name, null)?.let { saved ->
-            // Preserve Hub; previously selected custom AGY providers no longer
-            // determine the launch of a new AGY conversation.
-            return when {
-                agent == AgentKind.AGY && saved !in setOf("", "acp") -> "acp"
-                registered(saved)?.usesManagedAgyAccount == true -> ""
-                else -> saved
-            }
-        }
-        // Prefer Google's official ACP in the supported independent Linux
-        // runtime, regardless of whether the APK retains a legacy Hub asset.
-        // Explicit protocol preferences and existing conversation ownership
-        // remain unchanged.
-        if (agent == AgentKind.AGY &&
-            com.agclio.data.local.LocalServerManager.rustHostAvailable(app) &&
-            com.agclio.data.local.RuntimeEnvironments.independentDistro(
-                com.agclio.data.local.RuntimeEnvironments.current(app))?.libc ==
-                com.agclio.data.local.RuntimeLibc.GLIBC) return "acp"
-        return ""
+    fun selection(agent: AgentKind): String = savedAcpTransport(agent, prefs.getString(agent.name, null)) {
+        registered(it)?.usesManagedAgyAccount == true
     }
 
     @Synchronized
@@ -258,5 +239,16 @@ class AcpPreferences private constructor(context: Context) {
             AgentKind.CODEX -> AcpProvider("codex", "Codex", listOf("codex-acp"), registryId = "codex-acp")
             AgentKind.DSH -> AcpProvider("dsh", "DeepSeek Harness", listOf("dsh", "acp"), registryId = "deepseek-harness")
         }
+    }
+}
+
+/** A saved transport is intent; the availability of a host never supplies it. */
+internal fun savedAcpTransport(agent: AgentKind, saved: String?, isManagedAgyAccount: (String) -> Boolean): String {
+    if (saved == null) return ""
+    return when {
+        // Preserve the previous explicit AGY transport migration.
+        agent == AgentKind.AGY && saved !in setOf("", "acp") -> "acp"
+        isManagedAgyAccount(saved) -> ""
+        else -> saved
     }
 }

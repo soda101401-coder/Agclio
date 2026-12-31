@@ -16,55 +16,21 @@ use serde_json::{json, Value};
 
 pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> SessionSnapshot {
     let mut snap = SessionSnapshot::empty(key.clone());
-    let mut total_in = 0u64;
-    let mut total_out = 0u64;
-    let mut total_cached = 0u64;
-    let mut latest_ctx = 0u64;
     let mut latest_todos: Option<Vec<PlanEntry>> = None;
-
     for item in items {
-        if item["info"].is_object() {
-            let (msg, usage) = parse_v1_message(item);
+        let parsed = if item["info"].is_object() { Some(parse_v1_message(item)) } else { parse_v2_message(item) };
+        if let Some(mut msg) = parsed {
             if let Some(entries) = extract_latest_todowrite_from_tools(&msg.tool_calls) {
                 latest_todos = Some(entries);
             }
-            if let Some((inp, out, cached, ctx)) = usage {
-                total_in = total_in.saturating_add(inp);
-                total_out = total_out.saturating_add(out);
-                total_cached = total_cached.saturating_add(cached);
-                if ctx > 0 {
-                    latest_ctx = ctx;
-                }
-            }
-            snap.messages.push(msg);
-        } else if let Some((msg, usage)) = parse_v2_message(item) {
-            if let Some(entries) = extract_latest_todowrite_from_tools(&msg.tool_calls) {
-                latest_todos = Some(entries);
-            }
-            if let Some((inp, out, cached, ctx)) = usage {
-                total_in = total_in.saturating_add(inp);
-                total_out = total_out.saturating_add(out);
-                total_cached = total_cached.saturating_add(cached);
-                if ctx > 0 {
-                    latest_ctx = ctx;
-                }
+            telemetry::hydrate_message_usage(&mut msg, item);
+            if let Some(ctx) = msg.meta["opencodeUsageContext"].as_u64() {
+                snap.context_state.used_tokens = ctx;
             }
             snap.messages.push(msg);
         }
     }
-
-    if total_in > 0 || total_out > 0 || total_cached > 0 {
-        snap.usage = UsageSummary {
-            input_tokens: total_in,
-            output_tokens: total_out,
-            cached_input_tokens: total_cached,
-            total_tokens: total_in.saturating_add(total_out),
-            ..UsageSummary::default()
-        };
-    }
-    if latest_ctx > 0 {
-        snap.context_state.used_tokens = latest_ctx;
-    }
+    snap.usage = telemetry::sum_message_usage(&snap.messages);
     if let Some(entries) = latest_todos.filter(|items| !items.is_empty()) {
         snap.plans.push(SessionPlan {
             plan_id: "opencode-todos".to_owned(),
@@ -78,7 +44,7 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
     snap
 }
 
-fn parse_v1_message(item: &Value) -> (SessionMessage, Option<(u64, u64, u64, u64)>) {
+fn parse_v1_message(item: &Value) -> SessionMessage {
     let info = &item["info"];
     let id = info["id"]
         .as_str()
@@ -89,7 +55,6 @@ fn parse_v1_message(item: &Value) -> (SessionMessage, Option<(u64, u64, u64, u64
     let mut texts = Vec::new();
     let mut thoughts = Vec::new();
     let mut tools = Vec::new();
-    let mut usage = extract_token_tuple(&info["tokens"]);
 
     if let Some(parts) = item["parts"].as_array() {
         for part in parts {
@@ -114,11 +79,6 @@ fn parse_v1_message(item: &Value) -> (SessionMessage, Option<(u64, u64, u64, u64
                         tools.push(t);
                     }
                 }
-                Some("step-finish") => {
-                    if usage.is_none() {
-                        usage = extract_token_tuple(&part["tokens"]);
-                    }
-                }
                 _ => {}
             }
         }
@@ -137,10 +97,10 @@ fn parse_v1_message(item: &Value) -> (SessionMessage, Option<(u64, u64, u64, u64
         blocks: Vec::new(),
         content_rev: 0,
     };
-    (msg, usage)
+    msg
 }
 
-fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u64, u64)>)> {
+fn parse_v2_message(item: &Value) -> Option<SessionMessage> {
     let id = item["id"].as_str().filter(|s| !s.is_empty())?.to_owned();
     let updated_at_ms = item["time"]["created"].as_i64().unwrap_or_else(now_ms);
     match item["type"].as_str()? {
@@ -150,8 +110,7 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                 .or_else(|| item["payload"]["text"].as_str())
                 .unwrap_or("")
                 .to_owned();
-            Some((
-                SessionMessage {
+            Some(SessionMessage {
                     id,
                     role: "user".to_owned(),
                     text,
@@ -163,9 +122,7 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                     updated_at_ms,
                     blocks: Vec::new(),
                     content_rev: 0,
-                },
-                None,
-            ))
+                })
         }
         "assistant" => {
             let mut texts = Vec::new();
@@ -193,9 +150,7 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                     }
                 }
             }
-            let usage = extract_token_tuple(&item["tokens"]);
-            Some((
-                SessionMessage {
+            Some(SessionMessage {
                     id,
                     role: "assistant".to_owned(),
                     text: texts.join("\n"),
@@ -207,12 +162,9 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                     updated_at_ms,
                     blocks: Vec::new(),
                     content_rev: 0,
-                },
-                usage,
-            ))
+                })
         }
-        "compaction" | "summary" => Some((
-            SessionMessage {
+        "compaction" | "summary" => Some(SessionMessage {
                 id,
                 role: "summary".to_owned(),
                 text: item["text"]
@@ -228,9 +180,7 @@ fn parse_v2_message(item: &Value) -> Option<(SessionMessage, Option<(u64, u64, u
                 updated_at_ms,
                 blocks: Vec::new(),
                 content_rev: 0,
-            },
-            None,
-        )),
+            }),
         _ => None,
     }
 }
@@ -264,7 +214,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
         "message.part.updated" => project_part_updated(store, &key, props),
         "message.updated" => {
             let info = &props["info"];
-            emit_usage_and_context(store, &key, &info["tokens"], info);
+            telemetry::project_message_usage(store, &key, info);
         }
         "session.execution.started" => {
             let turn_id = ev["id"]
@@ -426,9 +376,10 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                     },
                 );
             }
-            emit_usage_and_context(store, &key, &props["tokens"], props);
+            telemetry::project_step_usage(store, &key, props);
         }
         "session.step.failed" | "step.failed" => {
+            telemetry::project_step_usage(store, &key, props);
             emit_error_code_patch(store, &key, props);
             if let Some(msg_id) = props["assistantMessageID"]
                 .as_str()
@@ -458,13 +409,16 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                 },
             );
         }
-        "session.usage" | "usage.updated" => {
+        "session.usage.updated" => {
             let tokens = if props["tokens"].is_object() {
                 &props["tokens"]
             } else {
                 props
             };
-            emit_usage_and_context(store, &key, tokens, props);
+            telemetry::project_cumulative_usage(store, &key, tokens, props);
+        }
+        "session.usage" | "usage.updated" => {
+            telemetry::project_context(store, &key, &Value::Null, props);
         }
         "session.text.started" | "session.text.delta" | "session.text.ended" | "text.delta"
         | "text.ended" => {
@@ -591,7 +545,7 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                 || props["afterTokens"].is_u64()
                 || props["estimatedTotal"].is_u64()
             {
-                emit_usage_and_context(store, &key, &props["tokens"], props);
+                telemetry::project_context(store, &key, &props["tokens"], props);
             }
         }
         "session.compaction.failed" | "compaction.failed" => {
@@ -739,6 +693,9 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
     }
 
 }
+
+#[path = "opencode_turn_telemetry.rs"]
+mod telemetry;
 
 #[path = "opencode_message_parts.rs"]
 mod live;

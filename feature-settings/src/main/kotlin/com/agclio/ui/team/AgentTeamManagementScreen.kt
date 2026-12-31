@@ -7,6 +7,7 @@ import com.agclio.data.agent.team.TeamRoleRecord
 import com.agclio.data.agent.team.TeamSettingsConfig
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AiModel
+import com.agclio.domain.model.resolveNativeCatalogDisplayName
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.label
@@ -143,8 +144,13 @@ internal fun AgentTeamManagementScreen(
                     val providerLabel = acpProviders.firstOrNull { it.id == acpId }?.name?.ifBlank { acpId }
                         ?: acpId
                         ?: record.config.agentKind.label()
-                    val modelLabel = record.config.modelId.ifBlank {
+                    val modelLabel = if (record.config.modelId.isBlank()) {
                         stringResource(R.string.agent_team_role_default_model)
+                    } else {
+                        resolveNativeCatalogDisplayName(
+                            record.config.modelId, teamModelCatalog(record.config.agentKind, acpId),
+                            record.config.agentKind, acpId,
+                        ) ?: stringResource(R.string.chat_local_team_mention_model_unsynced)
                     }
                     val providerModelMeta = "$providerLabel · $modelLabel"
                     val subtitleLine = if (record.config.summary.isBlank()) {

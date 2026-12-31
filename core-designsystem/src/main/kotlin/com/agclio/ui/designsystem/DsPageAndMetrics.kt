@@ -49,6 +49,9 @@ fun DsPageFrame(
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     overlayHeader: Boolean = false,
+    overlayHeaderSolidFraction: Float = 0.56f,
+    overlayHeaderBackdrop: Boolean = true,
+    overlayHeaderFadeFrostedBoundary: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val deepChroma = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
@@ -78,7 +81,13 @@ fun DsPageFrame(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .dsTopEdgeMaterial(base = containerColor, backdrop = true)
+                                    .dsEdgeMaterial(
+                                        base = containerColor,
+                                        edge = DsEdge.Top,
+                                        backdrop = overlayHeaderBackdrop,
+                                        solidFraction = overlayHeaderSolidFraction,
+                                        fadeFrostedBoundary = overlayHeaderFadeFrostedBoundary,
+                                    )
                                     .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                             ) {
                                 CompositionLocalProvider(LocalDsTopBarEdgeMaterialProvided provides true) {

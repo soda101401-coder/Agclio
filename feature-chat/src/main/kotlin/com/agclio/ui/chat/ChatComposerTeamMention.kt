@@ -45,12 +45,6 @@ import com.agclio.ui.designsystem.DsChoiceRow
 import com.agclio.ui.designsystem.DsFloatingPopover
 import com.agclio.ui.designsystem.DsRoundedIcons
 
-internal fun TeamMemberProfile.isManagedRole(): Boolean =
-    !id.equals(agentKind.name, ignoreCase = true) && roleInstructions.isNotBlank()
-
-internal fun TeamMemberProfile.engineModelBadge(): String =
-    listOf(agentKind.name, modelId.trim()).filter { it.isNotBlank() }.joinToString(" · ")
-
 internal fun buildMentionTaskTitle(prompt: String): String {
     val firstLine = prompt.lineSequence()
         .map { it.trim() }
@@ -81,9 +75,9 @@ internal fun buildMentionDelegationMessage(
     prompt: String,
 ): String {
     val cleanPrompt = prompt.trim()
-    val tags = targets.joinToString(" ") { "@${it.displayName.ifBlank { it.id }}" }
+    val tags = targets.joinToString(" ") { "@${it.mentionDisplayName("Model name not synced")}" }
     val profileList = targets.joinToString(", ") { target ->
-        val label = target.displayName.ifBlank { target.id }
+        val label = target.mentionDisplayName("Model name not synced")
         "`${target.id}` ($label)"
     }
     val userVisible = listOf(tags, cleanPrompt).filter { it.isNotBlank() }.joinToString(" ")
@@ -120,7 +114,7 @@ internal fun ChatComposerMentionChipsRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
-                    text = "@${target.displayName.ifBlank { target.id }}",
+                    text = "@${target.mentionDisplayName(stringResource(R.string.chat_local_team_mention_model_unsynced))}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.primary,
@@ -128,7 +122,7 @@ internal fun ChatComposerMentionChipsRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = target.agentKind.name,
+                    text = target.engineModelBadge(),
                     fontSize = 11.sp,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -200,6 +194,7 @@ private fun ChatComposerMentionPopupBody(
     onSelectProfile: (TeamMemberProfile) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val unknownLabel = stringResource(R.string.chat_local_team_mention_model_unsynced)
     val available = remember(profiles) { profiles.filter { it.available } }
     val managed = remember(available) { available.filter { it.isManagedRole() } }
     val adhoc = remember(available) { available.filterNot { it.isManagedRole() } }
@@ -223,12 +218,16 @@ private fun ChatComposerMentionPopupBody(
             MentionSectionHeader(stringResource(R.string.chat_local_team_mention_persistent_section))
             managed.forEach { profile ->
                 DsChoiceRow(
-                    title = "@${profile.displayName.ifBlank { profile.id }}",
-                    subtitle = profile.roleDescription.takeIf { it.isNotBlank() },
-                    badge = profile.engineModelBadge().takeIf { it.isNotBlank() },
+                    title = "@${profile.mentionDisplayName(unknownLabel)}",
+                    subtitle = listOfNotNull(
+                        profile.mentionBoundModelName(adhoc, unknownLabel),
+                        profile.roleDescription.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { null },
+                    badge = profile.engineModelBadge(),
                     selected = profile.id in selectedIds,
-                    onClick = { onSelectProfile(profile) },
-                    subtitleMaxLines = 1,
+                    onClick = { onSelectProfile(profile.copy(displayName = profile.mentionDisplayName(unknownLabel))) },
+                    titleMaxLines = 2,
+                    subtitleMaxLines = 2,
                 )
             }
         }
@@ -236,11 +235,12 @@ private fun ChatComposerMentionPopupBody(
             MentionSectionHeader(stringResource(R.string.chat_local_team_mention_engine_section))
             adhoc.forEach { profile ->
                 DsChoiceRow(
-                    title = "@${profile.displayName.ifBlank { profile.id }}",
+                    title = "@${profile.mentionDisplayName(unknownLabel)}",
                     subtitle = profile.roleDescription.takeIf { it.isNotBlank() },
-                    badge = profile.engineModelBadge().takeIf { it.isNotBlank() },
+                    badge = profile.engineModelBadge(),
                     selected = profile.id in selectedIds,
-                    onClick = { onSelectProfile(profile) },
+                    onClick = { onSelectProfile(profile.copy(displayName = profile.mentionDisplayName(unknownLabel))) },
+                    titleMaxLines = 2,
                     subtitleMaxLines = 1,
                 )
             }

@@ -146,19 +146,17 @@ data class TurnUsageStats(
     val source: MetricSource = MetricSource.EXACT,
     val updatedAtMs: Long = 0L,
     val isLive: Boolean = false,
-    val requests: List<ModelRequestUsage> = emptyList()
+    val requests: List<ModelRequestUsage> = emptyList(),
+    val equivalentCostUsd: Double? = null,
+    val equivalentCostCny: Double? = null,
 ) {
     /** Total prompt-side tokens processed (uncached input + cache read + cache write). */
     val totalInputSideTokens: Int
         get() = inputTokens + cacheReadTokens + cacheWriteTokens
 
-    /** Cache hit ratio over input-side tokens (cacheRead / (input + cacheRead)). */
+    /** Cache reads / normalized prompt-side tokens, including cache creation (a miss). */
     val cacheHitFraction: Float?
-        get() {
-            val denom = inputTokens + cacheReadTokens
-            if (denom <= 0 || cacheReadTokens <= 0) return null
-            return (cacheReadTokens.toFloat() / denom.toFloat()).coerceIn(0f, 1f)
-        }
+        get() = normalizedCacheHit(inputTokens.toLong(), cacheReadTokens.toLong(), cacheWriteTokens.toLong())
 
     val totalTokens: Int
         get() = inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
@@ -173,8 +171,18 @@ data class ModelUsageRecord(
     val reasoningTokens: Int = 0,
     val cacheReadTokens: Int = 0,
     val cacheWriteTokens: Int = 0,
-    val costUsd: Double? = null
+    val costUsd: Double? = null,
+    val costCurrency: String? = null,
+    val costEstimated: Boolean = false,
 )
+
+/** Legacy normalized wire counts cannot distinguish an absent input/cache counter from zero.
+ * Do not turn a partial cache receipt into a fabricated 100% hit rate. */
+fun normalizedCacheHit(input: Long, read: Long, write: Long): Float? {
+    if (input <= 0L || read <= 0L) return null
+    return (read.toDouble() / (input.toDouble() + read.toDouble() + write.coerceAtLeast(0L).toDouble()))
+        .toFloat().coerceIn(0f, 1f)
+}
 
 /** Raw provider-reported counts whose scope or cache overlap is not guaranteed. */
 data class ReportedTokenUsage(
@@ -203,23 +211,29 @@ data class SessionUsageSummary(
     val source: MetricSource = MetricSource.UNKNOWN,
     val modelRecords: List<ModelUsageRecord> = emptyList(),
     val compactionRecords: List<ContextCompactionRecord> = emptyList(),
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val equivalentCostUsd: Double? = null,
+    val equivalentCostCny: Double? = null,
 ) {
     val totalTokens: Long
-        get() = maxOf(
-            reportedTotalTokens ?: 0L,
-            totalInputTokens + totalOutputTokens + totalReasoningTokens + totalCacheReadTokens + totalCacheWriteTokens,
-        )
+        get() = reportedTotalTokens?.takeIf { it > 0L }
+            ?: (totalInputTokens + totalOutputTokens + totalReasoningTokens + totalCacheReadTokens + totalCacheWriteTokens)
+    val reportedInputTokens: Long? get() = totalInputTokens.takeIf { it > 0L }
+    val reportedOutputTokens: Long? get() = totalOutputTokens.takeIf { it > 0L }
 
     val cacheHitFraction: Float?
-        get() {
-            val denom = totalInputTokens + totalCacheReadTokens
-            if (denom <= 0L || totalCacheReadTokens <= 0L) return null
-            return (totalCacheReadTokens.toDouble() / denom.toDouble()).toFloat().coerceIn(0f, 1f)
-        }
+        get() = normalizedCacheHit(totalInputTokens, totalCacheReadTokens, totalCacheWriteTokens)
+
+    val equivalentApiUsd: Double? get() = equivalentCostUsd ?: totalCostUsd?.takeIf {
+        source == MetricSource.ESTIMATED && (costCurrency.isNullOrBlank() || costCurrency.equals("USD", true))
+    }
+    val equivalentApiCny: Double? get() = equivalentCostCny ?: totalCostUsd?.takeIf {
+        source == MetricSource.ESTIMATED && (costCurrency.equals("CNY", true) || costCurrency.equals("RMB", true))
+    }
 
     val hasAnyData: Boolean
-        get() = totalTokens > 0L || totalRequests > 0 || (totalCostUsd != null && totalCostUsd > 0.0) || !quotaDeltaLabel.isNullOrBlank()
+        get() = totalTokens > 0L || totalRequests > 0 || totalCostUsd != null || equivalentApiUsd != null ||
+            equivalentApiCny != null || !quotaDeltaLabel.isNullOrBlank()
 
     companion object {
         val EMPTY = SessionUsageSummary()

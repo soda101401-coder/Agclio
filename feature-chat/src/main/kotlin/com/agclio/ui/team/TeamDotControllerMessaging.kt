@@ -64,6 +64,42 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
 
+internal data class TeamDotAttachmentDraft(
+    val attachments: List<TeamDotAttachment>,
+    val payloads: Map<String, ChatAttachment>,
+) {
+    companion object {
+        fun capture(attachments: List<TeamDotAttachment>, payloads: Map<String, ChatAttachment>): TeamDotAttachmentDraft {
+            val ready = attachments.filterNot { it.isUploading }
+            return TeamDotAttachmentDraft(ready, ready.mapNotNull { item ->
+                payloads[item.id]?.let { item.id to it }
+            }.toMap())
+        }
+    }
+}
+
+/** Keep completed local drafts in their original room. In-flight staging is
+ * cancelled on a switch (generation also rejects a late A → B → A result). */
+internal fun TeamDotController.switchPendingAttachmentRoom(roomId: String) {
+    if (pendingAttachmentRoomId == roomId) return
+    pendingAttachmentGeneration++
+    val saved = TeamDotAttachmentDraft.capture(pendingAttachments.value, pendingPayloads)
+    if (saved.attachments.isNotEmpty()) roomAttachmentDrafts[pendingAttachmentRoomId] = saved
+    else roomAttachmentDrafts.remove(pendingAttachmentRoomId)
+    val cancelled = pendingUploadJobs.isNotEmpty()
+    // Cancel only imports; completed draft blobs remain owned by their room.
+    clearPendingAttachments(discardBlobs = false)
+    pendingAttachmentRoomId = roomId
+    roomAttachmentDrafts.remove(roomId)?.let { restored ->
+        pendingPayloads.putAll(restored.payloads)
+        pendingAttachments.value = restored.attachments
+    }
+    if (cancelled) AppToastHelper.showToast(
+        appContext.getString(com.agclio.core.resources.R.string.team_dot_import_cancelled_room_changed),
+        ChatToastType.ERROR,
+    )
+}
+
 internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
     if (uris.isEmpty()) return
     if (AuthPreferences.isRemoteEndpoint()) {
@@ -74,10 +110,13 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
         return
     }
     val originThreadId = convStore.activeThreadId.value
+    switchPendingAttachmentRoom(originThreadId)
+    val originGeneration = pendingAttachmentGeneration
     val originProfile = AgentPersistentStorage.activeProfile(appContext)
     val originRuntime = RuntimeEnvironments.current(appContext).id
     val videoRoom = isVideoWorkRoom(activeMode(), prefs.config.value)
-    fun stillCurrent() = convStore.activeThreadId.value == originThreadId &&
+    fun stillCurrent() = pendingAttachmentGeneration == originGeneration &&
+        convStore.activeThreadId.value == originThreadId &&
         AgentPersistentStorage.activeProfile(appContext) == originProfile &&
         RuntimeEnvironments.current(appContext).id == originRuntime
     var previousImport: Job? = null
@@ -379,6 +418,7 @@ private suspend fun TeamDotController.stageAttachmentFromUri(
 
 internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
     val text = rawText.trim()
+    switchPendingAttachmentRoom(convStore.activeThreadId.value)
     val currentPending = pendingAttachments.value
     if (currentPending.any { it.isUploading }) return
     if (text.isEmpty() && currentPending.isEmpty()) return

@@ -13,6 +13,27 @@ import org.junit.Test
 
 class SessionSnapshotMapperTest {
     @Test
+    fun focusedAcpReceiptRestoresColdProviderWithoutReclassifyingNativeAgy() {
+        val nativeKey = SessionKey("default", ProviderId.AGY, "same")
+        val acpKey = nativeKey.copy(provider = ProviderId.ACP)
+        val agy = com.agclio.domain.model.Conversation(id = "same", agent = AgentKind.AGY)
+        val unresolved = agy.copy(acpProvider = "acp")
+        val receipt = buildJsonObject {
+            put("acpProvider", JsonPrimitive("agy"))
+            put("acpProviderName", JsonPrimitive("Antigravity"))
+        }
+        val restored = unresolved.withConfirmedAcpIdentity(acpKey, receipt)
+        assertEquals("agy", restored.acpProvider)
+        assertEquals("Antigravity", restored.acpProviderName)
+        assertEquals(ProviderId.ACP, restored.toProviderId())
+        assertEquals(agy, agy.withConfirmedAcpIdentity(acpKey, receipt))
+        assertEquals(agy, agy.withConfirmedAcpIdentity(nativeKey, receipt))
+        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(nativeKey, receipt))
+        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey.copy(conversationId = "other"), receipt))
+        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey, buildJsonObject {}))
+    }
+
+    @Test
     fun cancellingRemainsActiveUntilTheNativeTurnActuallyStops() {
         val key = SessionKey("default", ProviderId.CODEX, "c")
         val snapshot = SessionSnapshot(key = key, runState = RunState(phase = RunPhase.CANCELLING))
@@ -479,6 +500,20 @@ class SessionSnapshotMapperTest {
         val replay = SessionSnapshot(key, messages = legacy).projectChatMessages()
         assertEquals("a", replay.single { !it.isReplyFragment }.id)
         assertEquals(null, replay.last().replyDurationMs)
+    }
+
+    @Test
+    fun codexPartialAnswerRemainsVisibleAndNonterminalDuringAContinuingTurn() {
+        val key = SessionKey("default", ProviderId.CODEX, "c")
+        val partial = SessionMessage("partial", "assistant", "First result", turnId = "t",
+            meta = SessionRuntimeJson.parseToJsonElement("""{"phase":"partial_answer","replyFinal":false}"""))
+        val snapshot = SessionSnapshot(key, messages = listOf(partial), runState = RunState(RunPhase.RUNNING, "t"))
+        val row = snapshot.projectChatMessages().single()
+        val text = row.structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.Text
+        assertEquals("First result", text.markdown)
+        assertFalse("Partial answer is substantive answer text, not optional commentary", text.isIntermediate)
+        assertFalse(text.isFinal)
+        assertTrue(row.isReplyFragment)
     }
 
     @Test

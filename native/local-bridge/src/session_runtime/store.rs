@@ -324,6 +324,12 @@ impl SessionStore {
         normalize_recovered_snapshot(&mut snapshot);
         sync_canonical_meta(&mut snapshot);
         normalize_snapshot_messages(&mut snapshot);
+        if snapshot.key.provider==ProviderId::Dsh {
+            super::turn_telemetry::normalize_legacy_dsh_prices(&mut snapshot);
+            let mut usage=snapshot.usage.clone();
+            super::turn_telemetry::enrich_usage_summary(&mut usage,&snapshot,self.pricing.as_ref());
+            snapshot.usage=usage;
+        }
         Some(snapshot)
     }
 
@@ -596,6 +602,16 @@ impl SessionStore {
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
             let context_refresh = if matches!(&delta, SessionDelta::ConfigUpdated { .. }) {
                 let mut next_ctx = slot.snapshot.context_state.clone();
+                if let Some(model) = super::turn_telemetry::active_model_from_snapshot(&slot.snapshot) {
+                    if next_ctx.model_id.as_deref().is_some_and(|old| !old.eq_ignore_ascii_case(&model)) {
+                        // This is a confirmed configuration update, not a new
+                        // native context measurement for the selected model.
+                        next_ctx.model_id = Some(model);
+                        next_ctx.max_tokens=0;
+                        next_ctx.max_tokens_estimated=false;
+                        next_ctx.percent=None;
+                    }
+                }
                 super::turn_telemetry::enrich_context_state(&mut next_ctx, &slot.snapshot, self.pricing.as_ref());
                 (next_ctx != slot.snapshot.context_state).then_some(next_ctx)
             } else {

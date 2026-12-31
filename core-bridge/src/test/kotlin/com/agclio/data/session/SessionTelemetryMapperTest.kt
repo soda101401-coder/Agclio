@@ -36,6 +36,8 @@ class SessionTelemetryMapperTest {
                     put("costUsd", 0.0425)
                     put("costCurrency", "USD")
                     put("costEstimated", true)
+                    put("equivalentCostUsd", 0.0425)
+                    put("equivalentCostCny", 0.306)
                     put("costDetail", "≈¥0.3060")
                     put("quotaDeltaLabel", "5h -1.2% · 7d -0.3%")
                     put("updatedAtMs", 1_700_000_000_000L)
@@ -63,6 +65,10 @@ class SessionTelemetryMapperTest {
         assertEquals("gpt-5.4", chat.modelId)
         assertNotNull(chat.turnUsage)
         assertEquals("turn-1", chat.turnUsage!!.turnId)
+        assertEquals(MetricSource.ESTIMATED, usage.source)
+        assertEquals(MetricSource.ESTIMATED, chat.turnUsage!!.source)
+        assertEquals(.0425, chat.turnUsage!!.equivalentCostUsd!!, 1e-8)
+        assertEquals(.306, chat.turnUsage!!.equivalentCostCny!!, 1e-8)
     }
 
     @Test
@@ -149,5 +155,74 @@ class SessionTelemetryMapperTest {
         assertEquals(MetricSource.ESTIMATED, ctx.maxContextTokens.source)
         assertEquals("claude-opus-4-6", ctx.modelId)
         assertEquals(0.05f, ctx.usageFraction!!, 0.001f)
+    }
+
+    @Test fun totalOnlyReceiptDoesNotManufactureRequestsOrCumulativeQuota() {
+        val msg = SessionMessage(id = "a", role = "assistant", text = "answer", turnId = "t", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject { put("totalTokens", 900L); put("quotaDeltaLabel", "5h -1.2%") })
+        })
+        val snap = SessionSnapshot(SessionKey("default", ProviderId.ACP, "acp"), messages = listOf(msg),
+            usage = UsageSummary(totalTokens = 900L))
+        val sum = snap.toSessionUsageSummary("new-unrelated-model")
+        assertEquals(900L, sum.totalTokens)
+        assertEquals(0, sum.totalRequests)
+        assertEquals(null, sum.reportedInputTokens)
+        assertEquals(null, sum.reportedOutputTokens)
+        assertEquals(null, sum.quotaDeltaLabel)
+        assertTrue(sum.modelRecords.isEmpty())
+    }
+
+    @Test fun originalCurrencyAndCostBasisAreNeverMixedInFallback() {
+        fun message(id: String, currency: String, cost: Double, estimate: Boolean) =
+            SessionMessage(id = id, role = "assistant", text = "answer", turnId = id, meta = buildJsonObject {
+                put("turnUsage", buildJsonObject {
+                    put("model", "model")
+                    put("inputTokens", 5)
+                    put("costUsd", cost)
+                    put("costCurrency", currency)
+                    put("costEstimated", estimate)
+                })
+            })
+        val mixed = SessionSnapshot(SessionKey("default", ProviderId.ACP, "acp"), messages = listOf(
+            message("a", "CNY", 2.0, false), message("b", "USD", 1.0, true)))
+        val sum = mixed.toSessionUsageSummary()
+        assertEquals(null, sum.totalCostUsd)
+        assertEquals(null, sum.modelRecords.single().costUsd)
+        val authoritative = mixed.copy(usage = UsageSummary(costUsd = 4.0, costCurrency = "USD",
+            equivalentCostUsd = .4, equivalentCostCny = 2.9)).toSessionUsageSummary()
+        assertEquals(4.0, authoritative.totalCostUsd!!, 1e-8)
+        assertEquals(MetricSource.EXACT, authoritative.source)
+        assertEquals(.4, authoritative.equivalentApiUsd!!, 1e-8)
+        assertEquals(2.9, authoritative.equivalentApiCny!!, 1e-8)
+    }
+
+    @Test fun selectedNewModelCannotSupplyOldModelContextLimit() {
+        val snap = SessionSnapshot(SessionKey("default", ProviderId.CODEX, "ctx"),
+            contextState = ContextWindowState(usedTokens = 15000L, modelId = "old"))
+        val ctx = snap.toContextWindowState("new", 200000)
+        assertEquals("old", ctx.modelId)
+        assertEquals(null, ctx.maxContextTokens.value)
+        assertEquals(null, ctx.usageFraction)
+    }
+
+    @Test fun partialTranscriptCannotInventCumulativeEquivalentCost() {
+        val snap = SessionSnapshot(SessionKey("default", ProviderId.CODEX, "paged"),
+            usage = UsageSummary(totalTokens = 9000L),
+            messages = listOf(SessionMessage(id = "one", role = "assistant", text = "answer", meta = buildJsonObject {
+                put("turnUsage", buildJsonObject {
+                    put("inputTokens", 500)
+                    put("outputTokens", 100)
+                    put("totalTokens", 600)
+                    put("costUsd", .2)
+                    put("costEstimated", true)
+                    put("equivalentCostUsd", .2)
+                    put("equivalentCostCny", 1.4)
+                })
+            })))
+        val summary = snap.toSessionUsageSummary()
+        assertEquals(9000L, summary.totalTokens)
+        assertEquals(null, summary.totalCostUsd)
+        assertEquals(null, summary.equivalentApiUsd)
+        assertEquals(null, summary.equivalentApiCny)
     }
 }

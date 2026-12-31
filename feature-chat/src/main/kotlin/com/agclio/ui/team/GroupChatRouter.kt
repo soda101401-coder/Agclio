@@ -88,6 +88,7 @@ internal class GroupChatRouter(
     private val stateLock = Any()
     private var turn: Job? = null
     private var runningRoom: String? = null
+    fun ownsRunningRoom(roomId: String): Boolean = synchronized(stateLock) { runningRoom == roomId }
     private var wakeAgain = false
     private val waves = GroupWaveDispatcher(context, store)
     private val recoveredRooms = mutableSetOf<String>()

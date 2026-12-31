@@ -331,4 +331,5 @@
     <string name="team_dot_tool_video_transcript">读取字幕稿</string>
     <string name="team_dot_tool_video_trends">查看热门趋势</string>
     <string name="team_dot_tool_video_session">读取剪辑草稿</string>
+    <string name="team_dot_import_cancelled_room_changed">已切换房间，本次未完成的附件导入已取消，请重新选择文件。</string>
 </resources>

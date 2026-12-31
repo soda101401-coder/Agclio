@@ -127,6 +127,7 @@ object DshLocalRuntime {
         val generation: String,
     )
 
+    private val installProjectionLock = Any()
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
@@ -285,13 +286,10 @@ object DshLocalRuntime {
                 installViaSharedStore(context, runtime, forceUpdate, baseEnv, onProgressLine)
             },
         ),
-        onStateChanged = {
-            val previous = _status.value
-            if (it.phase == RustManagedDaemon.Phase.INSTALLING &&
-                (previous.phase != Phase.INSTALLING || previous.runtimeId != it.runtimeId)) {
-                _installProgress.value = it.runtimeId?.let { id -> InstallProgress(id) }
+        onStateChanged = { observed ->
+            synchronized(installProjectionLock) {
+                _status.value = projectDshInstallStatus(observed.toStatus(), _installProgress.value)
             }
-            _status.value = it.toStatus()
         },
     )
 
@@ -345,8 +343,10 @@ object DshLocalRuntime {
     }
 
     /** Probes whether `dsh` is installed and syncs running state from the Rust host. */
-    suspend fun probe(context: Context): Status =
-        daemon.probe(context).toStatus()
+    suspend fun probe(context: Context): Status {
+        daemon.probe(context)
+        return status.value
+    }
 
     /** Alias for [probe] to keep callers using `refreshInstalled` compatible. */
     suspend fun refreshInstalled(context: Context): Status = probe(context)
@@ -364,18 +364,36 @@ object DshLocalRuntime {
         var result: Result<String>? = null
         val started = ComponentTasks.start(
             id = "dsh-install",
-            onStart = {},
+            onStart = {
+                // Admission is synchronous; the owned task may still be waiting for
+                // the daemon's lifecycle mutex. Passive probes cannot hide it.
+                synchronized(installProjectionLock) {
+                    _installProgress.value = InstallProgress(runtime.id)
+                    _status.value = projectDshInstallStatus(daemon.state.value.toStatus(), _installProgress.value)
+                }
+            },
             onComplete = { failure ->
                 val outcome = if (failure == null) checkNotNull(result) else Result.failure(failure)
-                val progress = _installProgress.value?.takeIf { it.runtimeId == runtime.id }
-                    ?: InstallProgress(runtime.id)
-                val error = outcome.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
-                _installProgress.value = progress.copy(finished = true, error = error)
+                synchronized(installProjectionLock) {
+                    val progress = _installProgress.value?.takeIf { it.runtimeId == runtime.id }
+                        ?: InstallProgress(runtime.id)
+                    val error = outcome.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+                    _installProgress.value = progress.copy(finished = true, error = error)
+                    _status.value = projectDshInstallStatus(daemon.state.value.toStatus(), _installProgress.value)
+                }
                 completed.complete(outcome)
             },
         ) { result = daemon.install(app, forceUpdate, onProgressLine, targetRuntime = runtime) }
         if (!started) return Result.failure(IOException("DSH 已有安装任务正在进行"))
         return completed.await()
+    }
+
+    private fun publishInstallStage(progress: InstallProgress) {
+        synchronized(installProjectionLock) {
+            if (_installProgress.value?.let { !it.finished && it.runtimeId == progress.runtimeId } == true) {
+                _installProgress.value = progress
+            }
+        }
     }
 
     private const val DSH_LAUNCHER_SCRIPT =
@@ -415,11 +433,11 @@ object DshLocalRuntime {
         val env = SharedTools.installedEnvironment(app, runtime.id) ?: return null
 
         if (!forceUpdate) {
-            _installProgress.value = InstallProgress(runtime.id, InstallStage.CACHE)
+            publishInstallStage(InstallProgress(runtime.id, InstallStage.CACHE))
             onProgressLine("正在检查公共软件仓库中的 DSH 缓存…")
             val cached = SharedTools.importCliToEnvironment(app, "dsh", env, force = true)
             if (cached.success && !cached.executablePath.isNullOrBlank()) {
-                _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, cached.version)
+                publishInstallStage(InstallProgress(runtime.id, InstallStage.IMPORT, cached.version))
                 onProgressLine(cached.message.ifBlank { "已从公共软件仓库离线导入 dsh 到 ${env.title}" })
                 return Result.success(cached.executablePath)
             }
@@ -454,7 +472,7 @@ object DshLocalRuntime {
                 var lastFailure: String? = null
                 var installedOk = false
                 var attemptedLibatomicRepair = false
-                _installProgress.value = InstallProgress(runtime.id, InstallStage.DOWNLOAD)
+                publishInstallStage(InstallProgress(runtime.id, InstallStage.DOWNLOAD))
                 for ((idx, registry) in registries.withIndex()) {
                     val sourceLabel = registry ?: "自定义 npm registry"
                     onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE…")
@@ -545,7 +563,7 @@ object DshLocalRuntime {
                 val detectedVersion = runCatching {
                     JSONObject(pkgFile.readText(Charsets.UTF_8)).optString("version").takeIf { it.isNotBlank() }
                 }.getOrNull()
-                _installProgress.value = InstallProgress(runtime.id, InstallStage.ARCHIVE, detectedVersion)
+                publishInstallStage(InstallProgress(runtime.id, InstallStage.ARCHIVE, detectedVersion))
                 val binDir = File(hostStageDir, "bin")
                 Files.createDirectories(binDir.toPath())
                 val launcher = File(binDir, "dsh")
@@ -554,7 +572,7 @@ object DshLocalRuntime {
                 onProgressLine("下载完成（${detectedVersion ?: "unknown"}），正在归档到公共软件仓库…")
                 SharedTools.captureDshPackageToStore(app, env, hostStageDir, detectedVersion)
             }
-            _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion)
+            publishInstallStage(InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion))
             onProgressLine("已写入公共软件仓库 $publishedVersion，正在导入到 ${env.title}…")
             val imported = if (forceUpdate) {
                 RuntimeEnvironments.withUse(runtime) {

@@ -100,6 +100,9 @@ internal class TeamDotController(
     internal val coordinatorRunning = MutableStateFlow(false)
     internal val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
     internal val pendingAttachments = MutableStateFlow<List<TeamDotAttachment>>(emptyList())
+    internal var pendingAttachmentRoomId = convStore.activeThreadId.value
+    internal var pendingAttachmentGeneration = 0L
+    internal val roomAttachmentDrafts = mutableMapOf<String, TeamDotAttachmentDraft>()
     internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val videoAttachmentMutex = kotlinx.coroutines.sync.Mutex()
@@ -188,6 +191,7 @@ internal class TeamDotController(
         if (mode == activeMode()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
         val target = convStore.switchToMode(mode)
+        switchPendingAttachmentRoom(target.id)
         if (target.mode == TeamDotMode.GROUP_CHAT) {
             prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
         }
@@ -197,6 +201,7 @@ internal class TeamDotController(
         if (roomId == convStore.activeThreadId.value) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
         val target = convStore.switchToRoom(roomId) ?: return
+        switchPendingAttachmentRoom(target.id)
         if (target.mode == TeamDotMode.GROUP_CHAT) {
             prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
         }
@@ -231,6 +236,7 @@ internal class TeamDotController(
             ) to true
         }
         convStore.switchToRoom(target.id)
+        switchPendingAttachmentRoom(target.id)
         if (target.mode == TeamDotMode.GROUP_CHAT) {
             prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
             if ((isNew || prefs.config.value.groupMembers.size < TeamDotPreferences.MIN_GROUP_MEMBERS) &&
@@ -330,6 +336,11 @@ internal class TeamDotController(
 
     fun dispose() {
         clearPendingAttachments(discardBlobs = true)
+        val savedPayloads = roomAttachmentDrafts.values.flatMap { it.payloads.values }
+        roomAttachmentDrafts.clear()
+        scope.launch(Dispatchers.IO) {
+            savedPayloads.forEach { runCatching { AttachedFiles.discardLocal(appContext, it) } }
+        }
         voiceCallOwner?.let { closeVoiceCall(it.id) }
         cancelSoloTurn()
         group.dispose()
@@ -517,6 +528,7 @@ internal fun rememberTeamDotController(
 
 
 internal data class TeamDotGroupPresenceState(
+    val roomId: String = "",
     val readingMemberIds: Set<String> = emptySet(),
     val receipts: Map<String, Map<String, GroupReadStatus>> = emptyMap(),
 )

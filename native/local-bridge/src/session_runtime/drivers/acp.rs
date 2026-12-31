@@ -1490,7 +1490,7 @@ pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
         }
         Some("usage_update") => usage_projection::project_usage(store, key, update),
-        Some("token_usage") => usage_projection::project_token_usage(store, key, update),
+        Some("token_usage") => usage_projection::project_token_usage(store, key, update, turn),
         Some("state_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "stateUpdate": update }) });
             if update["stopReason"].as_str() == Some("error") {

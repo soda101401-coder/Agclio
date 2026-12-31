@@ -46,6 +46,8 @@ internal fun SessionMessage.extractTurnUsage(): TokenUsage? {
     val costUsd = tu.double("costUsd")?.takeIf { it >= 0.0 }
     val costCurrency = tu.str("costCurrency")
     val costEstimated = tu.bool("costEstimated") == true
+    val equivalentUsd = tu.double("equivalentCostUsd")?.takeIf { it >= 0.0 }
+    val equivalentCny = tu.double("equivalentCostCny")?.takeIf { it >= 0.0 }
     val costDetail = tu.str("costDetail")
     val quotaDeltaLabel = tu.str("quotaDeltaLabel")
     val model = tu.str("model") ?: metaObj.str("model")
@@ -56,7 +58,8 @@ internal fun SessionMessage.extractTurnUsage(): TokenUsage? {
     val updatedAt = tu.long("updatedAtMs")?.takeIf { it > 0L } ?: updatedAtMs
 
     val hasAny = total > 0L || input > 0L || output > 0L || reasoning > 0L ||
-        cached > 0L || cacheWrite > 0L || costUsd != null || !quotaDeltaLabel.isNullOrBlank()
+        cached > 0L || cacheWrite > 0L || costUsd != null || equivalentUsd != null ||
+        equivalentCny != null || !quotaDeltaLabel.isNullOrBlank()
     if (!hasAny) return null
 
     return TokenUsage(
@@ -74,7 +77,9 @@ internal fun SessionMessage.extractTurnUsage(): TokenUsage? {
         model = model,
         reasoningTokens = reasoning.toSafeInt(),
         requestCount = requestCount,
-        source = MetricSource.EXACT,
+        source = if (costEstimated) MetricSource.ESTIMATED else MetricSource.EXACT,
+        equivalentCostUsd = equivalentUsd,
+        equivalentCostCny = equivalentCny,
         updatedAtMs = updatedAt,
         firstTokenLatencyMs = ttft,
         tokensPerSecond = tps,
@@ -101,6 +106,8 @@ internal fun SessionMessage.extractTurnUsageStats(usage: TokenUsage?): TurnUsage
         costDetail = usage.costDetail,
         quotaDeltaLabel = usage.quotaDeltaLabel,
         source = usage.source,
+        equivalentCostUsd = usage.equivalentCostUsd,
+        equivalentCostCny = usage.equivalentCostCny,
         updatedAtMs = usage.updatedAtMs,
         isLive = streaming,
     )
@@ -131,7 +138,8 @@ internal fun SessionSnapshot.projectContextWindowState(
             if (contextState.maxTokensEstimated) MetricValue.estimated(value, updatedAtMs)
             else MetricValue.exact(value, updatedAtMs)
         }
-        fallbackMaxTokens != null && fallbackMaxTokens > 0 ->
+        fallbackMaxTokens != null && fallbackMaxTokens > 0 &&
+            (resolvedModel == null || resolvedModel.equals(fallbackModelId, ignoreCase = true)) ->
             MetricValue.estimated(fallbackMaxTokens, updatedAtMs)
         else -> MetricValue.unknown()
     }
@@ -159,6 +167,31 @@ internal fun SessionSnapshot.projectContextWindowState(
     )
 }
 
+private data class ScopedUsageCost(val amount: Double, val currency: String, val estimated: Boolean)
+
+/** The only safe fallback aggregate is a complete, single-currency, same-basis observation. */
+private fun completeTurnCost(turns: List<TokenUsage>): ScopedUsageCost? {
+    if (turns.isEmpty()) return null
+    val known = turns.map { turn ->
+        val amount = turn.costUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val currency = turn.costCurrency?.uppercase(java.util.Locale.ROOT)?.let {
+            if (it == "RMB") "CNY" else it
+        } ?: "USD"
+        ScopedUsageCost(amount, currency, turn.isEstimated)
+    }
+    val first = known.first()
+    if (known.any { it.currency != first.currency || it.estimated != first.estimated }) return null
+    return first.copy(amount = known.sumOf { it.amount })
+}
+
+private fun completeEquivalentCost(turns: List<TokenUsage>, usd: Boolean): Double? {
+    if (turns.isEmpty()) return null
+    return turns.map { turn ->
+        (if (usd) turn.equivalentApiUsd else turn.equivalentApiCny)
+            ?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+    }.sum()
+}
+
 internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String = ""): SessionUsageSummary {
     val extObj = nativeExt.asObj()
     val extCostObj = extObj?.get("cost").asObj()
@@ -182,12 +215,21 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
     val reportedTotal = usage.totalTokens.takeIf { it > 0L }
         ?: turnUsages.sumOf { it.totalTokens.toLong() }.takeIf { it > 0L }
 
-    val turnCostSum = turnUsages.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum()
-    val totalCostUsd = usage.costUsd?.takeIf { it >= 0.0 } ?: extCostAmount ?: turnCostSum
-    val costCurrency = usage.costCurrency ?: extCostCurrency ?: turnUsages.firstNotNullOfOrNull { it.costCurrency }
-    val costEstimated = usage.costEstimated || (usage.costUsd == null && extCostAmount == null && turnUsages.any { it.isEstimated })
+    val authoritativeCost = usage.costUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+        ScopedUsageCost(it, usage.costCurrency ?: "USD", usage.costEstimated)
+    } ?: extCostAmount?.let { ScopedUsageCost(it, extCostCurrency ?: "USD", false) }
+    // A paginated/truncated transcript cannot price the unobserved history.
+    val completeTurnScope = usage.totalTokens <= 0L ||
+        turnUsages.sumOf { it.totalTokens.toLong() } == usage.totalTokens
+    val cost = authoritativeCost ?: completeTurnCost(turnUsages).takeIf { completeTurnScope }
+    val totalCostUsd = cost?.amount
+    val equivalentUsd = usage.equivalentCostUsd?.takeIf { it.isFinite() && it >= 0.0 }
+        ?: completeEquivalentCost(turnUsages, usd = true).takeIf { completeTurnScope }
+    val equivalentCny = usage.equivalentCostCny?.takeIf { it.isFinite() && it >= 0.0 }
+        ?: completeEquivalentCost(turnUsages, usd = false).takeIf { completeTurnScope }
+    // Turn quota deltas are observed account consumption during that one turn,
+    // not an authoritative cumulative session observation.
     val quotaDeltaLabel = usage.quotaDeltaLabel?.takeIf { it.isNotBlank() }
-        ?: turnUsages.lastOrNull { !it.quotaDeltaLabel.isNullOrBlank() }?.quotaDeltaLabel
 
     val totalDurationMs = usage.totalDurationMs.takeIf { it > 0L }
         ?: turnUsages.sumOf { it.durationMs }.takeIf { it > 0L }
@@ -197,8 +239,7 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
             } else 0L
         }
     val totalRequests = usage.totalRequests.takeIf { it > 0 }
-        ?: turnUsages.sumOf { it.requestCount.coerceAtLeast(1) }.takeIf { it > 0 }
-        ?: messages.count { it.role.equals("assistant", ignoreCase = true) }.coerceAtLeast(1)
+        ?: turnUsages.sumOf { it.requestCount }
 
     if (
         (reportedTotal ?: 0L) <= 0L &&
@@ -208,43 +249,31 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         totalCacheRead <= 0L &&
         totalCacheWrite <= 0L &&
         totalCostUsd == null &&
+        equivalentUsd == null && equivalentCny == null &&
         quotaDeltaLabel.isNullOrBlank()
     ) {
         return SessionUsageSummary.EMPTY
     }
 
-    val fallbackModel = resolveActiveModelId(fallbackModelId)
-    val perModelGrouped = turnUsages
-        .groupBy { it.model?.takeIf(String::isNotBlank) ?: fallbackModel.orEmpty() }
-        .filterKeys { it.isNotBlank() }
+    // A current model selection is not historical evidence for untagged requests.
+    val modelRecords = turnUsages
+        .filter { !it.model.isNullOrBlank() }
+        .groupBy { it.model!! }
         .map { (mid, list) ->
+            val modelCost = completeTurnCost(list)
             ModelUsageRecord(
                 modelId = mid,
-                requestCount = list.sumOf { it.requestCount.coerceAtLeast(1) },
+                requestCount = list.sumOf { it.requestCount },
                 inputTokens = list.sumOf { it.promptTokens.toLong() }.toSafeInt(),
                 outputTokens = list.sumOf { it.outputTokens.toLong() }.toSafeInt(),
                 reasoningTokens = list.sumOf { it.reasoningTokens.toLong() }.toSafeInt(),
                 cacheReadTokens = list.sumOf { it.cachedTokens.toLong() }.toSafeInt(),
                 cacheWriteTokens = list.sumOf { it.cacheCreationTokens.toLong() }.toSafeInt(),
-                costUsd = list.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum(),
+                costUsd = modelCost?.amount,
+                costCurrency = modelCost?.currency,
+                costEstimated = modelCost?.estimated == true,
             )
         }
-    val modelRecords = perModelGrouped.ifEmpty {
-        fallbackModel?.let { mid ->
-            listOf(
-                ModelUsageRecord(
-                    modelId = mid,
-                    requestCount = totalRequests,
-                    inputTokens = totalInput.toSafeInt(),
-                    outputTokens = totalOutput.toSafeInt(),
-                    reasoningTokens = totalReasoning.toSafeInt(),
-                    cacheReadTokens = totalCacheRead.toSafeInt(),
-                    cacheWriteTokens = totalCacheWrite.toSafeInt(),
-                    costUsd = totalCostUsd,
-                )
-            )
-        } ?: emptyList()
-    }
 
     return SessionUsageSummary(
         conversationId = key.conversationId,
@@ -257,9 +286,12 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         totalRequests = totalRequests,
         totalDurationMs = totalDurationMs,
         totalCostUsd = totalCostUsd,
-        costCurrency = costCurrency,
+        costCurrency = cost?.currency,
         quotaDeltaLabel = quotaDeltaLabel,
-        source = if (costEstimated && totalCostUsd != null) MetricSource.ESTIMATED else MetricSource.EXACT,
+        equivalentCostUsd = equivalentUsd,
+        equivalentCostCny = equivalentCny,
+        source = if (cost?.estimated == true || cost == null && (equivalentUsd != null || equivalentCny != null))
+            MetricSource.ESTIMATED else MetricSource.EXACT,
         modelRecords = modelRecords,
         updatedAtMs = updatedAtMs,
     )

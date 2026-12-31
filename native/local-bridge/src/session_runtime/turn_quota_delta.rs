@@ -99,6 +99,7 @@ pub(crate) fn format_quota_deltas(
 #[derive(Debug, Clone)]
 struct TrackedSessionQuota {
     runtime_id: Option<String>,
+    account: String,
     session_baseline: Vec<QuotaWindow>,
     turn_id: Option<String>,
     turn_baseline: Vec<QuotaWindow>,
@@ -110,6 +111,14 @@ struct TrackedSessionQuota {
 #[derive(Default)]
 pub(crate) struct TurnQuotaTracker {
     sessions: Mutex<HashMap<SessionKey, TrackedSessionQuota>>,
+}
+
+fn account_identity(status: &ProviderAuthStatus) -> Option<String> {
+    status.native_ext["codexQuotaOwner"].as_str().filter(|s|!s.is_empty())
+        .map(|s|format!("codex:{s}"))
+        .or_else(||status.native_ext["accountId"].as_str().filter(|s|!s.is_empty())
+        .map(|s|format!("id:{s}")))
+        .or_else(||status.email.as_deref().filter(|s|!s.is_empty()).map(|s|format!("email:{s}")))
 }
 
 impl TurnQuotaTracker {
@@ -127,9 +136,15 @@ impl TurnQuotaTracker {
         if status.phase != AuthPhase::SignedIn || status.quotas.is_empty() {
             return;
         }
+        if status.runtime_id != runtime_id { return; }
+        let Some(account) = account_identity(&status) else { return; };
         let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(key).is_some_and(|entry| entry.account != account || entry.runtime_id != runtime_id) {
+            map.remove(key);
+        }
         let entry = map.entry(key.clone()).or_insert_with(|| TrackedSessionQuota {
             runtime_id: runtime_id.clone(),
+            account,
             session_baseline: status.quotas.clone(),
             turn_id: turn_id.clone(),
             turn_baseline: status.quotas.clone(),
@@ -163,23 +178,23 @@ impl TurnQuotaTracker {
                 return;
             };
             entry.settled_at_ms = Some(now);
-            if runtime_id.is_some() {
-                entry.runtime_id = runtime_id.clone();
-            }
+            if runtime_id.is_some() && runtime_id != entry.runtime_id { return; }
             (
                 entry.runtime_id.clone(),
+                entry.account.clone(),
                 entry.turn_id.clone(),
                 entry.turn_baseline.clone(),
                 entry.session_baseline.clone(),
             )
         };
-        let (rt, turn_id, turn_base, session_base) = snapshot_info;
+        let (rt, account, turn_id, turn_base, session_base) = snapshot_info;
         let Some(status) = auth.get_for_runtime(&key.profile, key.provider, rt.as_deref()) else {
             return;
         };
         if status.phase != AuthPhase::SignedIn || status.quotas.is_empty() {
             return;
         }
+        if account_identity(&status).as_deref()!=Some(account.as_str()) || status.runtime_id != rt { return; }
         let default_limit = status.native_ext["codexQuotaDefaultLimitId"].as_str();
         let turn_delta = format_quota_deltas(&turn_base, &status.quotas, default_limit);
         let session_delta = format_quota_deltas(&session_base, &status.quotas, default_limit);
@@ -194,6 +209,7 @@ impl TurnQuotaTracker {
         if status.phase != AuthPhase::SignedIn || status.quotas.is_empty() {
             return;
         }
+        let Some(account)=account_identity(status) else{return;};
         let now = now_ms();
         let default_limit = status.native_ext["codexQuotaDefaultLimitId"].as_str();
         let matching: Vec<(SessionKey, Option<String>, Option<String>, Option<String>)> = {
@@ -202,9 +218,8 @@ impl TurnQuotaTracker {
                 .filter(|(key, entry)| {
                     key.profile == status.profile
                         && key.provider == status.provider
-                        && (entry.runtime_id == status.runtime_id
-                            || entry.runtime_id.is_none()
-                            || status.runtime_id.is_none())
+                        && entry.runtime_id == status.runtime_id
+                        && entry.account == account
                         && entry
                             .settled_at_ms
                             .is_none_or(|t| now.saturating_sub(t) <= DELAYED_QUOTA_ATTRIBUTION_MS)
@@ -244,6 +259,7 @@ fn find_target_assistant_message(
         {
             return Some(msg.clone());
         }
+        return None;
     }
     messages
         .iter()
@@ -331,6 +347,7 @@ mod tests {
 
         let mut initial = ProviderAuthStatus::unknown("default", ProviderId::Codex);
         initial.phase = AuthPhase::SignedIn;
+        initial.email = Some("user@example.invalid".into());
         initial.quotas = vec![window("default:primary", None, 12.0, Some(300), Some(9_000_000))];
         auth.upsert(initial.clone());
 
@@ -365,6 +382,12 @@ mod tests {
             },
         );
         tracker.on_turn_settled(&store, &key, None, &auth);
+
+        let mut different = initial.clone();
+        different.email = Some("another@example.invalid".into());
+        different.quotas = vec![window("default:primary", None, 30.0, Some(300), Some(9_000_000))];
+        tracker.on_auth_status_updated(&store, &different);
+        assert!(store.snapshot(&key).unwrap().usage.quota_delta_label.is_none());
 
         let mut updated = initial;
         updated.quotas = vec![window("default:primary", None, 13.5, Some(300), Some(9_000_000))];

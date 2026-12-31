@@ -9,6 +9,9 @@ import com.agclio.data.agent.team.AgentTeamRepository
 import com.agclio.data.agent.team.TeamRoleRecord
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AiModel
+import com.agclio.domain.model.nativeCatalogDisplayName
+import com.agclio.domain.model.nativeModelDisplayName
+import com.agclio.domain.model.resolveNativeCatalogDisplayName
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.label
@@ -146,13 +149,10 @@ internal fun AgentTeamRoleEditorScreen(
         ?: acpProviderId
         ?: agentKind.label()
 
-    val availableModels = remember(agentKind, acpProviderId, showModelSheet) {
-        teamModelCatalog(agentKind, acpProviderId)
-    }
-    val selectedModelLabel = remember(modelId, availableModels) {
-        val trimmed = modelId.trim()
-        if (trimmed.isEmpty()) null
-        else availableModels.firstOrNull { it.id == trimmed }?.displayName?.ifBlank { trimmed } ?: trimmed
+    val availableModels = teamModelCatalog(agentKind, acpProviderId)
+    val selectedModelLabel = if (modelId.isBlank()) null else {
+        resolveNativeCatalogDisplayName(modelId, availableModels, agentKind, acpProviderId)
+            ?: stringResource(R.string.chat_local_team_mention_model_unsynced)
     }
 
     val resolvedSlug = remember(roleIdInput, displayName, isNew) {
@@ -482,8 +482,9 @@ internal fun AgentTeamRoleEditorScreen(
                     )
                 } else {
                     val model = availableModels[index - 1]
-                    val title = model.displayName.ifBlank { model.id }
-                    val subtitle = model.id.takeIf { it != title }
+                    val title = model.nativeCatalogDisplayName(agentKind, acpProviderId)
+                        ?: stringResource(R.string.chat_local_team_mention_model_unsynced)
+                    val subtitle = nativeModelDisplayName(model.id, agentKind, acpProviderId)?.takeIf { it != title }
                     val selected = modelId.trim() == model.id
                     DsSettingsRow(
                         title = title,

@@ -63,9 +63,24 @@ fun ChatScreen(
     val canonicalMessages = canonicalChat.messages
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
-    val selectedModelId by viewModel.focusedSelectedModelId.collectAsStateWithLifecycle()
-    val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
-    val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
+    // Read the currently displayed native provider's StateFlows directly. A switched
+    // flatMapLatest StateFlow may still carry the previous agent until its next emission.
+    val mode = ChatAgentMode(currentConv, newChatAgent)
+    val nativeModelBackend = mode.nativeAgent?.let(viewModel.backendRegistry::backendOf)
+    val selectedModelId by key(nativeModelBackend) {
+        (nativeModelBackend?.selectedModelId ?: viewModel.focusedSelectedModelId).collectAsStateWithLifecycle()
+    }
+    val availableModels by key(nativeModelBackend) {
+        (if (mode.isOpenCode) viewModel.openCodeBackend.chatAvailableModels
+        else nativeModelBackend?.availableModels ?: viewModel.availableModels).collectAsStateWithLifecycle()
+    }
+    val enabledModels by key(nativeModelBackend) {
+        (when {
+            mode.isAgy -> viewModel.agyEnabledModels
+            mode.isOpenCode -> viewModel.openCodeBackend.chatAvailableModels
+            else -> nativeModelBackend?.availableModels ?: viewModel.enabledModels
+        }).collectAsStateWithLifecycle()
+    }
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
     val rawQuotas by viewModel.quotas.collectAsStateWithLifecycle()
     val quotas = com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion(rawQuotas)
@@ -99,7 +114,6 @@ fun ChatScreen(
     val usedProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
 
-    val mode = ChatAgentMode(currentConv, newChatAgent)
     val listedConversationId = remember(conversations, currentConv?.id) {
         currentConv?.id?.takeIf { id -> conversations.any { it.id == id } }
     }

@@ -84,7 +84,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                     let est = super::estimate_deepseek_token_pricing(&json!({
                         "modelId": m,
                         "timestampMs": ts_ms,
-                        "currency": "CNY",
+                        "currency": "USD",
                         "promptTokens": input,
                         "cachedTokens": cached,
                         "cacheCreationTokens": cache_write,
@@ -92,7 +92,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                     }))
                     .ok()?;
                     let cost = est["cost"].as_f64().filter(|v| v.is_finite() && *v > 0.0)?;
-                    let cur = est["currency"].as_str().unwrap_or("CNY").to_owned();
+                    let cur = est["currency"].as_str().unwrap_or("USD").to_owned();
                     let detail = if est["isPeak"].as_bool() == Some(true) {
                         "DeepSeek 标准时段"
                     } else {
@@ -116,11 +116,29 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                 updated_at_ms: ts_ms,
                 ..Default::default()
             };
-            let tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
+            let mut tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
                 store.pricing_service(),
                 ProviderId::Dsh,
                 &turn_input,
             );
+            if let Some(usd) = native_cost {
+                // The official peak/off-peak *price table* is not a billing receipt.
+                tu["costEstimated"] = json!(true);
+                tu["equivalentCostUsd"] = json!(usd);
+                // DeepSeek publishes independent CNY and USD official tariff
+                // tables; use the same timestamp and counters, not a second
+                // FX conversion of an already-denominated local tariff.
+                if let Some(cny) = turn_input.model.as_deref().and_then(|m| {
+                    let est = super::estimate_deepseek_token_pricing(&json!({
+                        "modelId":m,"timestampMs":ts_ms,"currency":"CNY",
+                        "promptTokens":input,"cachedTokens":cached,
+                        "cacheCreationTokens":cache_write,"outputTokens":gross_output
+                    })).ok()?;
+                    est["cost"].as_f64().filter(|v|v.is_finite()&&*v>=0.0)
+                }) {
+                    tu["equivalentCostCny"] = json!(cny);
+                }
+            }
             crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(&mut meta, tu);
         }
     }
@@ -143,7 +161,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
             reasoning_tokens: prev.reasoning_tokens.saturating_add(tu["reasoningTokens"].as_u64().unwrap_or(0)),
             total_duration_ms: prev.total_duration_ms,
             total_requests: prev.total_requests.saturating_add(1),
-            cost_usd: match (prev.cost_usd, tu["costUsd"].as_f64()) {
+            cost_usd: match (prev.cost_usd.filter(|_| prev.cost_currency.as_deref().unwrap_or("USD")=="USD"), tu["costUsd"].as_f64()) {
                 (Some(a), Some(b)) => Some(a + b),
                 (Some(a), None) => Some(a),
                 (None, Some(b)) => Some(b),
@@ -152,6 +170,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
             cost_currency: tu["costCurrency"].as_str().map(str::to_owned).or(prev.cost_currency),
             cost_estimated: prev.cost_estimated || tu["costEstimated"].as_bool().unwrap_or(false),
             quota_delta_label: prev.quota_delta_label,
+            ..crate::session_runtime::types::UsageSummary::default()
         };
         store.apply_delta(key, SessionDelta::UsageUpdated { usage: next });
     }
@@ -384,5 +403,37 @@ mod tests {
         assert_eq!(store.snapshot(&key).unwrap().messages.len(),1);
         let fail=terminal_state(&json!({"turn":2,"reason":{"kind":"error","error":{"code":"EXDEV","message":"EXDEV: cross-device link not permitted"}}}));
         assert_eq!(fail.phase,RunPhase::Error);assert_eq!(fail.error.as_deref(),Some("EXDEV: cross-device link not permitted"));
+    }
+}
+
+#[cfg(test)]
+mod telemetry_price_tests {
+    use super::*;
+    #[test]
+    fn dsh_usage_projects_independent_official_peak_and_offpeak_equivalents() {
+        for (timestamp, usd, cny) in [
+            ("2026-08-18T10:30:00+08:00",1.806,12.04),
+            ("2026-08-18T12:30:00+08:00",0.903,6.02),
+        ] {
+            let store=SessionStore::new();
+            let key=SessionKey::validated("default",ProviderId::Dsh,"priced").unwrap();
+            let time=chrono::DateTime::parse_from_rfc3339(timestamp).unwrap().timestamp_millis();
+            let event=json!({"type":"assistant/message","seq":1,"time":time,"data":{
+                "turn":1,"step":1,"message":{"source":{"model":"deepseek-account:deepseek-flash"},"content":[{"type":"text","text":"done"}]},
+                "usage":{"inputTokens":1000000,"outputTokens":1000000,"cacheReadTokens":1000000,"cacheWriteTokens":1000000,"reasoningTokens":500000,"totalTokens":4000000}
+            }});
+            project_message(&store,&key,&event,false);
+            let snapshot=store.snapshot(&key).unwrap();
+            let row=&snapshot.messages[0].meta["turnUsage"];
+            assert_eq!(row["costEstimated"],true);
+            assert_eq!(row["costCurrency"],"USD");
+            assert!((row["equivalentCostUsd"].as_f64().unwrap()-usd).abs()<1e-10);
+            assert!((row["equivalentCostCny"].as_f64().unwrap()-cny).abs()<1e-10);
+            assert_eq!(row["outputTokens"],500000);
+            assert_eq!(row["reasoningTokens"],500000);
+            assert!(snapshot.usage.cost_estimated);
+            assert_eq!(snapshot.usage.equivalent_cost_usd,row["equivalentCostUsd"].as_f64());
+            assert_eq!(snapshot.usage.equivalent_cost_cny,row["equivalentCostCny"].as_f64());
+        }
     }
 }

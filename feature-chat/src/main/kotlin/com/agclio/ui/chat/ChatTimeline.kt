@@ -129,7 +129,6 @@ internal fun ChatTimeline(
     val showTailWorkingSpinner = remember(feedItems, workingSnapshot, activeTraceKey) {
         needsTailWorkingRow(feedItems, workingSnapshot, activeTraceKey)
     }
-    var expandedLiveTraceKeys by remember(currentConv?.id) { mutableStateOf(emptySet<String>()) }
     val reducedMotion = com.agclio.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -416,12 +415,10 @@ internal fun ChatTimeline(
                                             val isLiveTrace = feedItem.key == activeTraceKey && workingSnapshot != null
                                             val hasRecords = feedItem.records.isNotEmpty()
                                             val isExpanded = resolveTraceExpanded(
-                                                isLiveTrace = isLiveTrace,
                                                 hasRecords = hasRecords,
                                                 feedExpanded = feedItem.expanded,
                                                 firstBlockKey = feedItem.firstBlockKey,
                                                 expandedToolRuns = expandedToolRuns,
-                                                expandedLiveTraceKeys = expandedLiveTraceKeys
                                             )
                                             val recent = remember(isLiveTrace, standardMode, feedItem.records) {
                                                 if (isLiveTrace && standardMode) recentExecutionWindow(feedItem.records)
@@ -459,16 +456,10 @@ internal fun ChatTimeline(
                                                             }
                                                         },
                                                         onToggle = {
-                                                            if (isLiveTrace) {
-                                                                expandedLiveTraceKeys =
-                                                                    if (isExpanded) expandedLiveTraceKeys - feedItem.firstBlockKey
-                                                                    else expandedLiveTraceKeys + feedItem.firstBlockKey
-                                                            } else {
-                                                                callbacks.onSetExpandedToolRuns(
-                                                                    if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
-                                                                    else expandedToolRuns + feedItem.firstBlockKey
-                                                                )
-                                                            }
+                                                            callbacks.onSetExpandedToolRuns(
+                                                                if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
+                                                                else expandedToolRuns + feedItem.firstBlockKey
+                                                            )
                                                         }
                                                     ) {
                                                         ExecutionRecordDetails(

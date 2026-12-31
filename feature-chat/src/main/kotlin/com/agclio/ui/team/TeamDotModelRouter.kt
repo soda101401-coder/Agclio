@@ -4,6 +4,9 @@ import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentControlCategory
 import com.agclio.data.agent.AgentControlType
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.nativeCatalogDisplayName
+import com.agclio.core.resources.R
+import android.app.Application
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.RuntimeEnvironments
@@ -79,7 +82,8 @@ internal object TeamDotModelRouter {
                 )
             } else {
                 models.forEach { model ->
-                    val name = model.displayName.ifBlank { model.id }
+                    val name = model.nativeCatalogDisplayName(kind)
+                        ?: viewModel.getApplication<Application>().getString(R.string.chat_local_team_mention_model_unsynced)
                     options += TeamDotModelOption(
                         agentKind = kind,
                         modelId = model.id,

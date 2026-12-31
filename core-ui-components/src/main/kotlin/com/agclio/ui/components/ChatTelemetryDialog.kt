@@ -95,17 +95,15 @@ fun ChatTelemetryContent(
     val totalReasoningTokens = if (useSummary) sessionUsage.totalReasoningTokens else turnsWithUsage.sumOf { it.reasoningTokens.toLong() }
     val totalCachedTokens = if (useSummary) sessionUsage.totalCacheReadTokens else turnsWithUsage.sumOf { it.cachedTokens.toLong() }
     val totalCreationTokens = if (useSummary) sessionUsage.totalCacheWriteTokens else turnsWithUsage.sumOf { it.cacheCreationTokens.toLong() }
-    val totalCombinedTokens = if (useSummary) sessionUsage.totalTokens else (totalPromptTokens + totalOutputTokens + totalReasoningTokens)
+    val totalCombinedTokens = if (useSummary) sessionUsage.totalTokens else (totalPromptTokens + totalOutputTokens + totalReasoningTokens + totalCachedTokens + totalCreationTokens)
     val totalRequests = if (useSummary) sessionUsage.totalRequests else turnsWithUsage.sumOf { it.requestCount }
     val totalDurationMs = if (useSummary) sessionUsage.totalDurationMs else turnsWithUsage.sumOf { it.durationMs }
-    val totalCostUsd = if (useSummary) sessionUsage.totalCostUsd else turnsWithUsage.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum()
-    val totalCostCurrency = if (useSummary) sessionUsage.costCurrency else turnsWithUsage.firstNotNullOfOrNull { it.costCurrency }
+    val totalCostUsd = sessionUsage.totalCostUsd
+    val totalCostCurrency = sessionUsage.costCurrency
     val sessionQuotaDelta = sessionUsage.quotaDeltaLabel?.takeIf { it.isNotBlank() }
 
-    val cacheDenom = totalPromptTokens + totalCachedTokens
-    val cacheEfficiencyFraction = if (totalCachedTokens > 0L && cacheDenom > 0L) {
-        (totalCachedTokens.toDouble() / cacheDenom.toDouble()).toFloat().coerceIn(0f, 1f)
-    } else null
+    val cacheEfficiencyFraction = if (useSummary) sessionUsage.cacheHitFraction else
+        com.agclio.domain.model.normalizedCacheHit(totalPromptTokens, totalCachedTokens, totalCreationTokens)
     val cacheEfficiencyPct = cacheEfficiencyFraction?.let { (it * 100f).toInt() } ?: 0
 
     // Resolve single-turn view data (either focused reply or latest/active turn)
@@ -119,7 +117,7 @@ fun ChatTelemetryContent(
     }
     val turnNativeCounters = targetMessage?.nativeReportedTokens
     val turnUsageForBody: TokenUsage? = when {
-        focusMessage?.tokenUsage != null -> focusMessage.tokenUsage
+        targetMessage?.tokenUsage != null -> targetMessage.tokenUsage
         resolvedTurnStats != null -> resolvedTurnStats.toTokenUsage(
             fallbackStepCount = targetMessage?.tokenUsage?.stepCount ?: 0
         )
@@ -247,9 +245,10 @@ fun ChatTelemetryContent(
                 TurnUsageTotals(turnUsageForBody, turnNativeCounters)
             } else if (reportedUsage != null || useSummary || turnsWithUsage.isNotEmpty()) {
                 UsageTokenPair(
-                    input = if (reportedUsage != null) reportedUsage.inputTokens else totalPromptTokens,
-                    output = if (reportedUsage != null) reportedUsage.outputTokens else totalOutputTokens,
-                    cumulative = true
+                    input = if (reportedUsage != null) reportedUsage.inputTokens else totalPromptTokens.takeIf { it > 0L },
+                    output = if (reportedUsage != null) reportedUsage.outputTokens else totalOutputTokens.takeIf { it > 0L },
+                    cumulative = true,
+                    normalized = reportedUsage == null,
                 )
             } else {
                 Text(
@@ -293,6 +292,8 @@ fun ChatTelemetryContent(
                     totalCostUsd = totalCostUsd,
                     totalCostCurrency = totalCostCurrency,
                     totalCostEstimated = useSummary && sessionUsage.source == MetricSource.ESTIMATED,
+                    equivalentCostCny = sessionUsage.equivalentApiCny,
+                    equivalentCostUsd = sessionUsage.equivalentApiUsd,
                     sessionQuotaDelta = sessionQuotaDelta,
                     cacheEfficiencyFraction = cacheEfficiencyFraction,
                     cacheEfficiencyPct = cacheEfficiencyPct,
@@ -439,6 +440,8 @@ private fun SessionCumulativeBody(
     totalCostUsd: Double?,
     totalCostCurrency: String?,
     totalCostEstimated: Boolean,
+    equivalentCostCny: Double?,
+    equivalentCostUsd: Double?,
     sessionQuotaDelta: String?,
     cacheEfficiencyFraction: Float?,
     cacheEfficiencyPct: Int,
@@ -471,7 +474,7 @@ private fun SessionCumulativeBody(
                         modifier = Modifier.padding(AgclioDesign.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                     ) {
-                        DsMetricBar(
+                        if (cacheEfficiencyFraction != null) DsMetricBar(
                             label = stringResource(R.string.chat_telemetry_total_cache_hit_rate),
                             value = "$cacheEfficiencyPct%",
                             fraction = cacheEfficiencyFraction,
@@ -484,7 +487,9 @@ private fun SessionCumulativeBody(
 
             DsGroupedCard {
                 Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-                    CleanStatRow(stringResource(R.string.chat_telemetry_total), "${numberFormat.format(totalCombinedTokens)} tokens")
+                    CleanStatRow(stringResource(R.string.chat_telemetry_total),
+                        totalCombinedTokens.takeIf { it > 0L }?.let { "${numberFormat.format(it)} tokens" }
+                            ?: stringResource(R.string.chat_telemetry_unknown))
                     if (totalReasoningTokens > 0L) {
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_reasoning), "${numberFormat.format(totalReasoningTokens)} tokens")
                     }
@@ -497,10 +502,10 @@ private fun SessionCumulativeBody(
                     if (totalRequests > 0) {
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_requests), stringResource(R.string.chat_telemetry_count_times, totalRequests))
                     }
-                    totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        val prefix = if (totalCostEstimated) "≈" else ""
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), prefix + formatTelemetryCost(c, totalCostCurrency))
+                    if (!totalCostEstimated) totalCostUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let { c ->
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), formatTelemetryCost(c, totalCostCurrency))
                     }
+                    EquivalentApiCostRows(equivalentCostCny, equivalentCostUsd)
                     sessionQuotaDelta?.let { delta ->
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_quota_delta), delta)
                     }
@@ -523,10 +528,12 @@ private fun SessionCumulativeBody(
                                 if (modelRecords.isNotEmpty()) {
                                     DsHairlineDivider(modifier = Modifier.padding(bottom = AgclioDesign.spacing.xs))
                                     modelRecords.forEach { rec ->
-                                        val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { " · " + formatTelemetryCost(it, totalCostCurrency) }.orEmpty()
+                                        val costPart = rec.costUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                                            " · " + (if (rec.costEstimated) "≈" else "") + formatTelemetryCost(it, rec.costCurrency)
+                                        }.orEmpty()
                                         CleanStatRow(
                                             label = shortModelName(rec.modelId),
-                                            value = "↑${formatTelemetryTokens(rec.inputTokens)} ↓${formatTelemetryTokens(rec.outputTokens)}$costPart"
+                                            value = "↑${rec.inputTokens.takeIf { it > 0 }?.let(::formatTelemetryTokens) ?: "—"} ↓${rec.outputTokens.takeIf { it > 0 }?.let(::formatTelemetryTokens) ?: "—"}$costPart"
                                         )
                                     }
                                 }
@@ -595,7 +602,9 @@ private fun TokenUsage.toTurnUsageStats(message: ChatMessage): TurnUsageStats = 
     costCurrency = costCurrency,
     costDetail = costDetail,
     quotaDeltaLabel = quotaDeltaLabel,
-    source = source,
+    equivalentCostUsd = equivalentCostUsd,
+    equivalentCostCny = equivalentCostCny,
+    source = if (isEstimated) MetricSource.ESTIMATED else source,
     updatedAtMs = updatedAtMs,
     isLive = message.isStreaming
 )
@@ -606,6 +615,7 @@ internal fun TurnUsageStats.toTokenUsage(fallbackStepCount: Int = 0): TokenUsage
     reasoningTokens = reasoningTokens,
     cachedTokens = cacheReadTokens,
     cacheCreationTokens = cacheWriteTokens,
+    totalTokens = totalTokens,
     durationMs = durationMs,
     firstTokenLatencyMs = firstTokenLatencyMs,
     tokensPerSecond = tokensPerSecond,
@@ -614,6 +624,8 @@ internal fun TurnUsageStats.toTokenUsage(fallbackStepCount: Int = 0): TokenUsage
     costCurrency = costCurrency,
     costDetail = costDetail,
     quotaDeltaLabel = quotaDeltaLabel,
+    equivalentCostUsd = equivalentCostUsd,
+    equivalentCostCny = equivalentCostCny,
     isEstimated = source == MetricSource.ESTIMATED,
     stepCount = fallbackStepCount,
     requestCount = requestCount,
