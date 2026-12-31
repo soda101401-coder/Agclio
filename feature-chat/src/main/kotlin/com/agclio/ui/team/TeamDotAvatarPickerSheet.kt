@@ -94,7 +94,7 @@ internal fun teamDotAvatarSummary(avatarValue: String): String = when (val spec 
 }
 
 /**
- * Interactive avatar selector row with circular preview + edit badge used across Dot identity editors.
+ * Interactive avatar selector with single-visual preview + edit badge used across Dot identity editors.
  */
 @Composable
 internal fun TeamDotAvatarTrigger(
@@ -106,7 +106,6 @@ internal fun TeamDotAvatarTrigger(
     Box(
         modifier = modifier
             .size(58.dp)
-            .clip(CircleShape)
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.team_dot_avatar_picker_change),
@@ -464,7 +463,7 @@ internal fun TeamDotAvatarPickerSheet(
                             DsTextField(
                                 value = customTextDraft,
                                 onValueChange = { next ->
-                                    val clean = next.take(8)
+                                    val clean = completeDotAvatarSymbol(next)
                                     customTextDraft = clean
                                     draftAvatar = clean.trim()
                                 },

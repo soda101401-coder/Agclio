@@ -16,6 +16,7 @@ import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.TextAutoSize
 import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,7 +57,7 @@ import coil.request.ImageRequest
 import java.io.File
 
 /**
- * Reusable circular avatar for Dot solo/group/owner/member identities.
+ * Single visual avatar for Dot solo/group/owner/member identities. Only defaults have a placeholder surface.
  * Supports cropped local photos (`img:`), Google Noto static SVG (`noto:`), Google Noto animated WebP
  * (`noto_anim:`), custom short symbols/text, and falls back to [AgentBrandLogo] or default account icon.
  */
@@ -68,23 +71,15 @@ internal fun TeamDotAvatarBadge(
     val context = LocalContext.current
     val spec = remember(avatarText) { DotAvatarSpec.parse(avatarText) }
     val shape = CircleShape
-    val bg = MaterialTheme.colorScheme.surfaceContainerHighest
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(bg)
-            .dsBorder(
-                width = AgclioDesign.borders.hairline,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape = shape,
-            ),
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         when (spec) {
             is DotAvatarSpec.LocalPhoto -> {
                 val file = remember(spec.id) { TeamDotAvatarStorage.avatarFile(context, spec.id) }
-                if (file.isFile) {
+                var failed by remember(file.absolutePath) { mutableStateOf(false) }
+                if (file.isFile && !failed) {
                     AsyncImage(
                         model = remember(file.absolutePath) {
                             ImageRequest.Builder(context)
@@ -95,6 +90,7 @@ internal fun TeamDotAvatarBadge(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(size).clip(shape),
+                        onError = { failed = true },
                     )
                 } else {
                     TeamDotFallbackAvatarContent(agentKind = agentKind, size = size)
@@ -115,16 +111,7 @@ internal fun TeamDotAvatarBadge(
                     size = size,
                 )
             }
-            is DotAvatarSpec.SymbolText -> Text(
-                text = spec.text.take(2),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (size.value * 0.44f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-            )
+            is DotAvatarSpec.SymbolText -> TeamDotAvatarGlyph(spec.text, size)
             DotAvatarSpec.None -> TeamDotFallbackAvatarContent(agentKind = agentKind, size = size)
         }
     }
@@ -149,7 +136,8 @@ private fun TeamDotNotoAvatarImage(
         }
     }
     val file = assetFile
-    if (file != null) {
+    var failed by remember(file?.absolutePath) { mutableStateOf(false) }
+    if (file != null && !failed) {
         AsyncImage(
             model = remember(file.absolutePath) {
                 ImageRequest.Builder(context)
@@ -159,19 +147,38 @@ private fun TeamDotNotoAvatarImage(
             },
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(size * 0.74f),
+            modifier = Modifier.size(size),
+            onError = { failed = true },
         )
     } else {
         val glyph = remember(codepoint) { TeamDotNotoAvatarCatalog.codepointToUnicode(codepoint) }
-        Text(
-            text = glyph,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = (size.value * 0.54f).sp,
-            ),
-            maxLines = 1,
-            softWrap = false,
-        )
+        TeamDotAvatarGlyph(glyph, size)
     }
+}
+
+@Composable
+private fun TeamDotAvatarGlyph(text: String, size: Dp) {
+    val symbol = remember(text) { completeDotAvatarSymbol(text) }
+    if (symbol.isEmpty()) return
+    // Measure the whole grapheme(s) into the existing slot, rather than shrinking a badge
+    // inside another circle or chopping a multi-codepoint emoji into invalid fragments.
+    Text(
+        text = symbol,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = TextUnit.Unspecified,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = (size.value * 0.24f).sp,
+            maxFontSize = (size.value * 0.91f).sp,
+            stepSize = 0.5.sp,
+        ),
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable
@@ -179,18 +186,27 @@ private fun TeamDotFallbackAvatarContent(
     agentKind: AgentKind?,
     size: Dp,
 ) {
-    if (agentKind != null) {
-        AgentBrandLogo(
-            agent = agentKind,
-            size = size * 0.62f,
-        )
-    } else {
-        Icon(
-            imageVector = DsRoundedIcons.Account,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(size * 0.52f),
-        )
+    Box(
+        modifier = Modifier.size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .dsBorder(
+                width = AgclioDesign.borders.hairline,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (agentKind != null) {
+            AgentBrandLogo(agent = agentKind, size = size * 0.62f)
+        } else {
+            Icon(
+                imageVector = DsRoundedIcons.Account,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(size * 0.52f),
+            )
+        }
     }
 }
 
