@@ -11,7 +11,6 @@ import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.data.local.DshLocalRuntime
 import com.agclio.data.local.LocalCliJobs
-import com.agclio.data.local.OnboardingBootstrapCoordinator
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.SharedTools
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -24,6 +23,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
+import com.agclio.ui.settings.cliJobFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.agclio.ui.designsystem.dsGroupedCardColor
@@ -119,27 +124,39 @@ fun AgentsSettingsPage(
     val enabledLabel = stringResource(R.string.agclio_agent_enabled)
     val tapEnableLabel = stringResource(R.string.agent_management_tap_enable)
 
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val cliJobs by remember(context) { LocalCliJobs.observe(context) }
         .collectAsStateWithLifecycle(initialValue = emptyMap())
     val dshStatus by DshLocalRuntime.status.collectAsStateWithLifecycle()
-    val installedCliMap by produceState<Map<String, Boolean>?>(
-        initialValue = null,
-        runtimeReady,
-        requiresRestart,
-        cliJobs,
-        dshStatus.phase,
-    ) {
-        if (!runtimeReady || requiresRestart) {
-            value = null
-            return@produceState
-        }
-        value = withContext(Dispatchers.IO) {
-            val runtime = RuntimeEnvironments.current(context)
-            val target = SharedTools.installedEnvironment(context, runtime.id) ?: return@withContext null
-            runCatching {
-                SharedTools.inspectEnvironment(context, target)
-                    .associate { it.toolId to (it.installed && it.compatible) }
-            }.getOrNull()
+    val dshProgress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
+    val dshCompletion = dshProgress?.takeIf { it.finished && it.runtimeId == runtime.id }
+    val scope = rememberCoroutineScope()
+    val installedCliMap by key(runtime.identity) {
+        produceState<Map<String, Boolean>?>(
+            initialValue = null,
+            runtimeReady,
+            requiresRestart,
+            cliJobs.mapValues { it.value.inventoryRevision },
+            dshCompletion,
+        ) {
+            if (!runtimeReady || requiresRestart) {
+                value = null
+                return@produceState
+            }
+            val origin = runtime.identity
+            value = withContext(Dispatchers.IO) {
+                val target = SharedTools.installedEnvironment(context, origin.id) ?: return@withContext null
+                try {
+                    SharedTools.inspectEnvironment(context, target)
+                        .associate { it.toolId to (it.installed && it.compatible) }
+                        .takeIf { RuntimeEnvironments.current(context).identity == origin }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
 
@@ -173,8 +190,8 @@ fun AgentsSettingsPage(
         fun isCliInstalling(kind: AgentKind): Boolean {
             val toolId = cliToolIdFor(kind) ?: return false
             if (requiresRestart || (kind == AgentKind.DSH && dshRemote)) return false
-            return (toolId == "dsh" && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING) ||
-                cliJobs[toolId]?.running == true
+            return (toolId == "dsh" && dshStatus.runtimeId == runtime.id && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING) ||
+                cliJobs[toolId]?.let { it.runtimeId == runtime.id && it.running } == true
         }
         fun isCliKnownMissing(kind: AgentKind): Boolean {
             val toolId = cliToolIdFor(kind) ?: return false
@@ -241,15 +258,29 @@ fun AgentsSettingsPage(
                 val (kind, _, title) = notInstalledBuiltInRows[index]
                 val cliToolId = cliToolIdFor(kind)
                 val cliInstalling = isCliInstalling(kind)
-                val startCliDownload: () -> Unit = {
-                    if (cliToolId != null) {
-                        OnboardingBootstrapCoordinator.installCli(context, cliToolId)
+                val job = cliToolId?.let(cliJobs::get)
+                var requestFailed by remember(runtime.identity, job?.id, dshCompletion) { mutableStateOf(false) }
+                val installFailed = requestFailed || !cliJobFailure(job, runtime.id).isNullOrBlank() ||
+                    (cliToolId == "dsh" && !dshCompletion?.error.isNullOrBlank())
+                val startCliInstall: () -> Unit = {
+                    val origin = runtime.identity
+                    if (cliToolId != null && RuntimeEnvironments.current(context).identity == origin) {
+                        requestFailed = false
+                        if (cliToolId == "dsh") {
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                DshLocalRuntime.install(context, origin = origin)
+                                    .onFailure { requestFailed = true }
+                            }
+                        } else if (LocalCliJobs.start(context, cliToolId, "install", origin) == null) {
+                            requestFailed = true
+                        }
                     }
                 }
                 DsSettingsRow(
                     title = title,
                     subtitle = stringResource(
                         if (cliInstalling) R.string.onboarding_cli_installing
+                        else if (installFailed) R.string.agclio_shared_tool_ui_install_failed
                         else R.string.agent_management_not_installed_hint
                     ),
                     subtitleMaxLines = 1,
@@ -287,7 +318,7 @@ fun AgentsSettingsPage(
                         }
                     },
                     enabled = !cliInstalling,
-                    onClick = { if (!cliInstalling) startCliDownload() }
+                    onClick = { if (!cliInstalling) startCliInstall() }
                 )
             }
         }

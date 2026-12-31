@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.RuntimeEnvironmentIdentity
 import com.agclio.data.preferences.AuthPreferences
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.asSharedFlow
@@ -128,7 +129,9 @@ class DshBackendService(
         hostHeader: String? = null
     ): Result<Unit> =
         connectRemoteImpl(baseUrlOrLaunchUrl, hostHeader)
-    suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
+    suspend fun installLocalEngine(
+        origin: RuntimeEnvironmentIdentity = RuntimeEnvironments.current(context).identity,
+    ): Result<String> = installLocalEngineImpl(origin)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun localNativeConsole(): DshWebConsoleSession? {

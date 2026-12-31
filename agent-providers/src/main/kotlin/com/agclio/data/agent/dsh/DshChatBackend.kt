@@ -279,8 +279,9 @@ class DshChatBackend(
     }
 
     fun installLocalEngine() {
+        val origin = RuntimeEnvironments.current(app).identity
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            service.installLocalEngine()
+            service.installLocalEngine(origin)
         }
     }
 
@@ -321,7 +322,8 @@ class DshChatBackend(
         accountResult {
             if (autoInstall && !service.probeLocalEngine().installed) {
                 check(current()) { "DSH runtime changed" }
-                service.installLocalEngine().getOrThrow()
+                val origin = checkNotNull(RuntimeEnvironments.byId(app, target.runtimeId)).identity
+                service.installLocalEngine(origin).getOrThrow()
             }
             if (!current()) return@accountResult
             service._error.value = null

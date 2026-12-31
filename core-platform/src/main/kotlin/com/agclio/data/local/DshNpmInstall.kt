@@ -17,4 +17,15 @@ internal object DshNpmInstall {
             .take(2)
             .joinToString("\n") { it.take(240) }
     }
+
+    /** A deployment receipt authorizes installed state only after native execution was verified.
+     * A missing repository entry is the sole fallback to the npm download route. */
+    fun verifiedImportPath(outcome: SharedTools.ImportOutcome, runtimeId: String): String? {
+        check(outcome.toolId == "dsh" && outcome.environmentId == runtimeId) { "DSH 安装回执归属不一致" }
+        if (!outcome.success && outcome.missingInStore) return null
+        check(outcome.success) { outcome.message.ifBlank { "DSH 导入失败" } }
+        check(outcome.executionVerified && !outcome.version.isNullOrBlank() &&
+            !outcome.executablePath.isNullOrBlank()) { "DSH 安装尚未验证" }
+        return outcome.executablePath
+    }
 }

@@ -355,10 +355,12 @@ object DshLocalRuntime {
     suspend fun install(
         context: Context,
         forceUpdate: Boolean = false,
-        onProgressLine: suspend (String) -> Unit = {}
+        onProgressLine: suspend (String) -> Unit = {},
+        origin: RuntimeEnvironmentIdentity? = null,
     ): Result<String> {
         val app = context.applicationContext
-        val runtime = daemon.currentSupportedRuntime(app)
+        val runtime = daemon.currentSupportedRuntime(app, origin?.id)
+            ?.takeIf { origin == null || it.identity == origin }
             ?: return Result.failure(IOException(RustManagedDaemon.UNSUPPORTED_RUNTIME_MSG))
         val completed = CompletableDeferred<Result<String>>()
         var result: Result<String>? = null
@@ -383,7 +385,11 @@ object DshLocalRuntime {
                 }
                 completed.complete(outcome)
             },
-        ) { result = daemon.install(app, forceUpdate, onProgressLine, targetRuntime = runtime) }
+        ) {
+            RuntimeEnvironments.withUse(runtime) {
+                result = daemon.install(app, forceUpdate, onProgressLine, targetRuntime = runtime)
+            }
+        }
         if (!started) return Result.failure(IOException("DSH 已有安装任务正在进行"))
         return completed.await()
     }
@@ -435,15 +441,17 @@ object DshLocalRuntime {
         if (!forceUpdate) {
             publishInstallStage(InstallProgress(runtime.id, InstallStage.CACHE))
             onProgressLine("正在检查公共软件仓库中的 DSH 缓存…")
-            val cached = SharedTools.importCliToEnvironment(app, "dsh", env, force = true)
-            if (cached.success && !cached.executablePath.isNullOrBlank()) {
-                publishInstallStage(InstallProgress(runtime.id, InstallStage.IMPORT, cached.version))
+            val cached = RuntimeEnvironments.withUse(runtime) {
+                SharedTools.deployCli(app, "dsh", env, requestedVersion = null, action = "import",
+                    targetRuntime = runtime, verifyExecution = true,
+                    onImported = { publishInstallStage(InstallProgress(runtime.id, InstallStage.IMPORT, it.version)) })
+            }
+            val executable = DshNpmInstall.verifiedImportPath(cached, runtime.id)
+            if (executable != null) {
                 onProgressLine(cached.message.ifBlank { "已从公共软件仓库离线导入 dsh 到 ${env.title}" })
-                return Result.success(cached.executablePath)
+                return Result.success(executable)
             }
-            if (cached.missingInStore) {
-                onProgressLine("公共软件仓库暂无兼容 ${env.title} 的 DSH 缓存，将下载独立包并归档…")
-            }
+            onProgressLine("公共软件仓库暂无兼容 ${env.title} 的 DSH 缓存，将下载独立包并归档…")
         }
 
         val installEnv = baseEnv.toMutableMap().apply {
@@ -574,19 +582,15 @@ object DshLocalRuntime {
             }
             publishInstallStage(InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion))
             onProgressLine("已写入公共软件仓库 $publishedVersion，正在导入到 ${env.title}…")
-            val imported = if (forceUpdate) {
-                RuntimeEnvironments.withUse(runtime) {
-                    SharedTools.deployCli(app, "dsh", env, publishedVersion, action = "update",
-                        targetRuntime = runtime, verifyExecution = true)
-                }
-            } else {
-                SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
+            val imported = RuntimeEnvironments.withUse(runtime) {
+                SharedTools.deployCli(app, "dsh", env, publishedVersion, action = if (forceUpdate) "update" else "install",
+                    targetRuntime = runtime, verifyExecution = true)
             }
-            if (!imported.success || imported.executablePath.isNullOrBlank()) {
-                return Result.failure(IOException(imported.message.ifBlank { "导入 DSH 到 ${env.title} 失败" }))
+            val executable = checkNotNull(DshNpmInstall.verifiedImportPath(imported, runtime.id)) {
+                imported.message.ifBlank { "导入 DSH 到 ${env.title} 失败" }
             }
             onProgressLine("已导入 dsh $publishedVersion 到 ${env.title}")
-            Result.success(imported.executablePath)
+            Result.success(executable)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

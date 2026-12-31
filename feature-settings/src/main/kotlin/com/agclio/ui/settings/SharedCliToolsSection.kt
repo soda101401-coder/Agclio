@@ -165,8 +165,10 @@ internal fun CliRepositoryImportSection(
         val tool = SharedTools.cliTools[index]
         val isDsh = tool.id == "dsh"
         val job = cliJobs[tool.id]
+        var requestError by remember(runtime.identity, job?.id) { mutableStateOf<String?>(null) }
         val dshInstalling = isDsh && dshStatus.runtimeId == runtime.id && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING
         val running = (job?.running == true) || dshInstalling
+        val installError = if (isDsh) dshInstallError else requestError ?: cliJobFailure(job, runtime.id)
         val downloaded = job?.downloadedBytes
         val total = job?.totalBytes
         val extracting = job?.extracting == true
@@ -194,7 +196,7 @@ internal fun CliRepositoryImportSection(
                 resources.getString(R.string.agclio_shared_tool_ui_downloaded, Formatter.formatFileSize(context, downloaded))
             dshInstalling -> resources.getString(R.string.agclio_shared_tool_ui_installing)
             running -> if (job?.kind == "install") resources.getString(R.string.agclio_shared_tool_ui_installing) else resources.getString(R.string.agclio_shared_tool_ui_updating)
-            isDsh && !dshInstallError.isNullOrBlank() -> resources.getString(R.string.agclio_shared_tool_ui_install_failed)
+            !installError.isNullOrBlank() -> resources.getString(R.string.agclio_shared_tool_ui_install_failed)
             installed?.installed == true && !installed.compatible -> resources.getString(R.string.agclio_shared_tool_ui_version_incompatible, installedLabel)
             isChecking -> resources.getString(R.string.agclio_shared_tool_ui_checking_version, installedLabel)
             checkResult?.isFailure == true -> installedLabel + " · " + resources.getString(R.string.cli_panel_check_failed)
@@ -243,12 +245,16 @@ internal fun CliRepositoryImportSection(
                                     dshRequestError = null
                                     check.clear()
                                     val forceUpdate = installed.installed
+                                    val origin = runtime.identity
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                        DshLocalRuntime.install(context, forceUpdate = forceUpdate)
+                                        DshLocalRuntime.install(context, forceUpdate = forceUpdate, origin = origin)
                                             .onFailure { err -> dshRequestError = err.message ?: resources.getString(R.string.agclio_shared_tool_ui_install_failed) }
                                     }
-                                } else if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null) {
-                                    check.clear()
+                                } else {
+                                    requestError = null
+                                    if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null) {
+                                        check.clear()
+                                    } else requestError = resources.getString(R.string.agclio_shared_tool_ui_install_failed)
                                 }
                             } else {
                                 check.start(scope) { SharedTools.latestCliVersion(context, tool.id, runtime.id) }
@@ -270,9 +276,9 @@ internal fun CliRepositoryImportSection(
                     total = total,
                     processingLabel = if (extracting) stringResource(R.string.component_transfer_unpacking) else null
                 )
-            } else if ((isDsh && !dshInstallError.isNullOrBlank()) || checkResult?.isFailure == true && !isChecking) {
+            } else if (!installError.isNullOrBlank() || checkResult?.isFailure == true && !isChecking) {
                 androidx.compose.foundation.layout.Box(modifier = statusModifier) {
-                    CliIssueSummary(subtitle, dshInstallError?.takeIf { isDsh } ?: checkResult?.exceptionOrNull()?.message)
+                    CliIssueSummary(subtitle, installError ?: checkResult?.exceptionOrNull()?.message)
                 }
             } else {
                 Text(
@@ -352,7 +358,7 @@ internal fun CliRepositoryImportSection(
 
     if (showImportSheet) {
         val tools = SharedTools.cliTools
-        val toolIds = tools.map { it.id }.toSet()
+        val toolIds = cachedCliToolIds(cliInventories)
         val envIds = environments.map { it.id }.toSet()
         val pickedTools = selectedTools.intersect(toolIds)
         val pickedEnvs = selectedEnvs.intersect(envIds)
@@ -409,6 +415,7 @@ internal fun CliRepositoryImportSection(
                     title = tool.title,
                     subtitle = status,
                     state = ToggleableState(tool.id in pickedTools),
+                    enabled = tool.id in toolIds,
                     onClick = {
                         selectedTools = if (tool.id in pickedTools) pickedTools - tool.id else pickedTools + tool.id
                     }
@@ -493,6 +500,15 @@ internal fun CliRepositoryImportSection(
         }
     }
 }
+
+/** Optional offline reuse has no network installation phase. */
+internal fun cachedCliToolIds(inventory: Map<String, com.agclio.data.local.SharedToolInventory>): Set<String> =
+    inventory.filterValues { it.releases.isNotEmpty() }.keys
+
+/** Native operation receipts are scoped to the selected environment. */
+internal fun cliJobFailure(job: LocalCliJobs.JobState?, runtimeId: String): String? =
+    job?.takeIf { it.runtimeId == runtimeId && !it.running && it.exitCode != null && it.exitCode != 0 }
+        ?.let { it.log.takeIf(String::isNotBlank) ?: "exit ${it.exitCode}" }
 
 /** The row is the single accessible checkbox target. */
 @Composable

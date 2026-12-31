@@ -216,20 +216,19 @@ object OnboardingBootstrapCoordinator {
     fun installCli(context: Context, cliId: String) {
         val app = context.applicationContext
         requestKeepAlive(app)
+        val origin = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}")
+            ?.takeIf { it.isInstalled }?.identity ?: return
         if (cliId == "dsh") {
-            scope.launch { DshLocalRuntime.install(app) }
+            scope.launch { DshLocalRuntime.install(app, origin = origin) }
         } else if (LocalCliJobs.available(app)) {
-            val runtime = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}")
-                ?: RuntimeEnvironments.current(app)
-            LocalCliJobs.start(app, cliId, "install", runtime.identity)
+            LocalCliJobs.start(app, cliId, "install", origin)
         }
     }
 
     private fun drainQueuedClis(app: Context) {
         val queued = _state.value.queuedClis
         if (queued.isEmpty()) return
-        val runtime = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}")
-            ?: RuntimeEnvironments.current(app)
+        val runtime = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}") ?: return
         if (!runtime.isInstalled) return
         _state.value = _state.value.copy(queuedClis = emptySet())
         queued.forEach { cliId -> installCli(app, cliId) }

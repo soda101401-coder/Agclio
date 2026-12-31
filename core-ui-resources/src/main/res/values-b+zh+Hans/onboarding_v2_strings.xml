@@ -57,9 +57,9 @@
     <string name="onboarding_perm_granted">已开启</string>
     <string name="onboarding_perm_open_settings">前往设置</string>
 
-    <string name="onboarding_step3_title">下载并启用模型</string>
-    <string name="onboarding_step3_subtitle">按需下载并启用智能体，也可稍后在设置中管理。</string>
-    <string name="onboarding_cli_download">下载</string>
+    <string name="onboarding_step3_title">安装并启用模型</string>
+    <string name="onboarding_step3_subtitle">按需安装并启用智能体，也可稍后在设置中管理。</string>
+    <string name="onboarding_cli_download">安装</string>
     <string name="onboarding_cli_queued">等待环境</string>
     <string name="onboarding_cli_installing">安装中…</string>
     <string name="onboarding_cli_agy_desc">Gemini 多模态与全能本地智能体</string>
@@ -75,6 +75,6 @@
     <string name="onboarding_progress_failed">运行环境配置失败</string>
 
     <string name="notification_background_download">正在后台下载运行环境与基础工具</string>
-    <string name="agent_management_download_cli">下载</string>
-    <string name="agent_management_not_installed_hint">未安装 · 点击下载</string>
+    <string name="agent_management_download_cli">安装</string>
+    <string name="agent_management_not_installed_hint">未安装 · 点击安装</string>
 </resources>

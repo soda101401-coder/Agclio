@@ -1,6 +1,8 @@
 package com.agclio.data.agent.dsh
 
 import com.agclio.data.local.DshLocalRuntime
+import com.agclio.data.local.RuntimeEnvironmentIdentity
+import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.protocol.dsh.DshTrajectorySnapshot
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -39,11 +41,12 @@ internal suspend fun DshBackendService.connectRemoteImpl(
     }
 } ?: Result.failure(DshLocalRuntime.ExplicitlyStopped())
 
-internal suspend fun DshBackendService.installLocalEngineImpl(): Result<String> {
-    _error.value = null
-    val forceUpdate = DshLocalRuntime.status.value.installed
-    return DshLocalRuntime.install(context, forceUpdate = forceUpdate).onFailure { err ->
-        _error.value = err.message ?: "安装 DSH 失败"
+internal suspend fun DshBackendService.installLocalEngineImpl(origin: RuntimeEnvironmentIdentity): Result<String> {
+    fun current() = RuntimeEnvironments.current(context).identity == origin
+    if (current()) _error.value = null
+    val forceUpdate = DshLocalRuntime.status.value.let { it.runtimeId == origin.id && it.installed }
+    return DshLocalRuntime.install(context, forceUpdate = forceUpdate, origin = origin).onFailure { err ->
+        if (current()) _error.value = err.message ?: "安装 DSH 失败"
     }
 }
 

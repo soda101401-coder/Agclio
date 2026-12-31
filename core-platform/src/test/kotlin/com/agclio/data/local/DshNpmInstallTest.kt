@@ -2,6 +2,7 @@ package com.agclio.data.local
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DshNpmInstallTest {
@@ -33,5 +34,25 @@ class DshNpmInstallTest {
     @Test fun warningsAndRegistryErrorsAreNotReportedAsEngineFailures() {
         assertNull(DshNpmInstall.engineMismatchDetails("npm warn EBADENGINE Unsupported engine"))
         assertNull(DshNpmInstall.engineMismatchDetails("npm error code E404\nregistry page mentions EBADENGINE"))
+    }
+
+    private fun outcome(success: Boolean = true, verified: Boolean = true, missing: Boolean = false,
+        runtime: String = "runtime-a", version: String? = "1.2.3", path: String? = "/root/.local/bin/dsh") =
+        SharedTools.ImportOutcome("dsh", runtime, runtime, success, version = version,
+            missingInStore = missing, executablePath = path, executionVerified = verified)
+
+    @Test fun managedImportNeedsRealVerificationAndTheSameEnvironment() {
+        assertEquals("/root/.local/bin/dsh", DshNpmInstall.verifiedImportPath(outcome(), "runtime-a"))
+        for (unverified in listOf(outcome(verified = false), outcome(runtime = "runtime-b"),
+            outcome(version = null), outcome(path = null), outcome(success = false))) {
+            assertTrue(runCatching { DshNpmInstall.verifiedImportPath(unverified, "runtime-a") }.isFailure)
+        }
+    }
+
+    @Test fun onlyAnExplicitMissingStoreReceiptAllowsDownloadingAgain() {
+        assertNull(DshNpmInstall.verifiedImportPath(outcome(success = false, missing = true,
+            verified = false, version = null, path = null), "runtime-a"))
+        assertTrue(runCatching { DshNpmInstall.verifiedImportPath(outcome(success = false,
+            missing = true, runtime = "runtime-b"), "runtime-a") }.isFailure)
     }
 }

@@ -57,9 +57,9 @@
     <string name="onboarding_perm_granted">Granted</string>
     <string name="onboarding_perm_open_settings">Open</string>
 
-    <string name="onboarding_step3_title">Download &amp; Enable Models</string>
-    <string name="onboarding_step3_subtitle">Download the agents you need, or manage them later in Settings.</string>
-    <string name="onboarding_cli_download">Download</string>
+    <string name="onboarding_step3_title">Install &amp; Enable Models</string>
+    <string name="onboarding_step3_subtitle">Install the agents you need, or manage them later in Settings.</string>
+    <string name="onboarding_cli_download">Install</string>
     <string name="onboarding_cli_queued">Waiting</string>
     <string name="onboarding_cli_installing">Installing…</string>
     <string name="onboarding_cli_agy_desc">Gemini multimodal and general local agent</string>
@@ -75,6 +75,6 @@
     <string name="onboarding_progress_failed">Environment setup failed</string>
 
     <string name="notification_background_download">Downloading runtime &amp; tools in background</string>
-    <string name="agent_management_download_cli">Download</string>
-    <string name="agent_management_not_installed_hint">Not installed · Tap Download</string>
+    <string name="agent_management_download_cli">Install</string>
+    <string name="agent_management_not_installed_hint">Not installed · Tap Install</string>
 </resources>
