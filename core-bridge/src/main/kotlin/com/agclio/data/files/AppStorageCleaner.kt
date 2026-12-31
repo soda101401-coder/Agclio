@@ -1,12 +1,10 @@
 package com.agclio.data.files
 
-import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.history.UnifiedConversationStore
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.ManagedCliStorage
 import com.agclio.data.local.RuntimeEnvironmentType
 import com.agclio.data.local.RuntimeEnvironments
-import com.agclio.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import java.io.IOException
@@ -24,8 +22,8 @@ import java.nio.file.attribute.BasicFileAttributes
  * 2. One-Click Safe Cleanup: Clears app/CLI caches,
  *    Linux/Termux package manager caches (apt/npm/pip/uv/yarn/pnpm/cargo/stale tmp),
  *    and install/staging residuals without touching credentials, logins, projects, or chat history.
- * 3. Redundant Tools & Unused Environments: Inactive CLI releases, CLI binaries belonging to
- *    currently disabled Agents, and explicitly selected retired runtimes.
+ * 3. Redundant Tools & Unused Environments: Inactive managed CLI generations and explicitly
+ *    selected retired runtimes. The shared component store is counted, not deleted by pathname.
  * 4. History & Attachment Governance: Orphan attachments, time-based history pruning (30d/90d),
  *    and per-Agent history clearing that strictly targets whitelisted session/transcript subpaths
  *    and NEVER touches auth tokens, API keys, settings, or shared memory.
@@ -98,7 +96,7 @@ object AppStorageCleaner {
         val historyOlderThan90DaysBytes: Long,
     ) {
         val bulkRedundantTools: List<RedundantToolItem>
-            get() = redundantTools.filterNot { it.kind == RedundantToolKind.RETIRED_LOCAL_RUNTIME }
+            get() = redundantTools.filter { it.kind == RedundantToolKind.INACTIVE_ENVIRONMENT_CLI }
         val totalAgentHistoryBytes: Long
             get() = agentHistories.sumOf { it.bytes }
     }
@@ -139,7 +137,7 @@ object AppStorageCleaner {
             installStagingBytes = installStagingBytes,
         )
 
-        val redundantTools = scanRedundantTools(context, legacyUsrBytes, legacyChrootBytes, agyHubPreviewBytes)
+        val redundantTools = scanRedundantTools(context, legacyUsrBytes, legacyChrootBytes)
         val history = inspectAgentHistories(context, now)
 
         return FullStorageReport(
@@ -332,91 +330,16 @@ object AppStorageCleaner {
         context: Context,
         legacyUsrBytes: Long,
         legacyChrootBytes: Long,
-        agyHubPreviewBytes: Long,
     ): List<RedundantToolItem> {
         val found = mutableListOf<RedundantToolItem>()
         val filesDir = context.filesDir ?: return emptyList()
-        val enabledAgents = runCatching { AgentPreferences.enabledSync(context) }.getOrDefault(AgentKind.entries.toSet())
+        // Public active is not a usage lease: another environment may pin an older
+        // immutable release, including through an SDK composition or an explicit
+        // executable path. Disabled Agents likewise can still have selected links.
+        // Do not label either as redundant until the repository owner can protect
+        // all references under the environment maintenance and repository locks.
 
-        // 1. Inactive old releases under filesDir/components/<comp>/<target>/releases/
-        val componentsRoot = File(filesDir, "components")
-        if (componentsRoot.isDirectory) {
-            componentsRoot.listFiles().orEmpty().forEach { componentDir ->
-                if (!componentDir.isDirectory || isSymlink(componentDir)) return@forEach
-                val compName = componentDir.name
-                if (compName == "native-packages") return@forEach
-                componentDir.listFiles().orEmpty().forEach { child ->
-                    if (!child.isDirectory || isSymlink(child) || child.name == "cache") return@forEach
-                    val releasesDir = File(child, "releases")
-                    if (!releasesDir.isDirectory) return@forEach
-                    val activeName = resolveActiveReleaseName(child)
-                    releasesDir.listFiles().orEmpty().forEach { rel ->
-                        val rname = rel.name
-                        val isTemp = rname.endsWith(".tmp") || rname.endsWith(".part")
-                        val isInactiveRelease = activeName != null && rname != activeName
-                        if (isTemp || isInactiveRelease) {
-                            val sz = safeDirSize(rel)
-                            if (sz > 0L) {
-                                found += RedundantToolItem(
-                                    id = "rel:${rel.absolutePath}",
-                                    kind = RedundantToolKind.OLD_RELEASE,
-                                    title = if (isTemp) "$compName 临时版本残留" else "$compName 旧版本 ($rname)",
-                                    subtitle = if (isTemp) "中断的安装包残留" else "非当前激活版本（当前：$activeName）",
-                                    bytes = sz,
-                                    targets = listOf(rel),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Installed CLI binaries/packages belonging to currently DISABLED Agents
-        data class DisabledAgentSpec(val kind: AgentKind, val label: String, val componentKeys: List<String>, val extraDirs: List<File> = emptyList())
-        val agyHubPreview = File(filesDir, "agy-hub-preview")
-        val specs = listOf(
-            DisabledAgentSpec(AgentKind.CLAUDE, "Claude Code", listOf("claude")),
-            DisabledAgentSpec(AgentKind.CODEX, "Codex", listOf("codex")),
-            DisabledAgentSpec(AgentKind.OPENCODE, "OpenCode", listOf("opencode")),
-            DisabledAgentSpec(AgentKind.DSH, "DeepSeek Harness", listOf("dsh")),
-            DisabledAgentSpec(AgentKind.AGY, "Antigravity (AGY)", listOf("agy"), listOf(agyHubPreview)),
-        )
-        val nativePackages by lazy {
-            val root = File(componentsRoot, "native-packages")
-            if (root.isDirectory) root.listFiles().orEmpty() else emptyArray()
-        }
-        specs.forEach { spec ->
-            if (spec.kind in enabledAgents) return@forEach
-            val matchedDirs = mutableListOf<File>()
-            spec.componentKeys.forEach { key ->
-                val compDir = File(componentsRoot, key)
-                if (compDir.exists()) matchedDirs += compDir
-                nativePackages.forEach { pkgDir ->
-                    if (pkgDir.name.equals(key, ignoreCase = true) ||
-                        pkgDir.name.startsWith("$key-", ignoreCase = true)
-                    ) {
-                        matchedDirs += pkgDir
-                    }
-                }
-            }
-            spec.extraDirs.filter { it.exists() }.forEach { matchedDirs += it }
-
-            val distinctDirs = matchedDirs.distinctBy { it.absolutePath }
-            val totalSz = distinctDirs.sumOf { if (it == agyHubPreview) agyHubPreviewBytes else safeDirSize(it) }
-            if (totalSz > 0L) {
-                found += RedundantToolItem(
-                    id = "disabled-agent:${spec.kind.name}",
-                    kind = RedundantToolKind.DISABLED_AGENT_TOOL,
-                    title = "已禁用模型工具：${spec.label}",
-                    subtitle = "当前未启用该模型，删除可释放 CLI 程序空间（保留登录与历史，随时可重装）",
-                    bytes = totalSz,
-                    targets = distinctDirs,
-                )
-            }
-        }
-
-        // 3. Legacy Termux filesDir/usr footprint when user is no longer running Termux
+        // Legacy Termux filesDir/usr footprint when user is no longer running Termux.
         val currentRuntime = runCatching { RuntimeEnvironments.current(context) }.getOrNull()
         if (currentRuntime?.identity?.type != RuntimeEnvironmentType.TERMUX) {
             val legacyUsr = File(filesDir, "usr")
@@ -461,8 +384,18 @@ object AppStorageCleaner {
 
     @Synchronized
     fun deleteRedundantTool(context: Context, item: RedundantToolItem): Long =
-        item.cliGeneration?.let { ManagedCliStorage.remove(context, it) }
-            ?: item.targets.sumOf { safeDeleteFileOrDir(it) }
+        deleteRedundantTool(item, { ManagedCliStorage.remove(context, it) }, ::safeDeleteFileOrDir)
+
+    internal fun deleteRedundantTool(
+        item: RedundantToolItem,
+        removeGeneration: (ManagedCliStorage.InactiveGeneration) -> Long,
+        removeRetiredPath: (File) -> Long,
+    ): Long = when (item.kind) {
+        RedundantToolKind.INACTIVE_ENVIRONMENT_CLI -> removeGeneration(checkNotNull(item.cliGeneration))
+        RedundantToolKind.RETIRED_LOCAL_RUNTIME -> item.targets.sumOf(removeRetiredPath)
+        RedundantToolKind.OLD_RELEASE, RedundantToolKind.DISABLED_AGENT_TOOL ->
+            error("Shared tool release still requires repository reference verification")
+    }
 
     // ------------------------------------------------------------------------
     // Layer 4: History & Attachment Governance (Strict Whitelist — Never Touches Auth/Config)
@@ -657,18 +590,6 @@ object AppStorageCleaner {
     private fun isSymlink(file: File): Boolean =
         runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)
 
-
-    private fun resolveActiveReleaseName(targetDir: File): String? = runCatching {
-        val active = File(targetDir, "active")
-        if (!active.exists() && !isSymlink(active)) return null
-        if (isSymlink(active)) {
-            Files.readSymbolicLink(active.toPath()).fileName?.toString()?.takeIf { it.isNotBlank() }
-        } else if (active.isFile) {
-            active.readText().trim().takeIf { it.isNotBlank() }
-        } else {
-            active.canonicalFile.name.takeIf { it.isNotBlank() }
-        }
-    }.getOrNull()
 
     private fun walkRegularFiles(root: File, onFile: (Path, BasicFileAttributes) -> Unit) {
         runCatching {

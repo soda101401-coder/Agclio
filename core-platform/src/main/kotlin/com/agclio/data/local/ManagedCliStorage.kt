@@ -96,7 +96,8 @@ object ManagedCliStorage {
         }
 
     /** Queue only after the new selection has executed successfully in the target environment. */
-    internal fun queueVerifiedUpdate(context: Context, distro: LinuxTerminalRuntime, tool: String, executable: String) {
+    internal fun queueVerifiedUpdate(context: Context, distro: LinuxTerminalRuntime, tool: String, executable: String,
+        duplicateMigrationOnly: Boolean = false) {
         try {
             require(validSegment(tool))
             val home = home(context, distro.container) ?: return
@@ -108,7 +109,7 @@ object ManagedCliStorage {
             check(queue.isDirectDirectory())
             val record = JSONObject().put("homeIdentity", home.identity)
                 .put("version", checkNotNull(active.parentFile).name).put("generation", active.name)
-                .put("identity", active.identity())
+                .put("identity", active.identity()).put("duplicateMigrationOnly", duplicateMigrationOnly)
             val file = AtomicFile(File(queue, "$tool.json"))
             val output = file.startWrite()
             try {
@@ -143,9 +144,14 @@ object ManagedCliStorage {
                     if (active != null && home.identity == record.getString("homeIdentity") &&
                         active.parentFile?.name == record.getString("version") &&
                         active.name == record.getString("generation") && active.identity() == record.getString("identity")) {
-                        inactive(home, tool, measure = false).forEach { candidate ->
+                        inactive(home, tool, measure = false).forEach candidateLoop@{ candidate ->
                             val dir = generation(home, tool, candidate.version, candidate.generation)
                             if (dir != active && validGeneration(dir) && dir.identity() == candidate.identity) {
+                                if (record.optBoolean("duplicateMigrationOnly") &&
+                                    (candidate.version != active.parentFile?.name ||
+                                        !legacyDuplicatePackage(dir, active, File(context.filesDir.canonicalFile, "components"),
+                                            tool, candidate.version, SharedTools.STORE_GUEST_ROOT))
+                                ) return@candidateLoop
                                 walkGeneration(dir, delete = true)
                             }
                         }

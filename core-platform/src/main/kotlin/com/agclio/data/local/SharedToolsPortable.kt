@@ -1,7 +1,6 @@
 package com.agclio.data.local
 
 import com.agclio.data.local.SharedTools.Mount
-import com.agclio.domain.util.toHexString
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
@@ -279,43 +278,6 @@ private fun SharedTools.copyDirectoryClean(sourceDir: File, destDir: File) {
     } finally {
         if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
     }
-}
-
-/** Stable content identity for locally exported portable tool packages. */
-private fun SharedTools.packageDigest(bundle: File): String {
-    val md = java.security.MessageDigest.getInstance("SHA-256")
-    val base = bundle.toPath()
-    fun field(value: String) {
-        md.update(value.toByteArray(Charsets.UTF_8))
-        md.update(0.toByte())
-    }
-    Files.walk(base).use { paths ->
-        paths.sorted().forEach { file ->
-            if (file == base || base.relativize(file).toString() == ".agclio-source-sha256") return@forEach
-            field(base.relativize(file).toString())
-            when {
-                Files.isSymbolicLink(file) -> {
-                    field("link")
-                    field(Files.readSymbolicLink(file).toString())
-                }
-                Files.isDirectory(file, NOFOLLOW_LINKS) -> field("directory")
-                Files.isRegularFile(file, NOFOLLOW_LINKS) -> {
-                    field(if (Files.isExecutable(file)) "executable" else "file")
-                    field(Files.size(file).toString())
-                    Files.newInputStream(file).use { input ->
-                        val buf = ByteArray(128 * 1024)
-                        while (true) {
-                            val count = input.read(buf)
-                            if (count < 0) break
-                            md.update(buf, 0, count)
-                        }
-                    }
-                }
-                else -> error("Unsupported package entry: $file")
-            }
-        }
-    }
-    return md.digest().toHexString()
 }
 
 internal fun SharedTools.capturePortableReleaseImpl(store: File, tool: SharedTool, source: File): String {

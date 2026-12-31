@@ -131,12 +131,14 @@ internal suspend fun SharedTools.deployCliImpl(
     } else null
     val zeroCopyGuest = env.distro != null && env.libc == RuntimeLibc.GLIBC
     val legacyManagedDir = File(home, ".local/share/agclio/cli/$toolId").toPath()
-    val existing = if (preserveExisting) locateEnvironmentCli(app, env, toolId)?.takeUnless { found ->
-        // Upgrade legacy physical container copies to zero-copy store symlinks on import.
-        zeroCopyGuest && action == "import" && found.file.canonicalFile.toPath().startsWith(legacyManagedDir)
-    }?.let {
+    val found = if (preserveExisting) locateEnvironmentCli(app, env, toolId) else null
+    // Only a previous app-managed physical generation is eligible for migration retirement.
+    val migratingLegacy = zeroCopyGuest && action == "import" &&
+        found?.file?.canonicalFile?.toPath()?.startsWith(legacyManagedDir) == true
+    val verify = verifyExecution || (migratingLegacy && toolId != "agy")
+    val existing = found?.takeUnless { migratingLegacy }?.let {
         JSONObject().put("path", it.file.canonicalPath).put("executable", it.path).put("version", it.version)
-    } else null
+    }
     val launchHome = if (env.distro != null) "/root" else home.absolutePath
     require(targetRuntime.id == env.id)
     fun importedOutcome(imported: JSONObject): ImportOutcome {
@@ -149,7 +151,7 @@ internal suspend fun SharedTools.deployCliImpl(
     }
     val jobId=executionId?:RustTerminalRuntime.newId()
     val request = JSONObject().put("home", home.absolutePath)
-        .put("job",JSONObject().put("runtimeId",env.id).put("operationId",jobId).put("verifyExecution",verifyExecution))
+        .put("job",JSONObject().put("runtimeId",env.id).put("operationId",jobId).put("verifyExecution",verify))
         .put("query", cliReleaseQuery(target, requestedVersion))
         .put("action", action)
         .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
@@ -186,7 +188,7 @@ internal suspend fun SharedTools.deployCliImpl(
     if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
         missingInStore = true, message = "软件仓库缺少兼容 ${env.title} 的 $toolId 安装包，请先下载。")
     val outcome = importedOutcome(imported)
-    if (!verifyExecution) return outcome
+    if (!verify) return outcome
     onImported(outcome)
     val execution = targetRuntime.executeArgv(
         listOf(checkNotNull(outcome.executablePath), "--version"),
@@ -199,8 +201,13 @@ internal suspend fun SharedTools.deployCliImpl(
     check(receipt.exitCode==0){receipt.output.takeLast(1024).ifBlank{"Native execution receipt unavailable"}}
     if (!JSONObject(receipt.output).optBoolean("executionVerified")) throw ComponentTasks.CommandFailed(execution.exitCode.takeIf{it!=0}?:1,
         execution.output.takeLast(2048).ifBlank { "CLI 执行未验证" })
-    if (action == "update" && toolId != "agy" && env.distro != null) {
-        ManagedCliStorage.queueVerifiedUpdate(app, env.distro, toolId, checkNotNull(outcome.executablePath))
+    if (toolId != "agy" && env.distro != null) {
+        if (action == "update") {
+            ManagedCliStorage.queueVerifiedUpdate(app, env.distro, toolId, checkNotNull(outcome.executablePath))
+        } else if (migratingLegacy && found?.version == outcome.version) {
+            ManagedCliStorage.queueVerifiedUpdate(app, env.distro, toolId, checkNotNull(outcome.executablePath),
+                duplicateMigrationOnly = true)
+        }
     }
     return outcome.copy(executionVerified = true)
 }
