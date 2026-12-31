@@ -123,6 +123,7 @@ internal fun TeamDotGroupNativeRequests(controller: TeamDotController, roomId: S
 }
 
 internal fun formatDotToolDisplayName(tool: ToolRecord, resources: Resources): String {
+    if (isDotTerminalTool(tool)) return resources.getString(R.string.agclio_execution_cat_tool)
     val raw = tool.name.ifBlank { tool.kind }.trim()
     val norm = raw.lowercase()
     val cmd = tool.command.orEmpty().lowercase()
@@ -150,7 +151,8 @@ internal fun formatDotToolDisplayName(tool: ToolRecord, resources: Resources): S
 internal fun TeamDotGroupExecutionSteps(controller: TeamDotController, item: TeamDotThreadItem.DotBubble) {
     if (item.groupMemberId == null) return
     val publications by controller.group.executions.collectAsStateWithLifecycle()
-    val tools = publications[item.id]?.state?.tools ?: item.executionTools
+    val nativeTools = publications[item.id]?.state?.tools ?: item.executionTools
+    val tools = remember(nativeTools) { visibleDotExecutionTools(nativeTools) }
     if (tools.isEmpty()) return
     val resources = LocalContext.current.resources
     val phases = tools.map { ExecutionState.fromLegacyStatus(it.status) }
@@ -175,7 +177,7 @@ internal fun TeamDotGroupExecutionSteps(controller: TeamDotController, item: Tea
                             " · " + executionStateLabel(phases[index]),
                         style = AgclioDesign.typography.rowSubtitle,
                     )
-                    tool.command?.takeIf { it.isNotBlank() }?.let { command ->
+                    tool.command?.takeIf { !isDotTerminalTool(tool) && it.isNotBlank() }?.let { command ->
                         Text(SecretMasking.mask(command).maskedText, style = AgclioDesign.typography.rowSubtitle)
                     }
                     tool.output.takeIf { it.isNotBlank() }?.let { output ->
