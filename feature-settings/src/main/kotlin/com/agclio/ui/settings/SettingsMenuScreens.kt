@@ -260,18 +260,8 @@ private fun MainSettingsMenu(
         } catch (_: Exception) { value = null }
     }
     val voiceSettings by com.agclio.core.voice.VoicePreferences.settings.collectAsStateWithLifecycle()
-    val voiceSummary = if (!voiceSettings.voiceEnabled) {
-        stringResource(R.string.voice_settings_status_off)
-    } else {
-        stringResource(when (voiceSettings.voiceModeEngine) {
-            com.agclio.core.voice.VoiceModeEngine.AUTO -> R.string.voice_engine_auto
-            com.agclio.core.voice.VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
-            com.agclio.core.voice.VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
-            com.agclio.core.voice.VoiceModeEngine.CODEX_NATIVE -> R.string.voice_engine_codex_native
-            com.agclio.core.voice.VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
-            com.agclio.core.voice.VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
-        })
-    }
+    val voiceSummary = stringResource(if (voiceSettings.voiceEnabled) R.string.voice_settings_status_on
+        else R.string.voice_settings_status_off)
     val renderActive by com.agclio.data.render.RenderBundle.active.collectAsStateWithLifecycle()
     val renderTellAgents by com.agclio.data.render.RenderBundle.tellAgents.collectAsStateWithLifecycle()
     val renderEnabledCount = if (renderTellAgents) {

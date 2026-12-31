@@ -7,8 +7,8 @@
     <string name="settings_section_appearance_subtitle">应用主题、配色方案与聊天字号</string>
     <string name="settings_section_chat_title">"聊天"</string>
     <string name="settings_section_chat_subtitle">聊天显示、上下文位置、工作区分组、灵动岛与通知</string>
-    <string name="settings_section_voice_title">"语音与朗读"</string>
-    <string name="settings_section_voice_subtitle">语音听写、朗读播报、全双工语音对话与离线语音模型</string>
+    <string name="settings_section_voice_title">语音</string>
+    <string name="settings_section_voice_subtitle">语音输入、朗读和通话</string>
     <string name="settings_section_notifications_title">"通知与反馈"</string>
     <string name="settings_section_shared_mcp_title">MCP</string>
     <string name="settings_section_shared_mcp_subtitle">管理各智能体可共用的 MCP 服务器</string>

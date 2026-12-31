@@ -60,16 +60,57 @@ object VoicePreferences {
         prefs?.edit()?.putString(KEY_SETTINGS_JSON, encoded)?.apply()
     }
 
+    @Synchronized
     fun getApiKey(context: Context, slot: VoiceCredentialSlot): String =
         VoiceCredentialStore.get(context, slot)
 
-    internal fun getRealtimeCallApiKey(context: Context, engine: VoiceModeEngine): String =
-        engine.realtimeCredentialSlot?.let { getApiKey(context, it) }.orEmpty()
+    /** A captured request or edit must never obtain the key from a different endpoint. */
+    @Synchronized
+    fun getApiKeyForEndpoint(context: Context, slot: VoiceCredentialSlot, endpoint: String): String? {
+        init(context)
+        return _settings.value.withCredentialEndpoint(slot, endpoint) { VoiceCredentialStore.get(context, slot) }
+    }
 
+    internal fun getRealtimeCallApiKey(context: Context, engine: VoiceModeEngine, settings: VoiceSettings): String =
+        engine.realtimeCredentialSlot?.let { getApiKeyForEndpoint(context, it, settings.endpointFor(it)) }.orEmpty()
+
+    @Synchronized
     fun setApiKey(context: Context, slot: VoiceCredentialSlot, value: String) {
         VoiceCredentialStore.set(context, slot, value)
     }
 
+    @Synchronized
+    fun setApiKeyForEndpoint(context: Context, slot: VoiceCredentialSlot, endpoint: String, value: String): Boolean {
+        init(context)
+        if (_settings.value.endpointFor(slot) != endpoint) return false
+        VoiceCredentialStore.set(context, slot, value)
+        return true
+    }
+
+    /** The existing shared recognition preference may explicitly use one key in both slots,
+     * but only if their already configured endpoints actually match. */
+    @Synchronized
+    fun setSharedInputApiKey(context: Context, endpoint: String, value: String): Boolean {
+        init(context)
+        val slots = _settings.value.sharedInputCredentialSlots(endpoint)
+        if (slots.isEmpty()) return false
+        slots.forEach { VoiceCredentialStore.set(context, it, value) }
+        return true
+    }
+
+    /** Only the explicit "reuse speech input service" action may copy its endpoint's key to reading. */
+    @Synchronized
+    fun reuseInputServiceForReading(context: Context, expectedEndpoint: String): Boolean {
+        init(context)
+        val current = _settings.value
+        if (current.dictationBaseUrl != expectedEndpoint) return false
+        val key = VoiceCredentialStore.get(context, VoiceCredentialSlot.DICTATION_STT)
+        update(context) { it.copy(ttsBaseUrl = expectedEndpoint) }
+        if (key.isNotBlank()) VoiceCredentialStore.set(context, VoiceCredentialSlot.VOICE_MODE_TTS, key)
+        return true
+    }
+
+    @Synchronized
     fun hasApiKey(context: Context, slot: VoiceCredentialSlot): Boolean =
         VoiceCredentialStore.has(context, slot)
 

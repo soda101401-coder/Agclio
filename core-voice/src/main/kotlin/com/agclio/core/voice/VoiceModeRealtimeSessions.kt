@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
 private const val MAX_TOOL_RESULT_CHARS = 2_000
 
 internal fun VoiceModeSessionController.startOpenAiRealtimeSession(settings: VoiceSettings) {
-    val apiKey = VoicePreferences.getRealtimeCallApiKey(appContext, VoiceModeEngine.OPENAI_REALTIME)
+    val apiKey = VoicePreferences.getRealtimeCallApiKey(appContext, VoiceModeEngine.OPENAI_REALTIME, settings)
     if (apiKey.isBlank()) {
         failSession(
             if (zh()) "未配置 OpenAI Realtime API Key。"
@@ -123,7 +123,7 @@ private fun VoiceModeSessionController.handleRealtimeEvent(event: RealtimeServer
 }
 
 internal fun VoiceModeSessionController.startGeminiLiveSession(settings: VoiceSettings) {
-    val apiKey = VoicePreferences.getRealtimeCallApiKey(appContext, VoiceModeEngine.GEMINI_LIVE)
+    val apiKey = VoicePreferences.getRealtimeCallApiKey(appContext, VoiceModeEngine.GEMINI_LIVE, settings)
     if (apiKey.isBlank()) {
         failSession(
             if (zh()) "未配置 Gemini Live API Key。"

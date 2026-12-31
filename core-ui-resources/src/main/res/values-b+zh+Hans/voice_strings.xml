@@ -29,18 +29,18 @@
     <!-- 语音设置：通用 -->
 
     <!-- 语音设置：语音听写（STT） -->
-    <string name="voice_settings_dictation_enable">启用语音听写</string>
+    <string name="voice_settings_dictation_enable">显示语音输入按钮</string>
     <string name="voice_settings_dictation_enable_desc">在聊天输入框中显示麦克风按钮</string>
     <string name="voice_settings_language">识别语言</string>
     <string name="voice_settings_language_placeholder">离线识别如 zh-CN、en-US</string>
 
     <!-- 语音设置：朗读与 TTS -->
     <string name="voice_settings_tts_speed">播报语速</string>
-    <string name="voice_settings_speakable_code_filter">可朗读代码过滤</string>
+    <string name="voice_settings_speakable_code_filter">跳过原始代码</string>
     <string name="voice_settings_speakable_code_filter_desc">朗读时自动概括代码块并跳过原始语法符号</string>
 
     <!-- 语音设置：全双工语音模式 -->
-    <string name="voice_settings_hardware_aec">硬件回声消除</string>
+    <string name="voice_settings_hardware_aec">回声消除</string>
     <string name="voice_settings_hardware_aec_desc">抑制扬声器播报声音回灌至麦克风</string>
     <string name="voice_settings_barge_in">允许随时打断</string>
     <string name="voice_settings_barge_in_desc">当你开口说话时自动中止助手播报</string>
@@ -74,12 +74,12 @@
 
     <!-- 语音设置：共享本机离线语音服务（sherpa-onnx） -->
     <string name="voice_local_srv_section">APP 本地离线语音</string>
-    <string name="voice_local_srv_title">SenseVoice 离线识别（STT）</string>
+    <string name="voice_local_srv_title">SenseVoice 离线识别</string>
     <string name="voice_local_srv_checking">正在检查已下载模型…</string>
     <string name="voice_local_srv_not_installed">未安装 · 下载约 239 MB 模型</string>
     <string name="voice_local_srv_installing">正在下载并验证本地模型…</string>
     <string name="voice_local_srv_install">下载并启用</string>
-    <string name="voice_local_srv_use">设为听写</string>
+    <string name="voice_local_srv_use">设为语音输入</string>
     <string name="voice_local_srv_mirror">使用镜像加速下载</string>
     <string name="voice_local_srv_mirror_desc">优先使用镜像；失败时自动尝试官方来源</string>
     <string name="voice_local_srv_remove_model">删除离线模型</string>
@@ -97,7 +97,7 @@
     <string name="voice_local_tts_preview">试听当前音色</string>
     <string name="voice_local_tts_preview_play">试听</string>
     <string name="voice_local_tts_preview_stop">停止</string>
-    <string name="voice_local_tts_install">一键下载并启用</string>
+    <string name="voice_local_tts_install">下载并启用</string>
     <string name="voice_local_tts_use">设为朗读</string>
     <string name="voice_local_tts_remove_model">删除 Kokoro 朗读模型</string>
     <string name="voice_local_tts_remove_model_desc">释放约 176 MB 模型空间</string>

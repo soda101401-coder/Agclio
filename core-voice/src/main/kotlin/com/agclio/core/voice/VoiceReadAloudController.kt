@@ -366,7 +366,8 @@ class VoiceReadAloudController(
             AndroidVoiceInference.synthesize(appContext, sentence, config.voice, config.speed).collect(onChunk)
             return
         }
-        val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
+        val apiKey = VoicePreferences.getApiKeyForEndpoint(appContext, VoiceCredentialSlot.VOICE_MODE_TTS, config.baseUrl)
+            ?: error("The read-aloud service changed. Start reading again.")
         audioClient.synthesizeToStream(
             baseUrl = config.baseUrl,
             apiKey = apiKey,

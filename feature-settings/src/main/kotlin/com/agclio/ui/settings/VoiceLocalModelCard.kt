@@ -15,8 +15,6 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsConfirmDialog
-import com.agclio.ui.designsystem.DsSectionFooter
-import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSelectionSheet
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
@@ -26,13 +24,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,22 +38,22 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
-internal fun VoiceLocalModelCard(settings: VoiceSettings, cardBg: Color) {
+internal fun VoiceLocalModelCard(
+    settings: VoiceSettings, cardBg: Color, input: Boolean, useMirror: Boolean,
+    onMirrorChange: (Boolean) -> Unit, previewReader: VoiceReadAloudController,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by AppVoiceModels.state.collectAsStateWithLifecycle()
-    val previewReader = remember(context, scope) { VoiceReadAloudController(context, scope) }
-    val previewState by previewReader.state.collectAsStateWithLifecycle()
-    DisposableEffect(previewReader) { onDispose { previewReader.release() } }
-    var useMirror by rememberSaveable { mutableStateOf(false) }
+    val previewState = if (input) null else previewReader.state.collectAsStateWithLifecycle().value
     var remove by remember { mutableStateOf<LocalVoiceInstallTarget?>(null) }
     var pickVoice by remember { mutableStateOf(false) }
     var requestRejected by remember { mutableStateOf<LocalVoiceInstallTarget?>(null) }
-    LaunchedEffect(Unit) { AppVoiceModels.check(context) }
 
     val zh = Locale.getDefault().language == "zh"
     val busy = state.phase == LocalVoiceModelPhase.INSTALLING
-    val targets = listOf(LocalVoiceInstallTarget.STT, LocalVoiceInstallTarget.TTS_V10, LocalVoiceInstallTarget.TTS)
+    val targets = if (input) listOf(LocalVoiceInstallTarget.STT)
+        else listOf(LocalVoiceInstallTarget.TTS_V10, LocalVoiceInstallTarget.TTS)
     val availableVoices = remember(state.hasTtsV10, state.hasTtsV11) { AppVoiceModels.availableTtsVoices(state) }
     val effectiveVoice = remember(settings.localTtsVoice, availableVoices) {
         settings.localTtsVoice.takeIf { it in availableVoices } ?: availableVoices.firstOrNull().orEmpty()
@@ -135,16 +130,16 @@ internal fun VoiceLocalModelCard(settings: VoiceSettings, cardBg: Color) {
                 )
             }
         }
-        if (!state.hasModel || !state.hasTtsV10 || !state.hasTtsV11) add {
+        if (input && (!state.hasModel || !state.hasTtsV10 || !state.hasTtsV11)) add {
             DsSettingsRow(title = stringResource(R.string.voice_local_srv_mirror),
                 subtitle = stringResource(R.string.voice_local_srv_mirror_desc),
-                trailing = { DsSwitch(checked = useMirror, onCheckedChange = { useMirror = it }) })
+                trailing = { DsSwitch(checked = useMirror, onCheckedChange = onMirrorChange) })
         }
-        if (state.hasTtsModel && !busy) add {
+        if (!input && state.hasTtsModel && !busy) add {
             DsSettingsRow(title = stringResource(R.string.voice_local_tts_voice),
                 trailingText = AppVoiceModels.voiceLabel(effectiveVoice, zh), showChevron = true, onClick = { pickVoice = true })
         }
-        if (state.hasTtsModel && !busy && effectiveVoice.isNotBlank()) add {
+        if (previewState != null && state.hasTtsModel && !busy && effectiveVoice.isNotBlank()) add {
             val previewing = previewState.isSpeaking && previewState.speakingMessageId == "local-voice-preview"
             DsSettingsRow(
                 title = stringResource(R.string.voice_local_tts_preview),
@@ -165,26 +160,24 @@ internal fun VoiceLocalModelCard(settings: VoiceSettings, cardBg: Color) {
                 }
             )
         }
-        if (state.hasModel && !busy) add {
+        if (input && state.hasModel && !busy) add {
             DsSettingsRow(title = stringResource(R.string.voice_local_srv_remove_model),
                 subtitle = stringResource(R.string.voice_local_srv_remove_model_desc),
                 onClick = { remove = LocalVoiceInstallTarget.STT })
         }
-        if (state.hasTtsV10 && !busy) add {
+        if (!input && state.hasTtsV10 && !busy) add {
             DsSettingsRow(title = stringResource(R.string.voice_local_tts_v10_remove_model),
                 subtitle = stringResource(R.string.voice_local_tts_v10_remove_model_desc),
                 onClick = { remove = LocalVoiceInstallTarget.TTS_V10 })
         }
-        if (state.hasTtsV11 && !busy) add {
+        if (!input && state.hasTtsV11 && !busy) add {
             DsSettingsRow(title = stringResource(R.string.voice_local_tts_remove_model),
                 subtitle = stringResource(R.string.voice_local_tts_remove_model_desc),
                 onClick = { remove = LocalVoiceInstallTarget.TTS })
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(title = stringResource(R.string.voice_local_srv_section))
         DsSettingsGroup(count = rows.size, containerColor = cardBg) { index -> rows[index]() }
-        DsSectionFooter(text = stringResource(R.string.voice_local_srv_footer))
     }
     if (pickVoice) DsSelectionSheet(
         title = stringResource(R.string.voice_local_tts_voice),

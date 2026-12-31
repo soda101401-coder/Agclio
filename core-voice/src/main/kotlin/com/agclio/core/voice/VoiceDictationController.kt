@@ -638,8 +638,10 @@ class VoiceDictationController(
                     .onFailure { if (it is CancellationException) throw it }
             } else {
                 val wav = WavEncoder.encodePcm16ToWav(pcmBytes, sampleRate = CAPTURE_SAMPLE_RATE, channels = 1)
-                val apiKey = VoicePreferences.getApiKey(appContext, config.apiKeySlot)
-                audioClient.transcribe(
+                val apiKey = VoicePreferences.getApiKeyForEndpoint(appContext, config.apiKeySlot, config.baseUrl)
+                if (apiKey == null) Result.failure(IllegalStateException(
+                    if (zh()) "语音识别服务已更换，请重新录音。" else "The speech recognition service changed. Record again."
+                )) else audioClient.transcribe(
                     baseUrl = config.baseUrl, apiKey = apiKey, model = config.model, wavBytes = wav,
                     language = config.language, prompt = config.promptHint, slot = config.apiKeySlot
                 )

@@ -31,7 +31,7 @@ internal object VoiceCredentialStore {
     private fun storageKey(slot: VoiceCredentialSlot): String = "enc_${slot.name}"
 
     private fun aad(slot: VoiceCredentialSlot): ByteArray =
-        ("Agclio voice credential v1|" + slot.name + "|" + VoicePreferences.settings.value.endpointFor(slot)).toByteArray(Charsets.UTF_8)
+        voiceCredentialAad(slot, VoicePreferences.settings.value.endpointFor(slot))
 
     private fun secretKey(create: Boolean): SecretKey? {
         val store = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
@@ -101,3 +101,17 @@ internal object VoiceCredentialStore {
         prefs(context).edit().remove(storageKey(slot)).apply()
     }
 }
+
+/** Keep v1 ciphertext compatibility while authenticating the actual slot and endpoint. */
+internal fun voiceCredentialAad(slot: VoiceCredentialSlot, endpoint: String): ByteArray =
+    ("Agclio voice credential v1|" + slot.name + "|" + endpoint).toByteArray(Charsets.UTF_8)
+
+internal fun VoiceSettings.sharedInputCredentialSlots(endpoint: String): List<VoiceCredentialSlot> =
+    if (dictationBaseUrl != endpoint) emptyList()
+    else if (voiceModeSttBaseUrl == endpoint) listOf(VoiceCredentialSlot.DICTATION_STT, VoiceCredentialSlot.VOICE_MODE_STT)
+    else listOf(VoiceCredentialSlot.DICTATION_STT)
+
+/** Do not run the credential lookup when a captured endpoint has been superseded. */
+internal inline fun <T> VoiceSettings.withCredentialEndpoint(
+    slot: VoiceCredentialSlot, expected: String, lookup: () -> T,
+): T? = if (endpointFor(slot) == expected) lookup() else null

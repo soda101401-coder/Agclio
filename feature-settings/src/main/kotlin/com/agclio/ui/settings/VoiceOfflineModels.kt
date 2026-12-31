@@ -12,8 +12,6 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
-import com.agclio.ui.designsystem.DsSectionFooter
-import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import androidx.compose.foundation.layout.Arrangement
@@ -57,12 +55,11 @@ internal fun VoiceOfflineModels(language: String, cardBg: Color) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(title = stringResource(R.string.voice_settings_section_local_models))
         val packActive = pack.phase == SpeechPackPhase.DOWNLOADING || pack.phase == SpeechPackPhase.CHECKING
         DsSettingsGroup(count = 1, containerColor = cardBg) {
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
-                    title = stringResource(R.string.voice_settings_language),
+                    title = stringResource(R.string.voice_settings_section_local_models),
                     subtitle = if (packActive) null else packDescription(pack),
                     trailing = {
                         if (pack.phase == SpeechPackPhase.AVAILABLE || pack.phase == SpeechPackPhase.UNKNOWN ||
@@ -95,7 +92,6 @@ internal fun VoiceOfflineModels(language: String, cardBg: Color) {
                 }
             }
         }
-        DsSectionFooter(text = stringResource(R.string.voice_settings_section_local_models_subtitle))
     }
 }
 

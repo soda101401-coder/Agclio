@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_input_section">Voice input</string>
+    <string name="voice_read_section">Read aloud</string>
+    <string name="voice_call_section">Voice calls</string>
+    <string name="voice_settings_call_method">Call method</string>
+    <string name="voice_call_follow_model">Follow model</string>
+    <string name="voice_call_normal_model">Standard model call</string>
+    <string name="voice_call_openai">OpenAI live call</string>
+    <string name="voice_call_gemini">Gemini live call</string>
+    <string name="voice_native_agy">AGY native call</string>
+    <string name="voice_native_codex">Codex native call</string>
+    <string name="voice_call_current_route_normal">This connection uses standard calls</string>
+    <string name="voice_call_normal_auto_send">Standard calls: send after a pause</string>
+    <string name="voice_call_normal_brief">Standard calls: brief replies</string>
+    <string name="voice_call_normal_thinking">Standard calls: reasoning</string>
+    <string name="voice_call_dots_note">Development chats use the selected method. DOT always uses standard model calls.</string>
+    <string name="voice_service_unavailable">Current service unavailable</string>
+    <string name="voice_service_choose">Choose another service</string>
+    <string name="voice_service_account">Account status</string>
+    <string name="voice_service_native_unavailable">Native voice is unavailable on this connection</string>
+    <string name="voice_service_changed">The service changed. Please try again.</string>
+    <string name="voice_service_test_failed">Connection test failed. Check the service configuration.</string>
+    <string name="voice_read_preview_sample">Hello, this is a sample of your selected reading voice.</string>
+    <string name="voice_settings_status_on">On</string>
+</resources>

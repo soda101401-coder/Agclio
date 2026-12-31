@@ -335,7 +335,13 @@ fun SettingsDialog(
                             cardBg = cardBg
                         )
 
-                        SettingsSection.VOICE -> VoiceSettingsScreen(cardBg = cardBg)
+                        SettingsSection.VOICE -> VoiceSettingsScreen(
+                            cardBg = cardBg,
+                            enabledAgents = enabledAgents.filter(::providerReady).toSet(),
+                            agyAuthInfo = agyAuthInfo,
+                            agyStatus = agyStatus,
+                            agyUseAcp = agySettingsUseAcp ?: usesNativeAgySettings(),
+                        )
 
                         SettingsSection.SHARED_MCP -> SharedMcpScreen(
                             manager = sharedMcpManager,

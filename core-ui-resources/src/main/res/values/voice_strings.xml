@@ -29,18 +29,18 @@
     <!-- Voice Settings: common -->
 
     <!-- Voice Settings: Dictation (STT) -->
-    <string name="voice_settings_dictation_enable">Enable voice dictation</string>
+    <string name="voice_settings_dictation_enable">Show voice input button</string>
     <string name="voice_settings_dictation_enable_desc">Show microphone button in chat composer</string>
     <string name="voice_settings_language">Language</string>
     <string name="voice_settings_language_placeholder">Offline languages, e.g. en-US or zh-CN</string>
 
     <!-- Voice Settings: Read Aloud & TTS -->
     <string name="voice_settings_tts_speed">Playback speed</string>
-    <string name="voice_settings_speakable_code_filter">Speakable code filter</string>
+    <string name="voice_settings_speakable_code_filter">Skip raw code</string>
     <string name="voice_settings_speakable_code_filter_desc">Summarize code blocks and strip raw syntax when reading aloud</string>
 
     <!-- Voice Settings: Voice Mode (Full-Duplex) -->
-    <string name="voice_settings_hardware_aec">Hardware echo cancellation</string>
+    <string name="voice_settings_hardware_aec">Echo cancellation</string>
     <string name="voice_settings_hardware_aec_desc">Suppress speaker playback leaking into the microphone</string>
     <string name="voice_settings_barge_in">Allow barge-in</string>
     <string name="voice_settings_barge_in_desc">Interrupt assistant speech automatically when you start talking</string>
@@ -74,12 +74,12 @@
 
     <!-- Voice Settings: shared local offline STT & TTS server (sherpa-onnx) -->
     <string name="voice_local_srv_section">App offline voice</string>
-    <string name="voice_local_srv_title">SenseVoice STT (sherpa-onnx)</string>
+    <string name="voice_local_srv_title">SenseVoice offline recognition</string>
     <string name="voice_local_srv_checking">Checking downloaded models…</string>
     <string name="voice_local_srv_not_installed">Not installed · download about 239 MB of model files</string>
     <string name="voice_local_srv_installing">Downloading and verifying local models…</string>
     <string name="voice_local_srv_install">Download &amp; Use</string>
-    <string name="voice_local_srv_use">Use</string>
+    <string name="voice_local_srv_use">Use for voice input</string>
     <string name="voice_local_srv_mirror">Use download mirror</string>
     <string name="voice_local_srv_mirror_desc">Prefer the mirror and automatically try the official source if it fails</string>
     <string name="voice_local_srv_remove_model">Remove offline model</string>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_input_section">语音输入</string>
+    <string name="voice_read_section">朗读</string>
+    <string name="voice_call_section">语音通话</string>
+    <string name="voice_settings_call_method">通话方式</string>
+    <string name="voice_call_follow_model">随模型</string>
+    <string name="voice_call_normal_model">普通模型通话</string>
+    <string name="voice_call_openai">OpenAI 实时通话</string>
+    <string name="voice_call_gemini">Gemini 实时通话</string>
+    <string name="voice_native_agy">AGY 原生通话</string>
+    <string name="voice_native_codex">Codex 原生通话</string>
+    <string name="voice_call_current_route_normal">当前连接使用普通通话</string>
+    <string name="voice_call_normal_auto_send">普通通话：停顿自动发送</string>
+    <string name="voice_call_normal_brief">普通通话：简短回复</string>
+    <string name="voice_call_normal_thinking">普通通话：思考档位</string>
+    <string name="voice_call_dots_note">开发对话按所选方式通话；DOT 始终使用普通模型通话。</string>
+    <string name="voice_service_unavailable">当前服务不可用</string>
+    <string name="voice_service_choose">选择其他服务</string>
+    <string name="voice_service_account">账号状态</string>
+    <string name="voice_service_native_unavailable">当前连接不支持原生语音</string>
+    <string name="voice_service_changed">服务已更改，请重新操作。</string>
+    <string name="voice_service_test_failed">连接测试失败，请核对服务配置。</string>
+    <string name="voice_read_preview_sample">你好，这是当前朗读声音的试听。</string>
+    <string name="voice_settings_status_on">已开启</string>
+</resources>
