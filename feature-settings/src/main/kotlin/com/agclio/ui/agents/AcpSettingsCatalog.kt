@@ -22,7 +22,9 @@ import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsLoadingRow
-import com.agclio.ui.designsystem.DsOptionRow
+import com.agclio.ui.designsystem.DsFilterPickerButton
+import com.agclio.ui.designsystem.DsFilterPickerStyle
+import com.agclio.ui.designsystem.DsPopupSourceKind
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
@@ -158,14 +160,15 @@ internal fun AcpOfficialCatalogSection(
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSettingsGroup(1) {
-                DsOptionRow(
-                    title = stringResource(R.string.agclio_acp_catalog_filter),
-                    options = AcpCatalogFilter.entries.map { DsSegmentOption(it, stringResource(it.labelRes)) },
-                    selected = filter,
-                    onSelect = { filter = it },
-                )
-            }
+            DsFilterPickerButton(
+                label = stringResource(filter.labelRes),
+                options = AcpCatalogFilter.entries.map { DsSegmentOption(it, stringResource(it.labelRes)) },
+                selected = filter,
+                onSelect = { filter = it },
+                style = DsFilterPickerStyle.BARE,
+                highlightActive = filter != AcpCatalogFilter.ALL,
+                modifier = Modifier.align(Alignment.End),
+            )
 
             if (visibleCatalog.isEmpty()) {
                 DsEmptyState(
@@ -184,7 +187,6 @@ internal fun AcpOfficialCatalogSection(
                         entry.version.isNotBlank() &&
                         !installedProvider.version.isNullOrBlank() &&
                         installedProvider.version != entry.version
-                    var menuOpen by remember(entry.id) { mutableStateOf(false) }
 
                     val needsGlibcOnly = isMusl &&
                         entry.hasDownloadableBinary &&
@@ -279,17 +281,21 @@ internal fun AcpOfficialCatalogSection(
 
                                 if (!busy && (installedProvider != null || entry.website != null)) {
                                     Box {
+                                        var menuOpen by remember { mutableStateOf(false) }
                                         val popupTrigger = rememberDsPopupTriggerState()
+                                        var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+                                        val openMenu = { afterClose = null; menuOpen = true }
                                         DsIconButton(
                                             icon = DsRoundedIcons.More,
                                             label = stringResource(R.string.agclio_acp_providers_actions, entry.name),
-                                            onClick = { menuOpen = true },
-                                            modifier = Modifier.width(32.dp).height(40.dp).dsPopupMenuTrigger(expanded = menuOpen, trigger = popupTrigger, onOpen = { menuOpen = true }),
+                                            onClick = openMenu,
+                                            modifier = Modifier.width(32.dp).height(40.dp).dsPopupMenuTrigger(expanded = menuOpen, trigger = popupTrigger, onOpen = openMenu, kind = DsPopupSourceKind.BARE),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         DsAnchoredPopup(
                                             expanded = menuOpen, trigger = popupTrigger,
                                             onDismissRequest = { menuOpen = false },
+                                            onClosed = { val action = afterClose; afterClose = null; action?.invoke() },
                                             fitContent = true,
                                         ) {
                                             entry.website?.let { url ->
@@ -297,8 +303,8 @@ internal fun AcpOfficialCatalogSection(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_website)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                                     onClick = {
+                                                        afterClose = { runCatching { uriHandler.openUri(url) } }
                                                         menuOpen = false
-                                                        runCatching { uriHandler.openUri(url) }
                                                     }
                                                 )
                                             }
@@ -307,16 +313,16 @@ internal fun AcpOfficialCatalogSection(
                                                     text = { Text(stringResource(R.string.agclio_acp_catalog_account)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Key, null) },
                                                     onClick = {
+                                                        afterClose = { onOpenAccount(installedProvider) }
                                                         menuOpen = false
-                                                        onOpenAccount(installedProvider)
                                                     },
                                                 )
                                                 if (installAvailable) DsActionItem(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_reinstall)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                                     onClick = {
+                                                        afterClose = { AcpAgentInstaller.install(context, entry) }
                                                         menuOpen = false
-                                                        AcpAgentInstaller.install(context, entry)
                                                     },
                                                 )
                                                 if (account == null || installAvailable || entry.website != null) DsHairlineDivider()
@@ -324,8 +330,8 @@ internal fun AcpOfficialCatalogSection(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_uninstall_remove), color = AppColors.danger) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
                                                     onClick = {
+                                                        afterClose = { onDelete(installedProvider) }
                                                         menuOpen = false
-                                                        onDelete(installedProvider)
                                                     }
                                                 )
                                             }

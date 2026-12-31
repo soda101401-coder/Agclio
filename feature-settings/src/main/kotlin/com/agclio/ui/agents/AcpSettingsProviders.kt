@@ -1,6 +1,9 @@
 package com.agclio.ui.agents
 
 import com.agclio.ui.designsystem.DsInsetDivider
+import com.agclio.theme.rememberDsPopupTriggerState
+import com.agclio.ui.designsystem.dsPopupMenuTrigger
+import com.agclio.ui.designsystem.DsPopupSourceKind
 import com.agclio.core.resources.R
 import com.agclio.data.agent.acp.AcpAgentInstaller
 import com.agclio.data.agent.acp.AcpCatalogEntry
@@ -236,15 +239,26 @@ internal fun AcpInstalledProvidersSection(
                             enabled = !busy
                         )
                         Box {
+                            val popupTrigger = rememberDsPopupTriggerState()
+                            var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+                            val openMenu = { afterClose = null; providerMenuOpen = true }
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
                                 label = stringResource(R.string.agclio_acp_providers_actions, provider.name),
-                                onClick = { providerMenuOpen = true },
+                                onClick = openMenu,
+                                modifier = Modifier.dsPopupMenuTrigger(
+                                    expanded = providerMenuOpen,
+                                    trigger = popupTrigger,
+                                    onOpen = openMenu,
+                                    kind = DsPopupSourceKind.BARE,
+                                ),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             DsAnchoredPopup(
                                 expanded = providerMenuOpen,
+                                trigger = popupTrigger,
                                 onDismissRequest = { providerMenuOpen = false },
+                                onClosed = { val action = afterClose; afterClose = null; action?.invoke() },
                                 fitContent = true
                             ) {
                                 DsActionItem(
@@ -252,8 +266,8 @@ internal fun AcpInstalledProvidersSection(
                                     leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                     enabled = !busy,
                                     onClick = {
+                                        afterClose = { onOpenAccount(provider) }
                                         providerMenuOpen = false
-                                        onOpenAccount(provider)
                                     }
                                 )
                                 if (catalogEntry != null && catalogEntry.supportedOnArm64) {
@@ -262,8 +276,8 @@ internal fun AcpInstalledProvidersSection(
                                         leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                         enabled = !busy,
                                         onClick = {
+                                            afterClose = { AcpAgentInstaller.install(context, catalogEntry) }
                                             providerMenuOpen = false
-                                            AcpAgentInstaller.install(context, catalogEntry)
                                         }
                                     )
                                 }
@@ -272,8 +286,8 @@ internal fun AcpInstalledProvidersSection(
                                         text = { Text(stringResource(R.string.agclio_acp_providers_website)) },
                                         leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                         onClick = {
+                                            afterClose = { runCatching { uriHandler.openUri(url) } }
                                             providerMenuOpen = false
-                                            runCatching { uriHandler.openUri(url) }
                                         }
                                     )
                                 }
@@ -281,14 +295,14 @@ internal fun AcpInstalledProvidersSection(
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.agclio_acp_providers_disconnect)) },
                                         leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
-                                        onClick = { providerMenuOpen = false; backend.disconnectProvider(provider.id) }
+                                        onClick = { afterClose = { backend.disconnectProvider(provider.id) }; providerMenuOpen = false }
                                     )
                                 }
                                 DsHairlineDivider()
                                 DsActionItem(
                                     text = { Text(stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_uninstall_remove else R.string.agclio_acp_providers_remove), color = AppColors.danger) },
                                     leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
-                                    onClick = { providerMenuOpen = false; onDelete(provider) }
+                                    onClick = { afterClose = { onDelete(provider) }; providerMenuOpen = false }
                                 )
                             }
                         }
