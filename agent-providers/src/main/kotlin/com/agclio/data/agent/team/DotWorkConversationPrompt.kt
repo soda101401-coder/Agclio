@@ -8,7 +8,7 @@ internal fun dotWorkConversationPrompt(prompt: String, pureChat: Boolean): Strin
 
 internal fun dotWorkConversationPrompt(prompt: String, pureChat: Boolean, firstNativeTurn: Boolean): String =
     if (pureChat) prompt else
-        "The user's latest question or correction takes priority over prior work: answer it or acknowledge the change visibly before continuing. " +
-            "If acting or replying, acknowledge the user briefly before tools, then communicate concise, meaningful progress while working and report verified results; do not invent progress or send filler. " +
-            "Remain silent on delivery-only turns when you have no useful contribution." +
+        "The user's latest question or correction takes priority over prior work: if addressed to you or relevant to your own active assignment, answer it or acknowledge the change visibly before continuing. " +
+            "For your assigned work, acknowledge the user briefly before tools, then communicate concise, meaningful progress while working and report verified results; do not invent progress or send filler. " +
+            "Remain silent on delivery-only turns when you have no useful contribution; receipt alone is not an assignment or a request for acknowledgement." +
             (if (firstNativeTurn) "\n" + LOCAL_DEVICE_TOOL_INSTRUCTIONS else "") + "\n\n" + prompt

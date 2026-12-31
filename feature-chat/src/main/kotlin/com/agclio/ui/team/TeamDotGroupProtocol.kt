@@ -9,6 +9,7 @@ internal data class ParsedGroupReply(
     val silent: Boolean,
     val stopRelay: Boolean,
     val replyTo: TeamDotReplyRef?,
+    val handoffTo: String? = null,
 )
 
 internal object TeamDotGroupProtocol {
@@ -32,6 +33,8 @@ internal object TeamDotGroupProtocol {
         """\s*\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?|S(?:(?:K(?:I(?:P)?)?)|(?:T(?:O(?:P)?)?))?)$""",
         RegexOption.IGNORE_CASE,
     )
+    private val HANDOFF_MARKER = Regex("""\[handoff:@([^\]\r\n]{1,160})\]""", RegexOption.IGNORE_CASE)
+    private val PARTIAL_HANDOFF = Regex("""\s*\[(?:h|ha|han|hand|hando|handof|handoff(?::@?[^\]\r\n]*)?)?$""", RegexOption.IGNORE_CASE)
     private val LOW_VALUE_FILLER_REGEX = Regex(
         """^(?:i\s+(?:have|don'?t have)\s+(?:nothing|anything)\s+(?:to add|new)|nothing to add|no further comments?|passing(?: on this)?|i'?ll pass|我?没(?:什么)?(?:好|要)?补充(?:的)?|先不插嘴了?|同意[，,]?\s*没补充)[.!。！~]*$""",
         RegexOption.IGNORE_CASE,
@@ -42,8 +45,8 @@ internal object TeamDotGroupProtocol {
      * ([PASS], NO_REPLY, [reply:#m1]) and trailing partial directives so they never
      * flash into user-visible chat bubbles mid-stream.
      */
-    fun sanitizeStreamingText(raw: String): String {
-        val trimmed = raw.trimStart()
+    fun sanitizeStreamingText(raw: String, workHandoff: Boolean = false): String {
+        val trimmed = (if (workHandoff) PARTIAL_HANDOFF.replace(HANDOFF_MARKER.replace(raw, ""), "") else raw).trimStart()
         if (trimmed.isEmpty()) return ""
         if (trimmed.length <= 64 && PARTIAL_LEADING_CONTROL_REGEX.matches(trimmed)) {
             return ""
@@ -67,8 +70,14 @@ internal object TeamDotGroupProtocol {
         allowSilentPass: Boolean,
         transcriptRefs: Map<String, TeamDotReplyRef>,
         suppressFiller: Boolean = true,
+        workHandoff: Boolean = false,
     ): ParsedGroupReply {
-        val trimmed = raw.trim()
+        val nativeText = raw.trim()
+        val markers = if (workHandoff) HANDOFF_MARKER.findAll(nativeText).toList() else emptyList()
+        val marker = markers.singleOrNull()?.takeIf { it.range.last == nativeText.lastIndex }
+        val trimmed = if (workHandoff) PARTIAL_HANDOFF.replace(HANDOFF_MARKER.replace(nativeText, ""), "").trim() else nativeText
+        // A control-only, duplicate or nonterminal marker cannot hand off work.
+        val handoffTo = marker?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() && trimmed.isNotBlank() }
         if (trimmed.isEmpty() || LEADING_SILENT_ONLY_REGEX.matches(trimmed)) {
             return ParsedGroupReply(
                 visibleText = "",
@@ -103,6 +112,7 @@ internal object TeamDotGroupProtocol {
             stopRelay = stop.equals("STOP", ignoreCase = true) || stop.equals("DONE", ignoreCase = true) ||
                 (stop != null && working.isNotBlank() && !isSilent),
             replyTo = resolvedReplyTo,
+            handoffTo = handoffTo.takeUnless { isSilent || working.isBlank() },
         )
     }
 }

@@ -75,6 +75,10 @@ pub(super) enum Request {
         allow_silent_pass: bool,
         task_owner: bool,
         #[serde(default)]
+        responsible_members: String,
+        #[serde(default)]
+        handed_off_work: String,
+        #[serde(default)]
         delivery_only: bool,
         #[serde(default)]
         peer_follow_up: bool,
@@ -282,7 +286,7 @@ fn rendered_delivery_key(full_key: &str, row: &Bubble, text: &str) -> String {
 
 fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> GroupContext<'a> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, responsible_members, handed_off_work, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -317,7 +321,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
     let mode = if *pure_chat {
         "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
     } else {
-        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. For the user's current task, perform the authorized work using available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls; report actual results or a concrete blocker. Respect the user's instructions and native approval requirements.\n\n"
+        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. Follow the responsibility for this delivery below. For your own assigned work, use available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls. Respect the user's instructions and native approval requirements.\n\n"
     };
     let mut room_prompt = String::from(mode);
     if !*pure_chat && crate::bootstrap::android().is_some() {
@@ -368,12 +372,24 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         });
     }
 
-    room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
-    if *delivery_only {
+    if !*pure_chat && *peer_follow_up {
+        room_prompt.push_str(&format!("\nOriginal {owner} message (context, not a new work request):\n{}\n", quoted(trigger, "\n", &trigger.text)));
+    } else {
+        room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
+    }
+    if !*pure_chat && !responsible_members.trim().is_empty() {
+        room_prompt.push_str(&format!("Members responsible for the assigned work in this delivery: {responsible_members}.\n"));
+    }
+    if !*pure_chat && *task_owner && *peer_follow_up && !handed_off_work.trim().is_empty() {
+        room_prompt.push_str(&format!("Confirmed transfer of the remaining assigned work from the previous member (continue only this scope):\n{handed_off_work}\nReport the verified outcome to the group; mention the previous member for review if useful.\n"));
+    }
+    if *delivery_only && !*pure_chat {
+        room_prompt.push_str("This is a shared-context delivery, not a new work assignment to you. Read and retain the context. You may reply naturally, independently investigate using non-mutating checks, and publish concrete evidence, a different conclusion, a correction, or a useful suggestion to the responsible member. Before work, useful alternative approaches and offers to take a distinct part are welcome; after a result, review actual evidence. During execution, let the responsible member work without routine progress chatter; if the user raises a question or you find a material correction, share it and mention the responsible member so they can adjust promptly. Do not start the same execution, modify shared outputs, or take on new side effects just because you received the message. Offer a distinct part or use @handle to share a correction; an observer's mention is information, not a work handoff. Continue your own previously assigned independent work if relevant, and respect the user's latest corrections or stop instructions for that work. No reply is required; if you have no useful contribution, use [PASS] rather than an empty acknowledgement or progress claim.");
+    } else if *delivery_only {
         room_prompt.push_str("You received this user message as a group member; another member was selected to respond first. Read the message and retain the context. You may reply naturally if you have a useful contribution or it calls for your own role. Do not duplicate work assigned to other members. No reply is required; if your provider needs a text response to remain silent, use the existing [PASS] marker.");
     } else if !*pure_chat {
         room_prompt.push_str(if *task_owner {
-            "You are the primary member for this turn. Carry out the assigned task within native permissions; coordinate with peers where useful. If the user asks for discussion only, answer normally."
+            "You are the single member responsible for the assigned work in this delivery. Coordinate who does what and the approach before acting when necessary; do not wait for routine acknowledgements. Carry out the work within native permissions and consider concrete peer corrections and the user's later questions while executing. If you need real parallel work, explicitly delegate distinct parts through available native Team task tools and review the results; do not recruit other group members to repeat the same task. Ordinary @handle messages are discussion, not assignments. To relinquish the work to one other member, stop your own execution and finish your native turn, publicly explain the precise remaining work and why you are proposing the transfer, and end with [handoff:@exact-handle]. Do not claim a transfer completed until the recipient actually takes it. If the user asks for discussion only, answer normally; independent opinions and reviews are welcome."
         } else {
             "Handle the part of the task addressed to you within native permissions. Avoid duplicating work already completed or claimed by peers. If your part cannot run, report the actual blocker."
         });
@@ -384,7 +400,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
             room_prompt.push_str(" If you have no additional work or useful contribution, reply with ONLY [PASS].");
         }
         if *relay {
-            room_prompt.push_str(" Mention the next member when a handoff is needed, otherwise end with [PASS].");
+            room_prompt.push_str(" Use ordinary mentions for peer information, not automatic work transfer.");
         }
     } else {
         room_prompt.push_str(match (*autonomous, *task_owner, *public_discussion, *allow_silent_pass, *relay) {
@@ -635,7 +651,7 @@ mod tests {
         let mut input = json!({
             "mode":"group","pureChat":false,"announcement":"","owner":"Soda","peers":"@directed",
             "shared":"","autonomous":false,"relay":false,"publicDiscussion":false,
-            "allowSilentPass":true,"taskOwner":false,"deliveryOnly":true,
+            "allowSilentPass":true,"taskOwner":false,"deliveryOnly":true,"responsibleMembers":"@directed",
             "trigger":{"id":"now","kind":"user","text":"@directed edit my clip"},
             "transcript":[]
         });
@@ -645,6 +661,11 @@ mod tests {
         assert!(prompt.contains("You may reply naturally"));
         assert!(prompt.contains("No reply is required"));
         assert!(!prompt.contains("Handle the part of the task addressed to you"));
+        assert!(prompt.contains("Members responsible for the assigned work in this delivery: @directed"));
+        assert!(prompt.contains("independently investigate using non-mutating checks"));
+        assert!(prompt.contains("not a new work assignment to you"));
+        assert!(prompt.contains("different conclusion"));
+        assert!(!prompt.contains("You are responsible for your assigned part"));
         input["deliveryOnly"] = json!(false);
         input["peerFollowUp"] = json!(true);
         let req = serde_json::from_value(input).unwrap();

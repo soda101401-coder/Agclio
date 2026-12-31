@@ -92,6 +92,16 @@ pub(super) fn terminal(binding:&GroupNativeBinding,snapshot:&SessionSnapshot)->O
     match receipt["status"].as_str()?{"COMPLETED"=>Some(AttemptState::Completed),"FAILED"=>Some(AttemptState::Failed),"CANCELLED"=>Some(AttemptState::Cancelled),_=>None}
 }
 
+/// Only a terminal, quiescent original owner can relinquish its work. This
+/// check is for explicit group handoffs, not ordinary completion receipts.
+pub(super) fn handoff_ready(binding: &GroupNativeBinding, snapshot: &SessionSnapshot) -> bool {
+    terminal(binding,snapshot)==Some(AttemptState::Completed) &&
+        snapshot.run_state.phase==crate::session_runtime::types::RunPhase::Idle &&
+        snapshot.run_state.active_turn_id.is_none() && snapshot.pending_approvals.is_empty() &&
+        snapshot.subagents.iter().all(|child| matches!(child.status.as_str(),
+            "completed"|"done"|"success"|"succeeded"|"failed"|"error"|"canceled"|"cancelled"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +126,27 @@ mod tests {
         snapshot.native_ext["teamTurnReceipt"]["generation"]=json!("4");
         snapshot.bridge_epoch=3;
         assert_eq!(terminal(&binding,&snapshot),None);
+    }
+    #[test]
+    fn handoff_requires_exact_terminal_and_no_unfinished_native_work() {
+        let key=SessionKey::validated("default",ProviderId::Codex,"native").unwrap();
+        let mut snapshot=SessionSnapshot::empty(key.clone());
+        snapshot.bridge_epoch=2;
+        let ctx=DriverContext{profile:"default".into(),runtime_id:Some("runtime".into()),codex_generation:Some(4),..Default::default()};
+        let mut binding=bind(&ctx,&key,&snapshot).unwrap();
+        binding.transport_confirmed=true;
+        binding.expected_turn=Some("new".into());
+        snapshot.native_ext=json!({"teamTurnReceipt":{"turnId":"new","status":"COMPLETED","runtimeId":"runtime","generation":"4"}});
+        assert!(handoff_ready(&binding,&snapshot));
+        snapshot.run_state.phase=crate::session_runtime::types::RunPhase::Running;
+        assert!(!handoff_ready(&binding,&snapshot));
+        snapshot.run_state.phase=crate::session_runtime::types::RunPhase::Idle;
+        snapshot.subagents.push(serde_json::from_value(json!({"subagentId":"child","status":"running"})).unwrap());
+        assert!(!handoff_ready(&binding,&snapshot));
+        snapshot.subagents[0].status="completed".into();
+        assert!(handoff_ready(&binding,&snapshot));
+        snapshot.native_ext["teamTurnReceipt"]["generation"]=json!("5");
+        assert!(!handoff_ready(&binding,&snapshot));
     }
     #[test]
     fn supplement_receipts_are_delivery_not_a_new_terminal_turn() {

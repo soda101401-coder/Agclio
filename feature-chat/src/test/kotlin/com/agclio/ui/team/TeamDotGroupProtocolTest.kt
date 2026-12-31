@@ -81,6 +81,25 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun workHandoffRequiresOneTerminalControlAndPublicScope() {
+        val marker = "[handoff:@审阅]"
+        val scope = "我不能导出；请审阅接手导出。"
+        for (end in 1..marker.length) {
+            assertEquals(scope, TeamDotGroupProtocol.sanitizeStreamingText("$scope ${marker.take(end)}", workHandoff = true))
+        }
+        val valid = TeamDotGroupProtocol.parseFinalReply("$scope $marker", true, emptyMap(), workHandoff = true)
+        assertEquals(scope, valid.visibleText)
+        assertEquals("审阅", valid.handoffTo)
+        assertNull(TeamDotGroupProtocol.parseFinalReply(marker, true, emptyMap(), workHandoff = true).handoffTo)
+        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker $marker", true, emptyMap(), workHandoff = true).handoffTo)
+        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker additional text", true, emptyMap(), workHandoff = true).handoffTo)
+        val opinion = TeamDotGroupProtocol.parseFinalReply("@审阅 我有不同的证据", true, emptyMap(), workHandoff = true)
+        assertEquals("@审阅 我有不同的证据", opinion.visibleText)
+        assertNull(opinion.handoffTo)
+        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker", true, emptyMap()).handoffTo)
+    }
+
+    @Test
     fun finalReplyResolvesRealQuotesAndCanChooseSilence() {
         val quoted = TeamDotReplyRef("message", "Soda", "Earlier")
         val refs = mapOf("m1" to quoted)

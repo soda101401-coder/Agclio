@@ -121,10 +121,13 @@ pub(super) struct WaveProgress {
     pub(super) current_members: Vec<String>,
     public_discussion: bool,
     task_targeted: bool,
+    // Older queued waves retain their original routing when recovered.
+    #[serde(default)]
+    work_mode: bool,
     pub(super) may_continue: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all="camelCase")]
 pub(super) struct WaveReply {
     pub(super) member_id: String,
@@ -132,23 +135,25 @@ pub(super) struct WaveReply {
     text: String,
     stop: bool,
     silent: bool,
+    #[serde(default)]
+    pub(super) handoff_to: Option<String>,
 }
 
 impl WaveProgress {
-    pub(super) fn begin(request: Request, pace: Pace) -> Option<(Self,Value)> {
-        let Request::Wave{members,max_relay_rounds,..}=&request else{return None};
-        let planned=plan(&request);
+    pub(super) fn begin(request: Request, pace: Pace, active_work_owner: Option<&str>) -> Option<(Self,Value)> {
+        let Request::Wave{members,max_relay_rounds,pure_chat,..}=&request else{return None};
+        let planned=plan_with_owner(&request,active_work_owner);
         let shape=planned.shape;
         let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
         // All policies may have an explicit peer handoff. Only relay may
         // automatically continue within its existing user-configured cap.
-        let may_continue=(shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
+        let may_continue=(!*pure_chat||shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
         let progress=Self{members:members.clone(),shape,pace,step:0,max_rounds,
             peer_budget:(*max_relay_rounds).clamp(3,5) as usize,
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
             responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
-            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,may_continue};
+            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,work_mode:!*pure_chat,may_continue};
         let batch=progress.batch(&planned.targets.iter().map(|v|(*v).to_owned()).collect::<Vec<_>>(),false);
         Some((progress,batch))
     }
@@ -156,16 +161,28 @@ impl WaveProgress {
     fn batch(&self, targets:&[String], peer_followup:bool)->Value{
         let attempts:std::collections::BTreeMap<_,_>=self.current_members.iter().map(|member|(member.as_str(),self.attempt_id(member))).collect();
         json!({"step":self.step,"targets":targets,"deliveries":self.current_members,"attempts":attempts,
-            "publicDiscussion":self.public_discussion,"taskTargeted":self.task_targeted&&!peer_followup,
+            "publicDiscussion":self.public_discussion,"taskTargeted":if self.work_mode {!targets.is_empty()} else {self.task_targeted&&!peer_followup},
             "peerFollowUp":peer_followup,"mayContinue":self.may_continue})
     }
     pub(super) fn is_responder(&self, member: &str) -> bool {
         // Persisted waves from older versions only stored their first speaker.
-        if self.responders.is_empty() {
+        if self.responders.is_empty() && !self.work_mode {
             self.speaker.as_deref() == Some(member)
         } else {
             self.responders.iter().any(|id| id == member)
         }
+    }
+    /// Work assignments and useful public observations are distinct. Only a
+    /// native-confirmed assigned member may hand off a new portion of the work.
+    pub(super) fn can_contribute(&self, member: &str) -> bool {
+        if self.work_mode { self.current_members.iter().any(|id| id == member) }
+        else { self.is_responder(member) }
+    }
+    pub(super) fn work_owner(&self) -> Option<&str> {
+        if self.work_mode && self.responders.len()==1 {self.responders.first().map(String::as_str)} else {None}
+    }
+    pub(super) fn peer_work_handoff(&self, member: &str) -> bool {
+        self.work_mode && self.is_responder(member)
     }
     /// Live peer corrections share the room's configured relay budget; @all cannot
     /// interrupt every active agent. Ordinary handoffs continue to use advance().
@@ -175,25 +192,46 @@ impl WaveProgress {
             .map(|member| member.id.clone()).collect()
     }
     pub(super) fn peer_budget(&self) -> usize { self.peer_budget }
-    /// Only native-confirmed terminal responders can request a new peer turn.
-    /// The first wave already delivered the user message to the whole roster.
+    /// A work observer with a native-confirmed reply may address a peer, but
+    /// addressing alone does not delegate work. Assigned members may hand off
+    /// their distinct portion. The first wave delivered to the whole roster.
     pub(super) fn advance(&mut self, replies: &[&WaveReply], interjected: bool, already_delivered: impl Fn(&str, &str, &str)->bool) -> Option<Value>{
         if !self.may_continue{return None}
         self.may_continue=false;
         if interjected{return None}
-        let eligible = |reply: &&WaveReply| self.is_responder(&reply.member_id) &&
+        let eligible = |reply: &&WaveReply| self.can_contribute(&reply.member_id) &&
             reply.attempt_id == self.attempt_id(&reply.member_id) &&
             !reply.stop && !reply.silent && !reply.text.trim().is_empty();
         let mut seen=HashSet::new();
         let mut next=Vec::new();
+        let mut handoff=None;
+        let unique_owner_reply=replies.iter().copied().filter(|reply|
+            eligible(reply)&&self.peer_work_handoff(&reply.member_id)).count()==1;
         let mut had_explicit=false;
         for reply in replies.iter().copied().filter(|reply| eligible(reply)) {
             for target in mentions(&reply.text,&self.members) {
                 if target.id!=reply.member_id { had_explicit=true; }
-                if target.id!=reply.member_id&&!already_delivered(&reply.member_id,&target.id,&reply.text)&&seen.insert(target.id.as_str()){next.push(target.id.clone());}
+                if target.id!=reply.member_id&&!already_delivered(&reply.member_id,&target.id,&reply.text) {
+                    if seen.insert(target.id.as_str()){next.push(target.id.clone());}
+
+                }
+            }
+            if unique_owner_reply && self.peer_work_handoff(&reply.member_id) {
+                if let Some(handle)=reply.handoff_to.as_deref() {
+                    let mut matching=self.members.iter().filter(|member|
+                        [&member.handle,&member.display_name,&member.id].iter().any(|alias|
+                            alias.trim().to_lowercase()==handle.trim().to_lowercase()));
+                    if let Some(target)=matching.next().filter(|target|target.id!=reply.member_id) {
+                        if matching.next().is_none() {
+                            // A prior informational @ receipt is not an assignment receipt.
+                            if seen.insert(target.id.as_str()) {next.push(target.id.clone());}
+                            handoff=Some((reply.member_id.clone(),target.id.clone(),reply.text.clone()));
+                        }
+                    }
+                }
             }
         }
-        if next.is_empty() && !had_explicit && self.shape==Shape::Relay && self.step+1<self.max_rounds {
+        if next.is_empty() && !had_explicit && !self.work_mode && self.shape==Shape::Relay && self.step+1<self.max_rounds {
             let speaker=self.speaker.as_deref()?;
             let reply=replies.iter().copied().filter(|reply| eligible(reply)).find(|reply| reply.member_id==speaker)?;
             let request=Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()};
@@ -203,9 +241,13 @@ impl WaveProgress {
         self.step+=1;
         self.current_members=next.clone();
         self.speaker=next.first().cloned();
-        self.responders=next.clone();
-        self.may_continue=self.shape==Shape::Relay&&self.step+1<self.max_rounds;
-        Some(self.batch(&next,true))
+        self.responders=if self.work_mode {handoff.iter().map(|(_,target,_)|target.clone()).collect()} else {next.clone()};
+        self.may_continue=(self.work_mode||self.shape==Shape::Relay)&&self.step+1<self.max_rounds;
+        let mut batch=self.batch(&self.responders,true);
+        if let Some((source,target,text))=handoff {
+            batch["handoff"]=json!({"from":source,"to":target,"text":text});
+        }
+        Some(batch)
     }
 }
 
@@ -300,8 +342,10 @@ fn implicit_owner<'a>(members: &'a [Member], text: &str, last_speaker: Option<&s
     best.map(|(member, _)| member)
 }
 
-fn plan(request: &Request) -> Plan<'_> {
-    let mut response = response_plan(request);
+fn plan(request: &Request) -> Plan<'_> { plan_with_owner(request,None) }
+
+fn plan_with_owner<'a>(request: &'a Request, active_work_owner: Option<&str>) -> Plan<'a> {
+    let mut response = response_plan(request,active_work_owner);
     if let Request::Wave { members, .. } = request {
         let mut seen = HashSet::new();
         response.deliveries = members.iter().filter(|m| seen.insert(m.id.as_str())).map(|m| m.id.as_str()).collect();
@@ -309,13 +353,30 @@ fn plan(request: &Request) -> Plan<'_> {
     response
 }
 
-fn response_plan(request: &Request) -> Plan<'_> {
+fn response_plan<'a>(request: &'a Request, active_work_owner: Option<&str>) -> Plan<'a> {
     match request {
         Request::Wave { members, text, has_attachments, quoted_member, last_speaker, policy, pure_chat, max_relay_rounds } => {
             let mentioned = mentions(text, members);
             let quoted = quoted_member.as_deref().and_then(|id| members.iter().find(|member| member.id == id));
             let active = rotate_active(members, last_speaker.as_deref());
             let lower = text.trim().to_lowercase();
+            if !*pure_chat {
+                // The room mode is explicit; a greeting, attachment or keyword
+                // is not authorization to start the same work on several CLIs.
+                // All members still receive the message and can contribute.
+                // One fixed WORK assignment: first explicit addressee, quote,
+                // or stable role selection. Chat pace/rotation never assign work.
+                let owner=mentioned.first().copied().or(quoted)
+                    .or_else(||active_work_owner.and_then(|id|members.iter().find(|m|m.id==id)))
+                    .or_else(||implicit_owner(members,&lower,None))
+                    .or_else(||members.first());
+                let mut planned=Plan::targets(Shape::Autonomous,owner);
+                planned.task_targeted=true;
+                // Reuse the existing bounded room continuation capacity, not
+                // automatic relay. Every handoff still needs a terminal receipt.
+                planned.max_rounds=Some((*max_relay_rounds).clamp(3,5));
+                return planned;
+            }
             let task = is_task(&lower, *has_attachments);
             let quick = quick_broadcast(&lower, *has_attachments, task);
             match policy {
@@ -511,6 +572,76 @@ mod tests {
         let explicit = choose(json!({"phase":"peers","members":roster(),"text":"@静默 please review","speaker":"active","taskTargeted":false,"alreadyDelivered":true,"pace":"LIVELY"}));
         assert_eq!(explicit["targets"], json!(["静默"]));
         assert_eq!(explicit["deliveries"], json!([]));
+    }
+
+    #[test]
+    fn work_responsibility_is_not_a_chat_broadcast_or_task_keyword_guess() {
+        for policy in ["MENTION_ONLY", "ROUND_ROBIN", "AUTO_RELAY", "AUTONOMOUS"] {
+            for message in ["你好！", "Prepare the file", "帮我查一下", "大家都说说"] {
+                let mut input=wave(message, policy);
+                input["pureChat"]=json!(false);
+                let selected=choose(input);
+                assert_eq!(selected["deliveries"].as_array().unwrap().len(),5);
+                assert_eq!(selected["targets"].as_array().unwrap().len(),1);
+                assert_eq!(selected["taskTargeted"],true);
+            }
+            let mut explicit=wave("@mod review the source @third prepare the answer",policy);
+            explicit["pureChat"]=json!(false);
+            let selected=choose(explicit);
+            assert_eq!(selected["targets"],json!(["mod"]));
+            assert_eq!(selected["deliveries"].as_array().unwrap().len(),5);
+        }
+        assert_eq!(choose(wave("你好！","AUTONOMOUS"))["targets"].as_array().unwrap().len(),4);
+    }
+
+    #[test]
+    fn work_observer_can_address_a_peer_without_assigning_new_work() {
+        let mut input=wave("@mod implement","AUTO_RELAY");
+        input["pureChat"]=json!(false);
+        let (mut progress,initial)=WaveProgress::begin(serde_json::from_value(input).unwrap(),Pace::Balanced,None).unwrap();
+        assert!(progress.may_continue);
+        let observer=WaveReply{member_id:"active".into(),attempt_id:initial["attempts"]["active"].as_str().unwrap().into(),
+            text:"@third here is a different conclusion".into(),stop:false,silent:false,handoff_to:Some("third".into())};
+        let next=progress.advance(&[&observer],false,|_,_,_|false).unwrap();
+        assert_eq!(next["deliveries"],json!(["third"]));
+        assert_eq!(next["targets"],json!([]));
+        assert!(!progress.is_responder("third"),"observer correction never becomes a work assignment");
+    }
+
+    #[test]
+    fn work_explicit_handoff_can_assign_a_distinct_part_but_never_automatically_relay() {
+        let mut input=wave("@mod implement","AUTO_RELAY");
+        input["pureChat"]=json!(false);
+        let req=||serde_json::from_value(input.clone()).unwrap();
+        let (mut progress,initial)=WaveProgress::begin(req(),Pace::Balanced,None).unwrap();
+        let owner=|text:&str|WaveReply{member_id:"mod".into(),attempt_id:initial["attempts"]["mod"].as_str().unwrap().into(),
+            text:text.into(),stop:false,silent:false,handoff_to:None};
+        assert!(progress.advance(&[&owner("I implemented it")],false,|_,_,_| false).is_none());
+        let (mut progress,_)=WaveProgress::begin(req(),Pace::Balanced,None).unwrap();
+        let info=progress.advance(&[&owner("@third I found evidence")],false,|_,_,_|false).unwrap();
+        assert_eq!(info["targets"],json!([]));
+        let (mut progress,_)=WaveProgress::begin(req(),Pace::Balanced,None).unwrap();
+        let mut transfer=owner("I cannot complete this; @third please continue my assigned part");
+        transfer.handoff_to=Some("third".into());
+        let next=progress.advance(&[&transfer],false,|_,_,_|true).unwrap();
+        assert_eq!(next["targets"],json!(["third"]));
+        assert_eq!(next["deliveries"],json!(["third"]));
+        assert_eq!(next["taskTargeted"],true);
+        assert_eq!(next["handoff"]["from"],"mod");
+        assert_eq!(next["handoff"]["to"],"third");
+        let (mut progress,_)=WaveProgress::begin(req(),Pace::Balanced,None).unwrap();
+        assert_eq!(progress.advance(&[&transfer,&transfer],false,|_,_,_|false).unwrap()["targets"],json!([]));
+    }
+
+    #[test]
+    fn unaddressed_work_interjection_keeps_the_real_active_owner_but_explicit_at_wins() {
+        let mut input=wave("new correction", "ROUND_ROBIN");
+        input["pureChat"]=json!(false);
+        let (_, batch)=WaveProgress::begin(serde_json::from_value(input.clone()).unwrap(),Pace::Balanced,Some("third")).unwrap();
+        assert_eq!(batch["targets"],json!(["third"]));
+        input["text"]=json!("@mod do a separate task");
+        let (_, batch)=WaveProgress::begin(serde_json::from_value(input).unwrap(),Pace::Balanced,Some("third")).unwrap();
+        assert_eq!(batch["targets"],json!(["mod"]));
     }
 
     #[tokio::test]

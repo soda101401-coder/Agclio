@@ -185,6 +185,12 @@ impl GroupQueue {
     }
 
     pub(super) fn apply_verified(&mut self, command: Command, verify: impl Fn(&GroupNativeBinding)->Option<AttemptState>) -> io::Result<Value> {
+        self.apply_with_handoff(command, verify, |_|false)
+    }
+
+    pub(super) fn apply_with_handoff(&mut self, command: Command,
+        verify: impl Fn(&GroupNativeBinding)->Option<AttemptState>,
+        handoff_ready: impl Fn(&GroupNativeBinding)->bool) -> io::Result<Value> {
         let mut changed = false;
         let result = match command {
             Command::Claim { worker, claim_id } => {
@@ -235,8 +241,18 @@ impl GroupQueue {
             },
             Command::BeginWave { worker,claim_id,request,pace }=>{
                 let mut batch=None;
+                // An unaddressed user interjection goes to the already reserved
+                // work owner, not whichever role a new text happens to match.
+                let active_owner=self.waves.iter().rev().skip_while(|w|w.claim_id!=claim_id||w.worker!=worker).skip(1).find_map(|w| {
+                    if w.state!=WaveState::Claimed || w.worker!=worker{return None;}
+                    let progress=w.progress.as_ref()?;
+                    let owner=progress.work_owner()?;
+                    let attempt=w.attempts.get(&progress.attempt_id(owner))?;
+                    matches!(attempt.state,AttemptState::Reserved|AttemptState::Dispatched|AttemptState::Accepted|AttemptState::Delivered|AttemptState::Unknown)
+                        .then(||owner.to_owned())
+                });
                 if let Some(wave)=self.claim_mut(&worker,&claim_id).filter(|w|w.progress.is_none()&&w.attempts.is_empty()){
-                    if let Some((progress,planned))=WaveProgress::begin(request,pace){
+                    if let Some((progress,planned))=WaveProgress::begin(request,pace,active_owner.as_deref()){
                         wave.reserve_batch(&progress);
                         wave.progress=Some(progress);changed=true;batch=Some(planned);
                     }
@@ -253,10 +269,19 @@ impl GroupQueue {
                         if progress.step==step&&progress.may_continue&&progress.current_members.iter().all(|member|
                             wave.attempts.get(&progress.attempt_id(member)).is_some_and(|a|
                                 matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled|AttemptState::Unknown))){
-                            let verified:Vec<_>=replies.iter().filter(|r|progress.is_responder(&r.member_id)&&
+                            let verified:Vec<_>=replies.iter().filter(|r|progress.can_contribute(&r.member_id)&&
                                 r.attempt_id==progress.attempt_id(&r.member_id)&&wave.attempts.get(&r.attempt_id)
-                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed)).collect();
-                            batch=progress.advance(&verified,interjected,|speaker,target,text| wave.attempts.values().any(|a|
+                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed))
+                                .map(|r| {
+                                    let mut reply=r.clone();
+                                    if reply.handoff_to.is_some() && (!progress.peer_work_handoff(&reply.member_id)
+                                        || !wave.attempts.get(&reply.attempt_id).and_then(|a|a.native.as_ref()).is_some_and(&handoff_ready)) {
+                                        // The ordinary public correction is still eligible; it cannot transfer work.
+                                        reply.handoff_to=None;
+                                    }
+                                    reply
+                                }).collect();
+                            batch=progress.advance(&verified.iter().collect::<Vec<_>>(),interjected,|speaker,target,text| wave.attempts.values().any(|a|
                                 a.member_id==target && matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Unknown)
                                 && a.native.is_some() && a.peer.as_ref().is_some_and(|p|p.source_member==speaker&&p.text_digest==digest(text))));
                             if batch.is_some(){wave.reserve_batch(&progress);}
@@ -671,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_peer_handoff_includes_non_first_responder_but_not_delivery_only_or_forged_receipts() {
+    fn work_peer_correction_does_not_assign_work_but_confirmed_handoff_does_and_forgery_cannot() {
         let mut q=GroupQueue::default();q.enqueue("user".into());claim(&mut q,"worker","claim");
         let first=command(&mut q,json!({"operation":"begin_wave","worker":"worker","claim_id":"claim",
             "request":{"phase":"wave","members":[
@@ -679,18 +704,43 @@ mod tests {
                 {"id":"editor","displayName":"编辑","handle":"编辑","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
                 {"id":"outside","displayName":"Gemini 外援","handle":"外援","roleTitle":"","persona":"","activity":"LURKER","mentionOnly":true}
             ],"text":"@导演 @编辑 请准备", "hasAttachments":false,"policy":"MENTION_ONLY","pureChat":false,"maxRelayRounds":3},"pace":"BALANCED"}))["batch"].clone();
-        assert_eq!(first["targets"],json!(["director","editor"]));
+        assert_eq!(first["targets"],json!(["director"]));
         assert_eq!(first["deliveries"],json!(["director","editor","outside"]));
         finish_batch(&mut q,&first,"user");
-        let second=command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+        let second=q.apply_with_handoff(serde_json::from_value(json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
             "replies":[
-                {"memberId":"outside","attemptId":first["attempts"]["outside"],"text":"@导演","stop":false,"silent":false},
-                {"memberId":"director","attemptId":"forged","text":"@编辑","stop":false,"silent":false},
-                {"memberId":"editor","attemptId":first["attempts"]["editor"],"text":"请@外援审阅","stop":false,"silent":false}
-            ]}))["batch"].clone();
-        assert_eq!(second["deliveries"],json!(["outside"]));
+                {"memberId":"outside","attemptId":first["attempts"]["outside"],"text":"@导演","handoffTo":"编辑","stop":false,"silent":false},
+                {"memberId":"director","attemptId":"forged","text":"@编辑","handoffTo":"编辑","stop":false,"silent":false},
+                {"memberId":"director","attemptId":first["attempts"]["director"],"text":"请@外援接手剩余审阅","handoffTo":"外援","stop":false,"silent":false}
+            ]})).unwrap(), |_|None, |_|true).unwrap()["batch"].clone();
+        assert_eq!(second["deliveries"],json!(["director","outside"]));
+        assert_eq!(second["targets"],json!(["outside"]));
         assert_eq!(second["peerFollowUp"],true);
-        assert_eq!(second["mayContinue"],false);
+        assert_eq!(second["mayContinue"],true);
+    }
+
+    #[test]
+    fn work_terminal_and_exact_roster_are_required_for_transfer() {
+        for allowed in [false,true] {
+            let mut q=GroupQueue::default();q.enqueue("first".into());claim(&mut q,"worker","claim");
+            let first=command(&mut q,json!({"operation":"begin_wave","worker":"worker","claim_id":"claim",
+                "request":{"phase":"wave","members":[
+                    {"id":"a","displayName":"A","handle":"a","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
+                    {"id":"b","displayName":"B","handle":"b","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false}
+                ],"text":"@a work","hasAttachments":false,"policy":"ROUND_ROBIN","pureChat":false,"maxRelayRounds":3},"pace":"BALANCED"}))["batch"].clone();
+            finish_batch(&mut q,&first,"first");
+            let cmd=serde_json::from_value(json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+                "replies":[{"memberId":"a","attemptId":first["attempts"]["a"],"text":"@b please export remaining clip","handoffTo":"b","stop":false,"silent":false}]})).unwrap();
+            let next=q.apply_with_handoff(cmd, |_|None, |_|allowed).unwrap()["batch"].clone();
+            assert_eq!(next["deliveries"],json!(["b"]));
+            if allowed {
+                assert_eq!(next["targets"],json!(["b"]));
+                assert_eq!(next["handoff"]["text"],"@b please export remaining clip");
+            } else {
+                assert_eq!(next["targets"],json!([]));
+                assert!(next["handoff"].is_null());
+            }
+        }
     }
 
     fn reserved_peer_after_confirmed_first_wave(q:&mut GroupQueue) -> String {

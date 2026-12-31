@@ -275,14 +275,16 @@ internal class GroupChatRouter(
                 attachments = if (batch.peerFollowUp) emptyList() else attachments,
                 allowSilentPass = true, isTaskOwner = batch.taskTargeted,
                 publicDiscussion = batch.publicDiscussion,
-                initialResponders = if (batch.peerFollowUp) null else batch.targets.mapTo(hashSetOf()) { it.memberId },
+                assignedMembers = batch.targets,
+                handedOffWork = batch.handedOffWork,
                 peerFollowUp = batch.peerFollowUp, reservedAttempts = batch.attempts,
             )
             if (!batch.mayContinue) return
             val outcomes = org.json.JSONArray().apply {
                 for ((member, reply) in replies) if (reply != null) put(org.json.JSONObject()
                     .put("memberId", member.memberId).put("attemptId", batch.attempts.getValue(member.memberId))
-                    .put("text", reply.text).put("stop", reply.stop).put("silent", reply.silent))
+                    .put("text", reply.text).put("stop", reply.stop).put("silent", reply.silent)
+                    .put("handoffTo", reply.handoffTo ?: org.json.JSONObject.NULL))
             }
             batch = try {
                 routing.advance(claim, batch, outcomes) ?: return
@@ -310,13 +312,18 @@ internal class GroupChatRouter(
         allowSilentPass: Boolean = false,
         isTaskOwner: Boolean = false,
         publicDiscussion: Boolean = false,
-        initialResponders: Set<String>? = null,
+        assignedMembers: List<GroupMemberConfig>,
+        handedOffWork: String = "",
         peerFollowUp: Boolean = false,
         reservedAttempts: Map<String, String>,
     ): List<Pair<GroupMemberConfig, Reply?>> = coroutineScope {
+        val assignedIds = assignedMembers.mapTo(hashSetOf()) { it.memberId }
+        val responsible = assignedMembers.joinToString { "@${it.mentionHandle}" }
         targets.map { member ->
             async {
-                val deliveryOnly = initialResponders != null && member.memberId !in initialResponders
+                // A reserved recipient can speak independently without being
+                // authorized by this wave to execute a duplicate assignment.
+                val deliveryOnly = member.memberId !in assignedIds
                 member to runMember(
                     roomId = roomId,
                     user = user,
@@ -332,6 +339,8 @@ internal class GroupChatRouter(
                     personalUserTurn = !deliveryOnly && !peerFollowUp,
                     deliveryOnly = deliveryOnly,
                     peerFollowUp = peerFollowUp,
+                    responsibleMembers = responsible,
+                    handedOffWork = handedOffWork.takeUnless { deliveryOnly }.orEmpty(),
                     reservedAttempt = reservedAttempts.getValue(member.memberId),
                 )
             }
@@ -391,6 +400,7 @@ internal class GroupChatRouter(
         val text: String,
         val stop: Boolean,
         val silent: Boolean = false,
+        val handoffTo: String? = null,
     )
 
     private data class GroupContext(
@@ -414,6 +424,8 @@ internal class GroupChatRouter(
         publicDiscussion: Boolean,
         deliveryOnly: Boolean,
         peerFollowUp: Boolean,
+        responsibleMembers: String,
+        handedOffWork: String,
     ): GroupContext? {
         val peerList = members.filter { it != member }.joinToString { peer ->
             val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
@@ -444,6 +456,8 @@ internal class GroupChatRouter(
             taskOwner = isTaskOwner,
             deliveryOnly = deliveryOnly,
             peerFollowUp = peerFollowUp,
+            responsibleMembers = responsibleMembers,
+            handedOffWork = handedOffWork,
             confirmedContext = runtime.dotGroup.confirmedContext(roomId, member.memberId),
             handles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
         ) ?: return null
@@ -479,6 +493,8 @@ internal class GroupChatRouter(
         personalUserTurn: Boolean = true,
         deliveryOnly: Boolean = false,
         peerFollowUp: Boolean = false,
+        responsibleMembers: String = "",
+        handedOffWork: String = "",
         reservedAttempt: String? = null,
     ): Reply? {
         currentCoroutineContext().ensureActive()
@@ -495,6 +511,8 @@ internal class GroupChatRouter(
             publicDiscussion = publicDiscussion,
             deliveryOnly = deliveryOnly,
             peerFollowUp = peerFollowUp,
+            responsibleMembers = responsibleMembers,
+            handedOffWork = handedOffWork,
         ) ?: run {
             claim.failedBeforeDispatch = true
             reservedAttempt?.let { claim.settle(it, "failed", null) }
@@ -622,6 +640,7 @@ internal class GroupChatRouter(
                         onReplyObserved = { text ->
                             val visible = TeamDotGroupProtocol.sanitizeStreamingText(
                                 stripSelfPrefix(cleanDotReplyText(text, streaming = true), member.displayName),
+                                workHandoff = config.dotWorkProfile == DotWorkProfile.WORK,
                             )
                             if (visible.isBlank() && text.isEmpty()) synchronized(publicationLock) {
                                 if (nativeMessages.hasItems() && lastVisibleReply.isNotEmpty()) {
@@ -646,6 +665,7 @@ internal class GroupChatRouter(
                         onNativeAssistant = if (config.dotWorkProfile == DotWorkProfile.WORK) { item ->
                             val visible = TeamDotGroupProtocol.sanitizeStreamingText(
                                 stripSelfPrefix(cleanDotReplyText(item.text, streaming = item.streaming), member.displayName),
+                                workHandoff = true,
                             )
                             val sealed = synchronized(publicationLock) {
                                 if (visible.isNotBlank()) observeNativeReply()
@@ -715,7 +735,8 @@ internal class GroupChatRouter(
                             raw = cleaned,
                             allowSilentPass = allowSilentPass,
                             transcriptRefs = groupContext.transcriptRefs,
-                            suppressFiller = policy == GroupRoutingPolicy.AUTONOMOUS,
+                            suppressFiller = config.dotWorkProfile == DotWorkProfile.PURE_CHAT && policy == GroupRoutingPolicy.AUTONOMOUS,
+                            workHandoff = config.dotWorkProfile == DotWorkProfile.WORK,
                         )
                         val repeatsPublishedText = policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
                             parsed.visibleText in groupContext.publishedTexts
@@ -737,7 +758,7 @@ internal class GroupChatRouter(
                             replyTo = parsed.replyTo,
                         )
                         settleReceipt(if (parsed.visibleText.isBlank()) GroupReadStatus.READ else GroupReadStatus.SPOKE)
-                        return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false)
+                        return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false, handoffTo = parsed.handoffTo)
                     }
                     val stop = stopMarker.containsMatchIn(cleaned)
                     val text = cleaned.replace(stopMarker, "").trim()

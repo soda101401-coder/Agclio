@@ -30,6 +30,7 @@ internal class RustGroupChatRouting(members: List<GroupMemberConfig>) {
         val taskTargeted: Boolean,
         val peerFollowUp: Boolean,
         val mayContinue: Boolean,
+        val handedOffWork: String = "",
     )
 
     suspend fun wave(
@@ -74,7 +75,13 @@ internal class RustGroupChatRouting(members: List<GroupMemberConfig>) {
             member.memberId to (ids.optString(member.memberId).takeIf(String::isNotBlank) ?: return null)
         }
         val step = raw.optInt("step", -1).takeIf { it >= 0 } ?: return null
+        val handedOffWork = raw.optJSONObject("handoff")?.let { handoff ->
+            val from = memberById[handoff.optString("from")] ?: return null
+            if (targets.singleOrNull()?.memberId != handoff.optString("to") || !raw.optBoolean("peerFollowUp")) return null
+            val text = handoff.optString("text").takeIf { it.isNotBlank() } ?: return null
+            "@${from.mentionHandle}: $text"
+        }.orEmpty()
         return Batch(step, targets, deliveries, attempts, raw.optBoolean("publicDiscussion"),
-            raw.optBoolean("taskTargeted"), raw.optBoolean("peerFollowUp"), raw.optBoolean("mayContinue"))
+            raw.optBoolean("taskTargeted"), raw.optBoolean("peerFollowUp"), raw.optBoolean("mayContinue"), handedOffWork)
     }
 }

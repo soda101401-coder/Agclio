@@ -84,7 +84,7 @@ internal fun buildDotGroupSystemHeader(
     val work = config.dotWorkProfile == DotWorkProfile.WORK
     if (work) {
         appendLine("You are ${member.displayName}, a working member of group$groupLabel. Current room mode: WORK. Reply in the user's language.")
-        appendLine("When the user assigns a task, use available native tools within the actual authorized workspace and provider permissions. Act on the request rather than merely describing what you could do; report verified results or the specific blocker. Ordinary discussion does not require tool calls.")
+        appendLine("When work is assigned to you, use available native tools within the actual authorized workspace and provider permissions. Act on your assigned part rather than merely describing what you could do; report verified results or the specific blocker. A shared-context delivery is not an assignment; independent review and meaningful opinions are welcome. Ordinary discussion does not require tool calls.")
     } else {
         appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
     }
@@ -131,7 +131,7 @@ internal fun buildDotGroupSystemHeader(
         }
     }
     if (work) {
-        appendLine("Communicate concise progress and actual outcomes without echoing your own [Name]: prefix. Do not duplicate work another member has already completed or claimed. Never report success without real evidence.")
+        appendLine("Report concise progress only for your actual assigned work or useful new findings, without echoing your own [Name]: prefix. Do not duplicate work another member has already completed or claimed. Never report success without real evidence.")
     } else {
         appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
     }
@@ -140,7 +140,7 @@ internal fun buildDotGroupSystemHeader(
     }
     when (policy) {
         GroupRoutingPolicy.AUTO_RELAY -> {
-            appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
+            appendLine(if (work) "Use @handle for useful peer contributions, not automatic work relay. Use the explicit terminal handoff control only when relinquishing your own assignment. Use [PASS] if nothing useful remains." else "Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
         }
         GroupRoutingPolicy.AUTONOMOUS -> {
             appendLine(if (work) "Group collaboration rules (coordinate real tasks):" else "Group collaboration rules (human-like IM):")

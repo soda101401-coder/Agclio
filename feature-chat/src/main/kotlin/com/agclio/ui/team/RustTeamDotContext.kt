@@ -40,6 +40,8 @@ internal object RustTeamDotContext {
         handles: Map<String, String>,
         deliveryOnly: Boolean = false,
         peerFollowUp: Boolean = false,
+        responsibleMembers: String = "",
+        handedOffWork: String = "",
         confirmedContext: DotGroupConfirmedContext? = null,
     ): Group? = withContext(Dispatchers.Default) {
         val videoProfile = videoRoomId?.let { com.agclio.data.local.AgentPersistentStorage.activeProfile(context) }
@@ -58,6 +60,8 @@ internal object RustTeamDotContext {
             .put("publicDiscussion", publicDiscussion)
             .put("allowSilentPass", allowSilentPass)
             .put("taskOwner", taskOwner)
+            .put("responsibleMembers", responsibleMembers)
+            .put("handedOffWork", handedOffWork)
             .put("deliveryOnly", deliveryOnly)
             .put("peerFollowUp", peerFollowUp)
             .put("confirmedHistoryKeys", JSONArray(confirmedContext?.keys.orEmpty().toList()))) ?: return@withContext null

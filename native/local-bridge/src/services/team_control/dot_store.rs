@@ -555,11 +555,40 @@ fn execute_action(
                         }
                     }
                 }
-                let result = document.group_queue.apply_verified(command,|binding|{
+                let result = document.group_queue.apply_with_handoff(command,|binding|{
                     let runtime=plane.session_runtime()?;
                     let provider=ProviderId::parse(&binding.provider)?;
                     let key=SessionKey::validated(&binding.profile,provider,&binding.session_id).ok()?;
                     runtime.store().inspect_snapshot(&key,|snapshot|super::group_native_receipt::terminal(binding,snapshot)).flatten()
+                },|binding|{
+                    let Some(runtime)=plane.session_runtime() else{return false;};
+                    let Some(provider)=ProviderId::parse(&binding.provider) else{return false;};
+                    let Ok(key)=SessionKey::validated(&binding.profile,provider,&binding.session_id) else{return false;};
+                    if runtime.store().inspect_snapshot(&key,|snapshot|super::group_native_receipt::handoff_ready(binding,snapshot))!=Some(true){return false;}
+                    // Existing Team roots can outlive their foreground reply. Do
+                    // not transfer an uncertain/active delegated workload. The
+                    // nonblocking read avoids lock inversion with the room journal.
+                    let Ok(inner)=plane.inner.try_lock() else{return false;};
+                    let state=&inner.state;
+                    let associated=state.roots.iter().filter(|(_,scope)|{
+                        let owner=&scope.owner;
+                        owner.profile==binding.profile && owner.provider==provider && owner.conversation_id==binding.session_id
+                    });
+                    for (root,scope) in associated {
+                        let owner=&scope.owner;
+                        if owner.runtime_id.as_deref()!=Some(binding.runtime_id.as_str()) ||
+                            owner.generation!=binding.generation || owner.execution_id!=binding.execution_id{return false;}
+                        if state.nodes.values().any(|node|node.root_session_id==*root && node.parent_session_id.is_some() &&
+                            node.binding_epoch==scope.binding_epoch && (!node.status.is_terminal()||node.status==super::model::TeamNodeStatus::Interrupted))
+                            || state.attempts.values().any(|a|a.root==*root&&matches!(a.state.as_str(),"reserved"|"uncertain"))
+                            || state.tasks.values().any(|task|task.root_session_id==*root&&!task.status.is_terminal())
+                            || state.pending_wakeups.contains_key(root)
+                            || state.mailbox.iter().any(|entry|entry.recipient_session_id==*root &&
+                                !matches!(entry.status,super::model::MailboxStatus::Delivered|super::model::MailboxStatus::Cancelled)) {
+                            return false;
+                        }
+                    }
+                    true
                 })?;
                 if result["changed"] == true { save_document(&path, &document)?; }
                 Ok(result)
