@@ -3,10 +3,11 @@
 //! legacy synthetic AGY events into `SessionStore`.
 
 use super::execution::{self, Source};
+use super::approval_projection::{approval_from_step, resolve_interaction_type};
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        ApprovalItem, ApprovalOption, ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta, SessionKey,
+        ContextWindowState, ProviderId, RunPhase, RunState, SessionDelta, SessionKey,
         SessionMessage, SessionSnapshot, now_ms,
     },
 };
@@ -435,111 +436,6 @@ fn is_step_waiting_interaction(step: &Value) -> bool {
             .is_some_and(|v| v.is_object() && !v.as_object().unwrap().is_empty())
         || step["type"].as_str() == Some("CORTEX_STEP_TYPE_ASK_QUESTION")
         || step["type"] == 138 || step["type"] == "138"
-}
-
-fn resolve_interaction_type(step: &Value) -> &'static str {
-    if let Some(ri) = step.get("requestedInteraction").and_then(Value::as_object) {
-        for (field, kind) in [
-            ("askQuestion", "ask_question"),
-            ("runCommand", "run_command"),
-            ("sendCommandInput", "send_command_input"),
-            ("filePermission", "file_permission"),
-            ("permission", "permission"),
-            ("mcp", "mcp"),
-            ("approvalInteraction", "approval_interaction"),
-            ("readUrlContent", "read_url_content"),
-            ("elicitation", "elicitation"),
-            ("deploy", "deploy"),
-            ("browserAction", "browser_action"),
-            ("openBrowserUrl", "open_browser_url"),
-            ("executeBrowserJavascript", "execute_browser_javascript"),
-            ("captureBrowserScreenshot", "capture_browser_screenshot"),
-            ("clickBrowserPixel", "click_browser_pixel"),
-            ("openBrowserSetup", "open_browser_setup"),
-            ("confirmBrowserSetup", "confirm_browser_setup"),
-        ] {
-            if ri.contains_key(field) {
-                return kind;
-            }
-        }
-    }
-    if step.get("askQuestion").is_some()
-        || step["type"] == "CORTEX_STEP_TYPE_ASK_QUESTION" || step["type"] == 138 || step["type"] == "138"
-        || step["metadata"]["toolCall"]["name"] == "ask_question" {
-        "ask_question"
-    } else if step.get("runCommand").is_some() {
-        "run_command"
-    } else if step.get("mcpTool").is_some() {
-        "mcp"
-    } else if step.get("readUrlContent").is_some() {
-        "read_url_content"
-    } else {
-        "permission"
-    }
-}
-
-fn approval_from_step(
-    step_idx: usize,
-    step: &Value,
-    cascade_id: &str,
-    trajectory_id: &str,
-) -> ApprovalItem {
-    let kind = resolve_interaction_type(step);
-    let ri = &step["requestedInteraction"];
-    let title = ri["permission"]["actionDescription"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            ri["filePermission"]["absolutePathUri"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            ri["elicitation"]["message"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            step["runCommand"]["proposedCommandLine"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            step["runCommand"]["commandLine"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            step["metadata"]["toolSummary"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or("Approval")
-        .to_owned();
-    let mut options=Vec::new();
-    if !matches!(kind,"ask_question"|"elicitation"){
-        let permission=&ri["permission"];
-        let scopes=super::interactions::offered_permission_scopes(permission);
-        if let Some(scopes)=scopes {
-            for scope in scopes {options.push(ApprovalOption{id:format!("scope:{scope}"),label:scope.trim_start_matches("PERMISSION_SCOPE_").to_ascii_lowercase(),kind:Some(if scope=="PERMISSION_SCOPE_ONCE"{"allow_once"}else{"allow_always"}.into())});}
-        }else{options.push(ApprovalOption{id:"allow".into(),label:"Allow".into(),kind:Some("allow_once".into())});}
-        options.push(ApprovalOption{id:"deny".into(),label:"Deny".into(),kind:Some("reject_once".into())});
-    }
-    ApprovalItem {
-        request_id: format!("step:{step_idx}"),
-        kind: kind.to_owned(),
-        title,
-        preview: None,
-        options,
-        payload: json!({
-            "cascadeId": cascade_id,
-            "trajectoryId": trajectory_id,
-            "stepIndex": step_idx,
-            "interactionType": kind,
-            "proposedCommandLine": step["runCommand"]["proposedCommandLine"].as_str().or_else(||step["runCommand"]["commandLine"].as_str()),
-            "requestedInteraction": ri,
-        }),
-    }
 }
 
 /// Projects either a native `StreamAgentStateUpdatesResponse` (`{ "update": ... }`)

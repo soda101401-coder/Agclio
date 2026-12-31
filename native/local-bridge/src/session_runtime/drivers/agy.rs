@@ -11,6 +11,8 @@ mod interactions;
 mod execution;
 #[path = "agy_legacy.rs"]
 mod legacy;
+#[path = "agy_approval_projection.rs"]
+mod approval_projection;
 #[path = "agy_projection.rs"]
 mod projection;
 #[path = "agy_tool_projection.rs"]

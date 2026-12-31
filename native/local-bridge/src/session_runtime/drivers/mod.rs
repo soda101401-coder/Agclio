@@ -11,3 +11,4 @@ mod opencode_approvals;
 pub mod opencode_projection;
 pub mod stream_pump;
 pub(crate) mod subagent_projection;
+mod approval_tool_summary;
