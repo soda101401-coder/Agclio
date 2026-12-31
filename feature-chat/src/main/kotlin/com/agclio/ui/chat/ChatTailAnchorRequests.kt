@@ -12,7 +12,8 @@ internal class ChatTailAnchorRequests {
         val index: Int,
         val top: Dp,
         val bottom: Dp,
-        val fontScale: Float
+        val fontScale: Float,
+        val viewportHeightPx: Int,
     )
 
     fun shouldRequest(
@@ -22,7 +23,8 @@ internal class ChatTailAnchorRequests {
         bottom: Dp,
         fontScale: Float,
         following: Boolean,
-        isAtBottom: Boolean = false
+        isAtBottom: Boolean = false,
+        viewportHeightPx: Int = 0,
     ): Boolean {
         if (!following || feed.isEmpty()) {
             lastFeed = null
@@ -33,10 +35,15 @@ internal class ChatTailAnchorRequests {
         val prevViewport = lastViewport
         val feedUnchanged = prevFeed === feed
         if (feedUnchanged && prevViewport != null) {
-            val paddingStable = abs(top.value - prevViewport.top.value) < PADDING_DEADBAND_DP &&
-                abs(bottom.value - prevViewport.bottom.value) < PADDING_DEADBAND_DP
+            val paddingStable = top == prevViewport.top && bottom == prevViewport.bottom
             val fontStable = abs(fontScale - prevViewport.fontScale) < FONT_SCALE_EPSILON
-            if (paddingStable && fontStable) {
+            if (fontStable && index == prevViewport.index && isAtBottom) {
+                // The layout has already kept the last item visible. Re-requesting it on
+                // each keyboard frame only schedules another full lazy-list remeasure.
+                lastViewport = Viewport(index, top, bottom, fontScale, viewportHeightPx)
+                return false
+            }
+            if (paddingStable && fontStable && viewportHeightPx == prevViewport.viewportHeightPx) {
                 if (index == prevViewport.index) {
                     lastFeed = feed
                     return false
@@ -51,12 +58,11 @@ internal class ChatTailAnchorRequests {
             }
         }
         lastFeed = feed
-        lastViewport = Viewport(index, top, bottom, fontScale)
+        lastViewport = Viewport(index, top, bottom, fontScale, viewportHeightPx)
         return true
     }
 
     private companion object {
-        const val PADDING_DEADBAND_DP = 1.5f
         const val FONT_SCALE_EPSILON = 0.001f
     }
 }

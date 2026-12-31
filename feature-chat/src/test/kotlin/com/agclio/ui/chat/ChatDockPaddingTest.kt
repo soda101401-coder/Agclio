@@ -20,6 +20,17 @@ class ChatDockPaddingTest {
     }
 
     @Test
+    fun collapsedDockSharesLiveInsetWithoutRetainingKeyboardHeight() {
+        val content = 74
+        val expanded = 112
+        for (inset in listOf(24, 80, 300, 150, 24)) {
+            assertEquals(content + inset, chatDockBottomPx(content, expanded, true, inset))
+            assertEquals(expanded + inset, chatDockBottomPx(content, expanded, false, inset))
+        }
+        assertEquals(160 + 24, chatDockBottomPx(160, expanded, false, 24))
+    }
+
+    @Test
     fun timelineAndOverlayOffsetsTrackSameLiveDockGeometry() {
         var height = 90.dp
         val dock = ChatDockPadding(bottom = { height })

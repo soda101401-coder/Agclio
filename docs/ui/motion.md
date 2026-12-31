@@ -88,7 +88,7 @@ M17–M20 尺寸与周期见 [反馈与加载](feedback.md#反馈加载折叠与
 ### 6. 热路径与验收
 
 - 动效从 `AppMotion` 引用，不新增局部硬编码；平台例外按 [治理规范](governance.md#公共组件治理与验收范围) 标注。
-- 应用请求设备峰值刷新率；高频动画、滚动与按压状态读取必须延迟到 `draw` 或 `graphicsLayer` Lambda 内，禁止在 Composable 顶层逐帧触发重组；键盘避让与路由过渡可用 `DsKeyboardInsetHold` / `dsHeldImePadding` 与 `DsRouteMotionHold`。
+- 应用请求设备峰值刷新率；高频动画、滚动与按压状态读取必须延迟到 `draw` 或 `graphicsLayer` Lambda 内，禁止在 Composable 顶层逐帧触发重组；键盘避让与路由过渡可用 `DsKeyboardInsetHold` / `dsHeldImePadding` 与 `DsRouteMotionHold`。 聊天底部与消息留白共享布局阶段的有效 IME/导航栏边界；只在内容高度实际变化时更新测量。几何变更后的尾部锚点以已完成的列表布局为准，已经贴底的短对话不逐帧发起滚动请求。
 
 ### Tooltip 与统一交互反馈
 

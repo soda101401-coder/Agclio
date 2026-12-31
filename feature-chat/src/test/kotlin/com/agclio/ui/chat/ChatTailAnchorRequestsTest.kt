@@ -18,6 +18,27 @@ class ChatTailAnchorRequestsTest {
     }
 
     @Test
+    fun keyboardFramesDoNotRequestScrollWhenShortChatAlreadyFits() {
+        val requests = ChatTailAnchorRequests()
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true, isAtBottom = true))
+        for (bottom in listOf(120, 160, 280, 330, 240, 140, 96)) {
+            assertFalse("short chat is already anchored at $bottom dp",
+                requests.shouldRequest(first, 1, 80.dp, bottom.dp, 1f, true, isAtBottom = true))
+        }
+    }
+
+    @Test
+    fun displacedLongChatRequestsOnceForEachActualLayoutChange() {
+        val requests = ChatTailAnchorRequests()
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true, isAtBottom = true))
+        for (bottom in listOf(120, 200, 320, 200, 96)) {
+            assertTrue(requests.shouldRequest(first, 1, 80.dp, bottom.dp, 1f, true, isAtBottom = false))
+            assertFalse(requests.shouldRequest(first, 1, 80.dp, bottom.dp, 1f, true, isAtBottom = true))
+        }
+        assertFalse(requests.shouldRequest(first, 1, 80.dp, 200.dp, 1f, false, isAtBottom = false))
+    }
+
+    @Test
     fun followsStreamingRevisionEvenWhenItemCountIsUnchanged() {
         val requests = ChatTailAnchorRequests()
         assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))

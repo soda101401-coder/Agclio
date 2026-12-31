@@ -3,32 +3,30 @@ package com.agclio.ui.designsystem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/**
- * Frozen bottom IME inset (in pixels) provided by [DsKeyboardInsetHold] while an underlying
- * screen or inactive tab is covered by another route or modal sheet. `null` means follow live IME.
- */
-val LocalHeldImeBottomPx = staticCompositionLocalOf<Int?> { null }
+/** Stable inset source shared by a route's dock and other inset-aware layout modifiers. */
+private val LocalHeldImeInsets = staticCompositionLocalOf<WindowInsets?> { null }
 
 private class HeldImeHistory(
     var lastShownPx: Int? = null,
@@ -57,6 +55,31 @@ internal fun resolveHeldImeBottomPx(
 }
 
 /**
+ * A held value is route state, not a freshly composed PaddingValues on every IME frame.
+ * When there is no hold the normal WindowInsets reads the platform edge directly in layout.
+ */
+internal class HeldImeInsets(private val live: WindowInsets) : WindowInsets {
+    private val history = HeldImeHistory()
+    private var heldBottomPx by mutableStateOf<Int?>(null)
+
+    fun update(liveBottomPx: Int, isActive: Boolean, hasFocusInside: Boolean) {
+        val held = resolveHeldImeBottomPx(
+            liveBottomPx, history.previousHeldPx, history.lastShownPx, isActive, hasFocusInside
+        )
+        history.previousHeldPx = held
+        history.lastShownPx = held ?: liveBottomPx
+        heldBottomPx = held
+    }
+
+    override fun getBottom(density: Density): Int = heldBottomPx ?: live.getBottom(density)
+    override fun getTop(density: Density): Int = if (heldBottomPx == null) live.getTop(density) else 0
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int =
+        if (heldBottomPx == null) live.getLeft(density, layoutDirection) else 0
+    override fun getRight(density: Density, layoutDirection: LayoutDirection): Int =
+        if (heldBottomPx == null) live.getRight(density, layoutDirection) else 0
+}
+
+/**
  * Prevents background pages or inactive tabs from re-laying out on every frame when a foreground
  * route, sheet, or dialog opens the soft keyboard. Descendants opt in via [Modifier.dsHeldImePadding].
  */
@@ -67,23 +90,19 @@ fun DsKeyboardInsetHold(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val liveBottomPx = WindowInsets.ime.getBottom(density)
+    val ime = WindowInsets.ime
     var hasFocusInside by remember { mutableStateOf(false) }
-    val history = remember { HeldImeHistory() }
+    val active = rememberUpdatedState(isActive)
+    val held = remember(ime) { HeldImeInsets(ime) }
 
-    val heldBottomPx = resolveHeldImeBottomPx(
-        liveBottomPx = liveBottomPx,
-        previousHeldPx = history.previousHeldPx,
-        lastShownPx = history.lastShownPx,
-        isActive = isActive,
-        hasFocusInside = hasFocusInside,
-    )
-    SideEffect {
-        history.previousHeldPx = heldBottomPx
-        history.lastShownPx = heldBottomPx ?: liveBottomPx
+    // Remember the last shown edge even for an unmeasured retained route. The composition
+    // never subscribes to the changing pixel value, and active layout never waits for this observer.
+    LaunchedEffect(held, density) {
+        snapshotFlow { Triple(ime.getBottom(density), active.value, hasFocusInside) }
+            .collect { (bottom, routeActive, focused) -> held.update(bottom, routeActive, focused) }
     }
 
-    CompositionLocalProvider(LocalHeldImeBottomPx provides heldBottomPx) {
+    CompositionLocalProvider(LocalHeldImeInsets provides held) {
         Box(
             modifier = modifier.onFocusChanged { focusState ->
                 hasFocusInside = focusState.hasFocus
@@ -95,19 +114,16 @@ fun DsKeyboardInsetHold(
     }
 }
 
+/** The same layout-time source can also be used to calculate space for an overlapping dock. */
+@Composable
+fun dsHeldImeInsets(): WindowInsets = LocalHeldImeInsets.current ?: WindowInsets.ime
+
 /**
  * Drop-in alternative to `Modifier.imePadding()` that respects an enclosing [DsKeyboardInsetHold]
  * while participating in Compose's consumed-insets chain (never double-counting navigation bars).
  */
 @Composable
-fun Modifier.dsHeldImePadding(): Modifier {
-    val heldPx = LocalHeldImeBottomPx.current
-    return if (heldPx == null) {
-        imePadding()
-    } else {
-        windowInsetsPadding(WindowInsets(bottom = heldPx.coerceAtLeast(0)))
-    }
-}
+fun Modifier.dsHeldImePadding(): Modifier = windowInsetsPadding(dsHeldImeInsets())
 
 /**
  * Analytical UIKit sheet-spring departure math matching FlClash `prism_ui/lib/keyboard_departure.dart`

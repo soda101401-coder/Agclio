@@ -7,9 +7,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * Dock geometry is observed by layout, not composition. During IME animation the dock is
- * remeasured each frame; a new eager Dp/PaddingValues in Scaffold would invalidate the full
- * timeline and composer subtree every time.
+ * Dock geometry is observed by layout, not composition. The inset source is the same one
+ * that pads the composer, so the timeline does not wait for an IME-sized measured dock to
+ * write its height back on each keyboard animation frame.
  */
 @Stable
 internal class ChatDockPadding(
@@ -32,3 +32,15 @@ internal fun PaddingValues.withChatOffsets(
     top = top,
     horizontal = horizontal,
 )
+
+/** Keep the expanded content reserve while collapsed, without retaining an old keyboard height. */
+internal fun chatDockBottomPx(
+    composerContentHeightPx: Int,
+    expandedContentHeightPx: Int,
+    capsuleVisible: Boolean,
+    unconsumedBottomInsetPx: Int,
+): Int {
+    val content = if (capsuleVisible) composerContentHeightPx
+        else maxOf(expandedContentHeightPx, composerContentHeightPx)
+    return content + unconsumedBottomInsetPx
+}

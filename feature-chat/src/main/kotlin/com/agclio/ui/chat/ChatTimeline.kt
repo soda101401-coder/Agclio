@@ -251,28 +251,34 @@ internal fun ChatTimeline(
                         val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
                             (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
-                        // Keep one deduplicated anchor owner for feed updates and dock measurement.
-                        // The live inset is read outside composition; a geometry-only frame must
-                        // not recompose the message timeline just to keep following its tail.
+                        // Observe the actual completed layout, not the requested dock padding.
+                        // Geometry-only changes need correction only if the previously followed list
+                        // no longer reaches the bottom after its natural inset-driven measure.
+                        val currentDensity = androidx.compose.ui.platform.LocalDensity.current
                         val requestTail by rememberUpdatedState<() -> Unit> {
+                            val layout = listState.layoutInfo
                             if (tailAnchor.shouldRequest(
-                                    feedItems, bottomIndex, topOverlayPadding,
-                                    bottomOverlayPadding.calculateBottomPadding(),
-                                    chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
-                                    isAtBottom = state.isAtBottom
+                                    feedItems, bottomIndex,
+                                    with(currentDensity) { layout.beforeContentPadding.toDp() },
+                                    with(currentDensity) { layout.afterContentPadding.toDp() },
+                                    chatFontScale,
+                                    state.shouldAutoScroll && !state.isUserDragging && !listState.isScrollInProgress,
+                                    isAtBottom = layout.totalItemsCount > 0 && !listState.canScrollForward,
+                                    viewportHeightPx = layout.viewportSize.height,
                                 )) {
                                 listState.requestScrollToItem(bottomIndex)
                             }
                         }
                         SideEffect { requestTail() }
-                        LaunchedEffect(listState, bottomOverlayPadding) {
-                            snapshotFlow { bottomOverlayPadding.calculateBottomPadding() }
-                                .collect { requestTail() }
+                        LaunchedEffect(listState) {
+                            snapshotFlow {
+                                val layout = listState.layoutInfo
+                                Triple(layout.beforeContentPadding, layout.afterContentPadding, layout.viewportSize.height)
+                            }.collect { requestTail() }
                         }
                         val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
                             bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
                         }
-                        val currentDensity = androidx.compose.ui.platform.LocalDensity.current
                         val customDensity = remember(currentDensity, chatFontScale) {
                             androidx.compose.ui.unit.Density(
                                 density = currentDensity.density,

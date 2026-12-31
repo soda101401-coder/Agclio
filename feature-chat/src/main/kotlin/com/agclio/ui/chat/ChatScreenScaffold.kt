@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.agclio.ui.designsystem.DsEdge
 import com.agclio.ui.designsystem.DS_CHAT_TOP_EDGE_SOLID_FRACTION
 import com.agclio.ui.designsystem.dsHeldImePadding
+import com.agclio.ui.designsystem.dsHeldImeInsets
 import com.agclio.ui.designsystem.LocalMaterialPageActive
 import com.agclio.ui.designsystem.dsEdgeMaterial
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -205,9 +206,15 @@ internal fun ChatScreenScaffold(
             }
         }
     }
-    var bottomDockHeight by remember { mutableIntStateOf(0) }
-    var expandedBottomDockHeight by remember { mutableIntStateOf(0) }
+    var expandedComposerContentHeight by remember { mutableIntStateOf(0) }
     var composerContentHeight by remember { mutableIntStateOf(0) }
+    val ime = dsHeldImeInsets()
+    val navigation = WindowInsets.navigationBars
+    val dockInsets = remember(ime, navigation) { navigation.union(ime).only(WindowInsetsSides.Bottom) }
+    val dockConsumedInsets = remember { MutableWindowInsets() }
+    val unconsumedDockInsets = remember(dockInsets, dockConsumedInsets) {
+        dockInsets.exclude(dockConsumedInsets)
+    }
     val overlayHeader = hasFeedItems
     val isGestureSwipeNav = contextNavStyle == com.agclio.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
@@ -344,14 +351,15 @@ internal fun ChatScreenScaffold(
                             bottom = paddingValues.calculateBottomPadding()
                         )
                 ) {
-                    // Keep the timeline's bottom contentPadding anchored to the expanded dock height
-                    // while the composer is scroll-collapsed so folding the input bar on upward scroll
-                    // never shrinks LazyColumn's afterContentPadding and yanks the viewport to the tail.
+                    // Reserve actual composer content plus the live, unconsumed keyboard/navigation
+                    // edge. Only content is measured; keyboard geometry is shared directly in layout.
                     val capsuleVisible = scrollState.showWorkspaceCapsuleState
-                    val overlayPadding = remember(density, capsuleVisible) {
+                    val overlayPadding = remember(density, capsuleVisible, unconsumedDockInsets) {
                         ChatDockPadding(bottom = {
-                            val height = if (capsuleVisible.value) bottomDockHeight
-                            else maxOf(expandedBottomDockHeight, bottomDockHeight)
+                            val height = chatDockBottomPx(
+                                composerContentHeight, expandedComposerContentHeight,
+                                capsuleVisible.value, unconsumedDockInsets.getBottom(density)
+                            )
                             with(density) { height.toDp() }
                         })
                     }
@@ -440,9 +448,7 @@ internal fun ChatScreenScaffold(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .zIndex(2f)
-                                .windowInsetsPadding(
-                                    WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
-                                )
+                                .windowInsetsPadding(dockInsets)
                                 .padding(end = 16.dp)
                                 .padding(scrollButtonPadding)
                                 .graphicsLayer {
@@ -485,16 +491,7 @@ internal fun ChatScreenScaffold(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .zIndex(1f)
-                                .onSizeChanged {
-                                    if (kotlin.math.abs(it.height - bottomDockHeight) >= 4) {
-                                        bottomDockHeight = it.height
-                                    }
-                                    if (scrollState.showWorkspaceCapsule &&
-                                        kotlin.math.abs(it.height - expandedBottomDockHeight) >= 4
-                                    ) {
-                                        expandedBottomDockHeight = it.height
-                                    }
-                                }
+                                .onConsumedWindowInsetsChanged { dockConsumedInsets.insets = it }
                         ) {
                             if (hasFeedItems) {
                                 Box(
@@ -515,9 +512,10 @@ internal fun ChatScreenScaffold(
                                     .navigationBarsPadding()
                                     .dsHeldImePadding()
                                     .onSizeChanged {
-                                        if (kotlin.math.abs(it.height - composerContentHeight) >= 4) {
-                                            composerContentHeight = it.height
-                                        }
+                                        // This callback is inside the inset padding, so an ordinary IME
+                                        // animation does not change the measured content height.
+                                        composerContentHeight = it.height
+                                        if (capsuleVisible.value) expandedComposerContentHeight = it.height
                                     }
                             ) {
                                 if (!isReadOnlyChat) {
