@@ -2,7 +2,8 @@ use serde_json::{json, Value};
 
 pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "For a supplied chat media attachment, use media_listen(fileRef, startMs, endMs) only if you need to inspect a bounded audio excerpt; no video project is needed. Prefer native media input when available.\n\
 For video editing work only, use the supplied planId for every project call and the supplied assetId for that source when supported. If no plan was supplied, let the first edit brief resolve latest or use video_session(action=\"list\"/\"latest\"); reuse the returned planId. Do not switch to latest after an explicit ID fails. Follow this fast workflow:\n\
-- Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together.\n\
+- Choose scriptSource from the task. Read user text directly, or read timed speech before matching visuals. For visual stories inspect action first. For reference recuts identify the reference clock. Listen only to relevant excerpts for tone or uncertain words.\n\
+- Call video_storyboard(action=\"get_edit_brief\", surveyMissing=true) once. Set assetRoles by ID. Use transcribeMissing=true for required speech, voiceover or reference only. Review survey errors and remainingAssetIds. Confirm action and framing in images, then sample uncertain spans. Repeat scriptSource and assetRoles on compile=true or video_plan to persist them.\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use the supplied assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
 - Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true) to dub each cue in its original time window. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
@@ -15,6 +16,8 @@ For video editing work only, use the supplied planId for every project call and 
 const PLAN_ID_HINT: &str = "Use the supplied planId. Only when no planId was supplied may you discover or default to latest.";
 
 pub(super) fn tool_definitions() -> Value {
+    let source = json!({"type":"string","enum":["auto","original","user_text","reference","visual","voiceover"],"description":"Narrative driver. user_text uses the supplied copy directly. Set referenceAudio separately for original sound."});
+    let roles = json!({"type":"object","additionalProperties":{"type":"string","enum":["auto","visual","speech","reference","voiceover","bgm","ambience"]},"description":"Map assetId to purpose. visual mutes clip and derived speech. Independent audio tracks retain their mix. auto clears that role. Brief overrides are read-only. Compile or video_plan saves changes."});
     Value::Array(vec![
         json!({
             "name":"media_listen",
@@ -112,6 +115,7 @@ pub(super) fn tool_definitions() -> Value {
                 "mergeFraming":{"type":"array","items":{"type":"object"},"description":"Replace only the supplied framing records by assetId + source startMs/endMs. Supply complete annotations for those shots."},
                 "framingShotIds":{"type":"array","items":{"type":"string"},"description":"Refresh framing from these indexed shot IDs after upsert_shots, keeping current clip edits and timing."},
                 "canvasLayout":{"type":"string","enum":["single","repeat_vertical","repeat_horizontal","center_band"],"description":"Whole-video layout before titles and captions. Repeat the same cell vertically or horizontally, or center it at half height."},
+                "scriptSource":source, "assetRoles":roles,
                 "referenceAudio":{"type":"boolean","description":"Use the primary audio from time zero as one continuous bed, replacing detached speech and muting main video clips. Match output duration to source."},
                 "layoutPreset": { "type": "string", "enum": ["portrait", "split", "landscape"], "description": "Choose single-line typography and canvas for an unlocked plan. Read captionStyle.layout in get_edit_brief/video_inspect. When locked, update title text and timing within the saved layout." },
                 "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
@@ -214,6 +218,11 @@ pub(super) fn tool_definitions() -> Value {
                         "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
                     },
                     "planId": { "type": "string", "description": PLAN_ID_HINT },
+                    "scriptSource":source, "assetRoles":roles,
+                    "surveyMissing":{"type":"boolean","description":"Brief: survey video sources, one saved sheet or fresh scene overview each. Defaults to 8 assets per batch. imageIndex is zero-based, excluding the text block."},
+                    "surveyAssetIds":{"type":"array","items":{"type":"string"},"description":"Select raw sources for the batch in order, including primary. Use remainingAssetIds for the next batch."},
+                    "transcribeMissing":{"type":"boolean","description":"Brief: read missing speech for roles speech, reference and voiceover. Returns temporary transcripts. For versioned captions use video_session transcribe_media."},
+                    "language":{"type":"string","description":"Language for missing speech, default zh."},
                     "pauseSplitMs": { "type": "integer", "description": "Pause split threshold in ms for get_edit_brief narrationBeats (default 450)." },
                     "includeTranscript": { "type": "boolean", "description": "For get_edit_brief: include 10x packed narration transcript (default true)." },
                     "includeTimeline": { "type": "boolean", "description": "For get_edit_brief: include compact output timeline segments (default true)." },

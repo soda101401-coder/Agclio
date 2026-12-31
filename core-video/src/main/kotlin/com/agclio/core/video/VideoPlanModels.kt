@@ -592,6 +592,8 @@ data class EditRequest(
     val framing: List<ShotFraming> = emptyList(),
     val canvasLayout: CanvasLayout = CanvasLayout.SINGLE,
     val referenceAudio: Boolean = false,
+    val scriptSource: String = "auto",
+    val assetRoles: Map<String, String> = emptyMap(),
 )
 
 /**

@@ -1,5 +1,30 @@
 use super::*;
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScriptSource {
+    #[default]
+    Auto,
+    UserText,
+    Original,
+    Reference,
+    Visual,
+    Voiceover,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetRole {
+    Auto,
+    Visual,
+    Speech,
+    Voiceover,
+    Reference,
+    Bgm,
+    Ambience,
+}
+
+
 /// Full declarative editing intent that deterministically compiles into an `EditPlan`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +91,10 @@ pub struct EditRequest {
     pub canvas_layout: crate::framing::CanvasLayout,
     #[serde(default)]
     pub reference_audio: bool,
+    #[serde(default)]
+    pub script_source: ScriptSource,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_roles: BTreeMap<String, AssetRole>,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub framing: Vec<crate::framing::Framing>,
     #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
@@ -120,6 +149,8 @@ impl Default for EditRequest {
             overlays: Vec::new(),
             canvas_layout: Default::default(),
             reference_audio: false,
+            script_source: ScriptSource::Auto,
+            asset_roles: BTreeMap::new(),
             framing: Vec::new(),
             short_form_preset: ShortFormPreset::None,
             pip_tracks: Vec::new(),
@@ -145,6 +176,10 @@ pub struct EditPatch {
     pub canvas_layout: Option<crate::framing::CanvasLayout>,
     #[serde(default)]
     pub reference_audio: Option<bool>,
+    #[serde(default)]
+    pub script_source: Option<ScriptSource>,
+    #[serde(default)]
+    pub asset_roles: BTreeMap<String, AssetRole>,
     #[serde(default)]
     pub framing: Option<Vec<crate::framing::Framing>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -285,6 +320,14 @@ pub struct EditPatch {
 impl EditRequest {
     /// Applies an incremental `EditPatch` in place without losing unspecified fields.
     pub fn apply_patch(&mut self, patch: EditPatch) {
+        if let Some(source) = patch.script_source { self.script_source = source; }
+        for (id, role) in patch.asset_roles {
+            if role == AssetRole::Auto {
+                self.asset_roles.remove(&id);
+            } else {
+                self.asset_roles.insert(id, role);
+            }
+        }
         if let Some(value) = patch.reference_audio { self.reference_audio = value; }
         if let Some(layout) = patch.canvas_layout { self.canvas_layout = layout; }
         if let Some(framing) = patch.framing { self.framing = framing; }

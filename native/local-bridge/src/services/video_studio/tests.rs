@@ -415,6 +415,30 @@ async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
     assert!(brief_json["packedTranscript"].as_str().unwrap().contains("大家好"));
     assert!(!brief_json["timelineSegments"].as_array().unwrap().is_empty());
 
+    // A read-only visual brief reuses saved images, deduplicates IDs, and
+    // keeps successful images when another source cannot be inspected.
+    let response = mcp::video_mcp(
+        State(state.clone()), HeaderMap::new(),
+        Json(json!({"jsonrpc":"2.0","id":103,"method":"tools/call",
+            "params":{"name":"video_storyboard","arguments":{
+                "action":"get_edit_brief","planId":"vp_fast_path",
+                "scriptSource":"user_text","assetRoles":{"primary":"visual"},
+                "surveyAssetIds":["primary","primary","unknown","later"],
+                "maxSheets":2,"transcribeMissing":true
+            }}})),
+    ).await;
+    let result: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024*1024).await.unwrap()).unwrap();
+    assert!(result["result"]["_meta"]["agclio/toolElapsedMs"].is_number());
+    let visual: Value = serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(visual["survey"][0]["source"],"saved");
+    assert_eq!(visual["survey"][0]["imageIndex"],0);
+    assert!(visual["survey"][1]["error"].is_string());
+    assert_eq!(visual["remainingAssetIds"],json!(["later"]));
+    assert_eq!(visual["transcriptionAttempts"],json!([]));
+    assert_eq!(visual["narrationBeatCount"],0);
+    assert!(visual.get("packedTranscript").is_none());
+    assert_eq!(required_record(&state,"vp_fast_path").await.unwrap().active_version,1);
+
     // 3. One-call upsert_shots + sheet + compile=true creates v2 atomically
     let combo_resp = mcp::handle_mcp_tool(
         &state,
@@ -423,6 +447,8 @@ async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
         json!({
             "action": "upsert_shots",
             "planId": "vp_fast_path",
+            "scriptSource": "user_text",
+            "assetRoles": {"primary":"visual"},
             "shots": [{
                 "shotId": "s1",
                 "assetId": "primary",
@@ -457,6 +483,16 @@ async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
     assert_eq!(combo_json["version"], 2);
     assert_eq!(combo_json["activeVersion"], 2);
     assert!(combo_json.get("diff").is_some());
+    assert_eq!(combo_json["assetRoles"]["primary"],"visual");
+    let saved = required_record(&state,"vp_fast_path").await.unwrap();
+    let plan = saved.active_plan().unwrap();
+    assert!(!plan.kept_segments.is_empty());
+    assert!(plan.kept_segments.iter().all(|s|s.muted));
+    assert!(plan.tokens.is_empty());
+    assert!(!saved.transcript.tokens.is_empty());
+    let mut req = saved.active_request();
+    req.apply_patch(serde_json::from_value(json!({"assetRoles":{"primary":"auto"}})).unwrap());
+    assert!(req.asset_roles.is_empty());
 }
 
 #[tokio::test]

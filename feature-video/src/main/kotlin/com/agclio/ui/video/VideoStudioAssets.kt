@@ -3,6 +3,7 @@ package com.agclio.ui.video
 import android.content.Intent
 import android.net.Uri
 import com.agclio.core.video.AssetKind
+import com.agclio.core.video.AudioTrackRole
 import com.agclio.core.video.BrollCatalogItem
 import com.agclio.core.video.ClipEditOp
 import com.agclio.core.video.EditPatch
@@ -36,7 +37,12 @@ internal fun VideoStudioController.addAuxiliaryAsset(uri: Uri, kind: AssetKind, 
             val owner = selectedScope(previous)
             if (!operations.isCurrent(revision)) return@launch
             val (primaryAsr, fallbackAsr, shouldTranscribe) = withContext(Dispatchers.IO) {
-                val localReady = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                val visualPool = plan.referenceAudio ||
+                    asrSettings.request.scriptSource in setOf("user_text", "visual", "voiceover") ||
+                    plan.audioTracks.any { it.role == AudioTrackRole.VOICEOVER && it.volume > 0.01f }
+                val localReady = if (kind == AssetKind.VIDEO && !visualPool) {
+                    LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                } else null
                 if (kind == AssetKind.AUDIO || useAsVoiceover) {
                     val (pref, backup) = buildAsrPair(asrSettings)
                     Triple(pref, backup, true)

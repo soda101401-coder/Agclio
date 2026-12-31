@@ -86,7 +86,12 @@ pub fn build_plan_with_assets(
 
     // Step 1: Sort tokens and classify fillers / retake cues (single & multi-token) BEFORE
     // subtitle term replacements so user typo fixes never trigger accidental deletions.
-    let mut tokens: Vec<Token> = transcript.tokens.clone();
+    let visual_primary = req.asset_roles.get(PRIMARY_ASSET_ID) == Some(&crate::model::AssetRole::Visual);
+    let mut tokens: Vec<Token> = if visual_primary && !req.reference_audio && voiceover_clip.is_none() {
+        Vec::new()
+    } else {
+        transcript.tokens.clone()
+    };
     // All edit coordinates are on the actual media timeline. When an uncut external voiceover
     // drives narration, allow token timestamps up to the voiceover asset duration.
     let vo_max_dur = voiceover_clip
@@ -556,6 +561,12 @@ pub fn build_plan_with_assets(
             audio_tracks.push(voice);
         }
     }
+    // Independent, deliberately placed audio tracks keep their own mix.
+    let visual = |id: &str| req.asset_roles.get(id) == Some(&crate::model::AssetRole::Visual);
+    for segment in &mut kept_segments {
+        if visual(&segment.asset_id) { segment.muted = true; }
+    }
+    audio_tracks.retain(|t| t.role != AudioTrackRole::DetachedVoice || !visual(&t.asset_id));
     if req.reference_audio {
         tracks::use_reference(probe, out_cursor, &mut kept_segments, &mut audio_tracks, &mut stats.warnings);
     }
@@ -564,6 +575,9 @@ pub fn build_plan_with_assets(
     // are not dropped and their keyframes / PiP source windows normalize to the resolved span.
     let mut raw_overlays = req.overlays.clone();
     let mut raw_pips = req.pip_tracks.clone();
+    for pip in &mut raw_pips {
+        if visual(&pip.asset_id) { pip.muted = true; }
+    }
     crate::anchors::resolve_word_anchors(
         &tokens,
         &kept_segments,

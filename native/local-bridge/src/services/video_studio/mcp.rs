@@ -1,4 +1,7 @@
 mod inspect;
+mod brief;
+
+tokio::task_local! { static CALL_START: std::time::Instant; }
 
 fn framing_qa(plan:&EditPlan, request:&EditRequest)->Value {
     let mut report = agclio_video_plan::framing::qa::report(plan,request,0,plan.stats.output_duration_ms,32,None);
@@ -7,7 +10,10 @@ fn framing_qa(plan:&EditPlan, request:&EditRequest)->Value {
 }
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
-pub(super) fn mcp_ok(id: Value, result: Value) -> Response {
+pub(super) fn mcp_ok(id: Value, mut result: Value) -> Response {
+    if let Ok(ms) = CALL_START.try_with(|start| start.elapsed().as_millis()) {
+        result["_meta"]["agclio/toolElapsedMs"] = json!(ms);
+    }
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
 }
 fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
@@ -60,7 +66,7 @@ pub(super) async fn video_mcp(
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            handle_mcp_tool(&state, id, tool_name, args).await
+            CALL_START.scope(std::time::Instant::now(), handle_mcp_tool(&state, id, tool_name, args)).await
         }
         _ => mcp_err(id, -32601, format!("Method not found: {method}")),
     }
@@ -355,6 +361,8 @@ pub(super) async fn handle_mcp_tool(
                         "aspectRatio": plan.aspect_ratio,
                         "canvasLayout": plan.canvas_layout,
                         "referenceAudio": snap.request.reference_audio,
+                        "scriptSource": snap.request.script_source,
+                        "assetRoles": snap.request.asset_roles,
                         "captionPreset": plan.caption_preset,
                         "captionFontId": plan.caption_font_id,
                         "applyFontToTitles": plan.apply_font_to_titles,
@@ -403,8 +411,9 @@ async fn compile_and_respond(
     id: Value,
     plan_id: &str,
     entry_count: Option<usize>,
+    context: EditPatch,
 ) -> Response {
-    match storyboard::compile_sheet_core(state, plan_id).await {
+    match storyboard::compile_with_context(state, plan_id, context).await {
         Ok((compiled, prev)) => {
             let diff = compute_plan_diff(prev.as_ref(), &compiled.plan);
             let mut payload = json!({
@@ -413,6 +422,8 @@ async fn compile_and_respond(
                 "version": compiled.plan.version,
                 "shortFormPreset": compiled.plan.short_form_preset,
                 "stats": compiled.plan.stats,
+                "scriptSource": compiled.request.script_source,
+                "assetRoles": compiled.request.asset_roles,
                 "parentVersion":compiled.parent_version,
                 "framingQa":framing_qa(&compiled.plan,&compiled.request),
                 "diff": diff,
@@ -433,59 +444,12 @@ async fn handle_storyboard_tool(
     args: Value,
 ) -> Response {
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+    let context = match brief::context(&args) {
+        Ok(value) => value,
+        Err(message) => return mcp_tool_text(id, message, true),
+    };
     match action {
-        "get_edit_brief" => {
-            let pause_split_ms = args.get("pauseSplitMs").and_then(Value::as_u64).unwrap_or(450);
-            let include_transcript = args.get("includeTranscript").and_then(Value::as_bool).unwrap_or(true);
-            let include_timeline = args.get("includeTimeline").and_then(Value::as_bool).unwrap_or(true);
-            let include_sheets = args.get("includeContactSheets").and_then(Value::as_bool).unwrap_or(false);
-            let max_sheets = args.get("maxSheets").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(4);
-            let asset_id = args.get("assetId").and_then(Value::as_str);
-
-            match storyboard::get_edit_brief_core(state, plan_id, pause_split_ms, include_transcript, include_timeline).await {
-                Ok(mut brief) => {
-                    if include_sheets {
-                        if let Ok((sheets, total, _)) =
-                            storyboard::list_contact_sheets_core(state, plan_id, asset_id, Some(max_sheets)).await
-                        {
-                            if !sheets.is_empty() {
-                                let manifest: Vec<Value> = sheets
-                                    .iter()
-                                    .map(|s| {
-                                        json!({
-                                            "sheetId": s.sheet_id,
-                                            "assetId": s.asset_id,
-                                            "samplingMode": s.sampling_mode,
-                                            "grid": format!("{}x{}", s.cols, s.rows),
-                                            "cells": s.cells,
-                                        })
-                                    })
-                                    .collect();
-                                brief["returnedContactSheetCount"] = json!(sheets.len());
-                                brief["totalContactSheetCount"] = json!(total);
-                                brief["contactSheets"] = json!(manifest);
-                                let mut content: Vec<Value> = vec![json!({
-                                    "type": "text",
-                                    "text": serde_json::to_string(&brief).unwrap_or_default()
-                                })];
-                                for sheet in sheets {
-                                    if !sheet.jpeg_base64.is_empty() {
-                                        content.push(json!({
-                                            "type": "image",
-                                            "data": sheet.jpeg_base64,
-                                            "mimeType": sheet.mime_type,
-                                        }));
-                                    }
-                                }
-                                return mcp_ok(id, json!({ "isError": false, "content": content }));
-                            }
-                        }
-                    }
-                    mcp_tool_json(id, &brief, false)
-                }
-                Err((_, err)) => mcp_tool_text(id, err, true),
-            }
-        }
+        "get_edit_brief" => brief::read(state, id, plan_id, &args, context).await,
         "upsert_shots" => {
             let shots: Vec<ShotCard> = match args.get("shots").cloned() {
                 Some(v) => match serde_json::from_value(v) {
@@ -522,13 +486,15 @@ async fn handle_storyboard_tool(
                         }
                     }
                     if compile {
-                        match storyboard::compile_sheet_core(state, plan_id).await {
+                        match storyboard::compile_with_context(state, plan_id, context).await {
                             Ok((compiled, prev)) => {
                                 let diff = compute_plan_diff(prev.as_ref(), &compiled.plan);
                                 payload["activeVersion"] = json!(compiled.plan.version);
                                 payload["version"] = json!(compiled.plan.version);
                                 payload["shortFormPreset"] = json!(compiled.plan.short_form_preset);
                                 payload["stats"] = json!(compiled.plan.stats);
+                                payload["scriptSource"] = json!(compiled.request.script_source);
+                                payload["assetRoles"] = json!(compiled.request.asset_roles);
                                 payload["parentVersion"]=json!(compiled.parent_version);
                                 payload["framingQa"]=framing_qa(&compiled.plan,&compiled.request);
                                 payload["diff"] = json!(diff);
@@ -639,7 +605,7 @@ async fn handle_storyboard_tool(
             match storyboard::set_sheet_core(state, plan_id, sheet).await {
                 Ok((snap, saved)) => {
                     if compile {
-                        return compile_and_respond(state, id, plan_id, Some(saved.entries.len())).await;
+                        return compile_and_respond(state, id, plan_id, Some(saved.entries.len()), context).await;
                     }
                     mcp_tool_json(
                         id,
@@ -677,7 +643,7 @@ async fn handle_storyboard_tool(
             match storyboard::update_sheet_entry_core(state, plan_id, entry).await {
                 Ok((snap, saved)) => {
                     if compile {
-                        return compile_and_respond(state, id, plan_id, Some(saved.entries.len())).await;
+                        return compile_and_respond(state, id, plan_id, Some(saved.entries.len()), context).await;
                     }
                     mcp_tool_json(
                         id,
@@ -693,7 +659,7 @@ async fn handle_storyboard_tool(
                 Err((_, err)) => mcp_tool_text(id, err, true),
             }
         }
-        "compile_sheet" => compile_and_respond(state, id, plan_id, None).await,
+        "compile_sheet" => compile_and_respond(state, id, plan_id, None, context).await,
         "compute_reframe" => {
             let req: storyboard::ComputeReframeArgs = match serde_json::from_value(args.clone()) {
                 Ok(r) => r,

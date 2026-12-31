@@ -305,6 +305,12 @@ pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,
     };
     queue_frames(state,plan,samples,Sampling::Scene,Some((start,end)),target_asset,None).await
 }
+pub(super) async fn survey_source(state: &VideoStudioState, plan: &EditPlan, id: &str) -> Result<VisualReceipt, EditError> {
+    let end = timeline::resolve_visual_asset(plan, id)?.probe.duration_ms;
+    let samples = timeline::asset_scene_samples(plan, id, 0, end)?;
+    queue_frames(state, plan.clone(), samples, Sampling::Scene, Some((0, end)), Some(id.to_owned()), None).await
+}
+
 async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>,asset_id:Option<String>,export_uri:Option<String>)->Result<VisualReceipt,EditError>{
     if state.host_requests.is_none(){return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android visual host is unavailable"));}
     let (tx,rx)=oneshot::channel();

@@ -276,6 +276,14 @@ pub(super) async fn compile_sheet_core(
     state: &VideoStudioState,
     plan_id: &str,
 ) -> Result<(PlanSnapshot, Option<EditPlan>), EditError> {
+    compile_with_context(state, plan_id, EditPatch::default()).await
+}
+
+pub(super) async fn compile_with_context(
+    state: &VideoStudioState,
+    plan_id: &str,
+    context: EditPatch,
+) -> Result<(PlanSnapshot, Option<EditPlan>), EditError> {
     let record = required_record(state, plan_id).await?;
     let mut sheet = record.shot_sheet.clone().ok_or_else(|| {
         edit_error(
@@ -337,6 +345,8 @@ pub(super) async fn compile_sheet_core(
     }
 
     let mut patch = compile_shot_sheet_to_patch(&sheet);
+    patch.asset_roles = context.asset_roles;
+    patch.script_source = context.script_source;
     patch.framing = Some(record.shot_cards.iter().filter(|card| {
         sheet.entries.iter().any(|e| e.shot_id.as_ref() == Some(&card.shot_id))
     }).map(agclio_video_plan::framing::Framing::from).collect());
@@ -597,6 +607,12 @@ pub(super) async fn list_contact_sheets_core(
         matched.truncate(cap.clamp(1, 8));
     }
 
+    Ok((load_images(state, plan_id, matched).await?, total, shots_count))
+}
+
+pub(super) async fn load_images(
+    state: &VideoStudioState, plan_id: &str, mut matched: Vec<ContactSheetArtifact>,
+) -> Result<Vec<ContactSheetArtifact>, EditError> {
     // Re-hydrate externalized JPEG blobs lazily on demand (keeps SessionRecord JSON tiny).
     let needs_disk = matched.iter().any(|s| s.jpeg_base64.trim().is_empty());
     if needs_disk {
@@ -619,7 +635,7 @@ pub(super) async fn list_contact_sheets_core(
         .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Contact sheet read join error: {e}")))?;
     }
 
-    Ok((matched, total, shots_count))
+    Ok(matched)
 }
 
 pub(super) async fn save_contact_sheets_http(

@@ -1,4 +1,11 @@
 use super::*;
+
+pub(in super::super) fn has_words(t: &Transcript) -> bool {
+    t.tokens
+        .iter()
+        .any(|w| w.kind != agclio_video_plan::TokenKind::Silence && !w.text.trim().is_empty())
+}
+
 /// Compact shot summary returned alongside voiceover synthesis so the agent can immediately
 /// map narrationBeats to shots without an extra `list_shots` turn.
 pub(in super::super) async fn usable_shot_summaries_core(
@@ -27,7 +34,9 @@ pub(in super::super) async fn usable_shot_summaries_core(
             if let Some(b) = c.subject_box {
                 item["subjectBox"] = json!(b);
             }
-            if let Some(b) = c.face_box { item["faceBox"] = json!(b); }
+            if let Some(b) = c.face_box {
+                item["faceBox"] = json!(b);
+            }
             if let Some(z) = &c.avoid_rects {
                 item["avoidRects"] = json!(z);
             }
@@ -54,6 +63,7 @@ pub(in super::super) async fn usable_shot_summaries_core(
 
 /// Builds a unified Audio + Script + BGM + Visual ShotCard + Timeline + Layout brief in one call
 /// so the agent can plan edits in 1 turn instead of stitching together 4 separate tool calls.
+#[cfg(test)]
 pub(in super::super) async fn get_edit_brief_core(
     state: &VideoStudioState,
     plan_id: &str,
@@ -62,6 +72,24 @@ pub(in super::super) async fn get_edit_brief_core(
     include_timeline: bool,
 ) -> Result<Value, EditError> {
     let mut record = required_record(state, plan_id).await?;
+    let req = record.active_request();
+    summarize(
+        &mut record,
+        &req,
+        pause_split_ms,
+        include_transcript,
+        include_timeline,
+    )
+}
+
+pub(in super::super) fn summarize(
+    record: &mut SessionRecord,
+    active_req: &EditRequest,
+    pause_split_ms: u64,
+    include_transcript: bool,
+    include_timeline: bool,
+) -> Result<Value, EditError> {
+    use agclio_video_plan::model::{AssetRole, ScriptSource};
     let active = record.active_plan().cloned().ok_or_else(|| {
         edit_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -74,24 +102,34 @@ pub(in super::super) async fn get_edit_brief_core(
         &record.asset_transcripts,
     );
 
-    let has_voiceover = active
+    let voice = active
         .audio_tracks
         .iter()
-        .any(|t| t.role == AudioTrackRole::Voiceover);
-    let active_req = record.active_request();
-    let narration_transcript = effective_transcript(&record, &active_req);
+        .find(|t| t.role == AudioTrackRole::Voiceover && t.volume > 0.01);
+    let narration_id = voice.map_or(PRIMARY_ASSET_ID, |t| t.asset_id.as_str());
+    let suppressed = voice.is_none()
+        && !active_req.reference_audio
+        && (matches!(
+            active_req.script_source,
+            ScriptSource::UserText | ScriptSource::Visual | ScriptSource::Voiceover
+        ) || active_req.asset_roles.get(PRIMARY_ASSET_ID) == Some(&AssetRole::Visual));
+    let empty = Transcript::default();
+    let narration_transcript = if suppressed {
+        &empty
+    } else if voice.is_some() {
+        record.asset_transcripts.get(narration_id).unwrap_or(&empty)
+    } else {
+        &record.transcript
+    };
     let beats = extract_narration_beats(narration_transcript, &active.audio_tracks, pause_split_ms);
-    let narration_source = if has_voiceover {
+    let narration_source = if voice.is_some() {
         "voiceover"
     } else if !beats.is_empty() {
         "primary_speech"
     } else {
         "none"
     };
-    let narration_duration_ms = active
-        .audio_tracks
-        .iter()
-        .find(|t| t.role == AudioTrackRole::Voiceover)
+    let narration_duration_ms = voice
         .and_then(|t| t.src_end_ms.map(|e| e.saturating_sub(t.src_start_ms)))
         .or_else(|| beats.last().map(|b| b.end_ms))
         .unwrap_or(0);
@@ -108,8 +146,41 @@ pub(in super::super) async fn get_edit_brief_core(
                 "width": a.probe.width,
                 "height": a.probe.height,
             });
-            if record.asset_transcripts.contains_key(&a.asset_id) {
-                item["hasTranscript"] = json!(true);
+            let transcript = if a.asset_id == PRIMARY_ASSET_ID {
+                Some(&record.transcript)
+            } else {
+                record.asset_transcripts.get(&a.asset_id)
+            };
+            let ready = transcript.is_some_and(has_words);
+            let role = active_req
+                .asset_roles
+                .get(&a.asset_id)
+                .copied()
+                .unwrap_or(AssetRole::Auto);
+            item["role"] = json!(role);
+            item["hasAudio"] = json!(a.probe.has_audio);
+            item["hasTranscript"] = json!(ready);
+            item["transcriptStatus"] = json!(if ready {
+                "ready"
+            } else if !a.probe.has_audio {
+                "no_audio"
+            } else if transcript.is_some_and(|t| !t.tokens.is_empty()) {
+                "timing_only"
+            } else {
+                "missing"
+            });
+            if include_transcript
+                && ready
+                && (suppressed || a.asset_id != narration_id)
+                && matches!(
+                    role,
+                    AssetRole::Speech | AssetRole::Reference | AssetRole::Voiceover
+                )
+            {
+                if let Some(t) = transcript {
+                    item["packedTranscript"] =
+                        json!(pack_transcript(t, pause_split_ms.max(200)).markdown);
+                }
             }
             if let Some(profile) = &a.audio_profile {
                 item["audioProfile"] = json!(profile);
@@ -128,12 +199,19 @@ pub(in super::super) async fn get_edit_brief_core(
                 "kind": a.kind,
                 "label": a.label,
                 "durationMs": a.probe.duration_ms,
-                "hasTranscript": record.asset_transcripts.contains_key(&a.asset_id),
+                "hasTranscript": if a.asset_id == PRIMARY_ASSET_ID { has_words(&record.transcript) } else { record.asset_transcripts.get(&a.asset_id).is_some_and(has_words) },
                 "audioProfile": a.audio_profile,
             })
         })
         .collect();
 
+    for card in &mut record.shot_cards {
+        if !include_transcript
+            || active_req.asset_roles.get(&card.asset_id) == Some(&AssetRole::Visual)
+        {
+            card.transcript_snippet = None;
+        }
+    }
     let usable_shots: Vec<&ShotCard> = record
         .shot_cards
         .iter()
@@ -141,13 +219,18 @@ pub(in super::super) async fn get_edit_brief_core(
         .collect();
     let discarded_count = record.shot_cards.len().saturating_sub(usable_shots.len());
 
-    let guidance = match (beats.is_empty(), usable_shots.is_empty(), record.contact_sheets.is_empty()) {
-        _ if active_req.reference_audio => "Keep the original audio clock. Compile footage by shotId, check duration and crop warnings, then use video_inspect(compositePreview=true).",
-        (true, true, _) => "No narration transcript or indexed shots yet. Inspect footage with get_contact_sheets or video_inspect, then write/import a script and call video_session(action='synthesize_voiceover') to generate timed narration beats.",
-        (true, false, _) => "Visual shots are indexed, but no narration audio/script is attached yet. Ask for or write a script matching these shots, then call video_session(action='synthesize_voiceover', script=...) to generate timed narrationBeats and assemble the edit.",
-        (false, true, false) => "Narration beats are ready and 3x3 contact sheets exist. Inspect sheets (get_edit_brief with includeContactSheets=true or get_contact_sheets), then batch upsert_shots(shots=[...], sheet={audioDriven:true,entries:[...]}, compile=true) in one call.",
-        (false, true, true) => "Narration beats are ready, but visual shots are not indexed yet. Call video_inspect(sceneOverview=true) or scan footage in Studio, then build ShotSheet entries matching each narrationBeat.",
-        (false, false, _) => "Both narrationBeats and indexed shots are ready. Call video_storyboard(action='set_sheet', sheet={audioDriven:true, entries:[...]}, compile=true) to arrange and compile in one call.",
+    let guidance = if suppressed {
+        "Use the supplied script or visual story. Match shots by action and framing. Use an attached voiceover for exact speech timing."
+    } else if !beats.is_empty() {
+        "Read timed narration first. Identify visual needs per beat, inspect the corresponding images, then batch compile by shotId. Preserve the audio clock for referenceAudio."
+    } else if active
+        .assets
+        .iter()
+        .any(|a| a.asset_id == narration_id && a.probe.has_audio)
+    {
+        "Check the intended speech source. For needed speech without words, run video_session transcribe_media for that asset. Use visuals directly for music or ambience."
+    } else {
+        "Use supplied text or inspect visual action and plan the story. Add narration only when requested."
     };
 
     let mut payload = json!({
@@ -169,6 +252,9 @@ pub(in super::super) async fn get_edit_brief_core(
         "captionStyle": active.caption_style,
         "stats": active.stats,
         "assets": assets_summary,
+        "scriptSource": active_req.script_source,
+        "assetRoles": active_req.asset_roles,
+        "narrationAssetId": (!suppressed).then_some(narration_id),
         "narrationSource": narration_source,
         "narrationDurationMs": narration_duration_ms,
         "narrationBeatCount": beats.len(),

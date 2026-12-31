@@ -27,6 +27,11 @@ pub(super) async fn commit_patches(
             )
         })?;
         for mut patch in range_edits::resolve_patches(patches, active)? {
+            for id in patch.asset_roles.keys() {
+                if !active.assets.iter().any(|a| &a.asset_id == id) {
+                    return Err(edit_error(StatusCode::BAD_REQUEST, format!("Unknown assetId {id}")));
+                }
+            }
             for id in &patch.framing_shot_ids {
                 let card = record.shot_cards.iter().find(|c| &c.shot_id == id)
                     .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,format!("Unknown shotId {id}")))?;

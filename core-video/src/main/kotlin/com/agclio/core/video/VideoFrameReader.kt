@@ -75,7 +75,7 @@ internal data class ClaimedFrameJob(
         if (composed) require(assetId == null && exportUri == null)
         require(composed || sampling == "nearest" || sampling == "sync" || sceneMode) { "Unknown video sampling mode" }
 
-        val customAssetId = assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }
+        val customAssetId = assetId?.takeIf { it.isNotBlank() }
         if (customAssetId != null) {
             val asset = plan.assets.firstOrNull { it.assetId == customAssetId }
             require(asset != null && asset.kind != AssetKind.AUDIO && asset.probe.durationMs > 0L) {
@@ -240,7 +240,7 @@ internal object VideoFrameReader {
                 .put("mimeType", "image/jpeg").put("imageData", Base64.encodeToString(bytes, Base64.NO_WRAP))
                 .put("width", image.width).put("height", image.height).put("sampling", spec.sampling)
                 .put("frames", jsonFrames).apply {
-                    spec.assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }?.let { put("assetId", it) }
+                    spec.assetId?.takeIf { it.isNotBlank() }?.let { put("assetId", it) }
                     scenes?.let { detected ->
                         put("scenes", JSONArray().apply {
                             for (scene in detected) put(JSONObject().put("startMs", scene.startMs)
