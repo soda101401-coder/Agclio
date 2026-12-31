@@ -276,7 +276,7 @@ internal fun AcpInstalledProvidersSection(
                                         leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                         enabled = !busy,
                                         onClick = {
-                                            afterClose = { AcpAgentInstaller.install(context, catalogEntry) }
+                                            afterClose = { AcpAgentInstaller.install(context, catalogEntry, force = !hasUpdate) }
                                             providerMenuOpen = false
                                         }
                                     )

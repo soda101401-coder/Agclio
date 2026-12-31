@@ -219,7 +219,7 @@ internal fun AcpProviderDetailPage(
                             else stringResource(R.string.agclio_acp_providers_reinstall),
                         icon = DsRoundedIcons.Download,
                         enabled = !busy,
-                        onClick = { AcpAgentInstaller.install(context, catalogEntry) },
+                        onClick = { AcpAgentInstaller.install(context, catalogEntry, force = !hasUpdate) },
                     )
                 )
             }

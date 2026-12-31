@@ -62,7 +62,7 @@ object AcpAgentInstaller {
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
-    fun install(context: Context, entry: AcpCatalogEntry) {
+    fun install(context: Context, entry: AcpCatalogEntry, force: Boolean = false) {
         val app = context.applicationContext
         activeContext=app
         val preferences = AcpPreferences.get(app)
@@ -75,7 +75,7 @@ object AcpAgentInstaller {
                 null->AcpInstallState(phase=app.getString(R.string.claude_settings_screen_installed),revision=prev.revision+1)
                 is CancellationException->AcpInstallState(retryInstall=true,revision=prev.revision+1)
                 else->AcpInstallState(error=failure.message?:"安装失败",retryInstall=true,revision=prev.revision+1)
-            }}}){performInstall(app,entry,selection,key)}
+            }}}){performInstall(app,entry,selection,key,force)}
         if(!started)updateState(key){if(it.running)it else it.copy(error="已有目标环境的软件安装操作正在进行",retryInstall=true)}
     }
 
@@ -138,66 +138,107 @@ object AcpAgentInstaller {
         }
     }
 
-    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection, stateKey:String) {
+    private suspend fun performInstall(app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection, stateKey:String, force:Boolean) {
         val prefs = AcpPreferences.get(app)
         prefs.requireRegistrySelection(selection, localOnly = true)
         withSelectedInstallationRuntime(app, prefs, selection) { runtime ->
             if (!runtime.isInstalled || !runtime.supportsStdio) {
                 throw IOException("当前 Linux 运行环境未就绪，请先在「系统与环境」中安装并启用本地 Linux 环境。")
             }
-            prefs.refreshRegistry(selection = selection)
             prefs.requireRegistrySelection(selection, localOnly = true)
-            installInRuntime(app, entry, selection, stateKey, runtime, prefs)
+            installInRuntime(app, entry, selection, stateKey, runtime, prefs, force)
         }
     }
 
     private suspend fun installInRuntime(
         app: Context, entry: AcpCatalogEntry, selection: AcpPreferences.RegistrySelection,
-        stateKey: String, runtime: RuntimeEnvironment, prefs: AcpPreferences,
+        stateKey: String, runtime: RuntimeEnvironment, prefs: AcpPreferences, force:Boolean,
     ) {
         val profile = AgentPersistentStorage.activeProfile(app)
         val libc = runtime.capabilities.libc
         val binaries=org.json.JSONArray().apply{entry.binaries.forEach{dist->put(org.json.JSONObject().put("platform",dist.platform).put("archiveUrl",dist.archiveUrl))}}
         val route=SharedTools.selectAcpDistribution(app,runtime.capabilities.abi.orEmpty(),libc,binaries,entry.npx!=null,entry.uvx!=null)
         val chosenBinary=route.index?.let(entry.binaries::getOrNull)
-        val safeVersion = entry.version.ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val targetBucket = route.bucket
         val guestRootDir = AgentPersistentStorage.guestAcpToolsRoot(app, runtime).trimEnd('/')
-        val guestBaseDir = "$guestRootDir/${entry.id}"
-        val guestTargetDir = "$guestBaseDir/$targetBucket"
-        val guestVersionDir = "$guestTargetDir/$safeVersion-${java.util.UUID.randomUUID()}"
-
-        prefs.requireRegistrySelection(selection, localOnly = true)
-        val installed:Pair<List<String>,Map<String,String>> = when(route.kind){
-            "binary" -> installBinary(app,runtime,stateKey,checkNotNull(chosenBinary),guestVersionDir)
-            "npx" -> installNpx(app,runtime,stateKey,checkNotNull(entry.npx),guestVersionDir)
-            "uvx" -> installUvx(app,runtime,stateKey,checkNotNull(entry.uvx),guestVersionDir)
+        val guestTargetDir = "$guestRootDir/${entry.id}/${route.bucket}"
+        val fingerprint = AcpInstallGeneration.prefix(entry,route.kind,chosenBinary,runtime.id,
+            runtime.identity.type.name,runtime.capabilities.abi.orEmpty(),libc.name,route.bucket)
+        val args = when(route.kind) {
+            "binary" -> checkNotNull(chosenBinary).args
+            "npx" -> checkNotNull(entry.npx).args
+            "uvx" -> checkNotNull(entry.uvx).args
             else -> error("Unknown native registry distribution receipt")
         }
-
-        prefs.requireRegistrySelection(selection, localOnly = true)
         val existing = prefs.refreshRegistry(selection = selection).firstOrNull {
             it.registryId == entry.id && (it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id)
         }
-        val mergedEnv = (existing?.environment.orEmpty()) + installed.second
-        val provider = AcpProvider(
-            id = existing?.id ?: AcpPreferences.newId(),
-            name = entry.name,
-            command = installed.first,
-            directory = existing?.directory.orEmpty(),
-            environment = mergedEnv,
-            mcpServers = existing?.mcpServers ?: kotlinx.serialization.json.JsonArray(emptyList()),
-            enabled = existing?.enabled ?: true,
-            registryId = entry.id,
-            usesAgyAccount = false,
-            iconUrl = entry.iconUrl ?: existing?.iconUrl,
-            version = entry.version.ifBlank { null },
-            managedInstallDir = guestBaseDir,
-            detectedRuntimeId = runtime.id,
-        )
-        prefs.save(provider, selection)
-        ProviderInventoryReceipt.acpRegistered(app, profile, runtime)
+        val files = app.filesDir.canonicalFile.toPath()
+        if (!force && AcpInstallGeneration.reusable(existing,entry.version,guestTargetDir,fingerprint,args,runtime.id,
+                physicalRoot = { dir -> runCatching { files.resolve(resolveManagedHostRelativePath(app,runtime,dir,files)) }.getOrNull() }) {
+                RuntimeEnvironments.guestHostFile(app,runtime,it)
+            }) {
+            prefs.requireRegistrySelection(selection,localOnly=true)
+            ProviderInventoryReceipt.acpRegistered(app,profile,runtime)
+            return
+        }
+
+        val guestVersionDir = "$guestTargetDir/${AcpInstallGeneration.name(fingerprint,entry.version)}"
+        val relative = resolveManagedHostRelativePath(app,runtime,guestVersionDir,files)
+        prefs.requireRegistrySelection(selection, localOnly = true)
+        val generationKey = AcpInstallGeneration.reserve(files,relative)
+        var publicationStarted = false
+        try {
+            check(RuntimeEnvironments.guestHostFile(app,runtime,guestVersionDir)?.canonicalFile?.toPath() == files.resolve(relative)) {
+                "ACP installation directory redirected"
+            }
+            val installed:Pair<List<String>,Map<String,String>> = when(route.kind){
+                "binary" -> installBinary(app,runtime,stateKey,checkNotNull(chosenBinary),guestVersionDir)
+                "npx" -> installNpx(app,runtime,stateKey,checkNotNull(entry.npx),guestVersionDir)
+                "uvx" -> installUvx(app,runtime,stateKey,checkNotNull(entry.uvx),guestVersionDir)
+                else -> error("Unknown native registry distribution receipt")
+            }
+
+            prefs.requireRegistrySelection(selection, localOnly = true)
+            // Reload the native registry before publishing to preserve user edits.
+            val existing = prefs.refreshRegistry(selection = selection).firstOrNull {
+                it.registryId == entry.id && (it.detectedRuntimeId == null || it.detectedRuntimeId == runtime.id)
+            }
+            val mergedEnv = (existing?.environment.orEmpty()) + installed.second
+            val provider = AcpProvider(
+                id = existing?.id ?: AcpPreferences.newId(),
+                name = entry.name,
+                command = installed.first,
+                directory = existing?.directory.orEmpty(),
+                environment = mergedEnv,
+                mcpServers = existing?.mcpServers ?: kotlinx.serialization.json.JsonArray(emptyList()),
+                enabled = existing?.enabled ?: true,
+                registryId = entry.id,
+                usesAgyAccount = false,
+                iconUrl = entry.iconUrl ?: existing?.iconUrl,
+                version = entry.version.ifBlank { null },
+                managedInstallDir = guestVersionDir,
+                detectedRuntimeId = runtime.id,
+            )
+            publicationStarted = true
+            prefs.save(provider, selection)
+            ProviderInventoryReceipt.acpRegistered(app, profile, runtime)
+        } catch (failure: Exception) {
+            // A lost publication response may already have registered the
+            // generation, and a cancelled native command may still be retiring.
+            if (!publicationStarted && failure !is CancellationException &&
+                failure !is UnconfirmedInstallExecution) {
+                runCatching { deleteManagedDirectory(files,relative,generationKey) }
+            }
+            throw failure
+        }
     }
+
+    private class UnconfirmedInstallExecution(cause:Throwable):IOException("安装进程的退出状态尚未确认",cause)
+    private suspend fun <T> installCommand(block:suspend ()->T):T = try {
+        block()
+    } catch (cancelled:CancellationException) { throw cancelled }
+      catch (failure:Exception) { throw UnconfirmedInstallExecution(failure) }
+
 
     private suspend fun installBinary(
         app: Context,
@@ -209,10 +250,7 @@ object AcpAgentInstaller {
         val archiveUrl = requireNotNull(dist.archiveUrl) { "缺少二进制下载地址" }
         val hostVersionDir = RuntimeEnvironments.guestHostFile(app, runtime, guestVersionDir)
             ?: throw IOException("无法映射当前 Linux 环境的安装目录。")
-        check(!hostVersionDir.exists()){ "Native ACP install generation already exists" }
-        if (!hostVersionDir.mkdirs() && !hostVersionDir.isDirectory) {
-            throw IOException("无法创建安装目录：$guestVersionDir")
-        }
+        check(hostVersionDir.isDirectory) { "Native ACP install generation unavailable" }
 
         val ext = archiveExtension(archiveUrl)
         val archiveName = ".download$ext"
@@ -303,14 +341,13 @@ object AcpAgentInstaller {
         val npmBin = tools.getValue("npm")
 
         val hostVersionDir = RuntimeEnvironments.guestHostFile(app, runtime, guestVersionDir)
-        hostVersionDir?.mkdirs()
-        runtime.executeArgv(listOf("mkdir", "-p", guestVersionDir), timeoutSeconds = 20)
+        check(hostVersionDir?.isDirectory == true) { "Native ACP install generation unavailable" }
 
         updateState(stateKey) { prev ->
             prev.copy(phase = app.getString(R.string.acp_install_npm, dist.packageSpec), extracting = false)
         }
 
-        val result = runtime.executeArgvLive(
+        val result = installCommand { runtime.executeArgvLive(
             argv = listOf(
                 npmBin, "install",
                 "--prefix", guestVersionDir,
@@ -327,6 +364,8 @@ object AcpAgentInstaller {
                 }
             }
         }
+        }
+        if (result.exitCode in setOf(124,143)) throw UnconfirmedInstallExecution(IOException(result.output))
         if (result.exitCode != 0) {
             val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
             throw IOException("npm 安装失败（退出码 ${result.exitCode}）：${detail.ifBlank { dist.packageSpec }}")
@@ -354,10 +393,12 @@ object AcpAgentInstaller {
         }
         val uvBin = tools["uv"]
 
-        val hostVersionDir = RuntimeEnvironments.guestHostFile(app, runtime, guestVersionDir)
+        val hostVersionDir = checkNotNull(RuntimeEnvironments.guestHostFile(app, runtime, guestVersionDir))
         val guestToolsDir = "$guestVersionDir/tools"
         val guestBinDir = "$guestVersionDir/bin"
-        runtime.executeArgv(listOf("mkdir", "-p", guestToolsDir, guestBinDir), timeoutSeconds = 20)
+        check(hostVersionDir.isDirectory) { "Native ACP install generation unavailable" }
+        Files.createDirectory(File(hostVersionDir,"tools").toPath())
+        Files.createDirectory(File(hostVersionDir,"bin").toPath())
 
         if (uvBin != null) {
             updateState(stateKey) { prev ->
@@ -367,7 +408,7 @@ object AcpAgentInstaller {
                 "UV_TOOL_DIR" to guestToolsDir,
                 "UV_TOOL_BIN_DIR" to guestBinDir,
             )
-            val result = runtime.executeArgvLive(
+            val result = installCommand { runtime.executeArgvLive(
                 argv = listOf(uvBin, "tool", "install", "--force", dist.packageSpec),
                 workingDir = guestVersionDir,
                 environment = uvEnv,
@@ -379,6 +420,8 @@ object AcpAgentInstaller {
                     }
                 }
             }
+            }
+            if (result.exitCode in setOf(124,143)) throw UnconfirmedInstallExecution(IOException(result.output))
             if (result.exitCode != 0) {
                 val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
                 throw IOException("uv 安装失败（退出码 ${result.exitCode}）：${detail.ifBlank { dist.packageSpec }}")
@@ -456,7 +499,8 @@ object AcpAgentInstaller {
     }
 
     private suspend fun runExtractCmd(runtime: RuntimeEnvironment, argv: List<String>) {
-        val res = runtime.executeArgv(argv, timeoutSeconds = 180)
+        val res = installCommand { runtime.executeArgv(argv, timeoutSeconds = 180) }
+        if (res.exitCode in setOf(124,143)) throw UnconfirmedInstallExecution(IOException(res.output))
         if (res.exitCode != 0) {
             val detail = res.output.trim().lines().lastOrNull { it.isNotBlank() }.orEmpty()
             throw IOException("解压失败：${detail.ifBlank { "退出码 ${res.exitCode}" }}")
@@ -583,7 +627,7 @@ object AcpAgentInstaller {
     /** Android's Linux NIO provider supports descriptor-relative traversal (API 26+).
      * Reject a redirected package root or any parent. Delete links inside the package
      * by name, never through their targets. Unsupported providers fail closed. */
-    internal fun deleteManagedDirectory(anchor: Path, relative: Path): Boolean {
+    internal fun deleteManagedDirectory(anchor: Path, relative: Path, expectedFileKey: Any? = null): Boolean {
         require(!relative.isAbsolute && relative.nameCount > 0 &&
             relative.none { it.toString().isBlank() || it.toString() in setOf(".", "..") }) {
             "ACP 安装目录无法确认。"
@@ -596,7 +640,7 @@ object AcpAgentInstaller {
             check(original.fileKey() != null && original.fileKey() == opened.fileKey()) {
                 "ACP host base changed during deletion"
             }
-            deleteManagedPath(root, relative, 0)
+            deleteManagedPath(root, relative, 0, expectedFileKey)
         }
     }
 
@@ -607,14 +651,15 @@ object AcpAgentInstaller {
             null
         }
 
-    private fun deleteManagedPath(dir: SecureDirectoryStream<Path>, path: Path, depth: Int): Boolean {
+    private fun deleteManagedPath(dir: SecureDirectoryStream<Path>, path: Path, depth: Int, expectedFileKey: Any?): Boolean {
         val name = path.getName(depth)
         val attrs = attributes(dir, name) ?: return false // Already absent is idempotent.
         check(attrs.isDirectory && !attrs.isSymbolicLink) { "ACP 安装目录无法确认。" }
         val last = depth == path.nameCount - 1
+        if (last && expectedFileKey != null) check(attrs.fileKey() == expectedFileKey) { "ACP generation changed" }
         val removed = dir.newDirectoryStream(name, NOFOLLOW_LINKS).use { child ->
             checkSameDirectory(attrs, child)
-            if (last) { deleteContents(child); true } else deleteManagedPath(child, path, depth + 1)
+            if (last) { deleteContents(child); true } else deleteManagedPath(child, path, depth + 1, expectedFileKey)
         }
         if (last) {
             check(attributes(dir, name)?.fileKey() == attrs.fileKey()) { "ACP 安装目录已变更。" }

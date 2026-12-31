@@ -321,7 +321,7 @@ internal fun AcpOfficialCatalogSection(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_reinstall)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                                     onClick = {
-                                                        afterClose = { AcpAgentInstaller.install(context, entry) }
+                                                        afterClose = { AcpAgentInstaller.install(context, entry, force = true) }
                                                         menuOpen = false
                                                     },
                                                 )
