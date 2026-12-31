@@ -257,6 +257,7 @@ internal fun TeamDotLeftBubble(
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onNudgeMember: ((String) -> Unit)?,
+    onMentionMember: ((TeamDotThreadItem.DotBubble) -> Unit)? = null,
     onLongPress: (String, Offset) -> Unit,
     runtimeHomePath: String?,
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
@@ -308,6 +309,7 @@ internal fun TeamDotLeftBubble(
                 item = item,
                 member = memberConfig,
                 onNudgeMember = onNudgeMember,
+                onMentionMember = onMentionMember,
                 modifier = Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs),
             )
         }

@@ -58,3 +58,13 @@ internal fun filterMentionMembers(
             m.agentKind.name.lowercase().contains(q)
     }
 }
+
+/** A historical bubble from a removed member must not address a new member reusing its id. */
+internal fun resolveDotBubbleMention(
+    bubble: TeamDotThreadItem.DotBubble,
+    member: GroupMemberConfig?,
+): String? = member?.takeIf {
+    bubble.groupMemberId == it.memberId &&
+        bubble.senderAgent == it.agentKind &&
+        bubble.senderMembershipId.orEmpty() == it.membershipId
+}?.mentionHandle?.takeIf { it.isNotBlank() }

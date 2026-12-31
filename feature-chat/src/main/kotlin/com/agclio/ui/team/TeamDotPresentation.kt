@@ -14,8 +14,9 @@ internal fun TeamDotScreen(
     onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isBrowserSurfaceVisible: Boolean = true,
+    dictation: com.agclio.ui.chat.DotDictationBinding? = null,
 ) {
-    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, onOpenVideoStudio, modifier, isBrowserSurfaceVisible)
+    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, onOpenVideoStudio, modifier, isBrowserSurfaceVisible, dictation)
 }
 
 @Composable

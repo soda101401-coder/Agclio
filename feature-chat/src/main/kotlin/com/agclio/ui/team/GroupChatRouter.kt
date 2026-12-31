@@ -512,6 +512,7 @@ internal class GroupChatRouter(
             text = "",
             timestampMs = System.currentTimeMillis(),
             groupMemberId = member.memberId,
+            senderMembershipId = member.membershipId,
             senderAgent = member.agentKind,
             senderName = member.displayName,
             groupStatus = GroupBubbleStatus.STREAMING,

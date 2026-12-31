@@ -348,6 +348,7 @@ fun ChatScreen(
             running = isActivelyRunning,
             onSubmitted = scrollState.onUserSentMessage,
             dotVoiceBridge = dotVoiceBridge,
+            developmentInputActive = teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0,
         )
     }
     BackHandler(
@@ -519,6 +520,7 @@ fun ChatScreen(
         onNavigateToTerminal,
         voice.voiceEnabled,
         voice.toggleDictation,
+        voice.recording,
         voice.startSession,
         composerQuote.update,
         modelPopoverState,
@@ -558,6 +560,7 @@ fun ChatScreen(
             onOpenTerminal = onNavigateToTerminal,
             onOpenCodexGoal = { dialogs.showCodexGoal = true },
             onToggleDictation = if (voice.voiceEnabled) voice.toggleDictation else null,
+            recording = voice.recording,
             onStartVoiceMode = if (voice.voiceEnabled) voice.startSession else null,
             onUpdateSwipeQuote = composerQuote.update,
         )
@@ -717,6 +720,7 @@ fun ChatScreen(
                                     { voice.startCascadedSession?.invoke() }
                                 } else null,
                                 onOpenVideoStudio = onNavigateToVideo,
+                                dictation = voice.dotDictation,
                                 isBrowserSurfaceVisible = isVisible && dialogs.settingsRequest == null &&
                                     teamDotPagerState.currentPage == 1 && teamDotPagerState.targetPage == 1,
                             )

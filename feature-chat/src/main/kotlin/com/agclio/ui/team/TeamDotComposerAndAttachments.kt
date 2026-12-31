@@ -154,7 +154,8 @@ internal fun TeamDotComposerFooter(
     onPickAttachment: () -> Unit,
     onRemovePendingAttachment: (String) -> Unit,
     onSend: () -> Unit,
-    onStartVoiceCall: (() -> Unit)?,
+    onStartDictation: (() -> Unit)?,
+    recording: com.agclio.ui.components.VoiceRecordingControls?,
     roomSwitcherPopup: @Composable () -> Unit = {},
 ) {
     val replyFocusRequester = remember { FocusRequester() }
@@ -170,7 +171,7 @@ internal fun TeamDotComposerFooter(
     val canSend = (draft.isNotBlank() || hasReadyAttachments) && !anyUploading && sendEnabled
     val actionSlot = when {
         canSend -> ComposerActionSlot.SEND
-        onStartVoiceCall != null -> ComposerActionSlot.VOICE
+        onStartDictation != null -> ComposerActionSlot.VOICE
         else -> ComposerActionSlot.NONE
     }
     val mentionQuery = remember(draft, inGroup) {
@@ -199,7 +200,7 @@ internal fun TeamDotComposerFooter(
                 onAction = onOpenHub,
             )
         }
-        DsExpandableContent(expanded = showMentionCard) {
+        DsExpandableContent(expanded = showMentionCard && recording == null) {
             TeamDotMentionCard(
                 draft = draft,
                 query = mentionQuery.orEmpty(),
@@ -236,11 +237,18 @@ internal fun TeamDotComposerFooter(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AgclioDesign.radii.composer),
         ) {
-            Row(
+            if (recording != null) {
+                com.agclio.ui.components.VoiceRecordingComposer(
+                    controls = recording,
+                    onSend = onSend,
+                    modifier = Modifier.padding(4.dp),
+                    canSend = sendEnabled && !anyUploading,
+                )
+            } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
-                    .padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    .defaultMinSize(minHeight = 56.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
@@ -266,7 +274,7 @@ internal fun TeamDotComposerFooter(
                             )
                             .graphicsLayer { rotationZ = plusRotation },
                         size = AgclioDesign.sizes.touchTarget,
-                        iconSize = 20.dp,
+                        iconSize = 28.dp,
                         containerColor = Color.Transparent, // ui-native: inline composer action, no separate floating surface
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )
@@ -307,25 +315,8 @@ internal fun TeamDotComposerFooter(
                         }
                     },
                 )
-                if (inGroup && members.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(AgclioDesign.sizes.composerActionButton)
-                            .clip(CircleShape)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = stringResource(R.string.team_dot_mention_header),
-                            ) { onDraftChange(appendAtTrigger(draft)) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "@",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
                 DsMorphingContent(
+                    modifier = Modifier.size(AgclioDesign.sizes.touchTarget),
                     targetState = actionSlot,
                     contentAlignment = Alignment.Center,
                     label = "team_dot_composer_action",
@@ -335,18 +326,18 @@ internal fun TeamDotComposerFooter(
                             icon = DsRoundedIcons.ArrowUp,
                             contentDescription = stringResource(R.string.team_dot_send_cd),
                             onClick = onSend,
-                            size = AgclioDesign.sizes.composerActionButton,
-                            iconSize = 18.dp,
+                            size = AgclioDesign.sizes.touchTarget,
+                            iconSize = 28.dp,
                             containerColor = dsHighContrastFill(),
                             contentColor = dsOnHighContrastFill(),
                         )
-                        ComposerActionSlot.VOICE -> if (onStartVoiceCall != null) {
+                        ComposerActionSlot.VOICE -> if (onStartDictation != null) {
                             DsCircleIconButton(
                                 icon = DsRoundedIcons.Mic,
-                                contentDescription = stringResource(R.string.team_dot_call_cd),
-                                onClick = onStartVoiceCall,
-                                size = AgclioDesign.sizes.composerActionButton,
-                                iconSize = 18.dp,
+                                contentDescription = stringResource(R.string.voice_dictation_start),
+                                onClick = onStartDictation,
+                                size = AgclioDesign.sizes.touchTarget,
+                                iconSize = 28.dp,
                                 containerColor = Color.Transparent, // ui-native: clean inline composer icon
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

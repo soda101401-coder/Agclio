@@ -52,6 +52,7 @@ internal fun rememberChatVoiceBinding(
     running: Boolean,
     onSubmitted: () -> Unit,
     dotVoiceBridge: DotVoiceBridge? = null,
+    developmentInputActive: Boolean = true,
 ): ChatVoiceBinding {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -63,12 +64,15 @@ internal fun rememberChatVoiceBinding(
     val currentOnSubmitted by rememberUpdatedState(onSubmitted)
     val currentDotVoiceBridge by rememberUpdatedState(dotVoiceBridge)
     val foreground by rememberUpdatedState(visible)
+    val developmentForeground by rememberUpdatedState(developmentInputActive)
     val currentConversationId by rememberUpdatedState(conversationId)
     val resolveClaudeToken: suspend () -> Result<ClaudeVoiceAccess> = remember(context) {
         { resolveClaudeVoiceAccess(context.applicationContext) }
     }
 
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
+    val dictationAttemptState = remember { mutableStateOf<DraftDictationAttempt?>(null) }
+    var activeDictation by dictationAttemptState
     var activeDotVoiceCall by remember { mutableStateOf<ActiveDotVoiceCall?>(null) }
     fun closeDotVoiceCall() {
         val call = activeDotVoiceCall ?: return
@@ -80,11 +84,13 @@ internal fun rememberChatVoiceBinding(
         {
             val snap = origin
             val dot = activeDotVoiceCall
+            val dotDraft = activeDictation?.takeIf { it.dot != null }
             val boundStream: com.agclio.core.voice.AgyDictationStream = { audio, onReady, onPartial ->
                 // Speech service owner is independent of the chat recipient. The
                 // recipient must still own every partial/final transcript.
                 suspend fun destinationCurrent(): Boolean = withContext(Dispatchers.Main.immediate) {
                     if (dot != null) activeDotVoiceCall === dot
+                    else if (dotDraft != null) activeDictation === dotDraft && dotDraft.ownsDraft()
                     else snap != null && origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())
                 }
                 if (!destinationCurrent()) {
@@ -92,7 +98,7 @@ internal fun rememberChatVoiceBinding(
                 } else {
                     val nativeId = withContext(Dispatchers.Main.immediate) {
                         if (!destinationCurrent()) throw CancellationException("The original dictation destination changed.")
-                        if (dot != null) null else nativeAgyDictationCascade(
+                        if (dot != null || dotDraft != null) null else nativeAgyDictationCascade(
                             viewModel.currentConversation.value, snap?.conversationId
                         )
                     }
@@ -121,10 +127,13 @@ internal fun rememberChatVoiceBinding(
             streamViaAgyHub = streamViaAgyHub,
             resolveAutoConfig = {
                 val conv = viewModel.currentConversation.value
-                resolveAutoSttConfig(context, it, useNativeAgy =
+                val dot = activeDictation?.dot
+                val nativeAgy = dot?.mayUseNativeAgy?.invoke() ?: (
                     conv?.agent == AgentKind.AGY && conv.acpProvider == null &&
-                        !conv.isCloud && conv.cloudProjectId.isNullOrBlank() &&
-                        com.agclio.data.local.LocalServerManager.ownsAgyHub())
+                        !conv.isCloud && conv.cloudProjectId.isNullOrBlank()
+                    )
+                resolveAutoSttConfig(context, it, useNativeAgy =
+                    nativeAgy && com.agclio.data.local.LocalServerManager.ownsAgyHub())
             },
             resolveFallbackConfig = ::resolveFallbackSttConfig
         )
@@ -136,6 +145,12 @@ internal fun rememberChatVoiceBinding(
         }
     }
     val dictationState by dictation.state.collectAsStateWithLifecycle()
+    val draftDictation = remember(dictation) {
+        DraftDictationSession(dictation, dictationAttemptState, onBeforeStart = {
+            pauseChatMediaForVoice()
+            reader.stop()
+        }, onError = { AppToastHelper.showToast(it, ChatToastType.ERROR) })
+    }
     val readState by reader.state.collectAsStateWithLifecycle()
     var dotCallConfig by remember { mutableStateOf<TeamDotConfig?>(null) }
     var nativeVoiceConversationId by remember { mutableStateOf<String?>(null) }
@@ -155,6 +170,7 @@ internal fun rememberChatVoiceBinding(
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
     var pendingTaskResult by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingDotDictation by remember { mutableStateOf<DotDictationDestination?>(null) }
     var pendingIsDot by remember { mutableStateOf(false) }
     var grantedBeforeResume by remember { mutableStateOf(false) }
 
@@ -411,6 +427,8 @@ internal fun rememberChatVoiceBinding(
         dispatchedPrompt = null
         pendingTaskResult?.cancel()
         pendingTaskResult = null
+        activeDictation = null
+        pendingDotDictation = null
         dictation.cancel()
         reader.stop()
         controller.stop()
@@ -428,6 +446,7 @@ internal fun rememberChatVoiceBinding(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
             pending = null
+            pendingDotDictation = null
             AppToastHelper.showToast(context.getString(R.string.voice_permission_required), ChatToastType.ERROR)
         } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             startPending()
@@ -449,11 +468,12 @@ internal fun rememberChatVoiceBinding(
             launcher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    fun withDotMicrophone(action: () -> Unit) {
+    fun withDotMicrophone(destination: DotDictationDestination? = null, action: () -> Unit) {
         if (!visible || pending != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         stopAll()
         origin = null
         pendingIsDot = true
+        pendingDotDictation = destination
         pending = action
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             startPending()
@@ -630,43 +650,46 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
+    // Some native paths terminate before any transcript (permission/setup/cancel).
+    LaunchedEffect(dictationState.isRecording, dictationState.isTranscribing, activeDictation) {
+        val attempt = activeDictation ?: return@LaunchedEffect
+        if (!dictation.state.value.isRecording && !dictation.state.value.isTranscribing) {
+            draftDictation.finish(attempt, success = false)
+        }
+    }
+    LaunchedEffect(developmentInputActive) {
+        if (!developmentInputActive) {
+            activeDictation?.takeIf { it.dot == null }?.let { draftDictation.cancel(it, restore = false) }
+        }
+    }
     fun toggleDictation() {
-        if (!settings.voiceEnabled) return
-        if (dictation.state.value.isRecording) {
+        if (!settings.voiceEnabled || !developmentForeground) return
+        if (activeDictation?.dot == null && dictation.state.value.isRecording) {
             dictation.stop()
             return
         }
         withMicrophone {
-            pauseChatMediaForVoice()
-            reader.stop()
+            if (!developmentForeground) return@withMicrophone
             val input = draft.inputState
-            var committedPrefix = input.text.toString()
-            var lastDraft = committedPrefix
-            fun applyPartial(text: String) {
-                val trimmed = text.trim()
-                if (trimmed.isEmpty()) return
-                if (!atOrigin() || input.text.toString() != lastDraft) {
-                    dictation.cancel()
-                    return
-                }
-                lastDraft = joinDictationText(committedPrefix, trimmed)
-                input.setTextAndPlaceCursorAtEnd(lastDraft)
-            }
-            fun applyFinal(text: String) {
-                val trimmed = text.trim()
-                if (trimmed.isEmpty()) return
-                if (!atOrigin() || input.text.toString() != lastDraft) {
-                    dictation.cancel()
-                    return
-                }
-                committedPrefix = joinDictationText(committedPrefix, trimmed)
-                lastDraft = committedPrefix
-                input.setTextAndPlaceCursorAtEnd(lastDraft)
-            }
-            dictation.start(::applyPartial, ::applyFinal) {
-                if (atOrigin() && !dictation.state.value.needsVoiceModelSetup) {
-                    AppToastHelper.showToast(it, ChatToastType.ERROR)
-                }
+            draftDictation.begin(DraftDictationAttempt(
+                isCurrent = { developmentForeground && atOrigin() },
+                readDraft = { input.text.toString() },
+                writeDraft = { input.setTextAndPlaceCursorAtEnd(it) },
+            ))
+        }
+    }
+    fun startDotDictation(destination: DotDictationDestination) {
+        if (!settings.voiceEnabled || !settings.dictationEnabled || !destination.isCurrent()) return
+        withDotMicrophone(destination) {
+            val ownsPermission = pendingDotDictation === destination
+            pendingDotDictation = null
+            if (ownsPermission && destination.isCurrent()) {
+                draftDictation.begin(DraftDictationAttempt(
+                    isCurrent = { foreground && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && destination.isCurrent() },
+                    readDraft = destination.readDraft,
+                    writeDraft = destination.writeDraft,
+                    dot = destination,
+                ))
             }
         }
     }
@@ -773,7 +796,22 @@ internal fun rememberChatVoiceBinding(
     }
     val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly
     return ChatVoiceBinding(
-        dictating = dictationState.isRecording,
+        dictating = activeDictation?.dot == null && (dictationState.isRecording || dictationState.isTranscribing),
+        recording = draftDictation.controls(activeDictation?.takeIf { it.dot == null }, dictationState.isTranscribing),
+        dotDictation = if (settings.voiceEnabled && settings.dictationEnabled) DotDictationBinding(
+            owner = activeDictation?.dot,
+            recording = draftDictation.controls(activeDictation?.takeIf { it.dot != null }, dictationState.isTranscribing),
+            start = ::startDotDictation,
+            cancel = { destination ->
+                if (pendingDotDictation === destination) {
+                    pending = null
+                    pendingIsDot = false
+                    pendingDotDictation = null
+                    grantedBeforeResume = false
+                }
+                activeDictation?.takeIf { it.dot === destination }?.let { draftDictation.cancel(it) }
+            },
+        ) else null,
         speakingId = readState.speakingMessageId.takeIf { readState.isSpeaking },
         session = session,
         controller = controller,

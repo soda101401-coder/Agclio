@@ -567,6 +567,7 @@ internal class TeamDotGroupActions(
                                 text = summaryText,
                                 timestampMs = System.currentTimeMillis(),
                                 groupMemberId = candidate.memberId,
+                                senderMembershipId = candidate.membershipId,
                                 senderAgent = candidate.agentKind,
                                 senderName = senderLabel,
                                 groupStatus = GroupBubbleStatus.COMPLETED,

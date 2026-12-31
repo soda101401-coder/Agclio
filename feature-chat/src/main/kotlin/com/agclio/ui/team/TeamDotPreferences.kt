@@ -221,13 +221,13 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
             when (preset) {
                 TeamDotGroupPreset.NOVEL_TEAM -> prev.copy(
                     groupPresetId = preset.id,
-                    groupMembers = members ?: prev.groupMembers,
+                    groupMembers = members?.map { it.copy(membershipId = UUID.randomUUID().toString()) } ?: prev.groupMembers,
                     dotWorkProfile = DotWorkProfile.WORK,
                     groupRoutingPolicy = GroupRoutingPolicy.AUTONOMOUS,
                 )
                 TeamDotGroupPreset.VIDEO_TEAM -> prev.copy(
                     groupPresetId = preset.id,
-                    groupMembers = members ?: prev.groupMembers,
+                    groupMembers = members?.map { it.copy(membershipId = UUID.randomUUID().toString()) } ?: prev.groupMembers,
                     dotWorkProfile = DotWorkProfile.WORK,
                     groupRoutingPolicy = GroupRoutingPolicy.AUTO_RELAY,
                 )
@@ -307,6 +307,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     modelId = option.modelId,
                     displayName = option.displayName,
                     mentionHandle = availableHandle(option.displayName, option.agentKind, existing),
+                    membershipId = UUID.randomUUID().toString(),
                 )
             } else {
                 existing
@@ -342,6 +343,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 modelId = option.modelId,
                 displayName = cleanName,
                 mentionHandle = handle,
+                membershipId = UUID.randomUUID().toString(),
                 roleTitle = roleTitle.trim().take(MAX_MEMBER_ROLE_TITLE_CHARS),
                 persona = persona.trim().take(MAX_MEMBER_PERSONA_CHARS),
                 mentionOnly = mentionOnly,
@@ -427,6 +429,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                         modelId = m.optString("modelId", ""),
                         displayName = displayName,
                         mentionHandle = m.optString("mentionHandle").ifBlank { agent.name.lowercase() },
+                        membershipId = m.optString("membershipId"),
                         roleTitle = m.optString("roleTitle", "").take(MAX_MEMBER_ROLE_TITLE_CHARS),
                         persona = m.optString("persona", "").take(MAX_MEMBER_PERSONA_CHARS),
                         mentionOnly = m.optString("activityLevel", "").let { raw ->
@@ -544,6 +547,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     put("modelId", m.modelId)
                     put("displayName", m.displayName)
                     put("mentionHandle", m.mentionHandle)
+                    if (m.membershipId.isNotBlank()) put("membershipId", m.membershipId)
                     if (m.roleTitle.isNotBlank()) put("roleTitle", m.roleTitle.take(MAX_MEMBER_ROLE_TITLE_CHARS))
                     if (m.persona.isNotBlank()) put("persona", m.persona.take(MAX_MEMBER_PERSONA_CHARS))
                     if (m.isLurker) put("mentionOnly", true)
@@ -606,6 +610,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                             put("modelId", m.modelId)
                             put("displayName", m.displayName)
                             put("mentionHandle", m.mentionHandle)
+                            if (m.membershipId.isNotBlank()) put("membershipId", m.membershipId)
                             if (m.roleTitle.isNotBlank()) put("roleTitle", m.roleTitle.take(MAX_MEMBER_ROLE_TITLE_CHARS))
                             if (m.persona.isNotBlank()) put("persona", m.persona.take(MAX_MEMBER_PERSONA_CHARS))
                             if (m.isLurker) put("mentionOnly", true)

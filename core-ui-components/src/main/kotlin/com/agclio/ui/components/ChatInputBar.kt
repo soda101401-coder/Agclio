@@ -159,6 +159,7 @@ fun ChatInputBar(
     onExpandComposer: (() -> Unit)? = null,
     isDictating: Boolean = false,
     onToggleDictation: (() -> Unit)? = null,
+    recording: VoiceRecordingControls? = null,
     onStartVoiceMode: (() -> Unit)? = null,
     swipeQuote: ChatComposerSwipeQuote? = null,
     onUpdateSwipeQuote: ((ChatComposerSwipeQuote) -> Unit)? = null,
@@ -184,6 +185,13 @@ fun ChatInputBar(
     }
     // attachments still being prepared or copied must be ready first (they go with the message)
     val attachmentsBusy = isUploadingAttachment || attachments.any { it.id in attachmentProgress }
+    val latestRecordingSend by rememberUpdatedState<() -> Unit>({
+        val text = textFieldState.text.toString().trim()
+        if (text.isNotEmpty() && isAuth && isOnline && !attachmentsBusy &&
+            (!isStreaming || allowQueueWhileStreaming)) {
+            onSendMessage(text)
+        }
+    })
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
@@ -402,7 +410,13 @@ fun ChatInputBar(
                             ),
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
                         )
-                        androidx.compose.foundation.text.BasicTextField(
+                        if (isDictating && recording != null) VoiceRecordingComposer(
+                            controls = recording,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            onSend = { latestRecordingSend() },
+                            canSend = isAuth && isOnline && !attachmentsBusy &&
+                                (!isStreaming || allowQueueWhileStreaming),
+                        ) else androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
                             outputTransformation = composerOutput,
                             modifier = Modifier
@@ -689,7 +703,7 @@ fun ChatInputBar(
                         }
 
                         val showStop = isStreaming && (!canSend || !allowQueueWhileStreaming)
-                        if (onToggleDictation != null) {
+                        if (onToggleDictation != null && !(isDictating && recording != null)) {
                             VoiceInputControl(isDictating, composerControlFill, chatContentColors().interaction, onToggleDictation)
                             Spacer(Modifier.width(6.dp))
                         }

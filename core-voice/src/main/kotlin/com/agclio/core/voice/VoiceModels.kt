@@ -146,7 +146,8 @@ data class DictationState(
     val partialText: String = "",
     val amplitude: Float = 0f,
     val error: String? = null,
-    val needsVoiceModelSetup: Boolean = false
+    val needsVoiceModelSetup: Boolean = false,
+    val isTranscribing: Boolean = false,
 )
 
 data class ReadAloudState(

@@ -74,6 +74,7 @@ internal fun TeamDotTopHeader(
     onBackToChat: () -> Unit,
     onOpenHub: () -> Unit,
     onOpenMore: () -> Unit = onOpenHub,
+    onStartVoiceCall: (() -> Unit)? = null,
     onSwitchMode: (TeamDotMode) -> Unit = {},
     onLongPressCapsule: () -> Unit = onOpenHub,
     isScrolled: Boolean = false,
@@ -347,7 +348,21 @@ internal fun TeamDotTopHeader(
         expandedHeight = 82.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
-            DsCircleIconButton(
+            if (onStartVoiceCall != null) {
+                com.agclio.ui.designsystem.DsTopBarActionCapsule(
+                    actions = listOf(
+                        com.agclio.ui.designsystem.DsTopBarCapsuleAction(
+                            DsRoundedIcons.AudioWave, stringResource(R.string.team_dot_call_cd), onStartVoiceCall,
+                        ),
+                        com.agclio.ui.designsystem.DsTopBarCapsuleAction(
+                            DsRoundedIcons.Settings, stringResource(R.string.team_dot_profile_settings_cd), onOpenMore,
+                        ),
+                    ),
+                    modifier = Modifier.padding(end = AgclioDesign.spacing.md),
+                    containerColor = controlBg,
+                    backdropBase = controlBg,
+                )
+            } else DsCircleIconButton(
                 icon = DsRoundedIcons.Settings,
                 contentDescription = stringResource(R.string.team_dot_profile_settings_cd),
                 onClick = onOpenMore,

@@ -52,6 +52,7 @@ internal data class GroupMemberConfig(
     val mentionOnly: Boolean = false,
     val avatarEmoji: String = "",
     val activityLevel: MemberActivityLevel = if (mentionOnly) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
+    val membershipId: String = "",
 ) {
     val isLurker: Boolean
         get() = mentionOnly || activityLevel == MemberActivityLevel.LURKER
@@ -156,6 +157,7 @@ internal sealed interface TeamDotThreadItem {
         val isCallSummary: Boolean = false,
         val callDurationSec: Int = 0,
         val groupMemberId: String? = null,
+        val senderMembershipId: String? = null,
         val senderAgent: AgentKind? = null,
         val senderName: String? = null,
         val groupStatus: GroupBubbleStatus = GroupBubbleStatus.COMPLETED,

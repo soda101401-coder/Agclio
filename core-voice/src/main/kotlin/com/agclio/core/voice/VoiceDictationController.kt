@@ -391,7 +391,7 @@ class VoiceDictationController(
         claudeStopping = true
         stopAudioEngine()
         _amplitudeFlow.value = 0f
-        _state.update { it.copy(isRecording = false, amplitude = 0f) }
+        _state.update { it.copy(isRecording = false, amplitude = 0f, isTranscribing = true) }
         claudeVoiceClient.finish()
         transcribeJob?.cancel()
         transcribeJob = scope.launch {
@@ -509,7 +509,7 @@ class VoiceDictationController(
             cancel()
             return
         }
-        _state.update { it.copy(isRecording = false, amplitude = 0f) }
+        _state.update { it.copy(isRecording = false, amplitude = 0f, isTranscribing = true) }
         _amplitudeFlow.value = 0f
         stopAudioEngine()
         frames.close() // writer drains only this session's accepted capture frames
@@ -627,7 +627,7 @@ class VoiceDictationController(
         }
 
         _amplitudeFlow.value = 0f
-        _state.update { it.copy(isRecording = false, amplitude = 0f) }
+        _state.update { it.copy(isRecording = false, amplitude = 0f, isTranscribing = true) }
         val finalCallback = onFinalCallback
         val errorCallback = onErrorCallback
 

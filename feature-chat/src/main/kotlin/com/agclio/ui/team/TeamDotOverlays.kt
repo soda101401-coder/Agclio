@@ -267,23 +267,35 @@ internal fun TeamDotSenderLine(
     item: TeamDotThreadItem.DotBubble,
     member: GroupMemberConfig?,
     onNudgeMember: ((String) -> Unit)?,
+    onMentionMember: ((TeamDotThreadItem.DotBubble) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val name = item.senderName?.takeIf { it.isNotBlank() } ?: return
     val memberId = item.groupMemberId
     val haptic = LocalHapticFeedback.current
-    val nudge = if (memberId != null && onNudgeMember != null) {
+    val currentMention by androidx.compose.runtime.rememberUpdatedState(onMentionMember)
+    val currentNudge by androidx.compose.runtime.rememberUpdatedState(onNudgeMember)
+    val eligible = resolveDotBubbleMention(item, member) != null
+    val nudge = if (memberId != null && eligible && (onNudgeMember != null || onMentionMember != null)) {
         val label = stringResource(R.string.team_dot_action_nudge_member, name)
+        val mentionLabel = "@$name"
         val performNudge = {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onNudgeMember(memberId)
+            currentNudge?.invoke(memberId)
         }
+        val performMention = { currentMention?.invoke(item) }
         Modifier
             .semantics(mergeDescendants = true) {
-                customActions = listOf(CustomAccessibilityAction(label) { performNudge(); true })
+                customActions = buildList {
+                    if (onMentionMember != null) add(CustomAccessibilityAction(mentionLabel) { performMention(); true })
+                    if (onNudgeMember != null) add(CustomAccessibilityAction(label) { performNudge(); true })
+                }
             }
-            .pointerInput(memberId, onNudgeMember) {
-                detectTapGestures(onDoubleTap = { performNudge() })
+            .pointerInput(memberId, item.id, member?.membershipId) {
+                detectTapGestures(
+                    onTap = { performMention() },
+                    onDoubleTap = { performNudge() },
+                )
             }
     } else Modifier
     Row(

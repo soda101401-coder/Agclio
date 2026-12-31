@@ -79,12 +79,13 @@ internal fun TeamDotConversation(
     onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isBrowserSurfaceVisible: Boolean = true,
+    dictation: com.agclio.ui.chat.DotDictationBinding? = null,
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
     val roomStates = rememberSaveableStateHolder()
     roomStates.SaveableStateProvider(state.activeThreadId) {
         TeamDotRoomConversation(state, controller, onBackToChat, onStartVoiceCall,
-            onOpenVideoStudio, modifier, isBrowserSurfaceVisible)
+            onOpenVideoStudio, modifier, isBrowserSurfaceVisible, dictation)
     }
 }
 
@@ -99,6 +100,7 @@ private fun TeamDotRoomConversation(
     onOpenVideoStudio: (() -> Unit)?,
     modifier: Modifier,
     isBrowserSurfaceVisible: Boolean,
+    dictation: com.agclio.ui.chat.DotDictationBinding?,
 ) {
     fun ownsRoom() = controller.convStore.activeThreadId.value == state.activeThreadId
     TeamDotScheduleConfirmation(controller, state.activeThreadId)
@@ -147,6 +149,31 @@ private fun TeamDotRoomConversation(
     val sendEnabled = if (inGroup) members.size >= 2 else true
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
     var activePage by remember { mutableStateOf(TeamDotScreenPage.CHAT) }
+    val activeRoomVisible by androidx.compose.runtime.rememberUpdatedState(
+        activePage == TeamDotScreenPage.CHAT && isBrowserSurfaceVisible,
+    )
+    val dotNativeAgy by androidx.compose.runtime.rememberUpdatedState(!inGroup && state.coordinatorAgent == com.agclio.domain.model.AgentKind.AGY)
+    val mounted = remember { mutableStateOf(true) }
+    val dictationDestination = remember(state.activeThreadId) {
+        com.agclio.ui.chat.DotDictationDestination(
+            isCurrent = { mounted.value && activeRoomVisible && ownsRoom() },
+            readDraft = { draft },
+            writeDraft = { draft = it },
+            mayUseNativeAgy = { dotNativeAgy },
+        )
+    }
+    val latestDictation by androidx.compose.runtime.rememberUpdatedState(dictation)
+    androidx.compose.runtime.DisposableEffect(dictationDestination) {
+        mounted.value = true
+        onDispose {
+            latestDictation?.cancel?.invoke(dictationDestination)
+            mounted.value = false
+        }
+    }
+    LaunchedEffect(activeRoomVisible) {
+        if (!activeRoomVisible) latestDictation?.cancel?.invoke(dictationDestination)
+    }
+
     var hubReturnPage by remember { mutableStateOf(TeamDotScreenPage.CHAT) }
     var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
     var showQuickAnnouncementEditor by remember { mutableStateOf(false) }
@@ -407,6 +434,7 @@ private fun TeamDotRoomConversation(
                             activePage = TeamDotScreenPage.HUB
                         }
                     },
+                    onStartVoiceCall = startVoiceCall,
                     onOpenMore = {
                         hubReturnPage = TeamDotScreenPage.CHAT
                         hubInitialPage = DotHubPage.SETTINGS
@@ -546,9 +574,13 @@ private fun TeamDotRoomConversation(
                 onRemovePendingAttachment = controller::removePendingAttachment,
                 onSend = {
                     val toSend = draft.trim()
-                    val hasReadyAtt = state.pendingAttachments.any { !it.isUploading }
-                    val anyUploading = state.pendingAttachments.any { it.isUploading }
-                    if (ownsRoom() && sendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
+                    val currentAttachments = controller.pendingAttachments.value
+                    val hasReadyAtt = currentAttachments.any { !it.isUploading }
+                    val anyUploading = currentAttachments.any { it.isUploading }
+                    val currentThread = controller.convStore.threads.value.firstOrNull { it.id == state.activeThreadId }
+                    val currentSendEnabled = !inGroup || (currentThread?.mode == TeamDotMode.GROUP_CHAT &&
+                        controller.prefs.config.value.forRoomProjection(currentThread).groupMembers.size >= 2)
+                    if (ownsRoom() && activeRoomVisible && currentSendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
                         val activeReply = replyTarget
                         draft = ""
                         replyTarget = null
@@ -556,7 +588,10 @@ private fun TeamDotRoomConversation(
                         controller.sendMessage(toSend, replyTo = activeReply)
                     }
                 },
-                onStartVoiceCall = startVoiceCall,
+                onStartDictation = dictation?.let { binding ->
+                    { binding.start(dictationDestination) }
+                },
+                recording = dictation?.recording?.takeIf { dictation.owner === dictationDestination },
                 roomSwitcherPopup = {
                     if (roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER) {
                         TeamDotRoomSwitcherPopup(
@@ -596,6 +631,17 @@ private fun TeamDotRoomConversation(
             headerHeight = headerHeight,
             footerHeight = footerHeight,
             runtimeHomePath = runtimeHomePath,
+            onMentionMember = { item ->
+                if (ownsRoom() && activeRoomVisible && inGroup && dictation?.owner !== dictationDestination) {
+                    val thread = controller.convStore.threads.value.firstOrNull { it.id == state.activeThreadId }
+                    val member = thread?.takeIf { it.mode == TeamDotMode.GROUP_CHAT }?.let {
+                        controller.prefs.config.value.forRoomProjection(it).groupMembers.firstOrNull { m ->
+                            m.memberId == item.groupMemberId
+                        }
+                    }
+                    resolveDotBubbleMention(item, member)?.let { draft = applyMentionSelection(draft, it) }
+                }
+            },
             onOpenGroupInfo = { activePage = TeamDotScreenPage.GROUP_INFO },
             onSelectReply = { target, fromSwipe -> selectReply(target, fromSwipe = fromSwipe) },
             onOpenContext = { contextTarget = it },

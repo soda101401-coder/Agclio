@@ -30,4 +30,17 @@ class TeamDotMentionsTest {
         assertTrue(isMentionedInDraft("请@director，", "director"))
         assertEquals("@外援 ", applyMentionSelection("@", "外援"))
     }
+
+    @Test
+    fun bubbleMentionRejectsRemovedOrReusedIdentityAndUsesCurrentHandle() {
+        val member = GroupMemberConfig("CODEX:x", AgentKind.CODEX, "x", "New name", "actual-handle", membershipId = "new-membership")
+        val old = TeamDotThreadItem.DotBubble("old", "hello", 10L, groupMemberId = member.memberId, senderAgent = AgentKind.CODEX)
+        assertNull(resolveDotBubbleMention(old, member))
+        assertNull(resolveDotBubbleMention(old.copy(timestampMs = 99L, senderMembershipId = "previous-membership"), member))
+        val current = old.copy(id = "new", timestampMs = 21L, senderMembershipId = "new-membership", senderName = "arbitrary")
+        assertEquals("actual-handle", resolveDotBubbleMention(current, member))
+        assertNull(resolveDotBubbleMention(current, null))
+        assertNull(resolveDotBubbleMention(current.copy(senderAgent = AgentKind.AGY), member))
+        assertNull(resolveDotBubbleMention(current.copy(groupMemberId = "some-other"), member))
+    }
 }

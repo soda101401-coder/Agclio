@@ -138,6 +138,7 @@ internal data class ChatComposerCallbacks(
     val onOpenTerminal: () -> Unit = {},
     val onOpenCodexGoal: () -> Unit = {},
     val onToggleDictation: (() -> Unit)? = null,
+    val recording: com.agclio.ui.components.VoiceRecordingControls? = null,
     val onStartVoiceMode: (() -> Unit)? = null
 )
 
@@ -922,6 +923,7 @@ internal fun ChatComposerArea(
         },
         isDictating = state.isDictating,
         onToggleDictation = callbacks.onToggleDictation,
+        recording = callbacks.recording,
         onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.canSubmit }
     )
 

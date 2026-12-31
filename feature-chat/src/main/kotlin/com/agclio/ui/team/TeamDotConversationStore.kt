@@ -699,6 +699,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             isCallSummary = obj.optBoolean("isCallSummary", false),
                             callDurationSec = obj.optInt("callDurationSec", 0),
                             groupMemberId = obj.optString("groupMemberId").takeIf { it.isNotBlank() },
+                            senderMembershipId = obj.optString("senderMembershipId").takeIf { it.isNotBlank() },
                             senderAgent = obj.optString("senderAgent").takeIf { it.isNotBlank() }?.let {
                                 runCatching { com.agclio.domain.model.AgentKind.valueOf(it) }.getOrNull()
                             },

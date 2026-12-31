@@ -82,6 +82,8 @@ internal class ActiveDotVoiceCall(val bridge: DotVoiceBridge, val id: String)
 
 internal class ChatVoiceBinding(
     val dictating: Boolean,
+    val recording: com.agclio.ui.components.VoiceRecordingControls? = null,
+    val dotDictation: DotDictationBinding? = null,
     val speakingId: String?,
     val session: VoiceSessionState,
     val controller: VoiceModeSessionController,

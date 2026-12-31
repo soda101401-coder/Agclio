@@ -171,6 +171,7 @@ internal fun TeamDotTimelineHost(
     headerHeight: Dp,
     footerHeight: Dp,
     runtimeHomePath: String?,
+    onMentionMember: (TeamDotThreadItem.DotBubble) -> Unit,
     onOpenGroupInfo: () -> Unit,
     onSelectReply: (TeamDotMessageMenuTarget, Boolean) -> Unit,
     onOpenContext: (TeamDotMessageMenuTarget) -> Unit,
@@ -359,7 +360,18 @@ internal fun TeamDotTimelineHost(
                                     isLastInCluster = !sameSenderAsNext,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
-                                    onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+                                    onNudgeMember = if (inGroup) { memberId ->
+                                        val thread = controller.convStore.threads.value.firstOrNull { it.id == activeThreadId }
+                                        val cfg = controller.prefs.config.value
+                                        val current = thread?.takeIf {
+                                            it.mode == TeamDotMode.GROUP_CHAT && cfg.forRoomProjection(it) === cfg
+                                        }?.let { cfg.groupMembers.firstOrNull { m -> m.memberId == memberId } }
+                                        if (controller.convStore.activeThreadId.value == activeThreadId &&
+                                            resolveDotBubbleMention(item, current) != null) {
+                                            controller.nudgeGroupMember(memberId)
+                                        }
+                                    } else null,
+                                    onMentionMember = if (inGroup) onMentionMember else null,
                                     onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
                                     runtimeHomePath = runtimeHomePath,
                                     onOpenOutputFile = onOpenOutputFile,

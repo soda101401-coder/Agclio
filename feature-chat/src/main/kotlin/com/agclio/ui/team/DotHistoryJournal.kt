@@ -232,6 +232,7 @@ internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
             obj.put("isCallSummary", item.isCallSummary)
             obj.put("callDurationSec", item.callDurationSec)
             item.groupMemberId?.let { obj.put("groupMemberId", it) }
+            item.senderMembershipId?.takeIf { it.isNotBlank() }?.let { obj.put("senderMembershipId", it) }
             item.senderAgent?.let { obj.put("senderAgent", it.name) }
             item.senderName?.let { obj.put("senderName", it) }
             if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
