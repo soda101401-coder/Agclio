@@ -161,6 +161,40 @@ private fun SessionSnapshot.projectCodexPendingControl(option: ConfigOption): Ag
     return observed.copy(transition=AgentControlTransition(target,AgentControlWriteState.PreparedForNextTurn))
 }
 
+/** OpenCode and ACP stage writes in the same durable nativeExt ledger.
+ * Show intent after reopening without replacing the native-observed selection. */
+private fun SessionSnapshot.projectOpenCodePendingControl(option: ConfigOption): AgentControl {
+    val control = option.toAgentControl()
+    val pending = (nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject ?: return control
+    val field = when (option.id) {
+        "model", "agent", "variant" -> option.id
+        "permission" -> "permissionMode"
+        else -> return control
+    }
+    if (field == "variant") {
+        val pendingModel = (pending["model"] as? JsonPrimitive)?.contentOrNull
+        val nativeModel = (configOptions.firstOrNull { it.id == "model" }?.value as? JsonPrimitive)?.contentOrNull
+        // A future model's variant is not a choice on the currently observed model.
+        if (pendingModel != null && pendingModel != nativeModel) return control
+    }
+    val raw = pending[field] ?: return control
+    val target = if (field == "variant" && raw == JsonPrimitive("")) kotlinx.serialization.json.JsonNull else raw
+    val choice = control.choices.firstOrNull { option.nativeComposerChoiceValue(it.id) == target }?.id
+        ?: (target as? JsonPrimitive)?.contentOrNull ?: if (field == "variant" && target == kotlinx.serialization.json.JsonNull) "default" else return control
+    return control.copy(transition = AgentControlTransition(choice, AgentControlWriteState.PreparedForNextTurn))
+}
+
+private fun SessionSnapshot.projectAcpPendingControl(control: AgentControl): AgentControl {
+    val pending = (nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject ?: return control
+    val raw = when (control.id) {
+        "session/set_model" -> pending["modelId"]
+        "session/set_mode" -> pending["modeId"]
+        else -> (pending["configOptions"] as? JsonObject)?.get(control.id)
+    } ?: return control
+    val choice = (raw as? JsonPrimitive)?.contentOrNull ?: return control
+    return control.copy(transition = AgentControlTransition(choice, AgentControlWriteState.PreparedForNextTurn))
+}
+
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
@@ -211,9 +245,10 @@ internal fun SessionSnapshot.projectChatControls(
         models = models,
         modelId = selectedModelId,
         options = when (provider) {
-            ProviderId.ACP -> acpSessionOptions().map { it.control }
+            ProviderId.ACP -> acpSessionOptions().map { projectAcpPendingControl(it.control) }
             ProviderId.CLAUDE -> configOptions.map { projectClaudeControl(it) }
             ProviderId.CODEX -> configOptions.map { projectCodexPendingControl(it) }
+            ProviderId.OPENCODE -> configOptions.map { projectOpenCodePendingControl(it) }
             else -> configOptions.map { it.toAgentControl() }
         },
         context = ctx,

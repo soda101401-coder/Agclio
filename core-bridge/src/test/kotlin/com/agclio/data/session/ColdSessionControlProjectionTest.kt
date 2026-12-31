@@ -33,4 +33,30 @@ class ColdSessionControlProjectionTest {
         assertEquals("default",option.withObservedCatalogValue(JsonNull,true).toAgentControl().selectedId)
         assertEquals("high",option.withObservedCatalogValue(JsonPrimitive("high"),true).toAgentControl().selectedId)
     }
+
+    @Test fun openCodeDeferredDefaultKeepsConfirmedHighUntilNativeReceipt() {
+        val observed = ConfigOption("variant","thought_level","Variant",value=JsonPrimitive("high"),choices=listOf(
+            Json.parseToJsonElement("""{"id":"default","value":null}"""),JsonPrimitive("high")
+        ))
+        val snap=SessionSnapshot(key=SessionKey("work",ProviderId.OPENCODE,"session"),
+            configOptions=listOf(observed),nativeExt=Json.parseToJsonElement("""{"pendingConfig":{"variant":""}}"""))
+        fun controls(s:SessionSnapshot)=s.projectChatControls(com.agclio.data.agent.AgentConnection.READY,emptyList(),"").options.single()
+        val staged=controls(snap)
+        assertEquals("high",staged.selectedId)
+        assertEquals("default",staged.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,staged.transition?.state)
+        assertNull(controls(snap.copy(nativeExt=JsonNull)).transition)
+    }
+
+    @Test fun acpReopeningShowsPendingNativeOptionNotConfirmedSelection() {
+        val observed = ConfigOption("reasoning","thought_level","Reasoning",value=JsonPrimitive("low"),
+            choices=listOf(JsonPrimitive("low"),JsonPrimitive("high")))
+        val snap=SessionSnapshot(key=SessionKey("work",ProviderId.ACP,"session"),
+            configOptions=listOf(observed),nativeExt=Json.parseToJsonElement("""{"pendingConfig":{"configOptions":{"reasoning":"high"}}}"""))
+        val staged=snap.projectChatControls(com.agclio.data.agent.AgentConnection.READY,emptyList(),"").options.single()
+        assertEquals("low",staged.selectedId)
+        assertEquals("high",staged.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,staged.transition?.state)
+        assertNull(snap.copy(nativeExt=JsonNull).projectChatControls(com.agclio.data.agent.AgentConnection.READY,emptyList(),"").options.single().transition)
+    }
 }

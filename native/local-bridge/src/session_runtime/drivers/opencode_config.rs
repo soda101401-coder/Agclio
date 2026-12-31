@@ -13,6 +13,14 @@ fn requested_model_ref(
     build_model_ref(model, variant)
 }
 
+// The durable nativeExt uses JSON merge-patch. A literal null would
+// delete the pending variant field rather than remember the user's reset.
+// The local empty-string marker is already consumed as no variant by
+// requested_model_ref/build_model_ref; it never reaches a native model request.
+fn pending_variant(value: Value) -> Value {
+    if value.is_null() { json!("") } else { value }
+}
+
 // One native writer; replay continues after a failed field, while a direct
 // control write returns that native error and keeps its original response map.
 struct ConfigWrites<'a> {
@@ -85,14 +93,14 @@ impl OpenCodeDriver {
             cfg.model = Some(model_id_str.clone());
             cfg.variant = model_ref["variant"].as_str().map(str::to_owned);
             pending.insert("model".to_owned(), Value::String(model_id_str));
-            pending.insert("variant".into(), json!(cfg.variant));
+            pending.insert("variant".into(), pending_variant(json!(cfg.variant)));
         } else if let Some(variant_val) = obj.get("variant") {
             handled_session_field = true;
             cfg.variant = variant_val
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
-            pending.insert("variant".to_owned(), variant_val.clone());
+            pending.insert("variant".to_owned(), pending_variant(variant_val.clone()));
         }
 
         if let Some(agent) = obj.get("agent").and_then(Value::as_str) {
@@ -239,5 +247,16 @@ mod tests {
         let explicit=json!({"variant":null});
         let (reset,_)=requested_model_ref(&json!("openai/old"),explicit.as_object().unwrap(),&cfg).unwrap();
         assert!(reset.get("variant").is_none());
+    }
+
+    #[test]
+    fn deferred_default_variant_is_not_a_merge_patch_tombstone() {
+        let cfg=OpenCodeSessionConfig{model:Some("openai/old".into()),variant:Some("high".into()),..Default::default()};
+        let deferred = json!({"variant":pending_variant(Value::Null)});
+        // The durable store merge keeps a non-null value.
+        assert_eq!(deferred["variant"],"");
+        let (native,_)=requested_model_ref(&json!("openai/old"),deferred.as_object().unwrap(),&cfg).unwrap();
+        assert!(native.get("variant").is_none());
+        assert_eq!(pending_variant(json!("high")),"high");
     }
 }

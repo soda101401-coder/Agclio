@@ -561,6 +561,21 @@ async fn deferred_runtime_config_replays_the_same_native_writes_and_reload() {
 }
 
 #[tokio::test]
+async fn sleeping_variant_reset_is_durable_not_a_false_native_selection() {
+    let (driver,_) = spawn_mock_opencode().await;
+    let key=SessionKey::validated("default",ProviderId::Opencode,"ses-1").unwrap();
+    let ctx=DriverContext{profile:"default".into(),runtime_id:Some("linux-runtime-a".into()),..Default::default()};
+    driver.store.apply_delta(&key,SessionDelta::ConfigUpdated{config_options:OpenCodeDriver::config_options(
+        &OpenCodeSessionConfig{model:Some("native/model".into()),variant:Some("high".into()),..Default::default()})});
+    driver.proxy.unpublish("gen-1");
+    let reply=driver.set_config(&ctx,&key,json!({"configId":"variant","value":null})).await.unwrap();
+    assert_eq!(reply["deferred"],true);
+    let saved=driver.store.snapshot(&key).unwrap();
+    assert_eq!(saved.native_ext["pendingConfig"]["variant"],"");
+    assert_eq!(saved.config_options.iter().find(|o|o.id=="variant").unwrap().value,"high");
+}
+
+#[tokio::test]
 async fn reviewed_history_move_accepts_once_and_export_uses_native_archive() {
     use axum::response::IntoResponse;
     let calls=Arc::new(Mutex::new(Vec::<String>::new()));
