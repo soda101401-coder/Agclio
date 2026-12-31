@@ -4,7 +4,7 @@ This file records third-party code embedded in or directly adapted into Agclio, 
 
 ## Historical acknowledgement
 
-Agclio’s earlier Android implementation originated from [AntiGem](https://github.com/antigem/antigem). The Rust branch has been substantially reworked and is maintained independently; AntiGem is not presented as its current upstream project or runtime dependency. We thank the earlier contributors. Existing copyright and license notices for any retained or adapted portions remain applicable; the repository continues to include its [GPL-3.0 license](../LICENSE).
+Agclio’s earliest Android prototype started from [AntiGem](https://github.com/antigem/antigem) before being rebuilt into an independently architected and maintained project. We appreciate the work of the original contributors. Existing copyright and license notices remain applicable to any retained or adapted portions under the repository’s [GPL-3.0 license](../LICENSE).
 
 ## Icon assets
 

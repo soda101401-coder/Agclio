@@ -14,7 +14,7 @@
 - 聊天正文内所有可点击行内引用（本地文件/目录、Git Commit、会话链接 `conversation://`、网页链接 `https://`）统一通过 `MarkdownReferencePills.kt` 渲染为「语义彩色图标 + `hairline` 描边 + 圆角胶囊」，与不可点击的普通无边框浅灰底行内代码明确区分；裸网页 URL 自动缩为域名标签，点击打开原地址。
 - 聊天内嵌的状态与结果汇总卡片（`TurnFileDiffSummaryBar`、`ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`AgclioDesign.radii.md` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
 - Codex 同一轮过程说明与分段输出保留原顺序，执行中不显示回复底栏；整轮结束后只在最终回复显示一次操作与整轮耗时，自动网页预览沿用菜单操作并在下方显示可用耗时。
-- 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时回退波形图标）打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
+- 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头）打开回复详情与遥测面板（共用 `ChatTelemetryContent`，展示全文选择、产物、原始载荷及单轮 Token/耗时明细）。
 - Dot 单聊和群聊共用单一悬浮输入胶囊：左侧「+」、输入内容及右侧听写/发送均在同一 56dp 背板（加号与听写 28dp 图标、发送 34dp 圆面及 20dp 图标、48dp 触控区），左侧仅为独立可点击的无底色图标，不做第二个悬浮按钮；加号菜单、切换房间的 M05 锚点仍为真实加号控件，不改为整条胶囊。群聊不常驻 @ 按钮，键入 @ 或单点当前成员的头像/姓名提及，原双击拍一拍保留；通话独立于听写且仅显示真实可用入口。
 - 开发聊天与 Dot 的语音听写录音态统一复用 `VoiceRecordingComposer` / `VoiceRecordingWaveform`，使用同一个原生听写控制器的真实 amplitudeFlow，取消/停止/等待最终文字后发送；波形绘制层订阅音量，不开第二录音器。视频配音是独立音频业务，不能改成文字听写。
 - Dot 模型目录、群聊邀请按原生模型厂商分组；不同 CLI 与原生型号/档位保留独立身份，当前会话只显示本模型真实支持的额外档位。
@@ -32,7 +32,7 @@
 ### 输入框上方子任务与计划运行态（强制规范）
 
 - **单一入口**：有实际计划或子任务时在输入框上方右侧显示一个短胶囊；普通工具步骤不当作任务清单，Codex 原生目标留在原入口。
-- **语义色与共享状态指示**：禁用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取 `chatContentColors()`，复用共享状态图标、`DsActivityIndicator`、`Modifier.agentLabelShimmer` / `Modifier.agentIconShimmer` 及尾部实时行专属四角星 `AgentWorkingSpark`。
+- **语义色与共享状态指示**：禁用 `primary` / `onSurface` 实心黑点或任何呼吸点动画；运行中、等待审批/输入、完成、失败与中性态统一取 `chatContentColors()`，复用共享状态图标、`DsActivityIndicator` 与 `Modifier.agentLabelShimmer` / `Modifier.agentIconShimmer`（尾部实时行由 `AgentWorkingSpinner` 统一承载阶段图标扫光与流光文案）。
 - **实底与汇总**：计划与子任务短胶囊及展开面板均用不透明主题抬升底色；触发胶囊仅显示汇总，不复读展开列表。
 
 ## 聊天手势导航
