@@ -2,10 +2,10 @@
 <resources>
     <string name="agent_control_permissions">权限</string>
     <string name="agent_control_preset">智能体预设</string>
-    <string name="dsh_preset_standard">传统模式</string>
-    <string name="dsh_preset_chat">聊天模式</string>
-    <string name="dsh_preset_agent">智能体模式</string>
-    <string name="dsh_preset_minimal">极简模式</string>
+    <string name="dsh_preset_standard">传统</string>
+    <string name="dsh_preset_chat">聊天</string>
+    <string name="dsh_preset_agent">智能体</string>
+    <string name="dsh_preset_minimal">极简</string>
     <string name="dsh_preset_creator">创造</string>
     <string name="agent_control_exit_persistent">持续执行已开启，选择推理档位即可退出。</string>
     <string name="agent_control_mode">模式</string>
