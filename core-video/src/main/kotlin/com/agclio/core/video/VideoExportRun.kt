@@ -11,8 +11,12 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -24,6 +28,30 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.agclio.core.video.Media3VideoEngine.ExportState
 import com.agclio.core.video.Media3VideoEngine.ExportResolution
+
+/** Graph assembly is pure plan work plus asset/font/LUT I/O; Transformer itself stays on its looper. */
+internal suspend fun <T> prepareExportGraph(outputFile: File, build: () -> T): T = withContext(Dispatchers.IO) {
+    currentCoroutineContext().ensureActive()
+    outputFile.parentFile?.mkdirs()
+    if (outputFile.exists()) outputFile.delete()
+    build()
+}
+
+/** Complete the existing video/SRT file receipt before publishing Progress(100) and Completed. */
+internal suspend fun finalizeExportFiles(outputFile: File, srtContent: String?, publish: (File?) -> Unit) {
+    val srtFile = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        check(outputFile.isFile && outputFile.length() > 0L) { "导出未生成有效文件" }
+        if (!srtContent.isNullOrBlank()) {
+            File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
+                it.writeText(srtContent, Charsets.UTF_8)
+                currentCoroutineContext().ensureActive()
+            }
+        } else null
+    }
+    currentCoroutineContext().ensureActive()
+    publish(srtFile)
+}
 
 @OptIn(UnstableApi::class)
 internal object VideoExportRun {
@@ -51,8 +79,19 @@ internal object VideoExportRun {
             }
         } else null
         val mainHandler = Handler(Looper.getMainLooper())
-        outputFile.parentFile?.mkdirs()
-        if (outputFile.exists()) outputFile.delete()
+        val preparedComposition = try {
+            prepareExportGraph(outputFile) {
+                Media3VideoEngine.buildComposition(
+                    sourceUri, plan, resolution, null, assetUris, appContext, model, generated,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            trySend(ExportState.Failed(failure.message ?: "初始化导出管线失败", failure))
+            close()
+            return@callbackFlow
+        }
 
         var transformer: Transformer? = null
         val progressHolder = ProgressHolder()
@@ -61,39 +100,38 @@ internal object VideoExportRun {
         var terminal = false
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        fun launchTransformer(hdrModeOverride: Int?) {
+        fun launchTransformer() {
             if (cancelled.get()) return
             runCatching {
-                if (outputFile.exists()) outputFile.delete()
-                val composition = Media3VideoEngine.buildComposition(
-                    sourceUri, plan, resolution, hdrModeOverride, assetUris, appContext, model, generated,
-                )
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         pollRunnable?.let(mainHandler::removeCallbacks)
                         if (cancelled.get()) return
                         terminal = true
-                        try {
-                            check(outputFile.isFile && outputFile.length() > 0L) { "导出未生成有效文件" }
-                            val srtFile = if (!srtContent.isNullOrBlank()) {
-                                File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
-                                    it.writeText(srtContent, Charsets.UTF_8)
+                        // The listener runs on Transformer's application looper. File validation
+                        // and SRT writes belong to this flow's child, not to the Android UI thread.
+                        launch {
+                            try {
+                                finalizeExportFiles(outputFile, srtContent) { srtFile ->
+                                    trySend(ExportState.Progress(100))
+                                    trySend(
+                                        ExportState.Completed(
+                                            outputFile = outputFile,
+                                            srtFile = srtFile,
+                                            durationMs = exportResult.approximateDurationMs,
+                                            quality = VideoExportQuality.from(exportResult),
+                                            interpolatedFrames = generated.get().takeIf { aiInterpolation },
+                                        ),
+                                    )
                                 }
-                            } else null
-                            trySend(ExportState.Progress(100))
-                            trySend(
-                                ExportState.Completed(
-                                    outputFile = outputFile,
-                                    srtFile = srtFile,
-                                    durationMs = exportResult.approximateDurationMs,
-                                    quality = VideoExportQuality.from(exportResult),
-                                    interpolatedFrames = generated.get().takeIf { aiInterpolation },
-                                ),
-                            )
-                        } catch (failure: Exception) {
-                            trySend(ExportState.Failed(failure.message ?: "保存导出失败", failure))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                trySend(ExportState.Failed(failure.message ?: "保存导出失败", failure))
+                            } finally {
+                                close()
+                            }
                         }
-                        close()
                     }
 
                     override fun onError(
@@ -129,7 +167,7 @@ internal object VideoExportRun {
                 }
                 val built = builder.build()
                 transformer = built
-                built.start(composition, outputFile.absolutePath)
+                built.start(preparedComposition, outputFile.absolutePath)
 
                 val poller = object : Runnable {
                     override fun run() {
@@ -149,7 +187,7 @@ internal object VideoExportRun {
             }
         }
 
-        mainHandler.post { launchTransformer(hdrModeOverride = null) }
+        mainHandler.post { launchTransformer() }
 
         try {
             awaitClose { cancelled.set(true) }
