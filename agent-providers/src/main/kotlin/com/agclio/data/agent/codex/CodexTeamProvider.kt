@@ -440,6 +440,14 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             text: String,
             attachments: List<ChatAttachment>,
             mode: TeamDeliveryMode,
+        ): Boolean = sendMessage(text, attachments, mode, null)
+
+        override suspend fun prioritizeUserMessage(
+            text: String, attachments: List<ChatAttachment>, expectedTurnId: String?,
+        ): Boolean = sendMessage(text, attachments, TeamDeliveryMode.STEER, expectedTurnId)
+
+        private suspend fun sendMessage(
+            text: String, attachments: List<ChatAttachment>, mode: TeamDeliveryMode, expectedTurnId: String?,
         ): Boolean = sendMutex.withLock {
             if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return@withLock false
@@ -449,6 +457,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 retainTeamMediaResources(app, attachments)
                 if (mode == TeamDeliveryMode.STEER) {
                     put("deliveryMode", "steer"); put("clientUserMessageId", receiptId)
+                    expectedTurnId?.takeIf(String::isNotBlank)?.let { put("expectedTurnId", it) }
                 } else {
                     put("teamDeliveryMode", if (mode == TeamDeliveryMode.INTERRUPT) "interrupt" else "queue")
                     put("receiptId", receiptId)

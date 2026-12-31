@@ -185,6 +185,9 @@ impl AcpDriver {
             if written.is_some() || admitted_id.is_some() {
                 return Err(DriverError::conflict("ACP steering protocol owner changed before dispatch"));
             }
+            // The extension cannot be supplied a caller-chosen turn on the
+            // wire. Do not dispatch if a proven target has already changed.
+            if params.get("expectedTurnId").is_some() { self.active_steer_turn(key, &params)?; }
             let body = json!({
                 "sessionId": key.conversation_id,
                 "prompt": blocks,

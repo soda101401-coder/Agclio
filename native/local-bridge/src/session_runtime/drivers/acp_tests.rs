@@ -1061,6 +1061,11 @@ async fn acp_extension_prompt_required_never_claims_supplement_delivery_or_repla
         phase: RunPhase::Running, active_turn_id: Some("original-turn".into()), ..Default::default()
     }});
     let before = store.snapshot(&key).unwrap();
+    let wrong_turn = driver.submit_turn(&ctx, &key, json!("stale user prompt"), vec![],
+        json!({"deliveryMode":"steer","expectedTurnId":"old-turn"}),Some(1000)).await.unwrap_err();
+    assert_eq!(wrong_turn.outcome,Some("notDispatched"));
+    assert!(wire.try_recv().is_err());
+    assert_eq!(store.snapshot(&key).unwrap().revision,before.revision);
     for (result, outcome) in [
         (json!({"outcome":"promptRequired","reason":"noRunningTurn"}), Some("notDispatched")),
         (json!({"outcome":"unknown"}), None),

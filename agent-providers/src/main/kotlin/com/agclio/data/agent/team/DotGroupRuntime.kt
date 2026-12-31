@@ -247,7 +247,10 @@ class DotGroupRuntime internal constructor(
                 val media = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
                 if (slot.active !== active || active.child.nativeOwner != owner ||
                     com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return@withLock null
-                if (active.child.prioritizeUserMessage("[Latest user instruction — address this before continuing prior work]\n$text", media))
+                if (active.child.prioritizeUserMessage(
+                    "[Latest user instruction — address this before continuing prior work]\n$text", media,
+                    expectedTurnId = snapshot.runState.activeTurnId?.takeIf(String::isNotBlank),
+                ))
                     DotGroupTurnResult.SupplementAccepted(active.child.id)
                 else DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
             } catch (cancelled: CancellationException) { throw cancelled }

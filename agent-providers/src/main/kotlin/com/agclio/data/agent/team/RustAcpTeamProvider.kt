@@ -208,14 +208,14 @@ private class AcpTeamChild(
 
     override val supportsCooperativeUserPriority: Boolean get() = true
 
-    override suspend fun prioritizeUserMessage(text: String, attachments: List<ChatAttachment>): Boolean {
+    override suspend fun prioritizeUserMessage(text: String, attachments: List<ChatAttachment>, expectedTurnId: String?): Boolean {
         if (!live() || !active.get()) return false
         return try {
             // Rust selects the actual native steering mechanism first, or the
             // standard ACP cooperative cancel/continuation if unavailable.
             wire.send(key, text, attachments.map { it.toSessionAttachment() }, steer = true,
                 resourceKeys = com.agclio.data.files.AttachedFiles.existingNativeMediaResourceKeys(app, attachments),
-                userPriority = true)
+                userPriority = true, expectedTurnId = expectedTurnId)
             true
         } catch (cancelled: CancellationException) {
             throw cancelled

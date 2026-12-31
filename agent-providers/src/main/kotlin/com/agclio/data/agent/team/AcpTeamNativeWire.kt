@@ -121,14 +121,17 @@ internal class AcpTeamNativeWire(
             (snapshot.nativeExt as? JsonObject)?.matchesExecution() == true
 
     suspend fun send(key: SessionKey, prompt: String, attachments: List<SessionAttachment>, steer: Boolean,
-        resourceKeys: List<String> = emptyList(), userPriority: Boolean = false) =
+        resourceKeys: List<String> = emptyList(), userPriority: Boolean = false, expectedTurnId: String? = null) =
         dispatch.dispatchSend(
             key = key.also(::requireCurrent),
             executionId = headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER),
             input = JsonPrimitive(prompt),
             attachments = attachments,
             params = buildJsonObject {
-                if (steer) put("steer", true)
+                if (steer) {
+                    put("steer", true)
+                    expectedTurnId?.takeIf(String::isNotBlank)?.let { put("expectedTurnId", it) }
+                }
                 if (userPriority) {
                     put("dotUserPriority", true)
                     put("clientTxnId", java.util.UUID.randomUUID().toString())
