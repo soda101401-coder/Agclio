@@ -16,7 +16,7 @@
     <string name="agclio_acp_providers_reinstall">Reinstall</string>
     <string name="agclio_acp_providers_website">Open website</string>
     <string name="agclio_acp_providers_disconnect">Disconnect</string>
-    <string name="agclio_acp_providers_uninstall_remove">Uninstall and remove</string>
+    <string name="agclio_acp_providers_uninstall_remove">Remove registration</string>
     <string name="agclio_acp_providers_remove">Remove</string>
     <plurals name="agclio_acp_providers_active_sessions">
         <item quantity="one">%1$d active session</item>

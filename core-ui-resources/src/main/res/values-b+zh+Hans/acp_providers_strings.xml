@@ -16,7 +16,7 @@
     <string name="agclio_acp_providers_reinstall">重新安装</string>
     <string name="agclio_acp_providers_website">打开主页</string>
     <string name="agclio_acp_providers_disconnect">断开会话</string>
-    <string name="agclio_acp_providers_uninstall_remove">卸载并移除</string>
+    <string name="agclio_acp_providers_uninstall_remove">移除注册</string>
     <string name="agclio_acp_providers_remove">移除</string>
     <plurals name="agclio_acp_providers_active_sessions">
         <item quantity="other">%1$d 个运行会话</item>

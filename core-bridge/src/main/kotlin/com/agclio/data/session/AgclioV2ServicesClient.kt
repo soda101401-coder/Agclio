@@ -279,6 +279,14 @@ class AgclioV2ServicesClient(
         extraHeaders = extraHeaders,
     )
 
+    suspend fun deleteAcpProviderIfUnchanged(
+        expected: AcpProviderConfigDto,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<AcpRegistryResponse> = mutateAcpRegistry(
+        AcpRegistryMutationRequest(action = "delete", id = expected.id, provider = expected),
+        extraHeaders = extraHeaders,
+    )
+
     private suspend fun mutateAcpRegistry(
         mutation: AcpRegistryMutationRequest,
         extraHeaders: Map<String, String>,

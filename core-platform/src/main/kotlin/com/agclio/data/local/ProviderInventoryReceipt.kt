@@ -41,9 +41,9 @@ object ProviderInventoryReceipt {
         publish(context.filesDir.canonicalFile.toPath(), "acp", profile, runtime.id)
     }
 
-    /** A managed ACP uninstall removes the shared package root, including its
-     * runtime buckets, so all local ACP caches may have been affected. */
-    fun acpSharedPackageRemoved(context: Context) {
+    /** The native ACP registry is shared across local profiles/runtimes.
+     * Its removal receipt invalidates inventory, not physical package ownership. */
+    fun acpRegistryChanged(context: Context) {
         publish(context.filesDir.canonicalFile.toPath(), "acp", null, null)
     }
 

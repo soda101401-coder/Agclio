@@ -69,13 +69,14 @@ object AcpAgentInstaller {
         val selection = preferences.captureRegistrySelection()
         val key=stateKey(selection,entry.id)
         val taskId="acp-install:$key"
-        ComponentTasks.start(taskId,exclusiveGroup="native-packages:${selection.runtimeId}",
+        val started = ComponentTasks.start(taskId,exclusiveGroup="native-packages:${selection.runtimeId}",
             onStart={updateState(key){prev->AcpInstallState(running=true,phase=app.getString(R.string.acp_install_preparing),revision=prev.revision)}},
             onComplete={failure->activeCalls.remove(key);updateState(key){prev->when(failure){
                 null->AcpInstallState(phase=app.getString(R.string.claude_settings_screen_installed),revision=prev.revision+1)
                 is CancellationException->AcpInstallState(retryInstall=true,revision=prev.revision+1)
                 else->AcpInstallState(error=failure.message?:"安装失败",retryInstall=true,revision=prev.revision+1)
             }}}){performInstall(app,entry,selection,key)}
+        if(!started)updateState(key){if(it.running)it else it.copy(error="已有目标环境的软件安装操作正在进行",retryInstall=true)}
     }
 
     @Volatile private var activeContext:Context?=null
@@ -99,19 +100,12 @@ object AcpAgentInstaller {
                         check(provider.detectedRuntimeId == null || provider.detectedRuntimeId == runtime.id) {
                             "ACP 安装目录属于另一运行环境。"
                         }
-                        val current = preferences.refreshRegistry(selection = selection).firstOrNull { it.id == provider.id }
-                        if (current != null) {
-                            // A stale settings page must not remove another package generation.
-                            check(current.managedInstallDir == installDir &&
-                                current.detectedRuntimeId == provider.detectedRuntimeId && current.command == provider.command) {
-                                "ACP 安装状态已变更，请刷新后重试。"
-                            }
-                            preferences.requireRegistrySelection(selection, localOnly = true)
-                            check(Files.isDirectory(app.filesDir.toPath(), NOFOLLOW_LINKS)) { "ACP host base redirected" }
-                            val files = app.filesDir.canonicalFile.toPath()
-                            val relative = resolveManagedHostRelativePath(app, runtime, installDir, files)
-                            if (deleteManagedDirectory(files, relative)) ProviderInventoryReceipt.acpSharedPackageRemoved(app)
-                            preferences.remove(provider.id, selection)
+                        // Registry removal is not ownership of the shared binary.
+                        // Existing sessions and other environments may still use
+                        // this generation. Preserve physical assets until the
+                        // native owner and all references can confirm retirement.
+                        if (preferences.removeManaged(provider, selection)) {
+                            ProviderInventoryReceipt.acpRegistryChanged(app)
                         }
                     }
                 } else {

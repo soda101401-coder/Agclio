@@ -169,6 +169,18 @@ class AcpPreferences private constructor(context: Context) {
         }
     }
 
+    /** Compare the selected registration against the latest native row, then
+     * delete that exact row in the existing Rust registry transaction. */
+    suspend fun removeManaged(provider: AcpProvider, selection: RegistrySelection): Boolean =
+        registry(selection) { client, current, validate ->
+            val row = current.providers.firstOrNull { it.id == provider.id } ?: return@registry false
+            check(row.toProvider() == provider) { "ACP 安装状态已变更，请刷新后重试。" }
+            val response = client.deleteAcpProviderIfUnchanged(row).getOrThrow()
+            validate()
+            project(selection, response)
+            true
+        }
+
     init {
         val auth = AuthPreferences.getInstance(app)
         registryScope.launch {

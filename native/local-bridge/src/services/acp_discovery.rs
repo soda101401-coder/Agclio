@@ -274,9 +274,15 @@ impl AcpDiscoveryService {
                 }
             }
             "delete" | "remove" => {
-                let target_id = req.id.or_else(|| req.provider.map(|p| p.id))
+                let expected = req.provider;
+                let target_id = req.id.or_else(|| expected.as_ref().map(|p| p.id.clone()))
                     .map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing provider id"))?;
+                if let Some(expected) = expected.as_ref() {
+                    if expected.id != target_id || registry.providers.iter().find(|p| p.id == target_id) != Some(expected) {
+                        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "ACP registration changed; refresh before removing"));
+                    }
+                }
                 let before = registry.providers.len();
                 registry.providers.retain(|p| p.id != target_id);
                 if registry.providers.len() == before {
@@ -370,6 +376,8 @@ async fn handle_get_registry(State(s): State<AcpDiscoveryService>) -> Response {
 async fn handle_post_registry(State(s): State<AcpDiscoveryService>, Json(req): Json<RegistryMutationReq>) -> Response {
     match tokio::task::spawn_blocking(move || s.mutate_registry(req)).await {
         Ok(Ok(registry)) => registry_response(registry),
+        Ok(Err(err)) if err.kind() == io::ErrorKind::PermissionDenied =>
+            (StatusCode::CONFLICT, Json(json!({"success":false,"error":err.to_string()}))).into_response(),
         Ok(Err(err)) => reply_err(err),
         Err(err) => reply_err(io::Error::other(err.to_string())),
     }
@@ -636,6 +644,24 @@ mod tests {
         let again = service.mutate_registry(request(vec![manual_provider("provider:later", "Later", &["later-cli"], None)])).unwrap();
         assert_eq!(again, imported);
         assert_eq!(AcpDiscoveryService::new(tmp.path().to_path_buf()).load_registry().unwrap(), imported);
+    }
+
+    #[test]
+    fn managed_unregister_compares_native_row_and_preserves_other_references() {
+        let temp=tempfile::tempdir().unwrap();
+        let service=AcpDiscoveryService::new(temp.path().to_path_buf());
+        let a: AcpProviderConfig=serde_json::from_value(json!({"id":"provider:a","name":"a","command":["/shared/agent/v1/agent"],"managedInstallDir":"/shared/agent","source":"managed"})).unwrap();
+        let mut other=a.clone();other.id="provider:b".into();
+        let upsert=|provider|RegistryMutationReq{action:"upsert".into(),provider:Some(provider),providers:vec![],id:None};
+        service.mutate_registry(upsert(a.clone())).unwrap();
+        service.mutate_registry(upsert(other.clone())).unwrap();
+        let mut updated=a.clone();updated.command[0]="/shared/agent/v2/agent".into();
+        service.mutate_registry(upsert(updated.clone())).unwrap();
+        let remove=|expected:AcpProviderConfig|RegistryMutationReq{action:"delete".into(),id:Some(expected.id.clone()),provider:Some(expected),providers:vec![]};
+        assert_eq!(service.mutate_registry(remove(a)).unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+        assert_eq!(service.load_registry().unwrap().providers.len(),2);
+        let after=service.mutate_registry(remove(updated)).unwrap();
+        assert_eq!(after.providers,vec![other]);
     }
 
 }
