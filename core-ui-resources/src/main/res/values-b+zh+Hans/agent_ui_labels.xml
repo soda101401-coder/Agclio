@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agent_settings_account_status_unknown">登录状态未知</string>
+    <string name="agent_settings_account_expired">登录已过期</string>
     <string name="agent_settings_account_cli">"账号与 CLI"</string>
     <string name="agent_settings_sign_in_plan_usage_install_and_update_claude_code">"登录、套餐用量、安装与更新 Claude Code"</string>
     <string name="agent_settings_chat_defaults">"聊天默认设置"</string>

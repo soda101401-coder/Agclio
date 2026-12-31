@@ -483,6 +483,8 @@ fun SettingsDialog(
                             AntigravitySettingsMenu(
                                 securityManager = securityManager,
                                 mcpManager = mcpManager,
+                                agyAuthInfo = agyAuthInfo,
+                                agyStatus = agyStatus,
                                 cardBg = cardBg,
                                 header = {
                                     Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {

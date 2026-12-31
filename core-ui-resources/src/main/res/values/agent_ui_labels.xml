@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agent_settings_account_status_unknown">Account status unknown</string>
+    <string name="agent_settings_account_expired">Sign-in expired</string>
     <string name="agent_settings_account_cli">"Account &amp; CLI"</string>
     <string name="agent_settings_sign_in_plan_usage_install_and_update_claude_code">"Sign-in, plan usage, install and update Claude Code"</string>
     <string name="agent_settings_chat_defaults">"Chat defaults"</string>

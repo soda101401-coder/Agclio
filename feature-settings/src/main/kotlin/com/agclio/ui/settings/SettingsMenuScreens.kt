@@ -467,6 +467,8 @@ private fun MainSettingsMenu(
 internal fun AntigravitySettingsMenu(
     securityManager: com.agclio.data.agent.agy.AgySecuritySettingsManager,
     mcpManager: com.agclio.data.agent.agy.AgyMcpManager,
+    agyAuthInfo: kotlinx.coroutines.flow.StateFlow<com.agclio.data.remote.AgyHubClient.AgyAuthInfo>,
+    agyStatus: com.agclio.ui.agents.AgentStatusEntry?,
     cardBg: Color,
     header: (@Composable () -> Unit)? = null,
     onNavigate: (SettingsSection) -> Unit
@@ -499,41 +501,88 @@ internal fun AntigravitySettingsMenu(
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> stringResource(R.string.settings_ask_first) to c.warning
         else -> stringResource(R.string.agclio_settings_unknown_policy) to null
     }
-    // the CLI row shows the installed version (like Claude Code's Account & CLI row)
+    // The hero uses the same selected runtime/profile and Hub account entry as the account page.
     val cli by com.agclio.data.remote.BridgeInfo.agyCli.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (cli == null) com.agclio.data.remote.BridgeInfo.refreshAgyCli() }
+    val runtime by remember(context) { com.agclio.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.RuntimeEnvironments.current(context))
+    val activeProfile by remember(context) { com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.AgentPersistentStorage.activeProfileOrNull(context))
+    val remoteMode by remember(context) { AuthPreferences.getInstance(context).observeRemoteMode() }
+        .collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val remote = AuthPreferences.isRemoteEndpoint(remoteMode, AuthPreferences.currentBridgeHttpUrl, AuthPreferences.currentHubUrl)
+    val profile = activeProfile.takeUnless { remote }
+    val authStore = com.agclio.data.session.RustBridgeControlStore
+    val rustAuthCatalog by authStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val refreshingAuth by authStore.refreshing.collectAsStateWithLifecycle()
+    val agyAuth by agyAuthInfo.collectAsStateWithLifecycle()
+    val agyAuthStatus = if (remote || profile != null) {
+        authStore.currentAuthRow(
+            rustAuthCatalog, com.agclio.data.session.ProviderId.AGY, profile, runtime.id.takeUnless { remote },
+        )
+    } else null
+    LaunchedEffect(runtime.id, profile, remote, nativeSettings) {
+        com.agclio.data.remote.BridgeInfo.refreshAgyCli()
+        if (remote) authStore.refreshAuthStatuses()
+        else if (profile != null) authStore.readScopedAuthStatus(com.agclio.data.session.ProviderId.AGY, runtime.id, profile)
+    }
     val (cliValue, cliColor) = when {
         cli == null -> null to null
         cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
         else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
     }
-    val rustAuthCatalog by com.agclio.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
-    val rustAuthStatuses = com.agclio.data.session.RustBridgeControlStore.currentAuthRows(rustAuthCatalog)
-    val agyAuthStatus = rustAuthStatuses[com.agclio.data.session.ProviderId.AGY]
-    val agySignedIn = agyAuthStatus?.phase == com.agclio.data.session.AuthPhase.SIGNED_IN
-    val agyAvatarUrl = remember(rustAuthCatalog) {
-        com.agclio.data.session.RustBridgeControlStore.avatarUrlFor(com.agclio.domain.model.AgentKind.AGY)
+    val hubEntry = agyStatus.takeUnless { nativeSettings }
+    val hubAuthenticated = !nativeSettings && (hubEntry?.isReady == true ||
+        (agyAuth.status == com.agclio.data.remote.AgyHubClient.AgyAuthStatus.AUTHENTICATED &&
+            agyAuth.isLoggedIn && hubEntry?.isSignedOut != true))
+    val heroState = projectAgyAccountHero(
+        phase = agyAuthStatus?.phase,
+        hubReady = hubAuthenticated,
+        hubSignedOut = hubEntry?.isSignedOut == true,
+        hubPending = hubEntry?.pending == true || refreshingAuth,
+        needsInstall = hubEntry?.needsInstall == true,
+    )
+    val agySignedIn = heroState == AgyAccountHeroState.SIGNED_IN
+    val accountName = if (agySignedIn) {
+        agyAuth.displayName.takeIf { hubAuthenticated && it.isNotBlank() } ?: agyAuthStatus?.accountLabel.orEmpty()
+    } else ""
+    val accountEmail = if (agySignedIn) {
+        agyAuth.email.takeIf { hubAuthenticated && it.isNotBlank() } ?: agyAuthStatus?.email.orEmpty()
+    } else ""
+    val accountAvatar = agyAuth.profilePictureUrl.takeIf { hubAuthenticated && agySignedIn }
+    val (heroLabel, heroTone) = when (heroState) {
+        AgyAccountHeroState.SIGNED_IN -> R.string.claude_settings_screen_signed_in to com.agclio.ui.designsystem.DsStatusTone.SUCCESS
+        AgyAccountHeroState.CHECKING -> R.string.bridge_ui_checking to com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
+        AgyAccountHeroState.UNKNOWN -> R.string.agent_settings_account_status_unknown to com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
+        AgyAccountHeroState.UNAVAILABLE -> R.string.agy_cloud_ui_not_ready to com.agclio.ui.designsystem.DsStatusTone.WARNING
+        AgyAccountHeroState.SIGNED_OUT -> R.string.settings_signed_out to com.agclio.ui.designsystem.DsStatusTone.WARNING
+        AgyAccountHeroState.EXPIRED -> R.string.agent_settings_account_expired to com.agclio.ui.designsystem.DsStatusTone.WARNING
+        AgyAccountHeroState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed to com.agclio.ui.designsystem.DsStatusTone.WARNING
+    }
+    val primaryActionLabel = when (heroState) {
+        AgyAccountHeroState.SIGNED_OUT -> stringResource(R.string.claude_settings_screen_sign_in)
+        AgyAccountHeroState.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
+        AgyAccountHeroState.NOT_INSTALLED -> stringResource(R.string.agclio_setup_open_install)
+        else -> null
     }
     val agyHeroHeader: (@Composable () -> Unit) = {
         header?.invoke()
         com.agclio.ui.agents.ProviderAccountHeroCard(
             agent = com.agclio.domain.model.AgentKind.AGY,
-            title = agyAuthStatus?.accountLabel?.takeIf { it.isNotBlank() }
-                ?: agyAuthStatus?.email?.takeIf { it.isNotBlank() }
-                ?: "Antigravity",
-            subtitle = agyAuthStatus?.email?.takeIf { it.isNotBlank() }
-                ?: cliValue
-                ?: stringResource(R.string.agclio_settings_not_connected),
-            statusBadge = if (agySignedIn) stringResource(R.string.claude_settings_screen_signed_in) else stringResource(R.string.agclio_settings_not_connected),
-            statusTone = if (agySignedIn) com.agclio.ui.designsystem.DsStatusTone.SUCCESS else com.agclio.ui.designsystem.DsStatusTone.WARNING,
+            title = accountName.ifBlank { accountEmail.ifBlank { "Antigravity" } },
+            subtitle = accountEmail.takeIf { it.isNotBlank() } ?: cliValue,
+            statusBadge = stringResource(heroLabel),
+            statusTone = heroTone,
             cardBg = cardBg,
             signedIn = agySignedIn,
             showVerifiedBadge = agySignedIn,
-            avatarUrl = agyAvatarUrl,
-            avatarEmail = agyAuthStatus?.email.orEmpty(),
-            avatarName = agyAuthStatus?.accountLabel.orEmpty(),
-            actionLabel = if (!agySignedIn) stringResource(SettingsSection.AGY_CLI.titleRes) else null,
-            onAction = if (!agySignedIn) ({ onNavigate(SettingsSection.AGY_CLI) }) else null,
+            avatarUrl = accountAvatar,
+            avatarEmail = accountEmail,
+            avatarName = accountName,
+            actionLabel = primaryActionLabel,
+            onAction = if (heroState.hasPrimaryAction) ({
+                val nativeAction = hubEntry?.takeIf { it.isSignedOut || it.needsInstall }?.action
+                if (nativeAction != null) nativeAction.onClick() else onNavigate(SettingsSection.AGY_CLI)
+            }) else null,
         )
     }
     SettingsRowList(
