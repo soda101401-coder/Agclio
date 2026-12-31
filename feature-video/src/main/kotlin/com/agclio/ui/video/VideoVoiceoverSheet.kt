@@ -6,9 +6,6 @@ import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -290,33 +287,12 @@ internal fun VideoVoiceoverSheet(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        // Live RMS audio level meter
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                        ) {
-                            val levelFrac = if (recStatus.isRecording) {
-                                recStatus.amplitude.coerceIn(0.04f, 1f)
-                            } else if (recordedClip != null) {
-                                1f
-                            } else {
-                                0f
-                            }
-                            if (levelFrac > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(levelFrac)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            if (recStatus.isRecording) Color(0xFFFF3B30)
-                                            else MaterialTheme.colorScheme.primary,
-                                        ),
-                                )
-                            }
+                        // Share the actual capture meter; finished clips are not fake full-amplitude recordings.
+                        if (recStatus.isRecording) {
+                            com.agclio.ui.components.VoiceRecordingWaveform(
+                                amplitude = { recorder.status.value.amplitude },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                         val recordingError = micError ?: recStatus.error ?: attachmentError
                         if (!recordingError.isNullOrBlank()) {
