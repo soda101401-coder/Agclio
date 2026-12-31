@@ -1233,6 +1233,13 @@ async fn shell_independent_wire_contract_all_six_providers() {
         let miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(miss["source"],"atRestMiss");
         assert_eq!(miss["catalog"]["configOptions"],json!([]));
+        // Existing sessions have an observed value even before their provider
+        // directory has ever been opened. Probe cacheOnly with wake=true to
+        // ensure this is served by persistence, never the driver's native read.
+        let cold:Value=get(&format!("{path}&cacheOnly=true&wake=true")).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(cold["source"],"sessionCached");
+        assert_eq!(cold["catalog"]["configOptions"][0]["value"],"low");
+        assert_eq!(cold["snapshotValues"]["effort"],"low");
         let catalog:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap(); assert_eq!(catalog["source"],if provider==ProviderId::Acp{"sessionCached"}else{"native"});assert_eq!(catalog["catalog"]["configOptions"][0]["choices"][1]["value"],"high");
         let still_miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(still_miss["source"],"atRestMiss", "a live session cannot seed draft permissions or selected model");

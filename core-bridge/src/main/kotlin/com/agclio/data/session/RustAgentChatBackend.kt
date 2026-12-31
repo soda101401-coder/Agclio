@@ -164,12 +164,20 @@ class RustAgentChatBackend(
         catalogRefreshJob?.cancel()
         catalogRefreshSignature=signature
         catalogRefreshJob=scope.launch {
+            // Paint the exact saved session/catalog first. Cache-only never wakes
+            // a CLI, and reaching the next live read cannot erase that receipt.
+            if (controlCatalogObservation == null) {
+                readProviderControls(snap.key.conversationId,cwd=snap.canonicalMeta.cwd,
+                    allowWake=false,cacheOnly=true)
+                if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
+            }
             for(attempt in 0..2){
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
                 val reply=readProviderControls(snap.key.conversationId,cwd=snap.canonicalMeta.cwd,allowWake=false,
-                    refresh=force || attempt > 0 || controlCatalogObservation == null)
+                    refresh=true)
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
-                if (reply.getOrNull()?.let { it.source == "native" || (it.source == "atRestCached" && it.catalogError == null) } == true) return@launch
+                if (reply.getOrNull()?.let { it.source == "native" ||
+                    (it.source in setOf("atRestCached","sessionCached") && it.catalogError == null) } == true) return@launch
                 if(attempt<2)delay(1_000L*(attempt+1))
             }
         }
@@ -199,7 +207,7 @@ class RustAgentChatBackend(
         val focusBefore = focus
         val authorityBefore=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
         val attempt = Any()
-        val publish = !cacheOnly && key != null && activeKey == key
+        val publish = key != null && activeKey == key
         if (publish) controlCatalogAttempt = attempt
         val cloudOwner = if (key == null) draftAgyCloudOwner(currentConversation.value) else null
         val selectedRuntime = if(key==null)cloudOwner?.runtimeId ?: runtimeId ?: selectedRuntimeIntent() else key.conversationId.let(::sessionRuntimeId) ?: runtimeId
@@ -272,14 +280,23 @@ class RustAgentChatBackend(
         val newer=response.snapshotEpoch==snap.bridgeEpoch&&response.snapshotRevision?.let{snap.revision>it}==true&&baseline!=null
         val model = (observation.authority.model as? JsonPrimitive)?.contentOrNull.orEmpty()
         val catalogOptions = projectModelBoundDraftControls(response.catalog, model, draftDefaults = false)
-        val options=catalogOptions.map { candidate ->
+        val dsh = snap.key.provider == ProviderId.DSH
+        val dshAgentPresetHidden = dsh && (((snap.nativeExt as? JsonObject)?.get("agentPresetSelectable")) as? JsonPrimitive)?.booleanOrNull == false
+        val options=catalogOptions.filterNot { dshAgentPresetHidden && it.id == "agentPreset" }.map { candidate ->
             val actual=native[candidate.id]
+            val observed = if (dsh) dshObservedControlValue(snap.nativeExt, candidate.id) else actual?.value
+            val value = if (dsh && candidate.id == "reasoningEffort" && observed == JsonNull)
+                response.catalog.modelControlMeta[model]?.defaultEffort?.let(::JsonPrimitive) ?: observed else observed
+            val nullDefault = (dsh && candidate.id == "reasoningEffort") ||
+                (snap.key.provider == ProviderId.OPENCODE && candidate.id == "variant")
             if (response.source != "native") {
                 // A dormant catalog supplies structure, never a session default as an observed value.
-                // Confirmed native choices and values always take priority over its cached projection.
-                candidate.copy(value = actual?.value ?: JsonNull,
-                    choices = candidate.choices.takeIf { it.isNotEmpty() } ?: actual?.choices.orEmpty())
-            } else if(newer&&actual!=null&&baseline?.get(actual.id)!=actual.value)candidate.copy(value=actual.value) else candidate
+                // DSH's native ext projection is an equally authoritative current observation.
+                candidate.copy(choices = candidate.choices.takeIf { it.isNotEmpty() } ?: actual?.choices.orEmpty())
+                    .withObservedCatalogValue(value, nullDefault)
+            } else if(newer && (dsh || actual != null) && value != baseline?.get(candidate.id))
+                candidate.withObservedCatalogValue(value, nullDefault)
+            else candidate
         }+snap.configOptions.filter{actual->catalogOptions.none{it.id==actual.id} &&
             !response.catalog.explicitlyUnsupportedControl(model,actual.id)}
         return snap.copy(configOptions = options)

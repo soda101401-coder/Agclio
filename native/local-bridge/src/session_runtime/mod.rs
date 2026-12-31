@@ -2,6 +2,7 @@
 //! and provider command execution across all clients.
 
 pub mod at_rest_catalog;
+mod cold_session_controls;
 pub mod provider_defaults;
 pub mod auth_catalog;
 pub(crate) mod cli_stop_idle;
@@ -639,13 +640,9 @@ async fn get_provider_controls(
                 runtime.provider_defaults.apply_to_catalog(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut catalog);
             }
             if let Some(snapshot) = current.as_ref() {
-                for option in &snapshot.config_options {
-                    if !catalog.config_options.iter().any(|candidate| candidate.id == option.id) {
-                        catalog.config_options.push(option.clone());
-                    }
-                }
+                cold_session_controls::overlay_cached(&mut catalog,snapshot);
             }
-            let snapshot_values = current.as_ref().map(|s| s.config_options.iter().map(|o| (o.id.clone(), o.value.clone())).collect::<serde_json::Map<String, serde_json::Value>>());
+            let snapshot_values = current.as_ref().map(cold_session_controls::values);
             return Json(json!({
                 "success": true,
                 "profile": ctx.profile,
@@ -661,6 +658,13 @@ async fn get_provider_controls(
         }
     }
     if cache_only {
+        if let Some(snapshot)=before.as_ref() {
+            if let Some(catalog)=cold_session_controls::from_snapshot(snapshot) {
+                return Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,
+                    "source":"sessionCached","freshness":"cached","snapshotRevision":snapshot.revision,
+                    "snapshotEpoch":snapshot.bridge_epoch,"snapshotValues":cold_session_controls::values(snapshot)})).into_response();
+            }
+        }
         return Json(json!({
             "success": true,
             "profile": ctx.profile,
@@ -682,8 +686,8 @@ async fn get_provider_controls(
         Err(err) => {
             if let Some(cached) = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref()) {
                 (cached.catalog, "atRestCached", "cached", Some(cached.updated_at_ms), Some(err.message))
-            } else if let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) {
-                (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null, model_bound_controls: Default::default(), model_control_meta: Default::default() }, "sessionCached", "cached", None, Some(err.message))
+            } else if let Some(catalog) = current.as_ref().and_then(cold_session_controls::from_snapshot) {
+                (catalog, "sessionCached", "cached", None, Some(err.message))
             } else {
                 return err_response(err);
             }
@@ -697,8 +701,11 @@ async fn get_provider_controls(
         if source=="native" && before.as_ref().is_some_and(|prior| prior.bridge_epoch!=snapshot.bridge_epoch || prior.config_options!=snapshot.config_options ||
             ["modelSelection","permissions","agentPreset","agentPresetSelectable","provider","codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId"].iter().any(|field| prior.native_ext[*field]!=snapshot.native_ext[*field]) ||
             prior.native_ext["plan"]["active"]!=snapshot.native_ext["plan"]["active"]) {return err_response(DriverError::conflict("Session controls changed during native catalog read"));}
-        for option in &snapshot.config_options {
-            if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
+        if source!="native" { cold_session_controls::overlay_cached(&mut catalog,snapshot); }
+        else {
+            for option in &snapshot.config_options {
+                if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
+            }
         }
     }
     // A session catalog can carry session-specific permissions or models and cannot seed new drafts.
@@ -719,7 +726,7 @@ async fn get_provider_controls(
             at_rest_catalog::retain_known_model_controls(&mut catalog,&cached.catalog,false);
         }
     }
-    let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
+    let snapshot_values=current.as_ref().map(cold_session_controls::values);
     Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,
         "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
 }
