@@ -62,7 +62,10 @@ pub(super) async fn read(
     }
     let mut request = record.active_request();
     request.apply_patch(patch);
-    let memory_matches = asset_memory::lookup_for_plan(state, &plan).await;
+    let (memory_matches, saved_recipes) = tokio::join!(
+        asset_memory::lookup_for_plan(state, &plan),
+        workflow_recipes::list_recipes(state, None),
+    );
     let sheets = std::mem::take(&mut record.contact_sheets);
     let shot_cards_snapshot = record.shot_cards.clone();
     let (speech, (mut visual, mut images, newly_surveyed)) = tokio::join!(
@@ -106,6 +109,9 @@ pub(super) async fn read(
         Err((_, e)) => return mcp_tool_text(id, e, true),
     };
     brief["transcriptionAttempts"] = json!(speech);
+    if !saved_recipes.is_empty() {
+        brief["savedRecipes"] = json!(workflow_recipes::compact_recipe_index(&saved_recipes));
+    }
     if !memory_matches.is_empty() {
         let total_visual_assets = plan
             .assets

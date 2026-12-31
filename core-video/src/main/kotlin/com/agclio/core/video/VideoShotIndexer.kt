@@ -176,7 +176,8 @@ object VideoShotIndexer {
             } else {
                 val globalDelta = signatureDelta(ordered[i - 1].signature, ordered[i].signature)
                 val localDelta = localGridDelta(ordered[i - 1].signature, ordered[i].signature)
-                max(globalDelta, localDelta * 0.65f)
+                val localSignal = (localDelta - 0.03f).coerceAtLeast(0f) * 0.72f
+                max(globalDelta, localSignal)
             }
             val handVel = ordered[i].handVelocity
             raw[i] = if (handVel != null) {

@@ -54,6 +54,8 @@ mod sfx_catalog;
 mod sticker_catalog;
 mod asset_memory;
 mod storyboard;
+mod task_diagnostics;
+mod workflow_recipes;
 mod transcribe;
 mod trends;
 #[cfg(test)]

@@ -742,3 +742,63 @@ async fn cross_project_asset_memory_auto_injects_and_omits_reviewed_images_in_br
     assert_eq!(brief["imagePolicy"]["omittedImageCount"], 1);
     assert_eq!(brief["imagePolicy"]["sentImageCount"], 0);
 }
+
+#[tokio::test]
+async fn workflow_recipes_persist_and_auto_inject_into_edit_brief() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_recipe_test").await;
+
+    let save_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(101),
+        "video_storyboard",
+        json!({
+            "action": "save_recipe",
+            "planId": "vp_recipe_test",
+            "recipe": {
+                "name": "旗袍上下分屏广告",
+                "tags": ["旗袍", "信息流广告"],
+                "outputTemplate": {
+                    "aspectRatio": "9:16",
+                    "canvasLayout": "repeat_vertical",
+                    "layoutPreset": "split",
+                    "referenceAudio": true
+                },
+                "workflowSteps": [
+                    "保留参考片完整原声",
+                    "开头优先选择人物回眸动作",
+                    "核查硬字幕残留与音画匹配"
+                ]
+            }
+        }),
+    )
+    .await;
+    let save_v: Value = serde_json::from_slice(
+        &axum::body::to_bytes(save_resp.into_body(), 1024 * 1024).await.unwrap(),
+    )
+    .unwrap();
+    let saved_payload: Value =
+        serde_json::from_str(save_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(saved_payload["saved"], true);
+    let recipe_id = saved_payload["recipe"]["recipeId"].as_str().unwrap().to_owned();
+
+    let brief_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(102),
+        "video_storyboard",
+        json!({
+            "action": "get_edit_brief",
+            "planId": "vp_recipe_test"
+        }),
+    )
+    .await;
+    let brief_v: Value = serde_json::from_slice(
+        &axum::body::to_bytes(brief_resp.into_body(), 1024 * 1024).await.unwrap(),
+    )
+    .unwrap();
+    let brief_payload: Value =
+        serde_json::from_str(brief_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(brief_payload["savedRecipes"][0]["recipeId"], recipe_id);
+    assert_eq!(brief_payload["savedRecipes"][0]["stepCount"], 3);
+}

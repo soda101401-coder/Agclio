@@ -150,6 +150,13 @@ internal object CompositionFrames {
                         if (idx > 0) {
                             captured?.close()
                             captured = null
+                            // Drain any lingering frame queued before seekTo so available.await()
+                            // can only complete on a newly rendered frame for `time`.
+                            while (true) {
+                                val stale = try { reader.acquireLatestImage() } catch (_: IllegalStateException) { null }
+                                    ?: break
+                                stale.close()
+                            }
                             ready = CompletableDeferred()
                             available = CompletableDeferred()
                             player.seekTo(time)

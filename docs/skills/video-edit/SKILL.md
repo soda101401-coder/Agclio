@@ -92,3 +92,5 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 - **禁止词中硬切、保留自然气口**：句中保留 220–400ms、句末保留 250–600ms 气口，不要强行把 `overridePauseMs` 压到 150ms 以下。
 - **移动端硬件安全上限**：全屏切镜优先用 `insert_broll`（主轨单路切换 + `DetachedVoice` 音轨），仅在确需同屏双画面时用 `addPipTracks`（同时间最多 1 路视频 PiP，避免中低端手机硬件解码器耗尽）。
 - **特效克制**：信息流广告仅在黄金 3 秒钩子、核心卖点切换或价格利益点处使用 `flash_white` / `zoom_punch` / `pop` 贴纸，避免全片堆砌导致廉价感。
+- **可复用剪辑流程宏（Recipe）**：成片效果好时可用 `video_storyboard(action="save_recipe", recipe={name, tags, outputTemplate, workflowSteps})` 沉淀两层模板（成片版式参数 + 选镜/拆文案/验收流程）；后续 `get_edit_brief` 会自动注入 `savedRecipes` 索引，按需 `get_recipe` 复用。
+- **防死循环诊断护栏**：若 `video_plan` 返回 `diagnostics.loopWarning`（同一镜头连续修改多次且警告未减少），立即换镜或按 `suggestedUndoVersion` 撤回，禁止继续盲目微调；随时可用 `video_storyboard(action="get_diagnostics")` 查看近期版本轨迹。

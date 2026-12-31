@@ -216,7 +216,7 @@ pub(super) fn tool_definitions() -> Value {
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
+                        "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe", "save_recipe", "list_recipes", "get_recipe", "delete_recipe", "get_diagnostics"]
                     },
                     "planId": { "type": "string", "description": PLAN_ID_HINT },
                     "scriptSource":source, "assetRoles":roles,
@@ -245,7 +245,9 @@ pub(super) fn tool_definitions() -> Value {
                     "config": { "type": "object", "description": "Optional ReframeConfig ({smoothingAlpha, deadband, minKeyframeGapMs, maxKeyframes, defaultFocusY})." },
                     "applyToSegmentIndex": { "type": "integer", "description": "Optional segment index to apply computed crop + keyframes immediately." },
                     "applyToAllSegments": { "type": "boolean", "description": "When true, applies computed crop + keyframes to all segments." },
-                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] }
+                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] },
+                    "recipe": { "type": "object", "description": "WorkflowRecipe payload for save_recipe ({recipeId?, name, tags?, outputTemplate?, workflowSteps, notes?})." },
+                    "recipeId": { "type": "string", "description": "Recipe ID for get_recipe / delete_recipe." }
                 },
                 "required": ["action"]
             }

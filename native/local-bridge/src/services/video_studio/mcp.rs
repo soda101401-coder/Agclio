@@ -351,7 +351,16 @@ pub(super) async fn handle_mcp_tool(
                 Ok((snap, prev_plan)) => {
                     let plan = snap.plan;
                     let diff = compute_plan_diff(prev_plan.as_ref(), &plan);
-                    let summary = json!({
+                    let diagnostics = if plan.version >= 3 {
+                        required_record(state, plan_id)
+                            .await
+                            .ok()
+                            .map(|rec| task_diagnostics::summarize_session_diagnostics(&rec))
+                            .filter(|d| d.get("loopWarning").is_some())
+                    } else {
+                        None
+                    };
+                    let mut summary = json!({
                         "planId": plan.plan_id,
                         "version": plan.version,
                         "parentVersion": snap.parent_version,
@@ -376,6 +385,9 @@ pub(super) async fn handle_mcp_tool(
                         "pipTrackCount": plan.pip_tracks.len(),
                         "diff": diff,
                     });
+                    if let Some(diag) = diagnostics {
+                        summary["diagnostics"] = diag;
+                    }
                     mcp_tool_json(id, &summary, false)
                 }
                 Err((_, err)) => mcp_tool_text(id, err, true),
@@ -678,6 +690,46 @@ async fn handle_storyboard_tool(
                 Err((_, err)) => mcp_tool_text(id, err, true),
             }
         }
+        "save_recipe" => {
+            let Some(raw) = args.get("recipe").cloned() else {
+                return mcp_tool_text(id, "save_recipe requires a recipe object".into(), true);
+            };
+            let recipe: workflow_recipes::WorkflowRecipe = match serde_json::from_value(raw) {
+                Ok(r) => r,
+                Err(e) => return mcp_tool_text(id, format!("Invalid recipe: {e}"), true),
+            };
+            match workflow_recipes::save_recipe(state, recipe).await {
+                Ok(saved) => mcp_tool_json(id, &json!({"saved": true, "recipe": saved}), false),
+                Err((_, e)) => mcp_tool_text(id, e, true),
+            }
+        }
+        "list_recipes" => {
+            let tag = args.get("tag").and_then(Value::as_str);
+            let recipes = workflow_recipes::list_recipes(state, tag).await;
+            mcp_tool_json(id, &json!({"count": recipes.len(), "recipes": recipes}), false)
+        }
+        "get_recipe" => {
+            let Some(rid) = args.get("recipeId").and_then(Value::as_str) else {
+                return mcp_tool_text(id, "get_recipe requires recipeId".into(), true);
+            };
+            match workflow_recipes::get_recipe(state, rid).await {
+                Some(r) => mcp_tool_json(id, &json!({"recipe": r}), false),
+                None => mcp_tool_text(id, format!("Recipe not found: {rid}"), true),
+            }
+        }
+        "delete_recipe" => {
+            let Some(rid) = args.get("recipeId").and_then(Value::as_str) else {
+                return mcp_tool_text(id, "delete_recipe requires recipeId".into(), true);
+            };
+            match workflow_recipes::delete_recipe(state, rid).await {
+                Ok(deleted) => mcp_tool_json(id, &json!({"recipeId": rid, "deleted": deleted}), false),
+                Err((_, e)) => mcp_tool_text(id, e, true),
+            }
+        }
+        "get_diagnostics" => match required_record(state, plan_id).await {
+            Ok(rec) => mcp_tool_json(id, &task_diagnostics::summarize_session_diagnostics(&rec), false),
+            Err((_, e)) => mcp_tool_text(id, e, true),
+        },
         other => mcp_tool_text(id, format!("Unknown video_storyboard action: {other}"), true),
     }
 }
