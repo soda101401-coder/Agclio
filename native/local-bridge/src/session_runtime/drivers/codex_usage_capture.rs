@@ -23,6 +23,7 @@ struct ActiveThread {
     active_model: Option<String>,
     model_ambiguous: bool,
     observed_active_usage: bool,
+    model_lookup_attempted: bool,
     epoch: u64,
     ordinal: u64,
     last_touch_ms: i64,
@@ -82,6 +83,20 @@ impl Capture {
         )
     }
 
+    pub(super) fn recover_turn_model(
+        &mut self, data: &Value, rollout: Option<(&crate::codex_turn_meta::RolloutPaths, &Path)>,
+    ) {
+        let Some(frame) = token_receipt::parse(data) else { return; };
+        let Some((paths, path)) = rollout else { return; };
+        let Some(state) = self.by_thread.get_mut(frame.thread) else { return; };
+        if state.active.as_ref().is_none_or(|(turn, _)| turn != frame.turn)
+            || state.active_model.is_some() || state.model_ambiguous || state.model_lookup_attempted {
+            return;
+        }
+        state.model_lookup_attempted = true;
+        state.active_model = paths.read_turn_model(path, frame.thread, frame.turn).ok().flatten();
+    }
+
     /// Owner was checked by the native subscriber, before passing this actual
     /// frame here. A broadcast lag or an actual account event invalidates it.
     pub(super) fn accept(&mut self, data: &Value, observed_at_ms: i64) -> std::io::Result<Outcome> {
@@ -126,17 +141,18 @@ impl Capture {
                 state.last_absolute = None;
             }
             state.active = Some((turn.to_owned(), consent));
-            state.active_model = id(&params["turn"]["model"])
-                .or_else(|| id(&params["model"]))
+            state.active_model = model_id(&params["turn"]["model"])
+                .or_else(|| model_id(&params["model"]))
                 .map(str::to_owned);
             state.model_ambiguous = false;
             state.observed_active_usage = false;
+            state.model_lookup_attempted = false;
             state.last_touch_ms = observed_at_ms;
             return Ok(Outcome::Baseline);
         }
         if data["method"] == "model/rerouted" {
             let turn = id(&params["turnId"]).or_else(|| id(&params["turn"]["id"]));
-            let to_model = id(&params["toModel"]);
+            let to_model = model_id(&params["toModel"]);
             if let (Some(turn), Some(to_model), Some(state)) =
                 (turn, to_model, self.by_thread.get_mut(thread))
             {
@@ -249,6 +265,10 @@ impl Capture {
         }
         outcome
     }
+}
+
+fn model_id(value: &Value) -> Option<&str> {
+    id(value).map(str::trim).filter(|s| !matches!(s.to_ascii_lowercase().as_str(), "default" | "auto" | "unknown"))
 }
 
 fn id(value: &Value) -> Option<&str> {
@@ -380,6 +400,38 @@ mod tests {
                 .unwrap(),
             Outcome::Declined
         );
+    }
+
+    #[test]
+    fn exact_native_rollout_context_recovers_only_the_admitted_turn_model() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let home = root.join("codex");
+        std::fs::create_dir_all(home.join("sessions")).unwrap();
+        let path = home.join("sessions/rollout.jsonl");
+        std::fs::write(&path, concat!(
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"th\"}}\n",
+            "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"prior\",\"model\":\"wrong-model\"}}\n",
+            "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"t1\",\"model\":\"gpt-5.4\"}}\n",
+            "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"next\",\"model\":\"other-model\"}}\n"
+        )).unwrap();
+        let paths = crate::codex_turn_meta::RolloutPaths { guest: home.clone(), host: home.clone() };
+        assert_eq!(paths.read_turn_model(&path,"th","t1").unwrap().as_deref(),Some("gpt-5.4"));
+        assert!(paths.read_turn_model(&path,"another-thread","t1").unwrap().is_none());
+        assert!(paths.read_turn_model(&path,"th","missing").unwrap().is_none());
+        let at = now_ms()-1000;
+        period_store::change_privacy(root,0,period_store::PrivacyChange::Enable,at).unwrap();
+        let mut capture = Capture::new(root.to_owned(),&home,"work".into(),"r".into(),1,1).unwrap();
+        capture.accept(&turn("th","t1","turn/started"),at+1).unwrap();
+        let sample = usage("th","t1",20,20);
+        capture.recover_turn_model(&sample,Some((&paths,&path)));
+        assert_eq!(capture.by_thread["th"].active_model.as_deref(),Some("gpt-5.4"));
+        assert_eq!(capture.accept(&sample,at+2).unwrap(),Outcome::Recorded);
+        let mut models = Vec::new();
+        period_store::visit_period(root,"work",at,at+10,|_,entry|models.push(entry.model.clone())).unwrap();
+        assert_eq!(models,vec![Some("gpt-5.4".to_owned())]);
+        capture.accept(&turn("th","t2","turn/started"),at+3).unwrap();
+        assert!(capture.by_thread["th"].active_model.is_none());
     }
 
     #[test]

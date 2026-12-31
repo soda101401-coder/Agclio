@@ -199,30 +199,7 @@ pub(crate) fn query_selected_with_pricing(
             .partition_point(|b| *b <= entry.accounting_time_ms)
             .saturating_sub(1);
         let estimated_usd = if entry.money.is_none() {
-            pricing.and_then(|catalog| {
-                let t = entry.tokens;
-                let cache_read = t.cache_read_input.unwrap_or(0);
-                let cache_write = t.cache_write_input.unwrap_or(0);
-                let uncached_input = t.uncached_input.unwrap_or_else(|| {
-                    t.gross_input
-                        .unwrap_or(0)
-                        .saturating_sub(cache_read)
-                        .saturating_sub(cache_write)
-                });
-                let reasoning = t.reasoning_output.unwrap_or(0);
-                let visible_output = t.visible_output.unwrap_or_else(|| {
-                    t.gross_output.unwrap_or(0).saturating_sub(reasoning)
-                });
-                catalog.estimate_cost_usd(
-                    &scope.provider,
-                    entry.model.as_deref(),
-                    uncached_input,
-                    visible_output,
-                    reasoning,
-                    cache_read,
-                    cache_write,
-                )
-            })
+            pricing.and_then(|catalog| estimate_entry_cost(catalog, &scope.provider, entry))
         } else {
             None
         };
@@ -254,6 +231,52 @@ pub(crate) fn query_selected_with_pricing(
     })
 }
 
+/// Recover only mathematically determined pricing partitions. When multiple
+/// unreported categories remain, their rates must be equal for a total estimate.
+fn priced_partition<const N: usize>(
+    gross: Option<u64>, counts: [Option<u64>; N], rates: [f64; N],
+) -> Option<[u64; N]> {
+    let mut values = [0; N];
+    let mut first_missing: Option<usize> = None;
+    let mut equal_missing_rates = true;
+    let mut known = 0u64;
+    for (index, count) in counts.into_iter().enumerate() {
+        if let Some(count) = count {
+            known = known.checked_add(count)?;
+            values[index] = count;
+        } else if let Some(first) = first_missing {
+            equal_missing_rates &= rates[index] == rates[first];
+        } else {
+            first_missing = Some(index);
+        }
+    }
+    let Some(first) = first_missing else {
+        return gross.is_none_or(|total| total == known).then_some(values);
+    };
+    let remainder = gross?.checked_sub(known)?;
+    if remainder > 0 {
+        if !equal_missing_rates { return None; }
+        // Only the monetary sum is determined here, not the individual counters.
+        values[first] = remainder;
+    }
+    Some(values)
+}
+
+fn estimate_entry_cost(catalog: &ModelPricingSnapshot, provider: &str, entry: &Entry) -> Option<f64> {
+    let model = entry.model.as_deref()?.trim();
+    if matches!(model.to_ascii_lowercase().as_str(), "" | "default" | "unknown" | "auto") { return None; }
+    let rates = catalog.resolve(model, Some(provider))?;
+    let t = entry.tokens;
+    let input = priced_partition(t.gross_input,
+        [t.uncached_input, t.cache_read_input, t.cache_write_input],
+        [rates.input_per_million, rates.cache_read_per_million.unwrap_or(rates.input_per_million),
+         rates.cache_write_per_million.unwrap_or(rates.input_per_million)])?;
+    let output = priced_partition(t.gross_output,
+        [t.visible_output, t.reasoning_output],
+        [rates.output_per_million, rates.reasoning_per_million.unwrap_or(rates.output_per_million)])?;
+    catalog.estimate_cost_usd(provider, Some(model), input[0], output[0], output[1], input[1], input[2])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +284,14 @@ mod tests {
         NativeSample, NativeScope, Observation, TokenCounters,
     };
     use crate::services::usage_ledger::period_store::PreviousConsent;
+
+    #[test]
+    fn unknown_partition_is_not_fabricated_into_an_api_cost() {
+        assert_eq!(priced_partition(Some(100),[Some(80),Some(20),None],[3.,0.3,3.75]),Some([80,20,0]));
+        assert_eq!(priced_partition(Some(100),[None,None],[15.,15.]),Some([100,0]));
+        assert_eq!(priced_partition(Some(100),[None,None],[15.,30.]),None);
+        assert_eq!(priced_partition(None,[Some(100),None],[3.,3.]),None);
+    }
 
     #[test]
     fn returns_unknown_for_unreported_providers_and_separates_bounds_and_gross() {

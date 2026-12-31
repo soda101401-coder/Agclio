@@ -298,17 +298,21 @@ impl Host {
         let Ok(ch) = self.resolve_channel(profile, Some(session_id), execution_hint) else {
             return;
         };
-        self.usage_capture
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .begin_turn(
-                &root,
-                &ch.execution_id,
-                profile,
-                session_id,
-                turn_id,
-                crate::session_runtime::types::now_ms(),
-            );
+        let native_model = ch.native.as_ref().filter(|owner| owner.provider_id() == "agy")
+            .and_then(|_| self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone())
+            .and_then(|store| {
+                let key = SessionKey::validated(profile, ProviderId::Acp, session_id).ok()?;
+                let snap = store.snapshot(&key)?;
+                if snap.native_ext["executionId"].as_str() != Some(ch.execution_id.as_str()) { return None; }
+                snap.config_options.iter().find(|option| option.category == "model")
+                    .and_then(|option| option.value.as_str())
+                    .or_else(|| snap.native_ext["models"]["currentModelId"].as_str())
+                    .map(str::to_owned)
+            });
+        let mut capture = self.usage_capture.lock().unwrap_or_else(|e| e.into_inner());
+        capture.begin_turn(&root, &ch.execution_id, profile, session_id, turn_id,
+            crate::session_runtime::types::now_ms());
+        capture.note_confirmed_model(&ch.execution_id, profile, session_id, native_model.as_deref());
     }
 
     pub(crate) fn finish_usage_turn(
@@ -334,8 +338,11 @@ impl Host {
         }
     }
 
-    fn capture_acp_usage(&self, execution_id: &str, profile: &str, session_id: &str, update: &Value) {
-        if update["sessionUpdate"] != "token_usage" {
+    pub(crate) fn capture_acp_usage(&self, execution_id: &str, profile: &str, session_id: &str, update: &Value) {
+        if update["sessionUpdate"] != "token_usage"
+            && update.pointer("/_meta/antigravity/turnUsage").is_none()
+            && update["sessionUpdate"] != "config_option_update"
+            && !(update["stopReason"].as_str().is_some_and(|s| !s.is_empty()) && update.get("usage").is_some()) {
             return;
         }
         let Some(root) = self.usage_statistics_root() else {
@@ -361,6 +368,13 @@ impl Host {
         };
         let now = crate::session_runtime::types::now_ms();
         let mut capture = self.usage_capture.lock().unwrap_or_else(|e| e.into_inner());
+        if provider_id.as_deref() == Some("agy") && update["sessionUpdate"] == "config_option_update" {
+            if let Some(option) = update["configOptions"].as_array().into_iter().flatten()
+                .find(|option| option["category"] == "model") {
+                capture.note_confirmed_model(execution_id, profile, session_id, option["currentValue"].as_str());
+            }
+            return;
+        }
         if let Some(obs) = capture.accept(
             execution_id, profile, session_id, provider_id.as_deref(),
             &runtime_id, &home, update, now,

@@ -1565,7 +1565,7 @@ mod tests;
 #[path = "acp_usage_projection.rs"]
 mod usage_projection;
 #[path = "acp_agy_usage.rs"]
-mod agy_usage;
+pub(crate) mod agy_usage;
 
 #[path = "acp_title.rs"]
 mod title;

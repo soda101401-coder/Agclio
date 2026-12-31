@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     ffi::CString,
     fs::{File, OpenOptions},
-    io::{self, BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::{ffi::OsStrExt, fs::OpenOptionsExt},
@@ -84,6 +84,45 @@ impl RolloutPaths {
 
     pub(crate) fn read(&self, supplied: &Path) -> io::Result<BTreeMap<String, Value>> {
         parse(BufReader::new(self.open_rollout(supplied)?))
+    }
+
+    /// Accounting asks only for the exact current native turn on its first usage
+    /// receipt, not a full conversation parse or the UI's current model.
+    pub(crate) fn read_turn_model(&self, supplied: &Path, thread: &str, turn: &str) -> io::Result<Option<String>> {
+        const MAX_RECORD: u64 = 1024 * 1024;
+        const MAX_TAIL: u64 = 4 * 1024 * 1024;
+        let file = self.open_rollout(supplied)?;
+        let len = file.metadata()?.len();
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        (&mut reader).take(MAX_RECORD + 1).read_until(b'\n', &mut line)?;
+        if line.len() as u64 > MAX_RECORD { return Ok(None); }
+        let Ok(header) = serde_json::from_slice::<Value>(&line) else { return Ok(None); };
+        if header["type"] != "session_meta" || header["payload"]["id"].as_str() != Some(thread) {
+            return Ok(None);
+        }
+        let offset = len.saturating_sub(MAX_TAIL);
+        reader.seek(SeekFrom::Start(offset))?;
+        let mut reader = reader.take(len.saturating_sub(offset));
+        if offset > 0 { reader.skip_until(b'\n')?; }
+        let mut selected: Option<String> = None;
+        loop {
+            line.clear();
+            if (&mut reader).take(MAX_RECORD + 1).read_until(b'\n', &mut line)? == 0 { break; }
+            if line.len() as u64 > MAX_RECORD {
+                if line.last() != Some(&b'\n') { reader.skip_until(b'\n')?; }
+                continue;
+            }
+            let Ok(record) = serde_json::from_slice::<Value>(&line) else { continue; };
+            let data = &record["payload"];
+            if record["type"] != "turn_context" || data["turn_id"].as_str() != Some(turn) { continue; }
+            let Some(model) = data["model"].as_str().map(str::trim).filter(|m| !m.is_empty() &&
+                m.len() <= 256 && !m.chars().any(char::is_control) &&
+                !matches!(m.to_ascii_lowercase().as_str(), "default" | "auto" | "unknown")) else { continue; };
+            if selected.as_deref().is_some_and(|prior| prior != model) { return Ok(None); }
+            selected = Some(model.to_owned());
+        }
+        Ok(selected)
     }
 
     /// Codex owns the registration. Resume never invents a local registration.

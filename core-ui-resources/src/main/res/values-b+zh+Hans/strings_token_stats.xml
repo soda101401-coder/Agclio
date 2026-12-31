@@ -57,6 +57,7 @@
     <string name="token_stats_unavailable">暂时无法获取用量统计</string>
     <string name="token_stats_retry">重试</string>
     <string name="token_stats_requests_unreported">未上报请求次数</string>
+    <string name="token_stats_model_unreported">未上报模型</string>
     <string name="token_stats_value_unreported">未上报</string>
     <string name="token_stats_previous_scope">这是旧口径的本机记录，不计入当前统计。</string>
     <string name="token_stats_previous_action">查看旧版用量记录</string>

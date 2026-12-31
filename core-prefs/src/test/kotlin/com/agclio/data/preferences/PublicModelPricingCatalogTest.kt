@@ -3,6 +3,7 @@ package com.agclio.data.preferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublicModelPricingCatalogTest {
@@ -26,6 +27,17 @@ class PublicModelPricingCatalogTest {
         assertEquals(7.21, fx!!.usdToCny, 1e-6)
         assertEquals("2026-04-06", fx.rateDate)
         assertEquals("frankfurter", fx.source)
+    }
+
+    @Test
+    fun nativePricingPublicationIsObservableWithoutAnExchangeRate() {
+        val json = """{"success":true,"pricing":{"updatedAtMs":1744000000123,
+            "scopedRates":{"openai/test":{"inputPerMillion":1.0,"outputPerMillion":2.0}}},"fx":{}}"""
+        assertTrue(PublicModelPricingCatalog.applyBridgePricingJson(json))
+        assertEquals(1744000000123L, PublicModelPricingCatalog.pricingUpdatedAtMs.value)
+        // Same publication must not advance the StateFlow (no refresh loop).
+        assertTrue(PublicModelPricingCatalog.applyBridgePricingJson(json))
+        assertEquals(1744000000123L, PublicModelPricingCatalog.pricingUpdatedAtMs.value)
     }
 
     @Test

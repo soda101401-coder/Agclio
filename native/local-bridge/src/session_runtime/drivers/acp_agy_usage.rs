@@ -8,7 +8,7 @@ use crate::session_runtime::{
 };
 use serde_json::{Value, json};
 
-fn measurement(raw: &Value) -> Option<UsageSummary> {
+pub(crate) fn measurement(raw: &Value) -> Option<UsageSummary> {
     let input = raw["inputTokens"].as_u64()?;
     let output = raw["outputTokens"].as_u64()?;
     let cached = raw["cachedReadTokens"].as_u64()?;

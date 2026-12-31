@@ -193,7 +193,8 @@ impl CodexDriver {
         let runtime = match &self.source { CodexSource::Hosted(host) => host.runtime_for_generation(key), _ => None };
         let hosted = matches!(&self.source, CodexSource::Hosted(_));
         let native_host = match &self.source { CodexSource::Hosted(host) => Some(host.clone()), _ => None };
-        let mut metered_usage = runtime.as_deref().zip(codex.rollout_paths()).and_then(|(runtime, rollout)| {
+        let metered_rollout_paths = codex.rollout_paths();
+        let mut metered_usage = runtime.as_deref().zip(metered_rollout_paths.as_ref()).and_then(|(runtime, rollout)| {
             if !crate::services::storage::shared_profile(&profile) { return None; }
             let android = crate::bootstrap::android()?;
             let expected = android.files_dir.join("agent-data").join("profiles").join(&profile).join("codex");
@@ -252,10 +253,22 @@ impl CodexDriver {
                                     let frame = data.clone();
                                     let observed_at = now_ms();
                                     let certifier = native_host.clone().zip(runtime.clone());
+                                    let rollout = data["params"]["threadId"].as_str().and_then(|thread| {
+                                        let key = SessionKey::validated(&profile, ProviderId::Codex, thread).ok()?;
+                                        let path = store.inspect_snapshot(&key, |snap| {
+                                            let native = &snap.native_ext["thread"];
+                                            (native["id"].as_str() == Some(thread))
+                                                .then(|| native["path"].as_str().map(std::path::PathBuf::from)).flatten()
+                                        }).flatten()?;
+                                        Some((metered_rollout_paths.clone()?, path))
+                                    });
                                     metered_usage = tokio::task::spawn_blocking(move || {
                                         let still_owned = certifier.as_ref().is_some_and(|(host, runtime)|
                                             host.runtime_for_generation(key).as_deref() == Some(runtime.as_str()));
-                                        if !still_owned { capture.invalidate(); } else { let _ = capture.accept(&frame, observed_at); }
+                                        if !still_owned { capture.invalidate(); } else {
+                                            capture.recover_turn_model(&frame, rollout.as_ref().map(|(paths, path)| (paths, path.as_path())));
+                                            let _ = capture.accept(&frame, observed_at);
+                                        }
                                         capture
                                     }).await.ok();
                                 }

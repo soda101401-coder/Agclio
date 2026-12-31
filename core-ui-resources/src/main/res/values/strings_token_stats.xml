@@ -57,6 +57,7 @@
     <string name="token_stats_unavailable">Usage statistics are temporarily unavailable</string>
     <string name="token_stats_retry">Retry</string>
     <string name="token_stats_requests_unreported">Requests not reported</string>
+    <string name="token_stats_model_unreported">Model not reported</string>
     <string name="token_stats_value_unreported">Not reported</string>
     <string name="token_stats_previous_scope">Earlier device history uses the previous counting method and isn’t included in current totals.</string>
     <string name="token_stats_previous_action">View earlier device history</string>

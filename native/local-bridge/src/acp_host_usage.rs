@@ -14,11 +14,18 @@ const MAX_SESSIONS: usize = 128;
 const MAX_PENDING_OBSERVATIONS: usize = 256;
 type PendingObservation = (PathBuf, Observation);
 
+#[derive(Clone, Copy, PartialEq)]
+enum UsageFeed { Transactions, AntigravityAbsolute }
+
 struct ActiveTurn {
     id: String,
     consent: Consent,
     ordinal: u64,
     started_at_ms: i64,
+    feed: Option<UsageFeed>,
+    native_model: Option<String>,
+    model_ambiguous: bool,
+    last_absolute: Option<TokenCounters>,
 }
 
 #[derive(Default)]
@@ -68,6 +75,10 @@ impl Capture {
                 consent,
                 ordinal: 0,
                 started_at_ms: now_ms,
+                feed: None,
+                native_model: None,
+                model_ambiguous: false,
+                last_absolute: None,
             },
         );
     }
@@ -97,6 +108,19 @@ impl Capture {
         self.active.retain(|(exec, _, _), _| exec != execution_id);
     }
 
+    pub(super) fn note_confirmed_model(
+        &mut self, execution_id: &str, profile: &str, session_id: &str, model: Option<&str>,
+    ) {
+        let key = (execution_id.to_owned(), profile.to_owned(), session_id.to_owned());
+        let Some(state) = self.active.get_mut(&key) else { return };
+        let model = model.map(str::trim).filter(|id| known_model_id(id));
+        if state.native_model.as_deref().is_some_and(|existing| Some(existing) != model) {
+            state.model_ambiguous = true;
+        } else if state.ordinal == 0 && !state.model_ambiguous {
+            state.native_model = model.map(str::to_owned);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn accept(
         &mut self,
@@ -109,34 +133,66 @@ impl Capture {
         update: &Value,
         observed_at_ms: i64,
     ) -> Option<Observation> {
-        // ACP token_usage reports *new* usage; equal samples are distinct calls.
-        // usage_update.cumulativeUsage is a session/subagent snapshot that can
-        // include restored history and the same calls. It remains a projection,
-        // never period usage; see https://agentclientprotocol.com/rfds/token-usage.
-        if update["sessionUpdate"] != "token_usage" {
-            return None;
-        }
-        let counters = parse_usage_object(update.get("usage")?.as_object()?)?;
-        let model = update
-            .get("model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| valid_id(s))
-            .map(str::to_owned);
+        // Standard ACP transactions and Antigravity's absolute per-prompt receipt
+        // are different feeds. Never count both in the same native turn.
+        let agy = provider_id == Some("agy");
+        let (feed, counters) = if update["sessionUpdate"] == "token_usage" {
+            (UsageFeed::Transactions, parse_usage_object(update.get("usage")?.as_object()?)?)
+        } else if agy {
+            let raw = if update["sessionUpdate"] == "usage_update" {
+                update.pointer("/_meta/antigravity/turnUsage")?
+            } else if update["stopReason"].as_str().is_some_and(|s| !s.is_empty()) {
+                update.get("usage")?
+            } else { return None };
+            let measured = crate::session_runtime::drivers::acp::agy_usage::measurement(raw)?;
+            let gross_input = measured.input_tokens.checked_add(measured.cached_input_tokens)?
+                .checked_add(measured.cache_write_input_tokens)?;
+            let gross_output = measured.output_tokens.checked_add(measured.reasoning_tokens)?;
+            (UsageFeed::AntigravityAbsolute, TokenCounters {
+                uncached_input: Some(measured.input_tokens),
+                cache_read_input: Some(measured.cached_input_tokens),
+                cache_write_input: Some(measured.cache_write_input_tokens),
+                gross_input: Some(gross_input),
+                visible_output: Some(measured.output_tokens),
+                reasoning_output: Some(measured.reasoning_tokens),
+                gross_output: Some(gross_output),
+                gross_total: Some(measured.total_tokens),
+            })
+        } else { return None; };
         if !valid_id(profile) || !valid_id(session_id) || !valid_id(runtime_id) || !valid_id(home) {
             return None;
         }
-        let key = (
-            execution_id.to_owned(),
-            profile.to_owned(),
-            session_id.to_owned(),
-        );
+        let key = (execution_id.to_owned(), profile.to_owned(), session_id.to_owned());
         let state = self.active.get_mut(&key)?;
+        if state.feed.is_some_and(|existing| existing != feed) { return None; }
+        if feed == UsageFeed::AntigravityAbsolute && state.last_absolute == Some(counters) { return None; }
+        state.feed = Some(feed);
         state.ordinal = state.ordinal.checked_add(1)?;
+        let reported = update.get("model").and_then(Value::as_str).map(str::trim).filter(|s| known_model_id(s));
+        let model = if feed == UsageFeed::AntigravityAbsolute && state.model_ambiguous {
+            None
+        } else {
+            reported.map(str::to_owned).or_else(|| {
+                (agy && !state.model_ambiguous).then(|| state.native_model.clone()).flatten()
+            })
+        };
+        let sample = match feed {
+            UsageFeed::Transactions => NativeSample::Transaction { tokens: counters, requests: None, money: None },
+            UsageFeed::AntigravityAbsolute => {
+                state.last_absolute = Some(counters);
+                NativeSample::Absolute {
+                    lineage: format!("agy:{execution_id}:{}", state.id),
+                    ordinal: state.ordinal,
+                    total: counters,
+                    baseline_only: false,
+                    first_live_response: state.ordinal == 1,
+                }
+            }
+        };
         Some(Observation {
             scope: NativeScope {
                 profile: profile.to_owned(),
-                provider: "acp".into(),
+                provider: if agy { "agy".into() } else { "acp".into() },
                 home: home.to_owned(),
                 instance: provider_id
                     .map(str::trim)
@@ -153,12 +209,7 @@ impl Capture {
             occurred_at_ms: None,
             observed_at_ms,
             model,
-            sample: NativeSample::Transaction {
-                tokens: counters,
-                // The protocol may report multiple calls in one update.
-                requests: None,
-                money: None,
-            },
+            sample,
         })
     }
 
@@ -183,6 +234,10 @@ async fn write_in_order(mut pending: mpsc::Receiver<PendingObservation>) {
         })
         .await;
     }
+}
+
+fn known_model_id(s: &str) -> bool {
+    valid_id(s) && !matches!(s.to_ascii_lowercase().as_str(), "default" | "unknown" | "auto")
 }
 
 fn valid_id(s: &str) -> bool {
@@ -258,6 +313,58 @@ mod tests {
             update,
             at,
         )
+    }
+
+    #[test]
+    fn antigravity_real_turn_receipts_are_global_and_model_scoped_without_double_count() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let at = open(root);
+        let mut capture = Capture::default();
+        let receipt = |n: u64| json!({
+            "inputTokens": 103*n, "outputTokens": 24*n, "cachedReadTokens": 20*n,
+            "cachedWriteTokens": 0, "thoughtTokens": 7*n, "totalTokens":147*n
+        });
+        let notification = |n| json!({"sessionUpdate":"usage_update","used":147,"size":1048576,
+            "_meta":{"antigravity":{"turnUsage":receipt(n)}}});
+        let accept = |capture: &mut Capture, update: &Value, at| capture.accept(
+            "execution-a", "profile-a", "session-a", Some("agy"), "runtime-a", "/home-a", update, at);
+        for (index, turn) in ["turn-one", "turn-two"].into_iter().enumerate() {
+            let begin = at + 1 + 10*index as i64;
+            capture.begin_turn(root, "execution-a", "profile-a", "session-a", turn, begin);
+            capture.note_confirmed_model("execution-a", "profile-a", "session-a", Some("gemini-4-neon"));
+            let first = accept(&mut capture, &notification(1), begin + 1).unwrap();
+            assert_eq!(first.scope.provider, "agy");
+            assert_eq!(first.model.as_deref(), Some("gemini-4-neon"));
+            assert_eq!(period_store::record(root, first, begin+1).unwrap(), Outcome::Recorded);
+            if index == 0 {
+                // A second native provider step is cumulative; its difference is one
+                // additional real receipt, not the entire cumulative snapshot again.
+                let second = accept(&mut capture, &notification(2), begin+2).unwrap();
+                assert_eq!(period_store::record(root, second, begin+2).unwrap(), Outcome::Recorded);
+                assert!(accept(&mut capture, &token(100,20), begin+3).is_none());
+            }
+            let terminal = json!({"stopReason":"end_turn","usage":receipt(if index == 0 {2} else {1})});
+            assert!(accept(&mut capture, &terminal, begin+4).is_none());
+            capture.finish_turn("execution-a", "profile-a", "session-a", turn);
+            assert!(accept(&mut capture, &notification(1), begin+5).is_none());
+        }
+        let mut totals = (0, 0);
+        period_store::visit_period(root, "profile-a", at, at+30, |scope, entry| {
+            assert_eq!(scope.provider,"agy");
+            assert_eq!(entry.model.as_deref(),Some("gemini-4-neon"));
+            totals.0 += entry.tokens.gross_total.unwrap();
+            totals.1 += entry.tokens.uncached_input.unwrap();
+            assert!(entry.requests.is_none() && entry.money.is_none());
+        }).unwrap();
+        assert_eq!(totals,(441,309));
+        // A mid-turn native model change means subsequent aggregate receipts are unknown;
+        // the next independently admitted turn does not inherit that ambiguity.
+        capture.begin_turn(root, "execution-a", "profile-a", "session-a", "turn-three", at+31);
+        capture.note_confirmed_model("execution-a", "profile-a", "session-a", Some("gemini-4-neon"));
+        capture.note_confirmed_model("execution-a", "profile-a", "session-a", Some("gemini-4-neon-other"));
+        let result = accept(&mut capture, &json!({"stopReason":"end_turn","usage":receipt(1)}), at+32).unwrap();
+        assert!(result.model.is_none());
     }
 
     #[test]

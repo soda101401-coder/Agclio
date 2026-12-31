@@ -44,6 +44,9 @@ object PublicModelPricingCatalog {
 
     private val _fxRate = MutableStateFlow(FxRateSnapshot())
     val fxRate: StateFlow<FxRateSnapshot> = _fxRate.asStateFlow()
+    private val _pricingUpdatedAtMs = MutableStateFlow(0L)
+    /** A real native catalog publication, independent of exchange-rate availability. */
+    val pricingUpdatedAtMs: StateFlow<Long> = _pricingUpdatedAtMs.asStateFlow()
 
     private val _displayCurrency = MutableStateFlow(CostDisplayCurrency.USD)
     val displayCurrency: StateFlow<CostDisplayCurrency> = _displayCurrency.asStateFlow()
@@ -72,7 +75,9 @@ object PublicModelPricingCatalog {
     fun refreshIfStale(force: Boolean = false, nowMs: Long = System.currentTimeMillis()) {
         val fetcher = bridgePricingFetcher ?: return
         val fxStale = force || _fxRate.value.updatedAtMs == 0L || (nowMs - _fxRate.value.updatedAtMs >= REFRESH_INTERVAL_MS)
-        if (!fxStale) return
+        val pricingStale = _pricingUpdatedAtMs.value == 0L ||
+            nowMs - _pricingUpdatedAtMs.value >= REFRESH_INTERVAL_MS
+        if (!fxStale && !pricingStale) return
         if (!refreshing.compareAndSet(false, true)) return
 
         ioScope.launch {
@@ -94,6 +99,10 @@ object PublicModelPricingCatalog {
     fun parseBridgeFxJson(rawJson: String): FxRateSnapshot? {
         val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull()
             ?: return null
+        return parseFx(root)
+    }
+
+    private fun parseFx(root: JsonObject): FxRateSnapshot? {
         val fx = root["fx"] as? JsonObject ?: return null
         val rate = fx.optNonNegativeDouble("usdToCny")?.takeIf { it in 1.0..20.0 } ?: return null
         return FxRateSnapshot(
@@ -106,9 +115,15 @@ object PublicModelPricingCatalog {
 
     /** Applies a Rust `GET /api/v2/pricing` response to in-memory FX state. */
     fun applyBridgePricingJson(rawJson: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val fxSnap = parseBridgeFxJson(rawJson) ?: return false
-        _fxRate.value = if (fxSnap.updatedAtMs > 0L) fxSnap else fxSnap.copy(updatedAtMs = nowMs)
-        return true
+        val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull()
+            ?: return false
+        val pricing = root["pricing"] as? JsonObject
+        val pricingAt = (pricing?.get("updatedAtMs") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            ?.takeIf { it > 0L }
+        if (pricingAt != null) _pricingUpdatedAtMs.value = pricingAt
+        val fxSnap = parseFx(root)
+        if (fxSnap != null) _fxRate.value = if (fxSnap.updatedAtMs > 0L) fxSnap else fxSnap.copy(updatedAtMs = nowMs)
+        return pricingAt != null || fxSnap != null
     }
 
     private fun JsonObject.optNonNegativeDouble(key: String): Double? {

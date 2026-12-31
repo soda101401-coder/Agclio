@@ -1,5 +1,6 @@
 package com.agclio.ui.settings
 
+import com.agclio.core.resources.R
 import com.agclio.data.local.DeviceTokenUsage
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.preferences.PublicModelPricingCatalog
@@ -150,20 +151,23 @@ internal fun rememberUsagePanel(
 ): UsagePanel {
     val context = LocalContext.current
     val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }.collectAsStateWithLifecycle(initialValue = null)
+    val pricingUpdatedAt by PublicModelPricingCatalog.pricingUpdatedAtMs.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
     val window = remember(period, offset, today, zone) { usageWindow(period, offset, today, zone) }
     var state by remember(context, window, previous, selection, profile) { mutableStateOf(UsagePanel(window.empty(previous))) }
     var resumeRevision by remember { mutableStateOf(0L) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeRevision++ }
-    LaunchedEffect(context, window, previous, selection, reload, profile, resumeRevision) {
+    LaunchedEffect(context, window, previous, selection, reload, profile, resumeRevision, pricingUpdatedAt) {
         if (profile == null) return@LaunchedEffect
         try {
             state = loadPanel(context.applicationContext, window, previous, selection)
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
-            state = UsagePanel(window.empty(previous), loading = false, failure = true)
+            // A failed refresh cannot erase the last confirmed statistics for this
+            // exact window/selection/profile; an obsolete client cannot change privacy.
+            state = state.copy(client = null, loading = false, failure = true)
         }
     }
     return state
@@ -196,8 +200,20 @@ private suspend fun loadPanel(
         TokenUsageStatsStore.aggregatePeriod(buckets, window.period, window.offset, window.today)
             .copy(previousDevice = true)
     }
-    return UsagePanel(slice, privacy, client, privacy.legacyAvailable, loading = false)
+    // A legacy/default placeholder is not an observed model. Preserve the
+    // original ledger key for drill-down without inventing attribution or price.
+    val labelled = slice.copy(modelRows = slice.modelRows.map { row ->
+        if (isUnreportedUsageModel(row.modelId)) row.copy(displayName = context.getString(R.string.token_stats_model_unreported))
+        else row
+    })
+    return UsagePanel(labelled, privacy, client, privacy.legacyAvailable, loading = false)
 }
+
+internal fun isUnreportedUsageModel(model: String?): Boolean =
+    when (model?.trim()?.lowercase(java.util.Locale.ROOT)?.substringAfterLast('/')?.substringAfterLast(':')) {
+        null, "", "default", "unknown", "auto" -> true
+        else -> false
+    }
 
 private fun JSONArray.legacyBuckets(selection: DeviceTokenUsage.Selection?): List<TokenUsageBucket> =
     (0 until length()).mapNotNull { index ->
