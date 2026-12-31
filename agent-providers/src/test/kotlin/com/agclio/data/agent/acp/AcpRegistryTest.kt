@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicInteger
 
 class AcpRegistryTest {
     @Test
@@ -95,4 +100,35 @@ class AcpRegistryTest {
         assertFalse(x64.supportedOnArm64)
         assertEquals("仅 x86_64", x64.primaryDistributionLabel)
     }
+    @Test fun concurrentRefreshSharesOneFetchAndKeepsLastConfirmedCatalogAfterFailure() = runBlocking {
+        val previous = listOf(AcpCatalogEntry("before", "Before"))
+        AcpRegistry.refreshCatalog(true) { previous }
+        val next = listOf(AcpCatalogEntry("after", "After"))
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val loads = AtomicInteger()
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            AcpRegistry.refreshCatalog(true) {
+                loads.incrementAndGet()
+                started.complete(Unit)
+                release.await()
+                next
+            }
+        }
+        started.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            AcpRegistry.refreshCatalog(true) { error("duplicate official catalog fetch") }
+        }
+        assertEquals(previous, AcpRegistry.catalogSnapshot())
+        release.complete(Unit)
+        assertEquals(next, first.await())
+        assertEquals(next, second.await())
+        assertEquals(1, loads.get())
+
+        val failure = runCatching { AcpRegistry.refreshCatalog(true) { error("network failure") } }
+        assertTrue(failure.isFailure)
+        assertEquals(next, AcpRegistry.catalogSnapshot())
+        assertEquals(next, AcpRegistry.refreshCatalog(false) { error("discarded confirmed catalog") })
+    }
+
 }

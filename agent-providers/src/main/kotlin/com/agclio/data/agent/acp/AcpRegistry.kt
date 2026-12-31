@@ -1,7 +1,9 @@
 package com.agclio.data.agent.acp
 
 import android.content.Context
+import android.util.AtomicFile
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -57,6 +59,8 @@ object AcpRegistry {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val CACHE_FILE_NAME = "acp_registry_v1.json"
     private const val MEMORY_TTL_MS = 15 * 60 * 1000L
+    private val cacheLock = Any()
+    private var activeFetch: CompletableDeferred<List<AcpCatalogEntry>>? = null
 
     @Volatile
     private var cachedCatalog: List<AcpCatalogEntry>? = null
@@ -82,42 +86,71 @@ object AcpRegistry {
 
     fun catalogSnapshot(): List<AcpCatalogEntry>? = cachedCatalog
 
-    fun loadCachedCatalog(context: Context): List<AcpCatalogEntry>? {
-        cachedCatalog?.let { return it }
-        val file = File(context.cacheDir, CACHE_FILE_NAME)
-        if (!file.isFile || file.length() <= 0L || file.length() > MAX_BYTES) return null
-        val parsed = runCatching { parseCatalog(file.readText()) }.getOrNull() ?: return null
-        if (parsed.isNotEmpty()) {
-            cachedCatalog = parsed
-        }
-        return parsed.takeIf { it.isNotEmpty() }
+    fun loadCachedCatalog(context: Context): List<AcpCatalogEntry>? = synchronized(cacheLock) {
+        cachedCatalog?.let { return@synchronized it }
+        val parsed = runCatching {
+            val file = AtomicFile(File(context.cacheDir, CACHE_FILE_NAME))
+            val bytes = file.openRead().use { it.readNBytes(MAX_BYTES + 1) }
+            require(bytes.size in 1..MAX_BYTES)
+            parseCatalog(bytes.decodeToString())
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@synchronized null
+        cachedCatalog = parsed
+        parsed
     }
 
-    fun fetchCatalog(context: Context, forceRefresh: Boolean = false): List<AcpCatalogEntry> {
-        val now = System.currentTimeMillis()
-        if (!forceRefresh) {
-            val memory = cachedCatalog
-            if (memory != null && cachedAtMs > 0L && now - cachedAtMs < MEMORY_TTL_MS) {
-                return memory
-            }
-        }
-        val raw = fetchRaw(bypassHttpCache = forceRefresh)
-        val parsed = parseCatalog(raw)
-        cachedCatalog = parsed
-        cachedAtMs = System.currentTimeMillis()
-        runCatching {
-            val dir = context.cacheDir
-            if (dir.isDirectory || dir.mkdirs()) {
-                val target = File(dir, CACHE_FILE_NAME)
-                val tmp = File(dir, "$CACHE_FILE_NAME.tmp")
-                tmp.writeText(raw)
-                if (!tmp.renameTo(target)) {
-                    target.writeText(raw)
-                    tmp.delete()
+    suspend fun fetchCatalog(context: Context, forceRefresh: Boolean = false): List<AcpCatalogEntry> =
+        refreshCatalog(forceRefresh) {
+            val raw = fetchRaw(bypassHttpCache = forceRefresh)
+            val parsed = parseCatalog(raw)
+            synchronized(cacheLock) {
+                runCatching {
+                    val dir = context.cacheDir
+                    if (dir.isDirectory || dir.mkdirs()) {
+                        val file = AtomicFile(File(dir, CACHE_FILE_NAME))
+                        val output = file.startWrite()
+                        try {
+                            output.write(raw.toByteArray(Charsets.UTF_8))
+                            file.finishWrite(output)
+                        } catch (failure: Exception) {
+                            file.failWrite(output)
+                            throw failure
+                        }
+                    }
                 }
             }
+            parsed
         }
-        return parsed
+
+    /** The existing memory snapshot remains readable while one official catalog fetch is in flight. */
+    internal suspend fun refreshCatalog(
+        forceRefresh: Boolean, load: suspend () -> List<AcpCatalogEntry>,
+    ): List<AcpCatalogEntry> {
+        val (flight, ownsFetch) = synchronized(cacheLock) {
+            activeFetch?.let { return@synchronized it to false }
+            val memory = cachedCatalog
+            if (!forceRefresh && memory != null && cachedAtMs > 0L &&
+                System.currentTimeMillis() - cachedAtMs < MEMORY_TTL_MS) {
+                return memory
+            }
+            CompletableDeferred<List<AcpCatalogEntry>>().also { activeFetch = it } to true
+        }
+        if (!ownsFetch) return flight.await()
+        try {
+            val parsed = load()
+            synchronized(cacheLock) {
+                cachedCatalog = parsed
+                cachedAtMs = System.currentTimeMillis()
+            }
+            flight.complete(parsed)
+            return parsed
+        } catch (failure: Throwable) {
+            flight.completeExceptionally(failure)
+            throw failure
+        } finally {
+            synchronized(cacheLock) {
+                if (activeFetch === flight) activeFetch = null
+            }
+        }
     }
 
     fun fetch(): List<AcpProvider> = parse(fetchRaw())
