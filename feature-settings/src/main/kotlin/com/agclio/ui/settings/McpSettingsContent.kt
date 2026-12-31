@@ -129,6 +129,7 @@ internal fun McpSubScreen(
             com.agclio.data.agent.extensions.isAppManagedBuiltinMcp(
                 server.name,
                 server.spec?.serverUrl.orEmpty(),
+                headers = server.spec?.headers.orEmpty(),
             )
         }
     }

@@ -4,6 +4,9 @@ import com.agclio.core.resources.R
 import com.agclio.data.adb.ShizukuAutomation
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationControl.State
+import com.agclio.data.automation.background.ExperimentalPhoneSession
+import com.agclio.data.local.LocalServerManager
+import com.agclio.data.preferences.AuthPreferences
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsSwitch
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -25,6 +28,12 @@ internal fun PhoneAutomationSettings(
     val controller = AutomationControl
     LaunchedEffect(context) { controller.initialize(context) }
     val status by controller.status.collectAsStateWithLifecycle()
+    val secondarySelected by ExperimentalPhoneSession.enabledState.collectAsStateWithLifecycle()
+    val secondaryState by ExperimentalPhoneSession.state.collectAsStateWithLifecycle()
+    val phoneStatus = phoneControlPresentation(running, status.state, secondarySelected, secondaryState)
+    val hostStatus by LocalServerManager.status.collectAsStateWithLifecycle()
+    val prefs = remember(context) { AuthPreferences.getInstance(context) }
+    val remoteMode by prefs.observeRemoteMode().collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     val ready = shizuku == ShizukuAutomation.Status.READY
     var prompt by remember { mutableStateOf<Int?>(null) }
 
@@ -48,7 +57,10 @@ internal fun PhoneAutomationSettings(
 
     if (running || status.state != State.READY) {
         val active = status.state == State.READY
-        DsSectionHeader(stringResource(R.string.phone_controls))
+        DsSectionHeader(
+            title = stringResource(R.string.phone_controls),
+            subtitle = stringResource(phoneStatus.labelRes),
+        )
         DsSettingsGroup(if (status.state == State.STOPPED) 1 else 2, dividerStartIndent = 54.dp) { i ->
             if (i == 0) {
                 DsSettingsRow(stringResource(when (status.state) {
@@ -64,6 +76,9 @@ internal fun PhoneAutomationSettings(
         }
         SettingsSectionFooter(stringResource(R.string.phone_controls_note))
     }
+    SettingsSectionFooter(stringResource(
+        R.string.phone_host_service_status, stringResource(phoneHostServiceStatusRes(remoteMode, hostStatus)),
+    ))
     prompt?.let {
         DsConfirmDialog(title = stringResource(R.string.phone_system),
             message = stringResource(R.string.phone_system_note),

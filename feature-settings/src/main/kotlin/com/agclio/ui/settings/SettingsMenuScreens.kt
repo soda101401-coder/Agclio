@@ -670,6 +670,10 @@ private fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): List<
     val shellReady by com.agclio.data.adb.LinuxShizukuBridge.ready.collectAsStateWithLifecycle()
     val connected = adb.connectedDevice
     val automationAllowed by AutomationControl.accessibilityRunning.collectAsStateWithLifecycle()
+    val controlStatus by AutomationControl.status.collectAsStateWithLifecycle()
+    val secondarySelected by com.agclio.data.automation.background.ExperimentalPhoneSession.enabledState.collectAsStateWithLifecycle()
+    val secondaryState by com.agclio.data.automation.background.ExperimentalPhoneSession.state.collectAsStateWithLifecycle()
+    val phoneStatus = phoneControlPresentation(automationAllowed, controlStatus.state, secondarySelected, secondaryState)
     val automationTasks by com.agclio.data.automation.LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()
     val enabledAutomations = automationTasks.count { it.enabled }
     val linuxStates by com.agclio.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
@@ -691,8 +695,8 @@ private fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): List<
         ) { onNavigate(SettingsSection.LOCAL_AUTOMATIONS) },
         SettingsRowItem(
             DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
-            stringResource(if (automationAllowed) R.string.app_permissions_dialog_allowed else R.string.settings_off),
-            if (automationAllowed) c.success else null,
+            stringResource(phoneStatus.labelRes),
+            if (phoneStatus.displayReady) c.success else null,
             glyphTone = SettingsGlyphTone.SYSTEM
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) },
         SettingsRowItem(

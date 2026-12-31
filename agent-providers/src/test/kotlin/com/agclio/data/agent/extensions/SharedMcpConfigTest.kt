@@ -70,4 +70,31 @@ class SharedMcpConfigTest {
         assertTrue(SharedMcpDefinition("agclio-video", url = "http://127.0.0.1:12121/api/mcp/video", id = VIDEO_BUILTIN_ID).isAppManagedBuiltin)
         assertFalse(SharedMcpDefinition("github", url = "https://api.githubcopilot.com/mcp/").isAppManagedBuiltin)
     }
+
+    @Test fun anExternalOrLegacySameNameIsNotAppOwned() {
+        for ((name, path, id) in listOf(
+            Triple("web_preview_mcp", "/web-preview", WEB_PREVIEW_BUILTIN_ID),
+            Triple("agclio-video", "/api/mcp/video", VIDEO_BUILTIN_ID),
+            Triple("agclio-novel-memory", "/api/mcp/novel-memory", NOVEL_BUILTIN_ID),
+        )) {
+            val local = "http://127.0.0.1:8769" + path
+            assertTrue(isAppManagedBuiltinMcp(name, local, id, emptyMap()))
+            assertFalse(SharedMcpDefinition(name, url = local, id = "abcdefabcdefabcdefabcdefabcdefab").isAppManagedBuiltin)
+            assertFalse(isAppManagedBuiltinMcp(name, "https://example.invalid" + path, id, emptyMap()))
+            assertFalse(isAppManagedBuiltinMcp(name, local + "?other=1", id, emptyMap()))
+            assertFalse(SharedMcpDefinition(name, url = "https://example.invalid" + path).isAppManagedBuiltin)
+            assertFalse(SharedMcpDefinition(name, command = listOf("custom")).isAppManagedBuiltin)
+            // Native inventory has no catalog id. Exact known name and endpoint
+            // identify the app transport; a remote or differently routed server remains visible.
+            assertTrue(isAppManagedBuiltinMcp(name, local, id = "", headers = emptyMap()))
+            assertFalse(isAppManagedBuiltinMcp(name, "http://127.0.0.1:8769/other", id = "", headers = emptyMap()))
+        }
+        for (name in listOf("android", "android_automation_mcp")) {
+            assertFalse(SharedMcpDefinition(name, url = "https://example.invalid/android").isAppManagedBuiltin)
+            assertFalse(SharedMcpDefinition(name, command = listOf("android-mcp")).isAppManagedBuiltin)
+            assertFalse(SharedMcpDefinition(name, url = "http://127.0.0.1:8769/android").isAppManagedBuiltin)
+            assertTrue(SharedMcpDefinition(name, url = "http://127.0.0.1:8769/android",
+                headers = mapOf("X-Device-Id" to "device-id")).isAppManagedBuiltin)
+        }
+    }
 }

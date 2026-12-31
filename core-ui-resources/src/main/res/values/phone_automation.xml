@@ -3,7 +3,7 @@
     <string name="phone_enable">Enable</string>
     <string name="phone_cancel">Cancel</string>
     <string name="phone_system">System commands via Shizuku</string>
-    <string name="phone_system_note">Allow Android MCP to use the Shizuku shell for keys, app management and commands. This permission is independent of the Linux terminal.</string>
+    <string name="phone_system_note">Allow phone control to use the Shizuku shell for keys, app management and commands. This permission is independent of the Linux terminal.</string>
     <string name="phone_system_offline">Start Shizuku and grant access first</string>
     <string name="phone_preset_old_address">Old phone address. Edit to use the current address.</string>
     <string name="phone_preset_old_address_assigned">Old phone address. Unassign, edit, then reassign.</string>
@@ -15,9 +15,25 @@
     <string name="phone_stop">Stop phone control</string>
     <string name="phone_controls_note">Pause blocks new actions. Stop keeps control disabled until you enable it here. Actions already sent to Android may finish.</string>
     <string name="phone_accessibility_consent_title">Allow Android Automation?</string>
-    <string name="phone_accessibility_consent_message">Turning on the Accessibility service automatically gives every enabled local model access to the Android Automation MCP phone tools. These tools can read the screen, including messages, verification codes, and passwords; tap and type; and install or uninstall apps.\n\nYou can turn the service off at any time in system Accessibility settings.</string>
+    <string name="phone_accessibility_consent_message">Turning on Accessibility permits connected local agents to use the host phone controls. These tools can read the screen, including messages, verification codes, and passwords; tap and type; and install or uninstall apps.\n\nYou can turn the service off at any time in system Accessibility settings.</string>
     <string name="phone_accessibility_consent_continue">Continue</string>
-    <string name="phone_guide">After enabling Accessibility above, every enabled local model receives the Android phone tools automatically. Open a new or restored chat if a model was already running. Just ask in chat to start.</string>
+    <string name="phone_guide">Phone control is provided by the app host. Once Accessibility is enabled, local sessions with the phone tools can operate the phone directly in chat. Use this page to switch displays, pause or stop. No additional assignment on the MCP page is needed.</string>
     <string name="phone_guide_shell">Use Shizuku or ADB for system commands. Installing APKs from Linux paths requires ADB.</string>
     <string name="phone_acp_http_only">ACP · HTTP only</string>
+    <string name="phone_control_status_paused">Paused</string>
+    <string name="phone_control_status_stopped">Stopped</string>
+    <string name="phone_control_status_main">Main screen</string>
+    <string name="phone_control_status_secondary_starting">Starting secondary screen</string>
+    <string name="phone_control_status_secondary">Secondary screen</string>
+    <string name="phone_control_status_secondary_limited">Secondary screen limited</string>
+    <string name="phone_control_status_secondary_unavailable">Secondary screen unavailable</string>
+    <string name="phone_host_service_status">Local host service: %1$s</string>
+    <string name="phone_host_running">Running</string>
+    <string name="phone_host_starting">Starting</string>
+    <string name="phone_host_stopping">Stopping</string>
+    <string name="phone_host_error">Error</string>
+    <string name="phone_host_remote">Remote session selected</string>
+    <string name="phone_host_idle">Not running</string>
+    <string name="phone_guide_title">User guide</string>
+    <string name="phone_guide_subtitle">Phone controls, tools, and restricted settings</string>
 </resources>

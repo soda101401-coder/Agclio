@@ -1,7 +1,6 @@
 package com.agclio.ui.settings
 
 import com.agclio.core.resources.R
-import com.agclio.data.agent.extensions.BuiltinMcpCapability
 import com.agclio.data.agent.extensions.SharedMcpDefinition
 import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.SharedMcpSnapshot
@@ -195,20 +194,13 @@ internal fun SharedMcpContent(
             }
         }
     }
-    val builtinDefs = snapshot?.definitions.orEmpty()
-        .mapNotNull { def -> def.builtinCapability?.let { it to def } }
-        .sortedBy { it.first.ordinal }
     if ((busy || readState?.refreshing != false) && snapshot == null) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
     if (failed || readState?.error != null) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
     lastReceipt?.let { receipt ->
         val text=receipt.receiptSummary(context)
         if(text.isNotBlank())DsHintBanner(text, tone=if(receipt.hasUnconfirmedTargets())DsStatusTone.WARNING else DsStatusTone.NEUTRAL)
     }
-    val list = snapshot?.definitions.orEmpty().filterNot {
-        it.isAppManagedBuiltin ||
-            AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
-            it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
-    }
+    val list = snapshot?.definitions.orEmpty().filterNot { it.isAppManagedBuiltin }
     if (list.isEmpty() && snapshot != null) {
         DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.shared_mcp_empty))
     }
@@ -266,55 +258,6 @@ internal fun SharedMcpContent(
                     }
                 })},
                 onClick = { selectedDefId = def.id }
-            )
-        }
-    }
-    if (builtinDefs.isNotEmpty()) {
-        DsSectionHeader(stringResource(R.string.shared_mcp_builtin_section))
-        DsSettingsGroup(builtinDefs.size, dividerStartIndent = 54.dp) { index ->
-            val (capability, def) = builtinDefs[index]
-            val (icon, titleRes, subtitleRes) = when (capability) {
-                BuiltinMcpCapability.WEB_PREVIEW -> Triple(
-                    DsRoundedIcons.Globe,
-                    R.string.shared_mcp_builtin_web_preview_title,
-                    R.string.shared_mcp_builtin_web_preview_subtitle,
-                )
-                BuiltinMcpCapability.NOVEL_MEMORY -> Triple(
-                    DsRoundedIcons.Memory,
-                    R.string.shared_mcp_builtin_novel_memory_title,
-                    R.string.shared_mcp_builtin_novel_memory_subtitle,
-                )
-                BuiltinMcpCapability.VIDEO_STUDIO -> Triple(
-                    DsRoundedIcons.Video,
-                    R.string.shared_mcp_builtin_video_studio_title,
-                    R.string.shared_mcp_builtin_video_studio_subtitle,
-                )
-            }
-            val currentScope = runCatching { manager.activationScope(agyWorkspace, def.remote) }.getOrNull()
-            val active = currentScope?.let { manager.activeTargets(def, it) }.orEmpty()
-            val remembered = currentScope?.let { manager.ownedTargets(def, it) }.orEmpty()
-            val on = active.isNotEmpty()
-            DsSettingsRow(
-                title = stringResource(titleRes),
-                subtitle = stringResource(subtitleRes),
-                icon = icon,
-                trailing = {
-                    DsSwitch(
-                        checked = on,
-                        enabled = !busy && currentScope != null,
-                        onCheckedChange = { checked ->
-                            val captured = currentScope ?: return@DsSwitch
-                            if (checked && (remembered.isEmpty() || remembered.any { it !in captured.targets })) {
-                                enableSelection = def
-                            } else {
-                                val targets = if (checked) remembered else active
-                                if (targets.isNotEmpty()) {
-                                    perform { lastReceipt = manager.setEnabledForScope(def.id, captured, checked, targets) }
-                                }
-                            }
-                        },
-                    )
-                },
             )
         }
     }

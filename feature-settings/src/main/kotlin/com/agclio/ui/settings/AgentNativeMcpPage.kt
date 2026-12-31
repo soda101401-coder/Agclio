@@ -33,7 +33,6 @@ import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
-import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.theme.rememberDsPopupTriggerState
 import com.agclio.ui.designsystem.DsTopBarExpandButton
 import com.agclio.ui.designsystem.dsPopupMenuTrigger
@@ -157,11 +156,7 @@ internal fun AgentNativeMcpPage(
         }
     }
 
-    val definitions = snapshot?.definitions.orEmpty().filterNot {
-        it.isAppManagedBuiltin ||
-            AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
-            it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
-    }
+    val definitions = snapshot?.definitions.orEmpty().filterNot { it.isAppManagedBuiltin }
     val stateOf: (SharedMcpDefinition) -> SharedMcpState = { def ->
         snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.OFF
     }

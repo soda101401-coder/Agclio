@@ -3,7 +3,7 @@
     <string name="phone_enable">开启</string>
     <string name="phone_cancel">取消</string>
     <string name="phone_system">通过 Shizuku 执行系统命令</string>
-    <string name="phone_system_note">允许 Android MCP 使用 Shizuku 执行按键、应用管理及系统命令。该权限与 Linux 终端独立。</string>
+    <string name="phone_system_note">允许手机操控通过 Shizuku 执行按键、应用管理及系统命令。该权限与 Linux 终端独立。</string>
     <string name="phone_system_offline">请先启动并授权 Shizuku</string>
     <string name="phone_preset_old_address">手机服务地址已变更。编辑后可刷新地址。</string>
     <string name="phone_preset_old_address_assigned">手机服务地址已变更。取消分配、编辑后再分配。</string>
@@ -15,9 +15,25 @@
     <string name="phone_stop">停止手机操控</string>
     <string name="phone_controls_note">暂停会阻止后续操作。停止后需在本页重新开启。已交给 Android 的动作可能仍会完成。</string>
     <string name="phone_accessibility_consent_title">授予 Android 自动化权限？</string>
-    <string name="phone_accessibility_consent_message">开启无障碍服务后，所有已启用的本机模型都会自动获得 Android 自动化 MCP 的手机控制工具，可读取本机屏幕（包含聊天消息、验证码和密码）并执行点击、输入、安装/卸载应用等操作。\n\n你可以随时在系统无障碍设置中关闭该服务。</string>
+    <string name="phone_accessibility_consent_message">开启无障碍服务后，已接入的本机智能体可以调用宿主手机操控工具，可读取本机屏幕（包含聊天消息、验证码和密码）并执行点击、输入、安装/卸载应用等操作。\n\n你可以随时在系统无障碍设置中关闭该服务。</string>
     <string name="phone_accessibility_consent_continue">继续开启</string>
-    <string name="phone_guide">开启上方无障碍服务后，所有已启用的本机模型会自动获得 Android 手机工具；已经运行中的模型新开或恢复对话即可生效。直接在对话中说明需求即可开始。</string>
+    <string name="phone_guide">手机操控由应用宿主提供。开启无障碍后，已接入手机工具的本机会话可直接按聊天指令操控手机。在本页切换主副屏、暂停或停止，无须在 MCP 页重复分配。</string>
     <string name="phone_guide_shell">系统命令可使用 Shizuku 或 ADB。直接安装 Linux 路径中的 APK 仍需 ADB。</string>
     <string name="phone_acp_http_only">通用 ACP · 需 HTTP</string>
+    <string name="phone_control_status_paused">已暂停</string>
+    <string name="phone_control_status_stopped">已停止</string>
+    <string name="phone_control_status_main">主屏</string>
+    <string name="phone_control_status_secondary_starting">正在启动副屏</string>
+    <string name="phone_control_status_secondary">副屏</string>
+    <string name="phone_control_status_secondary_limited">副屏受限</string>
+    <string name="phone_control_status_secondary_unavailable">副屏不可用</string>
+    <string name="phone_host_service_status">本地宿主服务：%1$s</string>
+    <string name="phone_host_running">运行中</string>
+    <string name="phone_host_starting">正在启动</string>
+    <string name="phone_host_stopping">正在停止</string>
+    <string name="phone_host_error">异常</string>
+    <string name="phone_host_remote">已选择远程会话</string>
+    <string name="phone_host_idle">未运行</string>
+    <string name="phone_guide_title">使用指南</string>
+    <string name="phone_guide_subtitle">手机操控、工具与受限设置排查</string>
 </resources>

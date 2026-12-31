@@ -14,7 +14,6 @@ import com.agclio.data.local.SharedMcpOAuthClient
 import com.agclio.data.local.SharedMcpOAuthRecord
 import com.agclio.data.local.SharedMcpOAuthStatus
 import com.agclio.data.local.SharedMcpOAuthStore
-import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsTextField
@@ -27,8 +26,7 @@ import kotlinx.coroutines.withContext
 
 internal fun SharedMcpDefinition.isOAuthRemoteCandidate(): Boolean =
     remote && url.isNotBlank() &&
-        !isAppManagedBuiltin &&
-        !AndroidAutomationMcpPreset.isAppPreset(url, headers)
+        !isAppManagedBuiltin
 
 internal fun sharedMcpOAuthStatusLabel(record: SharedMcpOAuthRecord?): String {
     val status = record?.statusAt(System.currentTimeMillis() / 1000L) ?: SharedMcpOAuthStatus.NONE

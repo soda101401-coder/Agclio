@@ -47,38 +47,35 @@ internal fun workflowBuiltinName(id:String,name:String):String? = when {
     else -> null
 }
 
-enum class BuiltinMcpCapability { WEB_PREVIEW, NOVEL_MEMORY, VIDEO_STUDIO }
-
-/** Resolves the user-facing app built-in capability behind an internal managed MCP definition, if any. */
-fun builtinMcpCapabilityFor(name: String, url: String = "", id: String = ""): BuiltinMcpCapability? {
-    val loopback = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")
-    return when {
-        id == WEB_PREVIEW_BUILTIN_ID ||
-            name == WEB_PREVIEW_MCP_NAME ||
-            name == "agclio_${WEB_PREVIEW_MCP_NAME.take(12)}_${WEB_PREVIEW_BUILTIN_ID.take(12)}" ||
-            (loopback && url.endsWith("/web-preview")) -> BuiltinMcpCapability.WEB_PREVIEW
-        id == NOVEL_BUILTIN_ID ||
-            name == AGCLIO_NOVEL_MEMORY_MCP_NAME ||
-            (loopback && url.endsWith("/api/mcp/novel-memory")) -> BuiltinMcpCapability.NOVEL_MEMORY
-        id == VIDEO_BUILTIN_ID ||
-            name == AGCLIO_VIDEO_MCP_NAME ||
-            (loopback && url.endsWith("/api/mcp/video")) -> BuiltinMcpCapability.VIDEO_STUDIO
-        else -> null
+/**
+ * Presentation ownership follows the existing catalog's reserved identity and exact local endpoint.
+ * A matching name alone is not provenance; never hide a separately configured third-party server.
+ * Native inventory may omit the catalog id, so match the real projected native name and path there.
+ */
+fun isAppManagedBuiltinMcp(
+    name: String,
+    url: String = "",
+    id: String = "",
+    headers: Map<String, String> = emptyMap(),
+): Boolean {
+    if ((name == com.agclio.data.remote.AndroidAutomationMcpPreset.SERVER || name.equals("android", ignoreCase = true)) &&
+        com.agclio.data.remote.AndroidAutomationMcpPreset.isAppPreset(url, headers)
+    ) return true
+    val endpoint = runCatching { URI(url) }.getOrNull() ?: return false
+    if (endpoint.scheme != "http" || endpoint.host != "127.0.0.1" ||
+        endpoint.port !in 1..65535 || endpoint.userInfo != null ||
+        endpoint.rawQuery != null || endpoint.rawFragment != null
+    ) return false
+    val (builtinName, builtinId) = when (endpoint.rawPath) {
+        "/web-preview" -> WEB_PREVIEW_MCP_NAME to WEB_PREVIEW_BUILTIN_ID
+        "/api/mcp/novel-memory" -> AGCLIO_NOVEL_MEMORY_MCP_NAME to NOVEL_BUILTIN_ID
+        "/api/mcp/video" -> AGCLIO_VIDEO_MCP_NAME to VIDEO_BUILTIN_ID
+        else -> return false
     }
-}
-
-/** True for app-managed internal MCP endpoints that are auto-reconciled in the background. */
-fun isAppManagedBuiltinMcp(name: String, url: String = "", id: String = ""): Boolean {
-    if (workflowBuiltinName(id, name) != null) return true
-    if (id == WEB_PREVIEW_BUILTIN_ID && name == WEB_PREVIEW_MCP_NAME) return true
-    val loopback = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")
-    if (loopback) {
-        if (name == WEB_PREVIEW_MCP_NAME && url.endsWith("/web-preview")) return true
-        if (name == AGCLIO_VIDEO_MCP_NAME && url.endsWith("/api/mcp/video")) return true
-        if (name == AGCLIO_NOVEL_MEMORY_MCP_NAME && url.endsWith("/api/mcp/novel-memory")) return true
-    }
-    return name in setOf(WEB_PREVIEW_MCP_NAME, AGCLIO_VIDEO_MCP_NAME, AGCLIO_NOVEL_MEMORY_MCP_NAME) ||
-        name == "agclio_${WEB_PREVIEW_MCP_NAME.take(12)}_${WEB_PREVIEW_BUILTIN_ID.take(12)}"
+    if (id.isNotEmpty()) return id == builtinId && name == builtinName
+    val nativeName = "agclio_" + builtinName.take(12) + "_" + builtinId.take(12)
+    val legacyName = "agclio_" + builtinName.take(32) + "_" + builtinId.take(12)
+    return name == builtinName || name == nativeName || name == legacyName
 }
 
 @Serializable
@@ -93,8 +90,7 @@ data class SharedMcpDefinition(
     val targetScopes: List<SharedMcpTargetScope> = emptyList()
 ) {
     val remote: Boolean get() = url.isNotBlank()
-    val isAppManagedBuiltin: Boolean get() = isAppManagedBuiltinMcp(name, url, id)
-    val builtinCapability: BuiltinMcpCapability? get() = builtinMcpCapabilityFor(name, url, id)
+    val isAppManagedBuiltin: Boolean get() = isAppManagedBuiltinMcp(name, url, id, headers)
     /** Native MCP name shared by every provider; DSH accepts at most 32 characters. */
     val nativeName: String get() = workflowBuiltinName(id,name) ?: ("agclio_" + name.take(12) + "_" + id.take(12))
     /** Older long native names stay readable so existing native assignments remain attached. */

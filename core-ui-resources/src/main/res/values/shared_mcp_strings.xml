@@ -55,11 +55,4 @@
     <string name="shared_extension_tab_discover">Discover</string>
     <string name="shared_mcp_search_placeholder">Search MCP servers…</string>
     <string name="shared_skills_search_placeholder">Search skills…</string>
-    <string name="shared_mcp_builtin_section">Built-in capabilities</string>
-    <string name="shared_mcp_builtin_web_preview_title">Web Preview Control</string>
-    <string name="shared_mcp_builtin_web_preview_subtitle">Inspect layout, click and debug local preview pages</string>
-    <string name="shared_mcp_builtin_novel_memory_title">Novel Memory</string>
-    <string name="shared_mcp_builtin_novel_memory_subtitle">Track characters, plotlines and worldbuilding across chapters</string>
-    <string name="shared_mcp_builtin_video_studio_title">Video Studio</string>
-    <string name="shared_mcp_builtin_video_studio_subtitle">Let agents edit storyboards, clips and captions</string>
 </resources>

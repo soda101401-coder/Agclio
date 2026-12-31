@@ -241,8 +241,8 @@ fun AndroidAutomationScreen(
 
 
         FeatureGuideRow(
-            title = "使用指南",
-            subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
+            title = stringResource(R.string.phone_guide_title),
+            subtitle = stringResource(R.string.phone_guide_subtitle),
             onClick = { showGuide = true }
         )
     }
@@ -263,7 +263,7 @@ fun AndroidAutomationScreen(
     }
 
     if (showGuide) {
-        FeatureGuideDialog(title = "使用指南", onDismiss = { showGuide = false }) {
+        FeatureGuideDialog(title = stringResource(R.string.phone_guide_title), onDismiss = { showGuide = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader("接入智能体")
                 DsGroupedCard {
