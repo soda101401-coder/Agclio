@@ -1,6 +1,14 @@
 # Third-party notices
 
-This file records third-party UI code embedded in or directly adapted into Agclio.
+This file records third-party code embedded in or directly adapted into Agclio, along with historical project acknowledgements.
+
+## Historical acknowledgement
+
+Agclio’s earlier Android implementation originated from [AntiGem](https://github.com/antigem/antigem). The Rust branch has been substantially reworked and is maintained independently; AntiGem is not presented as its current upstream project or runtime dependency. We thank the earlier contributors. Existing copyright and license notices for any retained or adapted portions remain applicable; the repository continues to include its [GPL-3.0 license](../LICENSE).
+
+## Icon assets
+
+The Lobe Icons and Simple Icons license texts remain available in [lobe-icons/LICENSE](lobe-icons/LICENSE) and [simple-icons/LICENSE.md](simple-icons/LICENSE.md), with the Simple Icons [notice](simple-icons/NOTICE.md).
 
 ## Kyant0 AndroidLiquidGlass (Backdrop)
 

@@ -494,7 +494,8 @@
     <string name="agclio_protection_help">"授权遇到问题"</string>
     <string name="agclio_protection_backup_note">"数据保护可减少误操作风险。重要文件和运行环境仍需定期备份。"</string>
     <string name="agclio_about_build">"构建信息"</string>
-    <string name="agclio_about_license">"开源许可"</string>
+    <string name="agclio_about_license">"开源许可与致谢"</string>
+    <string name="agclio_about_acknowledgements">"第三方版权与致谢"</string>
     <string name="agclio_about_project">"项目信息"</string>
     <string name="agclio_about_auto_check">"自动检查"</string>
     <string name="agclio_about_off">"关闭"</string>
