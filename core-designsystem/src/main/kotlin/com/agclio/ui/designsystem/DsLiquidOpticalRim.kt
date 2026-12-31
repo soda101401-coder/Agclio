@@ -145,19 +145,19 @@ internal fun Modifier.dsLiquidOpticalRim(
                     size = size,
                     radii = radii,
                     alpha = spec.luminousTailPrimaryAlpha * gain,
-                    falloff = 1.25f,
+                    falloff = 2.0f,
                 )
                 chromaticBrush = createSdfNormalBrush(
                     size = size,
                     radii = radii,
                     alpha = spec.chromaticPrimaryAlpha * gain,
-                    falloff = 1.0f,
+                    falloff = 1.65f,
                 )
                 specularBrush = createSdfNormalBrush(
                     size = size,
                     radii = radii,
                     alpha = spec.specularPrimaryAlpha * gain,
-                    falloff = 1.0f,
+                    falloff = 1.65f,
                 )
             } else {
                 val diagEnd = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))

@@ -310,26 +310,28 @@ class DesignSystemTest {
         val liquidDark = dsLiquidOpticalRimSpec(isDark = true)
         val liquidLight = dsLiquidOpticalRimSpec(isDark = false)
 
-        // Airy frosted backdrop with crisp 1.1dp 45-degree dual-specular white rim and zero dark inner groove
+        // Airy frosted backdrop with refined 45-degree dual-specular white rim and zero dark inner groove
         assertTrue(frostedDark.backdropSaturation in 1.16f..1.30f)
         assertTrue(frostedLight.backdropSaturation in 1.16f..1.30f)
         assertTrue(frostedDark.veilAlphaScale in 0.80f..0.88f)
         assertTrue(frostedLight.veilAlphaScale in 0.80f..0.88f)
         assertTrue(frostedDark.graphiteLiftAlpha > 0f)
         assertEquals(0f, frostedLight.graphiteLiftAlpha, 0.0001f)
-        assertEquals(1.1f, frostedDark.outerRingWidth.value, 0.001f)
+        assertEquals(0.90f, frostedDark.outerRingWidth.value, 0.001f)
         assertEquals(1.1f, frostedLight.outerRingWidth.value, 0.001f)
         assertEquals(0f, frostedDark.innerGrooveOuterAlpha, 0.0001f)
         assertEquals(0f, frostedLight.innerGrooveOuterAlpha, 0.0001f)
+        assertTrue(frostedDark.outerRingStop0 in 0.24f..0.34f)
         assertTrue(frostedDark.outerRingStop0 > frostedDark.outerRingStop4 && frostedDark.outerRingStop4 > frostedDark.outerRingStop2)
         assertTrue(frostedLight.outerRingStop0 >= 0.94f && frostedLight.outerRingStop4 >= 0.80f)
 
-        // Liquid glass: zero black outer hairline + Kyant SDF normal highlight (luminous tail + chromatic pickup + specular)
+        // Liquid glass: zero black outer hairline + restrained corner-focused Kyant SDF normal highlight
         assertEquals(0f, liquidDark.outerHairlineWidth.value, 0.0001f)
         assertEquals(0f, liquidLight.outerHairlineWidth.value, 0.0001f)
         assertEquals(0f, liquidDark.outerHairlineSideAlpha, 0.0001f)
         assertEquals(0f, liquidLight.outerHairlineSideAlpha, 0.0001f)
-        assertTrue(liquidDark.luminousTailWidth.value >= 2.5f && liquidDark.luminousTailPrimaryAlpha > 0f)
+        assertTrue(liquidDark.luminousTailWidth.value in 1.4f..2.0f && liquidDark.luminousTailPrimaryAlpha in 0.04f..0.10f)
+        assertTrue(liquidDark.specularPrimaryAlpha in 0.32f..0.44f)
         assertTrue(liquidDark.specularPrimaryAlpha > liquidDark.specularSecondaryAlpha)
         assertTrue(liquidLight.specularPrimaryAlpha >= 0.85f)
     }
