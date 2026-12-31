@@ -204,7 +204,10 @@ class AcpPreferences private constructor(context: Context) {
             mutableMemoryMcpAutoInject.value = value
         }
 
-    fun selection(agent: AgentKind): String = savedAcpTransport(agent, prefs.getString(agent.name, null)) {
+    fun selection(agent: AgentKind): String = savedAcpTransport(
+        agent, prefs.getString(agent.name, null),
+        local = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode,
+    ) {
         registered(it)?.usesManagedAgyAccount == true
     }
 
@@ -242,9 +245,12 @@ class AcpPreferences private constructor(context: Context) {
     }
 }
 
-/** A saved transport is intent; the availability of a host never supplies it. */
-internal fun savedAcpTransport(agent: AgentKind, saved: String?, isManagedAgyAccount: (String) -> Boolean): String {
-    if (saved == null) return ""
+/** New local AGY sessions default to official ACP. Persisted explicit choices and
+ * the native remote/Cloud route are independent of this local default. */
+internal fun savedAcpTransport(
+    agent: AgentKind, saved: String?, local: Boolean, isManagedAgyAccount: (String) -> Boolean,
+): String {
+    if (saved == null) return if (local && agent == AgentKind.AGY) "acp" else ""
     return when {
         // Preserve the previous explicit AGY transport migration.
         agent == AgentKind.AGY && saved !in setOf("", "acp") -> "acp"
