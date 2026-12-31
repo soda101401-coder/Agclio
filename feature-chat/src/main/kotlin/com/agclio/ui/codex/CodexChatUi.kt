@@ -87,6 +87,18 @@ internal fun codexApprovalItems(
                     }
                     ApprovalChoice(label) { reply(codexApprovalDecision(p, decision)) } to kind
                 }
+                // Prefer the two ordinary native decisions. Never substitute cancel-turn
+                // for decline, or create a session approval the native command did not offer.
+                val standard = p.commandDecisions == null ||
+                    p.commandDecisions?.let { JsonPrimitive("accept") in it && JsonPrimitive("decline") in it } == true
+                val nativeSession = when {
+                    p.commandDecisions == null -> codexApprovalReply(p, allow = true, forSession = true)
+                    else -> codexApprovalDecision(p, JsonPrimitive("acceptForSession"))
+                }
+                val remaining = nativeActions?.filterIndexed { index, _ ->
+                    (p.commandDecisions?.get(index) as? JsonPrimitive)?.contentOrNull !in
+                        setOf("accept", "decline", "acceptForSession")
+                }?.map { it.first }.orEmpty()
                 ApprovalItem(
                     key = p.key,
                     agent = AgentKind.CODEX,
@@ -95,10 +107,16 @@ internal fun codexApprovalItems(
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
                     reason = reason,
-                    primary = nativeActions?.firstOrNull()?.first ?: ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) },
-                    nativeActions = nativeActions,
-                    always = if (nativeActions != null) emptyList() else buildList {
-                        add(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(codexApprovalReply(p, allow = true, forSession = true)) })
+                    primary = if (standard) ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) }
+                        else nativeActions?.firstOrNull()?.first ?: ApprovalChoice(context.getString(R.string.accounts_ui_cancel)) { reply(codexApprovalReply(p, allow = false)) },
+                    nativeActions = nativeActions.takeUnless { standard },
+                    directDecision = standard,
+                    cancelFeedback = standard,
+                    sessionChoice = nativeSession?.takeIf { standard }?.let { response ->
+                        ApprovalChoice(context.getString(R.string.agclio_chat_permission_session),
+                            context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(response) }
+                    },
+                    always = if (!standard) emptyList() else if (nativeActions != null) remaining else buildList {
                         if (rule.isNotEmpty()) add(ApprovalChoice(context.getString(R.string.codex_chat_ui_always_allow_rule, rule.joinToString(" ")), context.getString(R.string.codex_chat_ui_saves_this_rule)) { reply(codexApprovalRuleReply(p)) })
                     },
                     denyPlaceholder = context.getString(R.string.codex_chat_ui_deny_placeholder),
@@ -122,7 +140,10 @@ internal fun codexApprovalItems(
                 },
                 reason = reason,
                 primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { reply(codexApprovalReply(p, allow = true)) },
-                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_edits_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(codexApprovalReply(p, allow = true, forSession = true)) }),
+                directDecision = true,
+                cancelFeedback = true,
+                sessionChoice = ApprovalChoice(context.getString(R.string.agclio_chat_permission_session),
+                    context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { reply(codexApprovalReply(p, allow = true, forSession = true)) },
                 denyPlaceholder = context.getString(R.string.codex_chat_ui_deny_placeholder),
                 onDeny = deny
             )
@@ -135,7 +156,8 @@ internal fun codexApprovalItems(
                 preview = prm.o("permissions")?.toString(),
                 reason = reason,
                 primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_turn)) { reply(codexApprovalReply(p, allow = true)) },
-                always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session)) { reply(codexApprovalReply(p, allow = true, forSession = true)) }),
+                directDecision = true,
+                sessionChoice = ApprovalChoice(context.getString(R.string.agclio_chat_permission_session)) { reply(codexApprovalReply(p, allow = true, forSession = true)) },
                 onDeny = deny
             )
             else -> ApprovalItem(

@@ -44,6 +44,9 @@ fun claudeApprovalItems(
             )
         } else {
             val (icon, title) = toolTitle(context, p.toolName)
+            val sessionSuggestion = p.suggestions.orEmpty().withIndex().singleOrNull {
+                (it.value as? JsonObject)?.let { suggestion -> str(suggestion, "destination") == "session" } == true
+            }
             ApprovalItem(
                 key = p.toolUseId,
                 agent = AgentKind.CLAUDE,
@@ -54,8 +57,15 @@ fun claudeApprovalItems(
                 preview = toolPreview(context, p.toolName, p.input),
                 reason = p.reason,
                 primary = ApprovalChoice(context.getString(R.string.claude_permission_panel_allow)) { onApproveTool(p, -1) },
+                directDecision = true,
+                cancelFeedback = true,
+                sessionChoice = sessionSuggestion?.let { (index, raw) ->
+                    ApprovalChoice(context.getString(R.string.agclio_chat_permission_session),
+                        describeSuggestion(context, raw as JsonObject)) { onApproveTool(p, index) }
+                },
                 always = p.suggestions.orEmpty().mapIndexedNotNull { i, s ->
-                    (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { onApproveTool(p, i) } }
+                    if (i == sessionSuggestion?.index) null
+                    else (s as? JsonObject)?.let { ApprovalChoice(describeSuggestion(context, it)) { onApproveTool(p, i) } }
                 },
                 denyPlaceholder = context.getString(R.string.claude_permission_panel_deny_placeholder),
                 onDeny = { onRejectTool(p, it) }

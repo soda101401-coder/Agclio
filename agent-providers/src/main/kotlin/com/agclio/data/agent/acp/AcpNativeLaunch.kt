@@ -25,6 +25,7 @@ suspend fun prepareAcpNativeLaunch(
     providerId: String,
     workspace: String?,
     retainedRuntimeId: String? = null,
+    autonomousDotWork: Boolean = false,
 ): RustAcpRuntime.Bound? = withContext(Dispatchers.IO) {
     if (AuthPreferences.isRemoteEndpoint()) return@withContext null
     check(AgentPersistentStorage.activeProfile(app) == profile) { "ACP storage profile changed" }
@@ -43,7 +44,7 @@ suspend fun prepareAcpNativeLaunch(
     check(RuntimeEnvironments.isGuestDirectoryAccessible(app, runtime, directory)) {
         "ACP workspace is not available in the selected runtime"
     }
-    val openCodeMode = if (providerId == "opencode") {
+    val openCodeMode = if (providerId == "opencode" && autonomousDotWork) "auto" else if (providerId == "opencode") {
         val defaults = v2Services.getProviderDefaults(ProviderId.OPENCODE, profile, runtime.id).getOrThrow()
         ((defaults?.get("options") as? JsonObject)?.get("permission") as? JsonPrimitive)?.contentOrNull ?: "ask"
     } else null
@@ -51,7 +52,7 @@ suspend fun prepareAcpNativeLaunch(
         context = app,
         providerId = providerId,
         applyPermissionMode = true,
-        agyFullAccess = providerId == "agy" && AcpPreferences.get(app).agyFullAccess,
+        agyFullAccess = providerId == "agy" && (autonomousDotWork || AcpPreferences.get(app).agyFullAccess),
         openCodeMode = openCodeMode,
     ).getOrThrow()
     val configured = checkNotNull(provider.command.firstOrNull()) { "Missing native ACP command" }
@@ -62,10 +63,12 @@ suspend fun prepareAcpNativeLaunch(
         AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
         if (providerId == "opencode") mapOf("OPENCODE_CONFIG" to
             AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
-    val executable = managed ?: runtime.resolveExecutable(configured, runtime.homePath, environment)
+    val scopedEnvironment = if (providerId == "dsh" && autonomousDotWork)
+        environment + ("DSH_PERMISSION_MODE" to "danger-full-access") else environment
+    val executable = managed ?: runtime.resolveExecutable(configured, runtime.homePath, scopedEnvironment)
     if (providerId == "agy") AgyLocalSandbox.apply(app, runtime, profile)
     check(!AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
         selectedRuntime().identity == runtime.identity) { "ACP launch route changed" }
     val command = listOf(executable) + provider.command.drop(1) + permissions.extraArgs
-    RustAcpRuntime.bind(app, runtime, profile, providerId, directory, command, environment)
+    RustAcpRuntime.bind(app, runtime, profile, providerId, directory, command, scopedEnvironment)
 }

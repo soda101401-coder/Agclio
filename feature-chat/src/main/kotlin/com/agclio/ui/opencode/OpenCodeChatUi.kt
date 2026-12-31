@@ -81,6 +81,8 @@ fun openCodeApprovalItems(
                 else -> null
             },
             primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) { onReply(p, "once", null) },
+            directDecision = true,
+            cancelFeedback = true,
             always = if (p.save.isEmpty()) listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.action)) { onReply(p, "always", null) })
             else listOf(ApprovalChoice(res.getString(R.string.agclio_chat_approval_always, p.save.joinToString(", ")), res.getString(R.string.agclio_chat_opencode_approval_remember)) { onReply(p, "always", null) }),
             denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "OpenCode"),

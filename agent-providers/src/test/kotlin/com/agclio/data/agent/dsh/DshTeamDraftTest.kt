@@ -13,10 +13,17 @@ class DshTeamDraftTest {
         assertEquals(JsonPrimitive("high"), draft["reasoningEffort"])
     }
 
+    @Test fun autonomousDotWorkUsesNativeFullPreset() {
+        val draft = buildDshTeamDraft(false, false, null, "provider:model", "high", autonomousDotWork = true)
+        assertEquals(JsonPrimitive("danger-full-access"), draft["permissionPreset"])
+        assertFalse(draft.containsKey("mode"))
+        assertEquals(JsonPrimitive("provider:model"), draft["reasoningModel"])
+    }
+
     @Test fun explicitReadOnlyAndIsolatedChatKeepReadOnlyPreset() {
         for ((readOnly, im) in listOf(true to false, false to true, true to true)) {
             assertEquals(JsonPrimitive("read-only"),
-                buildDshTeamDraft(readOnly, im, null, "", null)["permissionPreset"])
+                buildDshTeamDraft(readOnly, im, null, "", null, autonomousDotWork = true)["permissionPreset"])
         }
     }
 }

@@ -44,4 +44,8 @@
     <string name="agclio_chat_approval_permission_request">Permission request</string>
     <string name="agclio_chat_approval_always_allow">Always allow</string>
     <string name="agclio_chat_approval_always_decline">Always decline</string>
+    <string name="agclio_chat_permission_confirm">Confirm</string>
+    <string name="agclio_chat_permission_session">Don’t ask again in this conversation</string>
+    <string name="agclio_chat_permission_cancel_feedback">Cancel with feedback</string>
+    <string name="agclio_chat_permission_other_actions">Other actions</string>
 </resources>

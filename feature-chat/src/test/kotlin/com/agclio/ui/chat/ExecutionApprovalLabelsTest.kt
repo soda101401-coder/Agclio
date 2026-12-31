@@ -19,4 +19,44 @@ class ExecutionApprovalLabelsTest {
         assertEquals(R.string.agclio_chat_codex_approval_decline_stop, executionApprovalChoiceLabelRes(cancel))
         assertNull(executionApprovalChoiceLabelRes(allow.copy(label = "Allow for this custom scope")))
     }
+
+    @Test fun nativePairPreservesExactDecisionAndSessionIds() {
+        val choices = listOf(
+            AgentControlChoice("accept", "Allow", approvalKind = "allow_once"),
+            AgentControlChoice("acceptForSession", "Allow for session", approvalKind = "allow_always"),
+            AgentControlChoice("decline", "Decline", approvalKind = "reject_once"),
+            AgentControlChoice("cancel", "Cancel turn", approvalKind = "reject_always")
+        )
+        val actions = standardPermissionChoices(choices, "item/commandExecution/requestApproval")!!
+        assertEquals("accept", actions.allow.id)
+        assertEquals("decline", actions.deny.id)
+        assertEquals("acceptForSession", actions.session?.id)
+        assertNull(standardPermissionChoices(choices.filterNot { it.id == "decline" }, "item/commandExecution/requestApproval"))
+        assertNull(standardPermissionChoices(choices, "custom")?.session)
+    }
+
+    @Test fun alwaysChoiceWithoutExplicitNativeSessionScopeStaysSeparate() {
+        val choices = listOf(
+            AgentControlChoice("once", "Allow once", approvalKind = "allow_once"),
+            AgentControlChoice("always", "Always allow", approvalKind = "allow_always"),
+            AgentControlChoice("reject", "Reject", approvalKind = "reject_once")
+        )
+        val actions = standardPermissionChoices(choices, "permission")!!
+        assertEquals("once", actions.allow.id)
+        assertEquals("reject", actions.deny.id)
+        assertNull(actions.session)
+    }
+
+    @Test fun planAndCustomOptionsRemainNative() {
+        val plan = listOf(
+            AgentControlChoice("plan:acceptEdits", "Approve plan and accept edits", approvalKind = "allow_once"),
+            AgentControlChoice("plan:default", "Approve plan and review edits", approvalKind = "allow_once"),
+            AgentControlChoice("keep_planning", "Keep planning", approvalKind = "reject_once")
+        )
+        assertNull(standardPermissionChoices(plan, "can_use_tool"))
+        assertNull(standardPermissionChoices(listOf(
+            AgentControlChoice("submit", "Submit", approvalKind = "custom"),
+            AgentControlChoice("cancel", "Cancel", approvalKind = "custom")
+        ), "question"))
+    }
 }

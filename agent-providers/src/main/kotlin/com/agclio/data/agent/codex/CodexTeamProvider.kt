@@ -185,6 +185,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 if (request.readOnly) {
                     put("sandbox", "read-only")
                     put("approvalPolicy", "on-request")
+                } else if (request.autonomousDotWork) {
+                    put("permissionMode", "full")
                 }
                 if (dotConfig != null) {
                     put("sandbox", "read-only")
@@ -223,14 +225,14 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             // An unavailable Team MCP binding must not prevent a group's direct native work.
             val child = Child(
                 threadId, codexBinding, cwd, model, normalizedEffort, binding,
-                team.takeIf { enrollment != null }, enrollment, request.isolatedDotBranch,
+                team.takeIf { enrollment != null }, enrollment, request.isolatedDotBranch, request.autonomousDotWork,
             )
             if (team != null && enrollment != null) {
                 client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }, binding = codexBinding).getOrThrow()
                 child.recordRootSettings(response, fromSettings = false)
                 team.registerRoot(threadId, AgentKind.CODEX, model.orEmpty(), request.title, enrollment, binding,
                     canDispatch = child::canDispatchAsRoot, deliver = child::deliverToRoot,
-                    isIdleForRetirement = child::isIdleForRetirement,nativeOwner=child.nativeOwner)
+                    isIdleForRetirement = child::isIdleForRetirement,nativeOwner=child.nativeOwner, autonomousDotWork=request.autonomousDotWork)
                 registered = true
             }
             return child
@@ -257,6 +259,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val rootTeam: NativeTeamRuntime?,
         private val rootEnrollment: NativeTeamRuntime.Enrollment?,
         private val isolatedDotBranch: Boolean,
+        private val autonomousDotWork: Boolean,
     ) : NativeTeamChild, DotTurnObserver {
         private val key = SessionKey(binding.profile, ProviderId.CODEX, id)
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
@@ -389,6 +392,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                         put("cwd", cwd)
                         model?.let { put("model", it) }
                         reasoningEffort?.let { put("effort", it) }
+                        if (autonomousDotWork) put("permissionMode", "full")
                         put("summary", "detailed")
                     }, extraHeaders = route).getOrThrow()
                 startResult.obj()?.o("result").o("turn").str("id")

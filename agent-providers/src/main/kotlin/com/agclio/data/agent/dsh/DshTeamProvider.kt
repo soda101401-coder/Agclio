@@ -38,7 +38,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         val model=request.profile.modelId.ifBlank{(catalog.configOptions.firstOrNull{it.id=="model"}?.value as? JsonPrimitive)?.contentOrNull.orEmpty()}
         val preset=if(request.dotImMode&&catalog.configOptions.firstOrNull{it.id=="agentPreset"}?.choices.orEmpty().any{(it as? JsonObject)?.str("id")=="minimal"})"minimal" else null
         val cwd=resolveValidatedTeamCwd(binding,request.worktreePath)
-        val created=client.createSession(binding.profile,ProviderId.DSH,buildJsonObject{put("runtimeId",binding.runtime.id);put("cwd",cwd);if(model.isNotBlank())put("model",model);put("dshDraft",buildDshTeamDraft(request.readOnly,request.dotImMode,preset,model,request.reasoningEffort))}).getOrThrow()
+        val created=client.createSession(binding.profile,ProviderId.DSH,buildJsonObject{put("runtimeId",binding.runtime.id);put("cwd",cwd);if(model.isNotBlank())put("model",model);put("dshDraft",buildDshTeamDraft(request.readOnly,request.dotImMode,preset,model,request.reasoningEffort,request.autonomousDotWork))}).getOrThrow()
         val owner=(created.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject?:error("DSH returned no native owner");val generation=owner.str("generation")?.takeIf(String::isNotBlank)?:error("DSH returned no native generation")
         val child=Child(app,client,dispatch(host),created,binding.runtime.id,generation,{current(binding)===host},capabilities,request.teamMcpEndpoint)
         check(child.belongs(created)&&created.key.profile==binding.profile&&created.key.provider==ProviderId.DSH&&created.key.conversationId.isNotBlank())

@@ -276,6 +276,26 @@ internal fun AgentApproval.toApprovalItem(
     val cancelLabel = resources.getString(R.string.accounts_ui_cancel)
     fun choiceLabel(choice: com.agclio.data.agent.AgentControlChoice): String =
         executionApprovalChoiceLabelRes(choice)?.let { resources.getString(it) } ?: choice.label
+    val direct = standardPermissionChoices(choices, requestKind)
+    if (direct != null) {
+        return ApprovalItem(
+            key = id,
+            agent = agent,
+            icon = DsRoundedIcons.Security,
+            title = SecretMasking.mask(
+                executionApprovalTitleRes(title, requestKind)?.let { resources.getString(it) } ?: title
+            ).maskedText,
+            preview = preview?.let { SecretMasking.mask(it).maskedText },
+            primary = ApprovalChoice(choiceLabel(direct.allow)) { answer(id, direct.allow.id) },
+            directDecision = true,
+            sessionChoice = direct.session?.let { choice ->
+                ApprovalChoice(resources.getString(R.string.agclio_chat_permission_session)) { answer(id, choice.id) }
+            },
+            always = choices.filterNot { it == direct.allow || it == direct.deny || it == direct.session }
+                .map { choice -> ApprovalChoice(choiceLabel(choice), choice.description.ifBlank { null }) { answer(id, choice.id) } },
+            onDeny = { answer(id, direct.deny.id) },
+        )
+    }
     val actions = choices.filterNot { it.id == denyId }
         .map { choice -> ApprovalChoice(choiceLabel(choice), choice.description.ifBlank { null }) { answer(id, choice.id) } }
     val nativeActions = if (choices.any { it.approvalKind != null }) buildList<Pair<ApprovalChoice, DsButtonKind>> {

@@ -96,7 +96,8 @@ internal class RustAcpTeamProvider(
             request.worktreePath != binding.cwd
         ) throw TeamDispatchRefused("This ACP member must use the parent workspace.")
 
-        val lease = prepareAcpNativeLaunch(app, services(host), binding.profile, providerId, binding.cwd, binding.runtime.id)
+        val lease = prepareAcpNativeLaunch(app, services(host), binding.profile, providerId, binding.cwd, binding.runtime.id,
+            autonomousDotWork = request.autonomousDotWork)
             ?: throw TeamDispatchRefused("ACP team launch is unavailable.")
         var keep = false
         try {
@@ -120,6 +121,7 @@ internal class RustAcpTeamProvider(
             val scopedTeam = request.teamMcpEndpoint?.takeIf { lease.supportsHttpMcp }?.let(::teamMcpAcpEntry)
             val created = wire.create(scopedTeam)
             wire.selectModel(created, request.profile.modelId)
+            if (request.autonomousDotWork) wire.selectDotWorkPermissions(created.key)
             if(scopedTeam != null)wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
             val child = AcpTeamChild(
                 app, wire, created.key, closed, live, {try{if(scopedTeam != null)wire.releaseScopedTeam(created.key)}finally{lease.release()}},

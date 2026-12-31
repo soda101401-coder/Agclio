@@ -447,7 +447,7 @@ private fun UnifiedUrlElicitationCard(
         actions = {
             DsActionPair(
                 secondaryLabel = stringResource(R.string.agclio_chat_approval_decline),
-                primaryLabel = stringResource(R.string.agent_question_panel_submit),
+                primaryLabel = stringResource(R.string.agclio_chat_permission_confirm),
                 onSecondary = { onAnswer("decline") },
                 onPrimary = { onAnswer("accept") },
                 primaryEnabled = !submitting,

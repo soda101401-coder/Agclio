@@ -154,6 +154,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 ready.id, AgentKind.CLAUDE, request.profile.modelId, request.title,
                 enrollment, binding, canDispatch = ready::canDispatchAsRoot,
                 isIdleForRetirement = ready::isIdleForRetirement, nativeOwner = ready.nativeOwner,
+                autonomousDotWork = request.autonomousDotWork,
                 deliver = ready::message,
             )
             return ready
@@ -187,7 +188,11 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         val spawn = BridgeConfigFrame(
             cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },
-            permission_mode = if (request.readOnly) "plan" else "acceptEdits",
+            permission_mode = when {
+                request.readOnly -> "plan"
+                request.autonomousDotWork -> "bypassPermissions"
+                else -> "acceptEdits"
+            },
             effort = nativeTeamReasoningEffort(request.reasoningEffort),
             thinking = "on",
             mcp_config = mcpConfig,

@@ -275,6 +275,7 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
         val canDispatch: () -> Boolean,
         val deliver: suspend (String, TeamDeliveryMode) -> Boolean,
         val isIdleForRetirement: (suspend () -> Boolean)?,
+        val autonomousDotWork: Boolean,
     )
 
     private data class Child(
@@ -283,6 +284,7 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
         val enrollment: Enrollment? = null,
         val phoneWork: Boolean,
         val workspaceBinding: TeamRuntimeBinding,
+        val autonomousDotWork: Boolean,
     )
     private fun ownsNativeChild(rootProvider: String, rootConversation: String, profile: String,
         matches: (Child) -> Boolean): Boolean = roots.entries.any { (id, root) ->
@@ -490,6 +492,7 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
         canDispatch: () -> Boolean,
         isIdleForRetirement: (suspend () -> Boolean)? = null,
         nativeOwner:TeamNativeOwner?=null,
+        autonomousDotWork: Boolean = false,
         deliver: suspend (String, TeamDeliveryMode) -> Boolean,
     ) = rootLifecycleMutex.withLock {
         check(binding.live() && ready.value === enrollment.host) { "Team runtime changed during native setup" }
@@ -497,7 +500,7 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
         check(owner.profile==binding.profile && owner.runtimeId==binding.runtime.id && owner.conversationId==id){"Native Team root scope changed"}
         check(roots.values.none { it.nativeOwner.profile==owner.profile && it.nativeOwner.provider==owner.provider && it.nativeOwner.conversationId==owner.conversationId }){"Team root already registered"}
         val bindingEpoch=UUID.randomUUID().toString();val scopedId=teamNodeId(owner,bindingEpoch)
-        val record=Root(enrollment,binding,bindingEpoch,owner,canDispatch,deliver,isIdleForRetirement)
+        val record=Root(enrollment,binding,bindingEpoch,owner,canDispatch,deliver,isIdleForRetirement,autonomousDotWork)
         try {
             orchestrator.registerRootSession(
                 scopedId, kind, model, title,
@@ -749,7 +752,10 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
             depth = request.depth,
             allowSpawn = request.depth < maxDepth,
         )
-        val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint, worktreePath = placement.path)
+        val parentDotWork = if (isRootCaller) root.autonomousDotWork
+            else children[request.parentSessionId]?.autonomousDotWork == true
+        val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint, worktreePath = placement.path,
+            inheritedDotWork = root.autonomousDotWork && parentDotWork)
         val native = try {
             adapter.prepare(binding, enrichedRequest)
         } catch (t: Throwable) {
@@ -778,7 +784,7 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
             readOnly = request.readOnly,
             worktreePath = placement.path,
         )
-        val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode, workspaceBinding = binding)
+        val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode, workspaceBinding = binding, autonomousDotWork = enrichedRequest.autonomousDotWork)
         return TeamSpawnedSession(scopedId, worktreePath = placement.path, nativeOwner=owner, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
             try { native.close() } finally { childEnrollment?.let { revoke(it) } }
         }, start = {

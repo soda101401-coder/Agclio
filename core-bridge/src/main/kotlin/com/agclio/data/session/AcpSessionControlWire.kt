@@ -115,6 +115,14 @@ internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = build
     negotiatedLegacy("models", "availableModels", "currentModelId", "modelId", "session/set_model", "model", "Model", AgentControlCategory.MODEL)
 }
 
+/** Resolve an advertised mode to its actual native write shape. Null means the
+ * session already has this mode, or the provider does not offer it. */
+fun SessionSnapshot.acpModeChange(mode: String): JsonObject? =
+    acpSessionOptions().singleOrNull {
+        it.control.semantic == AgentControlCategory.MODE &&
+            it.control.choices.any { choice -> choice.id == mode }
+    }?.takeUnless { it.control.selectedId == mode }?.patch(mode)
+
 internal fun ApprovalItem.toAcpPermission(): AgentApproval? {
     if (kind != "acp_permission") return null
     val raw = payload as? JsonObject ?: return null

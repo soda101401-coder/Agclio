@@ -27,7 +27,7 @@ internal fun executionApprovalChoiceLabelRes(choice: AgentControlChoice): Int? {
     if (choice.id == "cancel" && choice.approvalKind == "reject_always" && (labelIsId || label == "Cancel turn"))
         return R.string.agclio_chat_codex_approval_decline_stop
     return when (choice.approvalKind) {
-        "allow_once" -> if (labelIsId || label in setOf("Allow", "Allow once", "Allow Once")) {
+        "allow_once" -> if (labelIsId || label in setOf("Allow", "Allow once", "Allow Once", "Accept")) {
             R.string.agclio_chat_approval_allow_once
         } else null
         "allow_always" -> if (labelIsId || label in setOf("Always allow", "Always Allow", "Allow always", "Allow Always")) {
@@ -46,4 +46,40 @@ internal fun executionApprovalChoiceLabelRes(choice: AgentControlChoice): Int? {
         }
         else -> null
     }
+}
+
+/** Only explicit ordinary native allow/reject pairs use confirm/cancel chrome.
+ * Multiple allow choices (plan review), arbitrary options, or stop-only requests
+ * retain their own wording and ordering. Session must be explicitly named, not
+ * inferred from the broad ACP allow_always category.
+ */
+internal data class StandardPermissionChoices(
+    val allow: AgentControlChoice,
+    val deny: AgentControlChoice,
+    val session: AgentControlChoice?,
+)
+
+internal fun standardPermissionChoices(
+    choices: List<AgentControlChoice>,
+    requestKind: String?,
+): StandardPermissionChoices? {
+    fun standardLabel(choice: AgentControlChoice): Boolean =
+        executionApprovalChoiceLabelRes(choice) != null ||
+            (choice.id == "scope:PERMISSION_SCOPE_ONCE" && choice.label == "once")
+    val allow = choices.singleOrNull {
+        (it.approvalKind == "allow_once" || it.approvalKind == null && it.id == "allow") && standardLabel(it)
+    } ?: return null
+    // Special plan branches may also be allow_once but are not interchangeable.
+    if (choices.count { it.approvalKind == "allow_once" || it.approvalKind == null && it.id == "allow" } != 1) return null
+    val deny = choices.singleOrNull {
+        (it.approvalKind == "reject_once" || it.approvalKind == null && it.id == "deny") &&
+            (standardLabel(it) || it.id == "decline" && it.label == "Decline and continue")
+    } ?: return null
+    val session = choices.singleOrNull {
+        it.approvalKind == "allow_always" &&
+            ((requestKind in setOf("item/commandExecution/requestApproval", "item/fileChange/requestApproval",
+                "execCommandApproval", "applyPatchApproval") && it.id == "acceptForSession") ||
+                (requestKind == "permission" && it.id == "scope:PERMISSION_SCOPE_CONVERSATION"))
+    }
+    return StandardPermissionChoices(allow, deny, session)
 }

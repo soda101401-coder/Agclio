@@ -163,4 +163,32 @@ class AcpSessionControlWireTest {
         assertEquals(AgentControlType.TOGGLE, controls[2].type)
         assertTrue(controls[2].selectedId == "true")
     }
+    @Test fun workModeSelectionUsesOnlyAdvertisedNativeChoices() {
+        val wanted = "agent-full-access"
+        val config = ConfigOption(
+            id = "mode", category = "mode", label = "Mode",
+            value = JsonPrimitive("agent"),
+            choices = listOf(buildJsonObject {
+                put("name", "Sandbox modes")
+                put("options", buildJsonArray { add(choice(wanted, "Full access")) })
+            }),
+        )
+        val snap = snapshot(listOf(config))
+        assertEquals(buildJsonObject { put("configId", "mode"); put("value", wanted) },
+            snap.acpModeChange(wanted))
+        assertEquals(null, snap.acpModeChange("bypassPermissions"))
+        assertEquals(null, snapshot(listOf(config.copy(value = JsonPrimitive(wanted)))).acpModeChange(wanted))
+    }
+
+    @Test fun workModeSelectionUsesLegacyModeIdWhenAdvertised() {
+        val ext = buildJsonObject { put("modes", buildJsonObject {
+            put("currentModeId", "acceptEdits")
+            put("availableModes", buildJsonArray {
+                add(buildJsonObject { put("modeId", "bypassPermissions"); put("name", "Full access") })
+            })
+        }) }
+        assertEquals(buildJsonObject { put("modeId", "bypassPermissions") },
+            snapshot(emptyList(), ext).acpModeChange("bypassPermissions"))
+    }
+
 }

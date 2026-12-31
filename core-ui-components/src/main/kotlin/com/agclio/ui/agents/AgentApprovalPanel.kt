@@ -100,6 +100,11 @@ class ApprovalItem(
     val denyPlaceholder: String? = null,
     /** Native options already describe their exact operation; no synthetic feedback step. */
     val nativeActions: List<Pair<ApprovalChoice, DsButtonKind>>? = null,
+    /** The provider actually offers a distinct conversation-scoped choice. */
+    val sessionChoice: ApprovalChoice? = null,
+    /** Standard permission decision, not a plan review or a generic questionnaire. */
+    val directDecision: Boolean = false,
+    val cancelFeedback: Boolean = false,
     val onDeny: (feedback: String?) -> Unit
 )
 
@@ -169,7 +174,8 @@ private fun ApprovalBody(
     var menuOpen by remember(item.key) { mutableStateOf(false) }
     var menuPage by remember(item.key) { mutableStateOf(ApprovalMenuPage.ROOT) }
     val hasBatchActions = count > 1 && (onAllowAll != null || onDenyAll != null)
-    val showOverflowMenu = !denying && (hasBatchActions || (item.nativeActions == null && item.secondary.isEmpty() && item.always.isNotEmpty()))
+    val showOverflowMenu = !denying && (hasBatchActions || item.cancelFeedback ||
+        (item.nativeActions == null && item.secondary.isEmpty() && item.always.isNotEmpty()))
     var previewExpanded by remember(item.key) { mutableStateOf(false) }
 
     fun submitOnce(action: () -> Unit) {
@@ -202,8 +208,10 @@ private fun ApprovalBody(
                     submitted = submitted,
                     onAllowAll = onAllowAll,
                     onDenyAll = onDenyAll,
+                    otherActions = item.directDecision,
+                    onCancelFeedback = if (item.directDecision && item.cancelFeedback) { { denying = true } } else null,
                     onOpen = {
-                        menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
+                        menuPage = if (hasBatchActions || item.cancelFeedback) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
                         menuOpen = true
                     },
                     onNavigate = { menuPage = it },
@@ -313,10 +321,26 @@ private fun ApprovalBody(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
+                            item.sessionChoice?.let { session ->
+                                DsButton(
+                                    text = session.label,
+                                    onClick = { submitOnce(session.onClick) },
+                                    kind = DsButtonKind.SECONDARY,
+                                    enabled = !submitted,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                session.description?.let {
+                                    Text(it, style = AgclioDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             DsActionPair(
-                                secondaryLabel = denyLabel,
-                                primaryLabel = item.primary.label,
-                                onSecondary = { denying = true },
+                                secondaryLabel = if (item.directDecision) stringResource(R.string.accounts_ui_cancel) else denyLabel,
+                                primaryLabel = if (item.directDecision) stringResource(R.string.agclio_chat_permission_confirm) else item.primary.label,
+                                onSecondary = {
+                                    if (item.directDecision) submitOnce { item.onDeny(null) }
+                                    else denying = true
+                                },
                                 onPrimary = { submitOnce(item.primary.onClick) },
                                 secondaryEnabled = !submitted,
                                 primaryEnabled = !submitted,
@@ -446,11 +470,13 @@ private fun ApprovalUnifiedOverflowMenu(
     onNavigate: (ApprovalMenuPage) -> Unit,
     onDismiss: () -> Unit,
     onSubmitChoice: (() -> Unit) -> Unit,
+    otherActions: Boolean,
+    onCancelFeedback: (() -> Unit)?,
 ) {
     Box {
         DsIconButton(
             icon = DsRoundedIcons.More,
-            label = if (hasBatchActions) {
+            label = if (hasBatchActions || otherActions) {
                 stringResource(R.string.text_selection_more)
             } else {
                 stringResource(R.string.agent_approval_panel_always)
@@ -464,14 +490,22 @@ private fun ApprovalUnifiedOverflowMenu(
                 targetState = page,
                 isForward = { from, to -> from == ApprovalMenuPage.ROOT && to == ApprovalMenuPage.ALWAYS },
             ) { currentPage ->
+                val optionsLabel = stringResource(if (otherActions) R.string.agclio_chat_permission_other_actions else R.string.agent_approval_panel_always)
                 when (currentPage) {
                     ApprovalMenuPage.ROOT -> {
                         if (alwaysChoices.isNotEmpty()) {
                             DsActionItem(
-                                text = { Text(stringResource(R.string.agent_approval_panel_always)) },
+                                text = { Text(optionsLabel) },
                                 trailingIcon = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp)) },
                                 enabled = !submitted,
                                 onClick = { onNavigate(ApprovalMenuPage.ALWAYS) },
+                            )
+                        }
+                        onCancelFeedback?.let { feedback ->
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_chat_permission_cancel_feedback)) },
+                                enabled = !submitted,
+                                onClick = { onDismiss(); feedback() },
                             )
                         }
                         onAllowAll?.let { allowAll ->
@@ -497,9 +531,9 @@ private fun ApprovalUnifiedOverflowMenu(
                         }
                     }
                     ApprovalMenuPage.ALWAYS -> {
-                        if (hasBatchActions) {
+                        if (hasBatchActions || onCancelFeedback != null) {
                             DsPopupBackHeader(
-                                title = stringResource(R.string.agent_approval_panel_always),
+                                title = optionsLabel,
                                 onBack = { onNavigate(ApprovalMenuPage.ROOT) },
                             )
                         }

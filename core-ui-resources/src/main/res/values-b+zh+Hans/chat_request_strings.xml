@@ -44,4 +44,8 @@
     <string name="agclio_chat_approval_permission_request">权限审批</string>
     <string name="agclio_chat_approval_always_allow">始终允许</string>
     <string name="agclio_chat_approval_always_decline">始终拒绝</string>
+    <string name="agclio_chat_permission_confirm">确认</string>
+    <string name="agclio_chat_permission_session">本对话不再询问</string>
+    <string name="agclio_chat_permission_cancel_feedback">取消并反馈</string>
+    <string name="agclio_chat_permission_other_actions">其他操作</string>
 </resources>

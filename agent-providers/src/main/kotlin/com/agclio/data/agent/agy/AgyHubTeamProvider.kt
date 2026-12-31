@@ -194,7 +194,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             binding = binding,
             pinned = pinned,
             teamMcpEndpoint = request.teamMcpEndpoint,
-            host=host, hubOwner=owner,
+            host=host, hubOwner=owner, autonomousDotWork=request.autonomousDotWork,
         )
         try{child.prepareNative();return child}catch(failure:Throwable){withContext(NonCancellable){runCatching{child.close()}};throw failure}
     }
@@ -211,6 +211,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         private val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint?,
         private val host: RustLocalBridge.Session,
         private val hubOwner:LocalServerManager.AgyHubRpcBinding,
+        private val autonomousDotWork: Boolean,
     ) : NativeTeamChild, DotTurnObserver {
         override val id: String = cascadeId
         private val hubClient = AgyHubClient()
@@ -226,6 +227,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),mediaItems,params=buildJsonObject {
                 retainTeamMediaResources(app,attachments)
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
+                if (autonomousDotWork) put("planningMode", false)
             },extraHeaders=route)
         }
         private val turnObservation by lazy {
@@ -261,7 +263,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                         check(ready){"AGY native Team MCP is not connected"}
                     }
                 }
-                val policy = catalog.agyConfig(
+                val policy = if (autonomousDotWork) "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" else catalog.agyConfig(
                     runtimeId = binding.runtime.id,
                     generation = hubOwner.generation,
                 ).getOrNull()
@@ -273,6 +275,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
 
                 val startRes=session.createSession(binding.profile,ProviderId.AGY,buildJsonObject {
                     put("cascadeId",id);put("modelEnum",modelEnum);put("workspaceUri",workspaceUri);put("runtimeId",binding.runtime.id);put("generation",hubOwner.generation);put("autoExecutionPolicy",autoExecutionPolicy)
+                    if (autonomousDotWork) put("planningMode", false)
                 },extraHeaders=mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to binding.runtime.id))
                 startRes.exceptionOrNull()?.let { if(it is CancellationException) throw it }
                 val created=startRes.getOrNull()

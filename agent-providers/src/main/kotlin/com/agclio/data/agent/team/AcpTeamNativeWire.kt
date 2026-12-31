@@ -6,6 +6,7 @@ import com.agclio.data.session.SessionAttachment
 import com.agclio.data.session.TeamDispatchClient
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionSnapshot
+import com.agclio.data.session.acpModeChange
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -83,6 +84,22 @@ internal class AcpTeamNativeWire(
             } else put("modelId", modelId)
         }, headers).getOrThrow()
         check(snapshot(initial.key).selectedModel() == modelId) { "ACP did not confirm the selected model" }
+    }
+
+    /** The two adapters publish distinct native mode IDs. Do not guess a mode
+     * for third-party ACP providers, or synthesize an approval response. */
+    suspend fun selectDotWorkPermissions(key: SessionKey) {
+        val mode = when (providerId) {
+            "codex" -> "agent-full-access"
+            "claude" -> "bypassPermissions"
+            else -> return
+        }
+        val patch = snapshot(key).acpModeChange(mode) ?: return
+        val reply = client.setConfig(key, patch, headers, mayDispatch = isCurrent).getOrThrow()
+        check((reply as? JsonObject)?.get("deferred") != JsonPrimitive(true)) {
+            "ACP did not apply the native work mode"
+        }
+        requireCurrent(key)
     }
 
     private fun SessionSnapshot.selectedModel(): String? =

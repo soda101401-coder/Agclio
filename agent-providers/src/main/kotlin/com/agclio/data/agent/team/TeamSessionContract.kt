@@ -174,7 +174,13 @@ data class TeamChildSpawnRequest(
     internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
     val workSurface: TeamWorkSurface? = null,
     val workspaceStrategy: String = "shared",
-)
+    internal val inheritedDotWork: Boolean = false,
+) {
+    /** Dot WORK has the user's full native work authorization; ordinary Team and pure chat
+     * retain their own policies. This is not Android permission or a request response. */
+    internal val autonomousDotWork: Boolean
+        get() = (isolatedDotBranch || inheritedDotWork) && !dotImMode && !readOnly
+}
 
 /** A provider's preflight refused before it could create or start a child. */
 internal class TeamDispatchRefused(message: String) : IllegalStateException(message)

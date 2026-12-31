@@ -43,7 +43,12 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
             put("id",childId);if(request.title.isNotBlank())put("title",request.title);put("location",buildJsonObject{put("directory",cwd)})
             backend.modelRefJson(model,nativeOpenCodeTeamVariant(request.reasoningEffort))?.let{put("model",it)}
             if(request.readOnly)put("agent","plan")
-            if(request.dotImMode)put("permissions",buildJsonArray{add(buildJsonObject{put("action","*");put("resource","*");put("effect","deny")})})
+            if(request.dotImMode) {
+                // Keep the explicit deny array instead of letting the normal host default
+                // permission mode replace it with the interactive ask rules.
+                put("permissionMode","default")
+                put("permissions",buildJsonArray{add(buildJsonObject{put("action","*");put("resource","*");put("effect","deny")})})
+            } else if(request.autonomousDotWork) put("permissionMode","auto")
         },headers).getOrThrow()
         check(created.key==SessionKey(binding.profile,ProviderId.OPENCODE,childId)&&created.canonicalMeta.runtimeId==conn.runtimeId&&binding.isLive())
         if(request.isolatedDotBranch||request.dotImMode)DotIsolatedSessionRegistry.get(app).register(childId)

@@ -140,7 +140,9 @@ internal fun dshApprovalItems(
             primary = ApprovalChoice(res.getString(R.string.agclio_chat_approval_allow_once)) {
                 onRespond(req.eventId, true, null)
             },
-            always = alwaysChoices,
+            directDecision = true,
+            cancelFeedback = true,
+            sessionChoice = alwaysChoices.singleOrNull(),
             denyPlaceholder = res.getString(R.string.agclio_chat_approval_deny_hint, "DeepSeek"),
             onDeny = { reason ->
                 onRespond(req.eventId, false, reason?.takeIf { it.isNotBlank() })

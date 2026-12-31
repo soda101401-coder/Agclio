@@ -57,7 +57,7 @@
 
 ## Agent 专用交互与内容
 
-- **审批与问答**：复用 `AgentRequestFrame` 与公共问答组件，固定输入区上方、长内容内部滚动；仅呈现协议支持选项，长期授权独立明确范围，防重复提交且切页不丢未答请求。
+- **审批与问答**：复用 `AgentRequestFrame` 与公共问答组件，固定输入区上方、长内容内部滚动；标准权限直接呈现「取消 / 确认」，明确授权且协议支持本会话范围时直接提供「本对话不再询问」；项目/全局授权及拒绝反馈独立在更多操作中展示。真实问答与表单仍用提交，不合并取消执行与停止本轮等不同原生选项，不猜持久化范围；仅呈现协议支持选项，防重复提交且切页不丢未答请求。
 - **正文**：复用 `MarkdownContent`、`CodeBlock`、`AssistantMessageFooter`、`SelectTextSheet`，保留公式、表格、Mermaid 与 HTML 预览。
 - **Mermaid 与 A2UI 图表**：统一复用静态内容卡 `DsCard`（`AgclioDesign.radii.cardGroup` 连续超椭圆、`dsGroupedCardColor()`、贴底禁玻璃）与 6 色高对比度语义色盘（`sharedVisualPalette`）。Mermaid 同心收敛分组 `16dp` / 节点 `14dp` 圆角，手机内联态将横向流程图（`LR/RL`）自动转竖排（`TD`），不可转竖排保底最小字号并支持单指横滑；短图（`≤400dp`）走 `DsHairlineDivider` 实底紧凑底栏无假渐隐，超长图（`>400dp`）才叠 5 段渐隐与「打开全屏」主胶囊（解析失败显示原文）；A2UI 多系列图例支持点击聚焦。
 - **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge`，标明来源、单位、窗口、剩余或消耗及实测/估算口径，无数据不画进度；上下文摘要用 `ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`。
