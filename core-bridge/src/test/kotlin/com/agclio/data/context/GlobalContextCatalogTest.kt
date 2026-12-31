@@ -4,6 +4,8 @@ import com.agclio.data.session.GlobalContextEntryDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class GlobalContextCatalogTest {
@@ -46,5 +48,26 @@ class GlobalContextCatalogTest {
         val pending = ContextCatalogSnapshot(listOf(old)).stage(edit)
         assertTrue(pending.visible().isEmpty())
         assertTrue(pending.acknowledge(edit, emptyList()).visible().isEmpty())
+    }
+
+    @Test fun remoteNativeRendererRequiresConfirmedCapabilityAndExactProfile() {
+        assertTrue(canRenderRemoteCatalog("default", "default", true))
+        assertFalse(canRenderRemoteCatalog("default", "default", false))
+        assertFalse(canRenderRemoteCatalog("other", "default", true))
+        assertFalse(canRenderRemoteCatalog("default", null, true))
+    }
+
+    @Test fun legacyRenderedAndIntentionallyOmittedUseExistingEmptyCatalogCompatibility() {
+        for ((mode, wire) in listOf(
+            GlobalContext.CatalogBypass.ALREADY_RENDERED to "already_rendered",
+            GlobalContext.CatalogBypass.OMIT to "omit",
+        )) {
+            val intent = GlobalContext.bypassComposerCatalog("default", mode)
+            assertEquals(JsonPrimitive("default"), intent["profile"])
+            assertEquals(JsonPrimitive(wire), intent["renderMode"])
+            assertEquals(JsonArray(emptyList()), intent["catalog"])
+            assertFalse(intent.containsKey("hostBefore"))
+            assertFalse(intent.containsKey("pending"))
+        }
     }
 }

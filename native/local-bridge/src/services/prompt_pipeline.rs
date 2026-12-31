@@ -41,8 +41,8 @@ pub(crate) async fn prepare_composer_text(
     prepare_composer_with_context(home, profile, provider, text, first_turn, native_name, native_commands, None).await
 }
 
-/// The app supplies host-only context and delivery intent, never a second
-/// rendered user-catalog block. The local native bridge renders the catalog once.
+/// A native composer renders the profile catalog once. Existing clients can
+/// also explicitly deliver a previously rendered block or omit ordinary context.
 pub(crate) async fn prepare_composer_with_context(
     home: Option<&Path>, profile: &str, provider: &str, text: &str, first_turn: bool,
     native_name: Option<&str>, native_commands: &[String], delivery: Option<&ComposerContextDelivery>,
@@ -54,7 +54,13 @@ pub(crate) async fn prepare_composer_with_context(
         return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false });
     }
     if text.is_empty() { return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false }); }
-    let delivery = delivery.filter(|value| validate_profile(profile).ok().as_deref() == Some(value.profile.as_str()));
+    let owns_delivery = |value: &ComposerContextDelivery| validate_profile(profile).ok().as_deref() == Some(value.profile.as_str());
+    // A rendered block from another profile must not be forwarded as though it
+    // were the selected profile's instructions, nor suppress its catalog.
+    if delivery.is_some_and(|intent| intent.render_mode != CatalogRenderMode::Native && !owns_delivery(intent)) {
+        return Err(invalid_input("Composer context delivery belongs to another profile"));
+    }
+    let delivery = delivery.filter(|value| owns_delivery(value));
     let Some(home) = home else {
         let prefix = delivery.and_then(|value| render_composer_context(&[], value, first_turn));
         let text = prefix.map(|prefix|format!("{prefix}\n{text}")).unwrap_or_else(||text.to_owned());
@@ -109,10 +115,22 @@ pub struct GlobalContextEntry {
 }
 
 
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+enum CatalogRenderMode {
+    #[default]
+    Native,
+    AlreadyRendered,
+    Omit,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComposerContextDelivery {
     profile: String,
+    // Missing is the original native/default delivery contract.
+    #[serde(default)]
+    render_mode: CatalogRenderMode,
     #[serde(default)]
     send_first: bool,
     #[serde(default)]
@@ -632,6 +650,7 @@ fn effective_delivery_catalog(entries:&[GlobalContextEntry], intent:&ComposerCon
 }
 
 fn render_composer_context(entries:&[GlobalContextEntry], intent:&ComposerContextDelivery, first_turn:bool)->Option<String>{
+    if intent.render_mode != CatalogRenderMode::Native { return None; }
     let effective=effective_delivery_catalog(entries,intent);
     let first=intent.send_first||first_turn;
     let mut sections=Vec::new();

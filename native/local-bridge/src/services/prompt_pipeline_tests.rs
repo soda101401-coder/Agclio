@@ -334,3 +334,66 @@ hello",false,None,&[]).await.unwrap().text;
     let unrelated = prepare_composer_with_context(Some(dir.path()),"other","codex","hello",true,None,&[],Some(&intent)).await.unwrap().text;
     assert_eq!(unrelated,"hello");
 }
+
+#[tokio::test]
+async fn scoped_remote_composer_has_one_renderer_and_preserves_slash_and_voice_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc = PromptPipelineService::new(dir.path().to_owned());
+    for row in [
+        ctx("first", "", "REMOTE_FIRST", true, ContextFrequency::FirstTurn),
+        ctx("every", "", "REMOTE_EVERY", true, ContextFrequency::EveryTurn),
+        ctx("manual", "", "REMOTE_MANUAL", true, ContextFrequency::Manual),
+    ] {
+        svc.mutate_context("default", ContextMutationRequest::Direct(row)).await.unwrap();
+    }
+    svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
+        name: "review".to_owned(), description: String::new(),
+        template: "Review $ARGUMENTS".to_owned(), builtin: false, provider_scope: None,
+        plugin_id: String::new(), skill: String::new(),
+    })).await.unwrap();
+    let native: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","renderMode":"native","sendFirst":true
+    })).unwrap();
+    let native_text = prepare_composer_with_context(Some(dir.path()), "default", "codex", "hello", true, None, &[], Some(&native)).await.unwrap().text;
+    assert_eq!(native_text.matches("REMOTE_FIRST").count(), 1);
+    assert_eq!(native_text.matches("REMOTE_EVERY").count(), 1);
+    assert!(!native_text.contains("REMOTE_MANUAL"));
+    let next: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","renderMode":"native","sendFirst":false
+    })).unwrap();
+    let next_text = prepare_composer_with_context(Some(dir.path()), "default", "codex", "next", false, None, &[], Some(&next)).await.unwrap().text;
+    assert!(!next_text.contains("REMOTE_FIRST"));
+    assert_eq!(next_text.matches("REMOTE_EVERY").count(), 1);
+
+    let previously_rendered = format!("{}\n/review this", expansion_block("", "## User instructions\nREMOTE_FIRST\nREMOTE_EVERY"));
+    // Old client without the new render-mode field sends already-rendered text.
+    // The compatibility catalog field must also work on a bridge that ignores renderMode.
+    for mode in [json!("already_rendered"), serde_json::Value::Null] {
+        let mut wire = json!({"profile":"default","catalog":[]});
+        if !mode.is_null() { wire["renderMode"] = mode; }
+        let intent: ComposerContextDelivery = serde_json::from_value(wire).unwrap();
+        for first in [true, false] {
+            let prepared = prepare_composer_with_context(Some(dir.path()), "default", "codex", &previously_rendered, first, None, &[], Some(&intent)).await.unwrap().text;
+            assert_eq!(prepared.matches("REMOTE_FIRST").count(), 1);
+            assert_eq!(prepared.matches("REMOTE_EVERY").count(), 1);
+            assert!(prepared.contains("Review this"));
+            assert!(!prepared.contains("REMOTE_MANUAL"));
+        }
+    }
+    let unmarked = prepare_composer_text(Some(dir.path()), "default", "codex", &previously_rendered, true, None, &[]).await.unwrap().text;
+    // No text matching: legacy unmarked input remains under the old renderer.
+    assert_eq!(unmarked.matches("REMOTE_EVERY").count(), 2);
+    let omit: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","renderMode":"omit","catalog":[ctx("unexpected","","NO_RENDER",true,ContextFrequency::EveryTurn)]
+    })).unwrap();
+    for provider in ["codex","acp","agy","claude","opencode","dsh"] {
+        let voice_or_dot = format!("{}\nhello", expansion_block("", "REAL_VOICE_OR_DOT_CONTEXT"));
+        let prepared = prepare_composer_with_context(Some(dir.path()), "default", provider, &voice_or_dot, true, None, &[], Some(&omit)).await.unwrap().text;
+        assert_eq!(prepared, voice_or_dot);
+        let native_slash = prepare_composer_with_context(Some(dir.path()), "default", provider, "/compact", true, Some("compact"), &[], Some(&omit)).await.unwrap().text;
+        assert_eq!(native_slash, "/compact");
+    }
+    assert!(prepare_composer_with_context(Some(dir.path()), "other", "codex", "hello", true, None, &[], Some(&omit)).await.is_err());
+    // Renderer changes do not mutate or erase the durable user catalog.
+    assert_eq!(svc.list_context("default").await.unwrap().len(), 3);
+}

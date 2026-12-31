@@ -393,6 +393,12 @@ internal fun ChatViewModel.sendNow(
         return if (requestContextCompact(currentCompact(), explicitNative = true)) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
     val turnBackend = (if (origin.acpProvider != null) rustAcpBackend else composerSendFeedbackBackend(origin)) ?: return SendMessageResult.REJECTED
+    val composerProfile = rustSessionHub.chatStorageProfile()
+    val remoteComposer = AuthPreferences.isRemoteEndpoint()
+    val omitOrdinaryCatalog = voiceTurn != null || isDotMode
+    val gc = com.agclio.data.context.GlobalContext
+    val omittedContext = if (omitOrdinaryCatalog) gc.bypassComposerCatalog(composerProfile,
+        com.agclio.data.context.GlobalContext.CatalogBypass.OMIT) else null
     fun submitRustTurn(
         prompt: String,
         nativeName: String?,
@@ -446,11 +452,13 @@ internal fun ChatViewModel.sendNow(
         else null
         val acpFacts = acpRuntime?.promptFacts
         val acpMemoryWrite = acpRuntime != null && memoryScope != null && com.agclio.data.memory.AgentMemory.canWrite(memoryAgent)
-        val acpContext = acpRuntime?.let { com.agclio.data.context.GlobalContext.prepareNative(
+        val remoteAcpComposer = remoteComposer && !origin.cloud && !isCommand && !omitOrdinaryCatalog
+        val acpContext = if (acpRuntime != null || remoteAcpComposer) gc.prepareNative(
             id, messages.value.any { it.role == MessageRole.USER && it.conversationId == id },
             includeBuiltIn = acpFacts != null, facts = acpFacts, agent = memoryAgent.name,
             includeMemoryWrite = acpMemoryWrite, freezeCatalog = queueOffline,
-        ) }
+            remoteRequestProfile = composerProfile.takeIf { remoteComposer },
+        ) else null
         val acpRecall = if (acpRuntime != null && !queueOffline && !isCurrentChatActivelyRunning.value &&
             deliveryMode != "steer" && memoryScope != null && content.isNotBlank() &&
             (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:")))
@@ -459,7 +467,7 @@ internal fun ChatViewModel.sendNow(
         else null
         val dispatched = runCatching {
             submitRustTurn(prompt, nativeCommand, id, deferredRejection = true,
-                memoryRecall = acpRecall, globalContext = acpContext?.intent) { acceptedId ->
+                memoryRecall = acpRecall, globalContext = acpContext?.intent ?: omittedContext) { acceptedId ->
                 if (!isCommand && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
                 if (currentSendOrigin().hostKey == origin.hostKey) acpContext?.fingerprint?.let { fp ->
                     com.agclio.data.context.GlobalContext.markAccepted(acceptedId, fp,
@@ -499,8 +507,7 @@ internal fun ChatViewModel.sendNow(
     val expanded = if (wireRefs.isEmpty() || nativeName != null) typed
         else listOf(typed, com.agclio.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
     if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED
-    val gc = com.agclio.data.context.GlobalContext
-    val facts = targetRuntime?.promptFacts
+    val facts = targetRuntime?.promptFacts.takeUnless { remoteComposer }
     val localFacts = facts != null
     // Expanded custom prompts are model input, not a CLI slash operation.
     val nativeSlash = nativeName != null
@@ -508,19 +515,28 @@ internal fun ChatViewModel.sendNow(
     val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
     val ctxWorkspace = currentConversation.value?.workspaceUri
     val allowMemoryWrite = memoryScope != null && com.agclio.data.memory.AgentMemory.canWrite(memoryAgent)
-    val nativeContext = if (!AuthPreferences.isRemoteEndpoint() && !nativeSlash && voiceTurn == null && !isDotMode)
+    val nativeContext = if (!nativeSlash && !omitOrdinaryCatalog)
         gc.prepareNative(chatId, messages.value.any { it.role == MessageRole.USER },
             includeBuiltIn = localFacts, facts = facts, agent = ctxAgent,
-            includeMemoryWrite = allowMemoryWrite, freezeCatalog = queueOffline)
+            includeMemoryWrite = allowMemoryWrite, freezeCatalog = queueOffline,
+            remoteRequestProfile = composerProfile.takeIf { remoteComposer })
     else null
-    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null || isDotMode) expanded to null
-    else if (nativeContext != null) expanded to nativeContext.fingerprint else
-        gc.prepare(
+    val legacyRemoteRenderer = remoteComposer && nativeContext == null &&
+        !nativeSlash && !omitOrdinaryCatalog && gc.ownsLegacyRemoteCatalog(composerProfile)
+    val (basePrompt, fp) = when {
+        nativeSlash || omitOrdinaryCatalog -> expanded to null
+        nativeContext != null -> expanded to nativeContext.fingerprint
+        remoteComposer && !legacyRemoteRenderer -> expanded to null
+        else -> gc.prepare(
             chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
             includeBuiltIn = localFacts, facts = facts,
             agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
             includeMemoryWrite = allowMemoryWrite,
         )
+    }
+    val composerContext = nativeContext?.intent ?: omittedContext ?:
+        if (legacyRemoteRenderer && basePrompt != expanded) gc.bypassComposerCatalog(composerProfile,
+            com.agclio.data.context.GlobalContext.CatalogBypass.ALREADY_RENDERED) else null
     val prompt = withTurnContext(basePrompt, nativeSlash, append = com.agclio.data.agent.ProviderUiPolicy.forAgent(origin.agent).appendTurnContext)
     val localRecall = !queueOffline && !nativeSlash && !AuthPreferences.isRemoteEndpoint() &&
         !isCurrentChatActivelyRunning.value && deliveryMode != "steer" &&
@@ -545,7 +561,7 @@ internal fun ChatViewModel.sendNow(
         }
         if(!queueOffline) markExplicitNativeUse(origin, memoryAgent)
         return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(),
-            memoryRecall = nativeRecall, globalContext = nativeContext?.intent, onAccepted = onAccepted)
+            memoryRecall = nativeRecall, globalContext = composerContext, onAccepted = onAccepted)
     }
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()
     val legacyCloudRecall = localRecall && origin.cloud && memoryScope != null

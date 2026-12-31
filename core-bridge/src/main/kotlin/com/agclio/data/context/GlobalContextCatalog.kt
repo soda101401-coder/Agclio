@@ -6,6 +6,7 @@ import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.LocalServerStatus
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.routeSharedBridge
+import com.agclio.data.local.hasSharedBridgeCapability
 import com.agclio.data.local.sharedBridgeScope
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.session.AgclioSessionClient
@@ -53,6 +54,9 @@ internal fun legacyNativeOnly(row: GlobalContextEntryDto, legacy: List<GlobalCon
         it.id == row.id && it.title == row.title && it.text == row.content &&
             it.enabled == row.enabled && it.frequency == row.frequency
     }?.nativeOnly == true)
+
+internal fun canRenderRemoteCatalog(catalogProfile: String, requestProfile: String?, capabilityConfirmed: Boolean): Boolean =
+    capabilityConfirmed && catalogProfile == requestProfile
 
 /** The Rust catalog owns acknowledged entries; the Android disk keeps a scoped projection and explicit unsent edits. */
 internal object GlobalContextCatalog {
@@ -143,10 +147,20 @@ internal object GlobalContextCatalog {
     /** Snapshot the explicit unsent UI edits together with their confirmed owner.
      * Native delivery reads the persisted catalog; only these pending intents
      * need to cross the send, rather than a second rendered prompt. */
-    fun nativeDelivery(): NativeContextCatalog? = synchronized(lock) {
-        val owner = currentOwner()?.takeUnless { it.remote } ?: return@synchronized null
+    fun nativeDelivery(remoteRequestProfile: String? = null): NativeContextCatalog? = synchronized(lock) {
+        val owner = currentOwner() ?: return@synchronized null
+        if (owner.remote && !canRenderRemoteCatalog(owner.profile, remoteRequestProfile,
+                RustPublicServices.hasSharedBridgeCapability(GlobalContext.COMPOSER_CONTEXT_CAPABILITY))) {
+            return@synchronized null
+        }
         val catalog = load(owner)
         NativeContextCatalog(owner.profile, owner.key, catalog.visible(), catalog.pending)
+    }
+
+    // An old server may still require the rendered App catalog. Never render a
+    // cached projection belonging to a different profile or remote identity.
+    fun ownsRemoteProjection(requestProfile: String): Boolean = synchronized(lock) {
+        currentOwner()?.let { it.remote && it.profile == requestProfile } == true
     }
 
     fun edit(id: String, entry: GlobalContext.Entry?) {

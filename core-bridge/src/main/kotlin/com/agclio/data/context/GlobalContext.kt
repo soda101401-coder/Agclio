@@ -61,6 +61,7 @@ object GlobalContext {
     )
 
     private const val MAX_REMEMBERED_CHATS = 600
+    const val COMPOSER_CONTEXT_CAPABILITY = "composer-context-v1"
 
     @Volatile private var sp: SharedPreferences? = null
     private var appContext: Context? = null
@@ -270,8 +271,22 @@ object GlobalContext {
 
 
     data class NativePreparation(val intent: JsonObject, val fingerprint: String?)
+    enum class CatalogBypass(val wireValue: String) {
+        ALREADY_RENDERED("already_rendered"), OMIT("omit"),
+    }
 
-    /** The local native bridge is the only renderer of user-catalog instructions.
+    /** Existing context delivery contract used by older bridges as well:
+     * empty frozen catalog means no second catalog renderer. The explicit mode
+     * distinguishes legacy rendered input from intentionally context-free input. */
+    fun bypassComposerCatalog(profile: String, mode: CatalogBypass): JsonObject = buildJsonObject {
+        put("profile", profile)
+        put("renderMode", mode.wireValue)
+        put("catalog", buildJsonArray { })
+    }
+
+    fun ownsLegacyRemoteCatalog(profile: String): Boolean = GlobalContextCatalog.ownsRemoteProjection(profile)
+
+    /** The native bridge is the only renderer of user-catalog instructions when supported.
      * Keep the existing accepted-context fingerprint so edits/compaction/clear
      * remain observable. Host facts are separate, and only unsent UI edits cross
      * a live turn. Offline delivery freezes this exact user's visible catalog. */
@@ -279,8 +294,9 @@ object GlobalContext {
         chatId: String?, hasEarlierMessages: Boolean, includeBuiltIn: Boolean,
         facts: RuntimePromptFacts?, agent: String?, includeMemoryWrite: Boolean,
         freezeCatalog: Boolean = false,
+        remoteRequestProfile: String? = null,
     ): NativePreparation? {
-        val catalog = GlobalContextCatalog.nativeDelivery() ?: return null
+        val catalog = GlobalContextCatalog.nativeDelivery(remoteRequestProfile) ?: return null
         val host = hostSections(includeBuiltIn, facts, agent, includeMemoryWrite)
         val active = catalog.visible.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
         val first = firstBody(active, host)
@@ -298,6 +314,7 @@ object GlobalContext {
         }
         val intent = buildJsonObject {
             put("profile", catalog.profile)
+            put("renderMode", "native")
             put("sendFirst", sendFirst)
             put("clearFirst", clear)
             put("replaceFirst", sendFirst && !clear && hasEarlierMessages && known != null)

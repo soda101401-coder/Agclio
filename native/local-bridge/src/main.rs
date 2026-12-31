@@ -802,7 +802,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 capabilities.push("runtime-idle-retire-v1");
             }
         }
-        capabilities.extend([session_runtime::CAPABILITY, "runtime-lifecycle-v1", "runtime-residency-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1", "workspace-comparisons-v1", "turn-receipt-query-v1"]);
+        capabilities.extend([session_runtime::CAPABILITY, "composer-context-v1", "runtime-lifecycle-v1", "runtime-residency-v1", "preflight-v1", "voice-service-v1", "workspace-worktrees-v1", "workspace-comparisons-v1", "turn-receipt-query-v1"]);
         capabilities.push("github-ci-repair-v1");
         capabilities.push("github-ci-picker-v1");
         app = app
