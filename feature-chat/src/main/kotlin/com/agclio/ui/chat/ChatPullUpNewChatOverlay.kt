@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -38,7 +39,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -119,7 +119,7 @@ internal fun rememberChatPullUpNewChatState(
 @Composable
 internal fun BoxScope.ChatPullUpNewChatOverlay(
     state: ChatPullUpNewChatState,
-    bottomOverlayPadding: Dp,
+    bottomOverlayPadding: PaddingValues,
 ) {
     val haptic = LocalHapticFeedback.current
     val bounce = state.activeBounce
@@ -143,7 +143,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = bottomOverlayPadding + 14.dp)
+            .padding(remember(bottomOverlayPadding) { bottomOverlayPadding.withChatOffsets(bottom = 14.dp) })
             .graphicsLayer { alpha = containerAlpha },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

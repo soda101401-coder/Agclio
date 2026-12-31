@@ -77,7 +77,7 @@ internal fun ChatTimeline(
     inputState: androidx.compose.foundation.text.input.TextFieldState,
     state: ChatTimelineUiState,
     callbacks: ChatTimelineCallbacks,
-    bottomOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    bottomOverlayPadding: PaddingValues = PaddingValues(0.dp),
     topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
     previewRouteVisible: Boolean = true,
     onPullUpNewChat: () -> Unit = {}
@@ -251,16 +251,26 @@ internal fun ChatTimeline(
                         val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
                             (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
-                        // One layout-time owner for initial open, send, streaming, footer replacement
-                        // and composer/IME insets. Animations run purely visually without blocking scroll.
-                        SideEffect {
+                        // Keep one deduplicated anchor owner for feed updates and dock measurement.
+                        // The live inset is read outside composition; a geometry-only frame must
+                        // not recompose the message timeline just to keep following its tail.
+                        val requestTail by rememberUpdatedState<() -> Unit> {
                             if (tailAnchor.shouldRequest(
-                                    feedItems, bottomIndex, topOverlayPadding, bottomOverlayPadding,
+                                    feedItems, bottomIndex, topOverlayPadding,
+                                    bottomOverlayPadding.calculateBottomPadding(),
                                     chatFontScale, state.shouldAutoScroll && !state.isUserDragging,
                                     isAtBottom = state.isAtBottom
                                 )) {
                                 listState.requestScrollToItem(bottomIndex)
                             }
+                        }
+                        SideEffect { requestTail() }
+                        LaunchedEffect(listState, bottomOverlayPadding) {
+                            snapshotFlow { bottomOverlayPadding.calculateBottomPadding() }
+                                .collect { requestTail() }
+                        }
+                        val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
+                            bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
                         }
                         val currentDensity = androidx.compose.ui.platform.LocalDensity.current
                         val customDensity = remember(currentDensity, chatFontScale) {
@@ -313,7 +323,7 @@ internal fun ChatTimeline(
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
-                                    contentPadding = PaddingValues(top = 8.dp + topOverlayPadding, bottom = 8.dp + bottomOverlayPadding),
+                                    contentPadding = timelinePadding,
                                     userScrollEnabled = chatBounce.userScrollEnabled,
                                     overscrollEffect = chatBounce.overscrollEffect
                                 ) {

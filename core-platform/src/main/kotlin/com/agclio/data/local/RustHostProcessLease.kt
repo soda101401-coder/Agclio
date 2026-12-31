@@ -35,7 +35,7 @@ internal object RustHostProcessLease {
         private val lines = ArrayDeque<String>(maxLines)
 
         fun append(line: String) {
-            val trimmed = redactSensitive(line).trim()
+            val trimmed = redactRuntimeDiagnostic(line).trim()
             if (trimmed.isEmpty()) return
             synchronized(lock) {
                 if (lines.size >= maxLines) lines.removeFirst()
@@ -49,10 +49,6 @@ internal object RustHostProcessLease {
 
         fun snapshot(): List<String> = synchronized(lock) { lines.toList() }
     }
-
-    private val TOKEN_QUERY_REGEX = Regex("""(\?token=)[^\s&]+""")
-    private val BEARER_REGEX = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*""")
-    private val SECRET_KV_REGEX = Regex("""(?i)((?:token|secret|password|credential|api[_-]?key)\s*[:=]\s*)\S+""")
 
     suspend fun <T> bindWithLease(
         context: Context,
@@ -115,11 +111,6 @@ internal object RustHostProcessLease {
         }
     }
 
-    fun redactSensitive(line: String): String = line
-        .replace(TOKEN_QUERY_REGEX, "$1[REDACTED]")
-        .replace(BEARER_REGEX, "$1[REDACTED]")
-        .replace(SECRET_KV_REGEX, "$1[REDACTED]")
-
     fun selectLoopbackPort(preferredPort: Int): Int {
         if (preferredPort in 1..65535 && isLoopbackPortAvailable(preferredPort)) return preferredPort
         return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
@@ -159,7 +150,7 @@ internal object RustHostProcessLease {
             String(bytes, Charsets.UTF_8)
         }
         text.lines().asReversed().asSequence()
-            .map { redactSensitive(it).trim() }
+            .map { redactRuntimeDiagnostic(it).trim() }
             .filter { it.isNotEmpty() }
             .take(maxLines)
             .toList()

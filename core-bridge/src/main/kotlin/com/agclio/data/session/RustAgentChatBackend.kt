@@ -441,6 +441,7 @@ class RustAgentChatBackend(
     private data class DraftPanelPromotion(
         val owner: DraftControlOwner,
         val nativeKey: SessionKey,
+        val runtimeCwd: String?,
         val firstTurn: FrozenFirstTurn?,
     )
     private data class FrozenFirstTurn(
@@ -470,9 +471,9 @@ class RustAgentChatBackend(
         val account = if (provider == ProviderId.AGY && current.isCloud)
             (lastSnapshot.value?.nativeExt as? JsonObject)?.get("cloudAccount")?.let { (it as? JsonPrimitive)?.contentOrNull }
             else if (provider == ProviderId.ACP) null else RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime)
-        return owner.runtimeId == runtime && owner.cwd == draftCwd(current) &&
-            owner.accountBinding == account &&
-            owner.nativeProvider == (current.agyCloudControlScope() ?: current.acpProvider)
+        if (owner.runtimeId != runtime || owner.accountBinding != account ||
+            owner.nativeProvider != (current.agyCloudControlScope() ?: current.acpProvider)) return false
+        return matchesDraftControlCwd(owner.cwd, promoted.runtimeCwd, draftCwd(current))
     }
 
     /** Presentation-only first-turn intent. A delivery ACK is not a control snapshot;
@@ -1391,16 +1392,25 @@ class RustAgentChatBackend(
                     reportNotSent("The account or execution environment changed. Review the selected chat controls.")
                     return@launch
                 }
+                // Freeze the known physical alias before native creation. The
+                // returned cwd may use the guest mount spelling of the same
+                // directory; don't do filesystem mapping during Compose reads.
+                val guestPrivateCwd = requestedCwd?.startsWith("/@agclio-guest/") == true
+                val runtimeCwd = if (!AuthPreferences.isRemoteEndpoint() &&
+                    requestedCwd != null && creationRuntime != null &&
+                    (guestPrivateCwd || firstTurnValues.isNotEmpty())) {
+                    attachmentContext?.let { app -> withContext(Dispatchers.IO) {
+                        fun mapped() = RuntimeEnvironments.byId(app, creationRuntime)?.let { runtime ->
+                            RuntimeEnvironments.projectPathForRuntime(app, runtime, requestedCwd)
+                        }
+                        // Optional presentation equivalence is not a new
+                        // preflight for an otherwise valid native submission.
+                        if (guestPrivateCwd) mapped() else runCatching { mapped() }.getOrNull()
+                    } }
+                } else null
                 // Explorer guest-private identities embed the original distro/HOME.
                 // Only the already-bound native creation runtime can resolve them.
-                val resolvedCwd = if (!AuthPreferences.isRemoteEndpoint() &&
-                    requestedCwd?.startsWith("/@agclio-guest/") == true && creationRuntime != null) {
-                    attachmentContext?.let { app -> withContext(Dispatchers.IO) {
-                        RuntimeEnvironments.byId(app, creationRuntime)?.let { runtime ->
-                            RuntimeEnvironments.projectPathForRuntime(app, runtime, requestedCwd)
-                        } ?: requestedCwd
-                    } } ?: requestedCwd
-                } else requestedCwd
+                val resolvedCwd = if (guestPrivateCwd) runtimeCwd ?: requestedCwd else requestedCwd
                 if (creationRuntime != (draftAgyCloudOwner(focused)?.runtimeId ?: selectedRuntimeIntent()) ||
                     cloudOwner != draftAgyCloudOwner(focused) || !isCurrentRoute(route) || !sameFocus()) {
                     reportNotSent("The active execution environment changed")
@@ -1471,7 +1481,7 @@ class RustAgentChatBackend(
                         ?.let { FrozenFirstTurn(it, firstTurnModel, firstTurnValues, FirstNativeDraftReceipt(clientTxnId),
                             created.configOptions.associate { option -> option.id to option.value },
                             created.bridgeEpoch, created.nativeTerminalReceipt()) }
-                    DraftPanelPromotion(owner, created.key, frozen)
+                    DraftPanelPromotion(owner, created.key, runtimeCwd, frozen)
                 }
                 val owner = selectFocus(created.key, route)
                 if(voiceTxnId!=null)onVoiceBound(created.key.conversationId)

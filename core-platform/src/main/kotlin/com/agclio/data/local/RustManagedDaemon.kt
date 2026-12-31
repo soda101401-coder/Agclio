@@ -801,7 +801,6 @@ internal class RustManagedDaemon(
     companion object {
         const val UNSUPPORTED_RUNTIME_MSG = "本地 Linux / Termux 运行环境未安装或不支持 stdio"
 
-        fun redactSensitive(line: String): String = RustHostProcessLease.redactSensitive(line)
 
         fun selectLoopbackPort(preferredPort: Int): Int = RustHostProcessLease.selectLoopbackPort(preferredPort)
 

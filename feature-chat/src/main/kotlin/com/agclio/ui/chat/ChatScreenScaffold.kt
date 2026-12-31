@@ -347,16 +347,22 @@ internal fun ChatScreenScaffold(
                     // Keep the timeline's bottom contentPadding anchored to the expanded dock height
                     // while the composer is scroll-collapsed so folding the input bar on upward scroll
                     // never shrinks LazyColumn's afterContentPadding and yanks the viewport to the tail.
-                    val timelineBottomDockHeight = if (scrollState.showWorkspaceCapsule) {
-                        bottomDockHeight
-                    } else {
-                        maxOf(expandedBottomDockHeight, bottomDockHeight)
+                    val capsuleVisible = scrollState.showWorkspaceCapsuleState
+                    val overlayPadding = remember(density, capsuleVisible) {
+                        ChatDockPadding(bottom = {
+                            val height = if (capsuleVisible.value) bottomDockHeight
+                            else maxOf(expandedBottomDockHeight, bottomDockHeight)
+                            with(density) { height.toDp() }
+                        })
                     }
-                    val overlayPadding = with(density) { timelineBottomDockHeight.toDp() }
                     val hasSeparateWorkspaceRow = showProjectCapsule && composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = latestPlan != null
-                    val composerPadding = with(density) { composerContentHeight.toDp() }
+                    val scrollButtonPadding = remember(density) {
+                        ChatDockPadding(bottom = {
+                            with(density) { (composerContentHeight.toDp() + 10.dp).coerceAtLeast(0.dp) }
+                        })
+                    }
                     val alignScrollButtonWithWorkspace = hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled
                     // The composer height already moves with its layout. Animate only changes in button alignment.
                     val scrollButtonWorkspaceFractionState = animateFloatAsState(
@@ -364,9 +370,6 @@ internal fun ChatScreenScaffold(
                         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
                         label = "scroll_to_bottom_offset"
                     )
-                    val scrollButtonBaseBottom = (composerPadding + 10.dp).coerceAtLeast(0.dp)
-                    val scrollButtonAlignedBottom = (composerPadding - 38.dp).coerceAtLeast(12.dp)
-                    val scrollButtonDeltaPx = with(density) { (scrollButtonBaseBottom - scrollButtonAlignedBottom).toPx() }
                     val capsuleDragMaxPx = with(density) { 84.dp.toPx() }
                     Box(
                         Modifier
@@ -440,9 +443,13 @@ internal fun ChatScreenScaffold(
                                 .windowInsetsPadding(
                                     WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
                                 )
-                                .padding(end = 16.dp, bottom = scrollButtonBaseBottom)
+                                .padding(end = 16.dp)
+                                .padding(scrollButtonPadding)
                                 .graphicsLayer {
-                                    translationY = scrollButtonDeltaPx * scrollButtonWorkspaceFractionState.value
+                                    val composerPadding = composerContentHeight.toDp()
+                                    val baseBottom = (composerPadding + 10.dp).coerceAtLeast(0.dp)
+                                    val alignedBottom = (composerPadding - 38.dp).coerceAtLeast(12.dp)
+                                    translationY = (baseBottom - alignedBottom).toPx() * scrollButtonWorkspaceFractionState.value
                                 }
                         ) {
                             Box {

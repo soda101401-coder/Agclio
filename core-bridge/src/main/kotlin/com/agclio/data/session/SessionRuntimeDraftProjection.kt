@@ -16,6 +16,12 @@ internal fun RustAgentChatBackend.DraftControlSelection.forModel(modelId: String
     choices.filterValues { if (it.modelControl) it.id == modelId else !it.modelScoped || it.modelId == modelId }
         .mapValues { it.value.wireValue }
 
+/** Ownership follows the concrete runtime directory, not its Android/guest spelling.
+ * The caller must first establish the same runtime; never equate paths by basename. */
+internal fun matchesDraftControlCwd(
+    requested: String?, runtimeCwd: String?, confirmed: String?,
+): Boolean = requested == confirmed || (runtimeCwd != null && runtimeCwd == confirmed)
+
 /** Preserve scoped native option IDs and their JSON types until the Rust driver installs them. */
 internal fun JsonObject.withDraftNativeControls(values: Map<String, JsonElement>): JsonObject =
     if (values.isEmpty()) this else JsonObject(this + ("agclioDraftControls" to JsonObject(values)))

@@ -65,28 +65,33 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                             AcpPreferences.get(context).provider(AgentKind.AGY)==null&&
                             runCatching { hub.verifyWorkspaceScope() }.isSuccess
                     }
-                    val encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
-                    val before=Json.parseToJsonElement(encoded).jsonObject
-                    val entries=obj(before["mcpServers"]);val name=named(entries);val actual=name?.let{obj(entries?.get(it))}
+                    var encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
+                    var entries=obj(Json.parseToJsonElement(encoded).jsonObject["mcpServers"])
                     val browser=def.id==WEB_PREVIEW_BUILTIN_ID&&def.name==WEB_PREVIEW_MCP_NAME
+                    val service=com.agclio.data.remote.services.AgyMcpService.instance
+                    // The canonical cold-launch row is not a catalog grant. Rotate only its exact
+                    // device-owned listener address, instead of attaching a second server.
+                    val rotateColdBrowser = reconcileBuiltin && !afterWrite && browser && named(entries)==null &&
+                        canRotateCanonicalBrowser(obj(entries?.get(WEB_PREVIEW_MCP_NAME)), expected)
+                    if (rotateColdBrowser) {
+                        service.editConfig("set", WEB_PREVIEW_MCP_NAME, JSONObject(expected.toString()),
+                            expectedContent=encoded,stillCurrent=scopeCurrent,requireLiveOwner=true).getOrThrow()
+                        encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
+                        entries=obj(Json.parseToJsonElement(encoded).jsonObject["mcpServers"])
+                    }
+                    val name=named(entries);val actual=name?.let{obj(entries?.get(it))}
                     fun coldBrowserCovered(actual:JsonObject?)=browser&&actual==expected
                     val external=if(name==null)entries?.entries?.firstOrNull{(key,value)->
                         sameEndpoint(obj(value))||key==WEB_PREVIEW_MCP_NAME&&coldBrowserCovered(obj(value))} else null
                     val match=matched(actual)
-                    val service=com.agclio.data.remote.services.AgyMcpService.instance
                     val observedName=name?:external?.key
                     // A matching disk entry does not establish that the current Hub has loaded its tools.
                     val live = if(reconcileBuiltin && observedName!=null && (match||covered(obj(external?.value))||coldBrowserCovered(obj(external?.value)))) {
-                        suspend fun readLive()=service.getMcpServerStates(stillCurrent=scopeCurrent).getOrThrow()
-                            .firstOrNull{it.name==observedName}
-                        var native=readLive()
-                        if(!afterWrite && (native==null||native.spec?.serverUrl!=def.url)) {
-                            check(scopeCurrent())
-                            service.refreshMcpServers(serverName=observedName,stillCurrent=scopeCurrent).getOrThrow()
-                            native=readLive()
-                        }
-                        check(scopeCurrent())
-                        native?.let{it.isEnabled&&it.spec?.serverUrl==def.url&&it.status=="MCP_SERVER_STATUS_READY"&&it.tools.isNotEmpty()}?:false
+                        confirmAgyBuiltinMcpTools(setOf(observedName), def.url, scopeCurrent,
+                            read={service.getMcpServerStates(stillCurrent=scopeCurrent).getOrThrow()},
+                            refresh=if(afterWrite || rotateColdBrowser) null else { serverName ->
+                                service.refreshMcpServers(serverName=serverName,stillCurrent=scopeCurrent).getOrThrow()
+                            }).also { check(scopeCurrent()) }
                     }else null
                     suspend fun update(enable:Boolean){
                         requireScope()

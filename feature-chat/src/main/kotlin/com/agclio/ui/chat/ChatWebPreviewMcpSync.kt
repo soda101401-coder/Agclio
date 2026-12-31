@@ -27,7 +27,7 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
     val app = getApplication<Application>()
     val bridge = AndroidLocalBridgeServer.instance
     viewModelScope.launch {
-        var browserKey: Triple<SharedMcpReadOwner, Set<AgentKind>, Int>? = null
+        var browserKey: Pair<Triple<SharedMcpReadOwner, Set<AgentKind>, Int>, List<BrowserLiveCatalogRow>>? = null
         var workflowKey: Triple<SharedMcpReadOwner, Set<AgentKind>, String?>? = null
         var dshWorkflowKey: Pair<SharedMcpReadOwner, String?>? = null
         var dshBrowserKey: Pair<SharedMcpReadOwner, Int>? = null
@@ -99,7 +99,17 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
 
             val port = bridge.listeningPort()
             if (port == null && shared) reconcileOnEvent { bridge.start(app); true }
-            val nextBrowser = port?.takeIf { shared }?.let { Triple(owner, ready, it) }
+            val nextBrowser = port?.takeIf { shared }?.let { value ->
+                val liveRows = if (AgentKind.AGY in ready) {
+                    val url = "http://127.0.0.1:$value/web-preview"
+                    mcpManager.mcpServers.value.filter { it.spec?.serverUrl == url }
+                        .map { BrowserLiveCatalogRow(it.name, it.status, it.isEnabled, it.tools.size) }
+                        .sortedBy { it.name }
+                } else emptyList()
+                // A native catalog loss or renewed publication must invalidate the old success,
+                // even when the listener port, runtime, and Hub generation have not changed.
+                Triple(owner, ready, value) to liveRows
+            }
             if (nextBrowser != browserKey) {
                 browserKey = null
                 if (nextBrowser != null && reconcileOnEvent { manager.syncWebPreviewMcp(app, ready) }) browserKey = nextBrowser
@@ -113,6 +123,8 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
     }
 
 }
+
+private data class BrowserLiveCatalogRow(val name: String, val status: String, val enabled: Boolean, val toolCount: Int)
 
 private suspend fun reconcileOnEvent(block: suspend () -> Boolean): Boolean {
     return try {

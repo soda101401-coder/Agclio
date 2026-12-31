@@ -63,7 +63,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     effectiveSlashCommands: List<SlashCommandItem>,
     agyHubUrl: String,
     activeConversationKey: String,
-    bottomOverlayPadding: Dp,
+    bottomOverlayPadding: PaddingValues,
     topOverlayPadding: Dp,
     callbacks: ChatTimelineCallbacks
 ) {
@@ -161,7 +161,9 @@ internal fun BoxScope.TimelineSlashSuggestions(
         expanded = slashSuggestions.isNotEmpty(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(start = 12.dp, end = 12.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)
+            .padding(remember(bottomOverlayPadding, topOverlayPadding) {
+                bottomOverlayPadding.withChatOffsets(horizontal = 12.dp, top = topOverlayPadding + 8.dp, bottom = 6.dp)
+            })
     ) {
         SlashCommandOverlay(
             items = slashSuggestions,
@@ -237,7 +239,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
     isReadOnlyChat: Boolean,
     inputState: TextFieldState,
     mention: MentionTrigger?,
-    bottomOverlayPadding: Dp,
+    bottomOverlayPadding: PaddingValues,
     topOverlayPadding: Dp
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -331,7 +333,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
         },
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(start = 14.dp, end = 14.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)
+            .padding(remember(bottomOverlayPadding, topOverlayPadding) {
+                bottomOverlayPadding.withChatOffsets(horizontal = 14.dp, top = topOverlayPadding + 8.dp, bottom = 6.dp)
+            })
     ) {
         com.agclio.ui.designsystem.DsFloatingPopover(
             modifier = Modifier.fillMaxWidth(),
@@ -501,7 +505,7 @@ internal fun AgyTimelineConnectionBanners(
 @Composable
 internal fun TimelineAnchorScrubber(
     feedItems: List<ChatFeedItem>, listState: androidx.compose.foundation.lazy.LazyListState,
-    topOverlayPadding: Dp, bottomOverlayPadding: Dp, onPauseFollowTail: () -> Unit, modifier: Modifier,
+    topOverlayPadding: Dp, bottomOverlayPadding: PaddingValues, onPauseFollowTail: () -> Unit, modifier: Modifier,
 ) {
     if (feedItems.isEmpty()) return
     val scope = rememberCoroutineScope()
@@ -519,6 +523,8 @@ internal fun TimelineAnchorScrubber(
                 scope.launch { listState.scrollToItem(index) }
             }
         },
-        modifier = modifier.padding(top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 52.dp),
+        modifier = modifier.padding(remember(bottomOverlayPadding, topOverlayPadding) {
+            bottomOverlayPadding.withChatOffsets(top = topOverlayPadding + 8.dp, bottom = 52.dp)
+        }),
     )
 }

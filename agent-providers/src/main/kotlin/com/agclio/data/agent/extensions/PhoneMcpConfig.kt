@@ -1,12 +1,19 @@
 package com.agclio.data.agent.extensions
 
 import com.agclio.data.json.str
+import com.agclio.data.daemon.IdeApiClient
+import com.agclio.data.remote.services.AgyHubPinnedOperation
+import com.agclio.data.remote.services.AgyMcpService
 import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import org.json.JSONObject
 
 internal fun hasPhoneMcpBinding(config: JsonObject, expected: SharedMcpDefinition? = null): Boolean {
     if ((config["enabled"] as? JsonPrimitive)?.contentOrNull == "false") return false
@@ -19,6 +26,18 @@ internal fun hasPhoneMcpBinding(config: JsonObject, expected: SharedMcpDefinitio
 }
 
 private fun JsonObject.string(key: String): String? = str(key)
+
+/** The cold-launch preset has a canonical name and exactly these two fields.
+ * It is not a registry assignment; never rotate another name or user overrides. */
+internal fun canRotateCanonicalPhone(name: String, config: JsonObject, expected: SharedMcpDefinition): Boolean {
+    if (name != AndroidAutomationMcpPreset.SERVER || config.keys != setOf("serverUrl", "headers")) return false
+    val url = config.string("serverUrl") ?: return false
+    val headers = (config["headers"] as? JsonObject)?.mapValues { (_, value) ->
+        (value as? JsonPrimitive)?.contentOrNull ?: return false
+    } ?: return false
+    return url != expected.url && AndroidAutomationMcpPreset.isAppPreset(url, headers) &&
+        expected.headers.entries.all { (key, value) -> headers.entries.any { it.key.equals(key, true) && it.value == value } }
+}
 
 /**
  * Compatibility only: keep the app-owned device transport for native sessions where a scoped
@@ -146,7 +165,11 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
         val state = states[agent]
         state != SharedMcpState.ASSIGNED && state != SharedMcpState.PENDING_SESSION
     }
-    return retiredComplete && !failed && !pending && activeDef.id !in after.acpAssigned
+    // A persisted assignment (including the canonical cold-launch registration)
+    // is not proof that the current Hub has published its native tool catalog.
+    // Do not create a second server just because the running Hub needs a reload.
+    val liveConfirmed = diskTargets.isEmpty() || confirmNativeAgyPhone(activeDef)
+    return retiredComplete && !failed && !pending && liveConfirmed && activeDef.id !in after.acpAssigned
 }
 
 /** Native session adapters (including generic ACP) no longer need the app's disk preset. */
@@ -176,4 +199,40 @@ private suspend fun SharedMcpManager.detachPhoneDefinition(def: SharedMcpDefinit
     return latest?.takeIf { it.id == def.id && it.assignments.isEmpty() &&
         it.targetScopes.none { target -> target.enabled } && it.id !in after.acpAssigned &&
         AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) }
+}
+
+/** Read the existing configuration in the exact selected Hub scope, then verify
+ * native tool publication. This uses the same real Hub RPCs as the MCP settings. */
+private suspend fun SharedMcpManager.confirmNativeAgyPhone(def: SharedMcpDefinition): Boolean {
+    return try {
+        val owner = readOwner()
+        if (owner.runtimeId == null || owner.agyAcp != null) return false
+        val pinned = AgyHubPinnedOperation.capture(owner.runtimeId)
+        val current = {
+            readOwner() == owner && runCatching { pinned.verifyWorkspaceScope() }.isSuccess
+        }
+        withContext(pinned) {
+            val raw = checkNotNull(IdeApiClient.getMcpConfig(current))
+            val rows = (Json.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject["mcpServers"] as? JsonObject).orEmpty()
+            val names = rows.mapNotNull { (name, value) ->
+                name.takeIf { (value as? JsonObject)?.let { hasPhoneMcpBinding(it, def) } == true }
+            }.toMutableSet()
+            val service = AgyMcpService.instance
+            val canonical = AndroidAutomationMcpPreset.SERVER
+            // The app can keep running while the listener changes address.
+            // Rotate only its exact cold preset and use the existing native CAS/reload route.
+            if (names.isEmpty() && (rows[canonical] as? JsonObject)?.let { canRotateCanonicalPhone(canonical, it, def) } == true) {
+                service.editConfig("set", canonical, JSONObject(nativeMcpConfig(def, AgentKind.AGY).toString()),
+                    expectedContent = raw, stillCurrent = current, requireLiveOwner = true).getOrThrow()
+                names += canonical
+            }
+            confirmAgyBuiltinMcpTools(names, def.url, current,
+                { service.getMcpServerStates(stillCurrent = current).getOrThrow() },
+                { service.refreshMcpServers(serverName = it, stillCurrent = current).getOrThrow() })
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
 }

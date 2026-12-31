@@ -91,7 +91,7 @@ internal suspend fun installManagedDaemonNpmPackage(
                     ),
                     workingDir = runtime.homePath,
                     environment = pnpmEnv,
-                ) { line -> onProgressLine(RustHostProcessLease.redactSensitive(line)) }
+                ) { line -> onProgressLine(redactRuntimeDiagnostic(line)) }
                 if (pnpmResult.exitCode == 0) {
                     val binary = resolveBinary(context, runtime)
                     if (binary != null) {
@@ -142,12 +142,12 @@ internal suspend fun installManagedDaemonNpmPackage(
                 argv = argv,
                 workingDir = runtime.homePath,
                 environment = installEnv,
-            ) { line -> onProgressLine(RustHostProcessLease.redactSensitive(line)) }
+            ) { line -> onProgressLine(redactRuntimeDiagnostic(line)) }
             if (result.exitCode == 0) {
                 npmInstalled = true
                 break
             }
-            lastNpmFailure = "安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${RustHostProcessLease.redactSensitive(result.output).takeLast(300)}"
+            lastNpmFailure = "安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactRuntimeDiagnostic(result.output).takeLast(300)}"
             if (idx + 1 < registries.size) {
                 onProgressLine("npm 从 $sourceLabel 安装失败 (exit=${result.exitCode})，自动切换下一个镜像源重试…")
             }

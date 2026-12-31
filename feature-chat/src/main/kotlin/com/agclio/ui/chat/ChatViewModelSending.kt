@@ -347,7 +347,7 @@ internal fun ChatViewModel.sendNow(
             }
         } else releaseAttachments(origin.attachmentIds)
     }
-    fun recoverDraft(failedId: String, notify: Boolean) {
+    fun recoverDraft(failedId: String, notify: Boolean, reason: String? = null) {
         draftStore.releasePending(pendingSubmissionId)
         val recoveryId = boundInputId.get()?.takeIf { it.isNotBlank() } ?: failedId.ifBlank { "new" }
         if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
@@ -371,7 +371,16 @@ internal fun ChatViewModel.sendNow(
             val raw = draftStore.pendingOriginal(pendingSubmissionId) ?: content
             if (onUndelivered != null) onUndelivered(recoveryId, raw)
             else restoreFailedDraft(recoveryId, raw, null)
-            if (notify) agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
+            if (notify) {
+                val app = getApplication<Application>()
+                val failure = describeDraftRecoveryFailure(reason)
+                com.agclio.ui.components.AppToastHelper.showNotice(
+                    message = app.getString(R.string.chat_send_draft),
+                    type = com.agclio.ui.components.ChatToastType.ERROR,
+                    subtitle = failure?.hintResource?.let(app::getString),
+                    detail = failure?.detail,
+                )
+            }
         }
     }
     val recoverUnsent: (String) -> Unit = { id ->
@@ -434,8 +443,9 @@ internal fun ChatViewModel.sendNow(
         onNativeUnsettled = { nativeUnsettled() },
         onUnconfirmed = { reason -> nativeUnsettled(reason) },
         onNotSent = { reason ->
-            if (reason.isNotBlank()) agentUiHooks.onErrorMessage(reason)
-            recoverDraft(recoveryId, true)
+            // A second generic toast hid the real rejection. Publish once,
+            // after recovery, with the same original failure reason.
+            recoverDraft(recoveryId, true, reason)
             if (deferredRejection) onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
         },
         onAccepted = onAccepted,

@@ -509,12 +509,12 @@ object DshLocalRuntime {
                         argv = buildInstallArgv(DshNpmInstall.engineOptions),
                         workingDir = runtime.homePath,
                         environment = installEnv,
-                    ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                    ) { line -> onProgressLine(redactRuntimeDiagnostic(line)) }
                     if (result.exitCode == 0) {
                         installedOk = true
                         break
                     }
-                    var output = RustManagedDaemon.redactSensitive(result.output)
+                    var output = redactRuntimeDiagnostic(result.output)
                     if (!attemptedLibatomicRepair && NativeToolPackages.isMissingLibatomicError(output)) {
                         attemptedLibatomicRepair = true
                         onProgressLine("检测到缺少 libatomic.so.1，正在自动补齐系统运行库并重试…")
@@ -529,13 +529,13 @@ object DshLocalRuntime {
                                 argv = buildInstallArgv(DshNpmInstall.engineOptions),
                                 workingDir = runtime.homePath,
                                 environment = installEnv,
-                            ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                            ) { line -> onProgressLine(redactRuntimeDiagnostic(line)) }
                             if (retryResult.exitCode == 0) {
                                 installedOk = true
                                 break
                             }
                             result = retryResult
-                            output = RustManagedDaemon.redactSensitive(retryResult.output)
+                            output = redactRuntimeDiagnostic(retryResult.output)
                         }
                     }
                     val engineMismatch = DshNpmInstall.engineMismatchDetails(output)
@@ -545,13 +545,13 @@ object DshLocalRuntime {
                             argv = buildInstallArgv(DshNpmInstall.relaxedEngineOptions),
                             workingDir = runtime.homePath,
                             environment = installEnv,
-                        ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                        ) { line -> onProgressLine(redactRuntimeDiagnostic(line)) }
                         if (relaxedResult.exitCode == 0) {
                             installedOk = true
                             break
                         }
                         result = relaxedResult
-                        output = RustManagedDaemon.redactSensitive(relaxedResult.output)
+                        output = redactRuntimeDiagnostic(relaxedResult.output)
                         val message = app.getString(com.agclio.core.platform.R.string.dsh_install_engine_mismatch)
                         throw IOException(if (engineMismatch.isEmpty()) message else "$message\n$engineMismatch")
                     }

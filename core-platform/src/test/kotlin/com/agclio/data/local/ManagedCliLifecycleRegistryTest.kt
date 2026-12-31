@@ -43,7 +43,7 @@ class ManagedCliLifecycleRegistryTest {
 
     @Test
     fun processLeaseRedactsSensitiveTokensAndExtractsQueryToken() {
-        val redacted = RustHostProcessLease.redactSensitive(
+        val redacted = redactRuntimeDiagnostic(
             "GET http://127.0.0.1:3080/?token=abc123&mode=1 Bearer xyz.999 api_key=sk-live-secret"
         )
         assertFalse(redacted.contains("abc123"))

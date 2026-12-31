@@ -141,10 +141,11 @@ internal fun rememberChatSlashCommands(
 ): List<com.agclio.data.remote.SlashCommandItem> {
     val commands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
     if (mode.isAgy && !mode.isAcp) {
-        val ownerSnapshot by viewModel.focusedRustSnapshots.collectAsStateWithLifecycle(initialValue = null)
+        val ownerChanges = remember(viewModel) { observeAgySlashOwnerChanges(viewModel.focusedRustSnapshots) }
+        val ownerSignal by ownerChanges.collectAsStateWithLifecycle(initialValue = null)
         val statuses by com.agclio.data.local.LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
-        // The snapshot triggers recomposition when Rust learns the native session owner.
-        val scope = remember(conversation, agyHubUrl, ownerSnapshot, statuses) {
+        // Rust may learn the native owner after opening history; token-only revisions cannot change it.
+        val scope = remember(conversation, agyHubUrl, ownerSignal, statuses) {
             viewModel.agyBackend.commandScope(agyHubUrl, conversation)
         }
         val identity = scope.runtimeId?.let(statuses::get)
@@ -315,20 +316,20 @@ internal fun feedForSelection(
     return current.ifEmpty { firstUserFeed(selected, messages) }
 }
 
-internal fun focusedChatRunSnapshot(
-    conversation: Conversation?,
-    snapshots: com.agclio.data.session.SessionRunDirectory,
-): AgentRunSnapshot {
-    if (conversation == null) return AgentRunSnapshot.IDLE
-    return snapshots[conversation]
-        ?: conversation.firstPromptHandoff?.takeIf { it.conversationId == conversation.id }?.let { handoff ->
-            snapshots[conversation.copy(id = handoff.draftId)]
-                ?.takeIf { it.agent == conversation.agent && it.phase == AgentRunPhase.WAITING_MODEL }
-                ?.copy(conversationId = conversation.id)
-        }
-        ?: AgentRunSnapshot.IDLE
+/** The drawer and top badge still observe the full directory independently. */
+@Composable
+internal fun rememberFocusedChatRun(viewModel: ChatViewModel, conversation: Conversation?): AgentRunSnapshot {
+    val owner = viewModel.chatSessionKeyFor(conversation)
+    return key(viewModel, owner, conversation?.agent, conversation?.firstPromptHandoff) {
+        // Keep one observation for the selected native owner and reset the motion cache on
+        // selection/promotion, never display the previous conversation's deferred state.
+        val changes = remember { observeFocusedChatRun(conversation, viewModel.activeRunStates) }
+        val run by changes.collectAsStateWithLifecycle(
+            initialValue = focusedChatRunSnapshot(conversation, viewModel.activeRunStates.value),
+        )
+        com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion(run)
+    }
 }
-
 
 private fun ChatMessage.belongsToFeed(conversationKey: String): Boolean =
     if (conversationKey == "empty") conversationId.isEmpty() || conversationId == "empty" || conversationId == "new"

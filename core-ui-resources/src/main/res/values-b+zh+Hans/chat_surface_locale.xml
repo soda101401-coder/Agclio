@@ -50,6 +50,11 @@
     <string name="chat_send_changed">会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。</string>
     <string name="chat_send_permission">权限正在确认，请确认完成后重新发送。</string>
     <string name="chat_send_draft">消息未发送，原内容已恢复到草稿。</string>
+    <string name="chat_send_reason_owner">会话或环境已变化，请核对当前会话。</string>
+    <string name="chat_send_reason_controls">聊天设置已变化，请核对选项。</string>
+    <string name="chat_send_reason_workspace">工作目录不可用，请核对所选目录。</string>
+    <string name="chat_send_reason_in_flight">首条消息仍在提交，请稍候。</string>
+    <string name="chat_send_reason_native">未能提交，展开查看具体原因。</string>
     <string name="chat_send_acp_owner">ACP 会话归属已变化或记录不可用，请重新打开该会话。</string>
     <string name="chat_send_runtime">无法确认会话所属运行环境，请重新打开会话。</string>
     <string name="chat_send_acp_retry">ACP 会话暂不支持重新生成。</string>

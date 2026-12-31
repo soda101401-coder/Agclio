@@ -153,7 +153,7 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
                 AgentKind.CODEX->checkNotNull(codex).configuredMcpServers().getOrThrow().mapValues{it.value as? JsonObject}
                 AgentKind.OPENCODE->checkNotNull(openCode).client.mcpList().getOrThrow().associate{it.name to it.config}
                 AgentKind.DSH->checkNotNull(dsh).configuredMcpServers().getOrThrow()
-            };checkScope(scope);entries.any{(name,config)->name!=def.nativeName&&name!=def.legacyNativeName&&config?.let{hasPhoneMcpBinding(it,def)}==true}
+            };checkScope(scope);entries.any{(name,config)->name!=def.nativeName&&name!=def.legacyNativeName&&config?.let{hasPhoneMcpBinding(it,def)||agent==AgentKind.AGY&&canRotateCanonicalPhone(name,it,def)}==true}
         }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){false}
     }}
     suspend fun snapshot(agyWorkspace:String?=null,definitionName:String?=null):SharedMcpSnapshot=withContext(Dispatchers.IO){mutex.withLock{

@@ -4,6 +4,7 @@ import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.syncPhoneAutomation
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.AndroidLocalBridgeServer
@@ -31,6 +32,8 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
             dshBackend.connected.map { Unit },
             openCodeBackend.state.map { Unit },
             agyBackend.systemConnectionState.map { it.status }.distinctUntilChanged().map { Unit },
+            LocalServerManager.agyHubPreviewStatus.map { listOf(it.phase, it.hostGeneration, it.generation, it.accountRevision) }
+                .distinctUntilChanged().map { Unit },
             claudeAccount.state.map { Unit },
             bridge.listeningPortState.map { Unit },
             AgentPersistentStorage.observeActiveProfile(app).map { Unit },
@@ -56,7 +59,9 @@ private suspend fun ChatViewModel.reconcileLegacyPhoneAutomation(app: Applicatio
         AgentKind.entries.toSet(), dshBackend,
     )
     try {
-        manager.syncPhoneAutomation(enabled, preset, enabledAgents.value)
+        if (!manager.syncPhoneAutomation(enabled, preset, enabledAgents.value)) {
+            android.util.Log.w("PhoneMcp", "Native phone tool registration not confirmed")
+        }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
