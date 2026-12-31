@@ -18,3 +18,12 @@ internal fun teamDotContextAnchorTranslation(
         (anchor.y - centre.y) * (1f - progressY) + (centre.y - pivotPoint.y) * (1f - scaleY),
     )
 }
+
+/** A plain text preview may lift the real body only if its rendered dimensions
+ * match the actual source. For voice, rich content, or clipped previews the
+ * original remains visible under the scrim. */
+internal fun canLiftDotBubble(source: Rect?, measured: Rect): Boolean =
+    source != null && source.width.isFinite() && source.height.isFinite() &&
+        source.width > 0f && source.height > 0f &&
+        kotlin.math.abs(source.width - measured.width) <= 1f &&
+        kotlin.math.abs(source.height - measured.height) <= 1f

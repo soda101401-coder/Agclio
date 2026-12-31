@@ -133,6 +133,7 @@ private fun TeamDotRoomConversation(
         focusedReplyTarget = selected
     }
     var contextTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
+    var liftedContextMessage by remember(state.activeThreadId) { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val reducedMotion = AgclioDesign.reducedMotion
@@ -608,6 +609,7 @@ private fun TeamDotRoomConversation(
             coordinatorDisplayName = state.coordinatorDisplayName,
             coordinatorAgent = state.coordinatorAgent,
             bubbleStyle = state.dotBubbleStyle,
+            hiddenMessage = liftedContextMessage,
             members = members,
             membersById = membersById,
             animatedIds = animatedIds,
@@ -774,12 +776,14 @@ private fun TeamDotRoomConversation(
 
     TeamDotMessageContextOverlay(
         target = contextTarget,
+        bubbleStyle = state.dotBubbleStyle,
+        onLiftedMessageChanged = { liftedContextMessage = it },
         onReply = { target ->
             if (ownsRoom() && activeRoomVisible) selectReply(target)
             contextTarget = null
         },
         onCopy = { target ->
-            copyPlainTextToClipboard(
+            if (ownsRoom() && activeRoomVisible) copyPlainTextToClipboard(
                 context = context,
                 label = "Dot",
                 text = target.text,

@@ -174,6 +174,7 @@ internal fun TeamDotTimelineHost(
     onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
     reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
     onToggleReaction: ((String, String) -> Unit)? = null,
+    hiddenMessage: TeamDotMessageMenuTarget? = null,
 ) {
     val scopedTimeline = remember(controller, activeThreadId) {
         controller.timelineMessagesFlow.mapNotNull { it.messagesFor(activeThreadId) }.distinctUntilChanged()
@@ -333,6 +334,8 @@ internal fun TeamDotTimelineHost(
                             isUser = true,
                             timestampMs = item.timestampMs,
                             reactionEligible = item.canReact(),
+                            isFirstInCluster = !sameSenderAsPrev,
+                            isLastInCluster = !sameSenderAsNext,
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -347,11 +350,12 @@ internal fun TeamDotTimelineHost(
                                     isLastInCluster = !sameSenderAsNext,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
-                                    onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
+                                    onLongPress = { text, bounds, canLift -> onOpenContext(target(text).copy(anchor = bounds.center, sourceBubbleBounds = bounds.takeIf { canLift })) },
                                     onOpenAttachment = onOpenAttachment,
                                     inGroup = inGroup,
                                     reactionCoordinator = reactionCoordinator,
                                     onToggleReaction = onToggleReaction?.let { toggle -> { emoji -> toggle(item.id, emoji) } },
+                                    hideBubbleBody = hiddenMessage?.messageId == item.id && hiddenMessage.text == item.text,
                                 )
                                 if (inGroup && item.id == lastUserBubbleId) {
                                     TeamDotReadReceiptPillHost(
@@ -375,6 +379,8 @@ internal fun TeamDotTimelineHost(
                             senderAgent = item.senderAgent ?: coordinatorAgent,
                             timestampMs = item.timestampMs,
                             reactionEligible = item.canReact(),
+                            isFirstInCluster = !sameSenderAsPrev,
+                            isLastInCluster = !sameSenderAsNext,
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -420,7 +426,7 @@ internal fun TeamDotTimelineHost(
                                         }
                                     } else null,
                                     onMentionMember = if (inGroup) onMentionMember else null,
-                                    onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
+                                    onLongPress = { text, bounds, canLift -> onOpenContext(target(text).copy(anchor = bounds.center, sourceBubbleBounds = bounds.takeIf { canLift })) },
                                     runtimeHomePath = runtimeHomePath,
                                     onOpenOutputFile = onOpenOutputFile,
                                     onSaveOutputFile = onSaveOutputFile,
@@ -432,6 +438,7 @@ internal fun TeamDotTimelineHost(
                                     },
                                     activeToolIcon = activeToolIcon,
                                     activeToolNotoCodepoint = activeToolNotoCodepoint,
+                                    hideBubbleBody = hiddenMessage?.messageId == item.id && hiddenMessage.text == item.text,
                                     inGroup = inGroup,
                                     reactionCoordinator = reactionCoordinator,
                                     onToggleReaction = onToggleReaction?.let { toggle -> { emoji -> toggle(item.id, emoji) } },

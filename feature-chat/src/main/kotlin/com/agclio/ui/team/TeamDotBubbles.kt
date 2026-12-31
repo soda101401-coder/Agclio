@@ -55,9 +55,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -140,7 +141,7 @@ internal fun resolveDotBubblePalette(style: DotBubbleStyle, isDark: Boolean): Do
  * Symmetric continuous squircle corners on all four sides (Apple standard),
  * preventing squared-off outer edges on adjacent bubbles in a cluster.
  */
-private fun clusteredBubbleShape(
+internal fun clusteredBubbleShape(
     baseRadiusDp: Int,
     @Suppress("UNUSED_PARAMETER") isUser: Boolean,
     @Suppress("UNUSED_PARAMETER") isFirstInCluster: Boolean,
@@ -156,11 +157,12 @@ internal fun TeamDotUserBubble(
     isLastInCluster: Boolean = true,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
-    onLongPress: (String, Offset) -> Unit,
+    onLongPress: (String, Rect, Boolean) -> Unit,
     onOpenAttachment: (TeamDotAttachment) -> Unit,
     inGroup: Boolean = false,
     reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
     onToggleReaction: ((String) -> Unit)? = null,
+    hideBubbleBody: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
@@ -203,8 +205,8 @@ internal fun TeamDotUserBubble(
                 onTapCornerRemoveSingle = onToggleReaction,
                 onTapOpenReactions = {
                     if (item.text.isNotBlank()) {
-                        bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
-                            onLongPress(item.text, anchor)
+                        bubbleCoordinates?.gestureScreenBounds()?.let { bounds ->
+                            onLongPress(item.text, bounds, !item.fromVoice)
                         }
                     }
                 },
@@ -212,6 +214,7 @@ internal fun TeamDotUserBubble(
             Box(
                 modifier = Modifier
                     .widthIn(max = 296.dp)
+                    .graphicsLayer { alpha = if (hideBubbleBody && !item.fromVoice) 0f else 1f }
                     .onGloballyPositioned { bubbleCoordinates = it }
                     .clip(shape)
                     .background(palette.userBackground)
@@ -223,8 +226,8 @@ internal fun TeamDotUserBubble(
                         onLongClick = {
                             if (item.text.isNotBlank()) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
-                                    onLongPress(item.text, anchor)
+                                bubbleCoordinates?.gestureScreenBounds()?.let { bounds ->
+                                    onLongPress(item.text, bounds, !item.fromVoice)
                                 }
                             }
                         },
@@ -275,7 +278,7 @@ internal fun TeamDotLeftBubble(
     onEnterFinished: () -> Unit,
     onNudgeMember: ((String) -> Unit)?,
     onMentionMember: ((TeamDotThreadItem.DotBubble) -> Unit)? = null,
-    onLongPress: (String, Offset) -> Unit,
+    onLongPress: (String, Rect, Boolean) -> Unit,
     runtimeHomePath: String?,
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
@@ -286,6 +289,7 @@ internal fun TeamDotLeftBubble(
     inGroup: Boolean = false,
     reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
     onToggleReaction: ((String) -> Unit)? = null,
+    hideBubbleBody: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -317,6 +321,7 @@ internal fun TeamDotLeftBubble(
     val markdownCache = remember(item.stableKey) { MarkdownSignalCache() }
     val renderMarkdown = !isFailed && !isPlaceholder && remember(displayText, markdownCache) { markdownCache.check(displayText) }
     val bodyTextStyle = teamDotMessageTextStyle()
+    val canLiftBody = !isLiveStreaming && !isFailed && !isPlaceholder && !item.isCallSummary && !renderMarkdown
 
     Column(
         modifier = modifier
@@ -353,8 +358,8 @@ internal fun TeamDotLeftBubble(
             onTapCornerRemoveSingle = onToggleReaction,
             onTapOpenReactions = {
                 if (!isTypingOnly && displayText.isNotBlank()) {
-                    bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
-                        onLongPress(displayText, anchor)
+                    bubbleCoordinates?.gestureScreenBounds()?.let { bounds ->
+                        onLongPress(displayText, bounds, canLiftBody)
                     }
                 }
             },
@@ -363,6 +368,7 @@ internal fun TeamDotLeftBubble(
             modifier = Modifier
                 .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
                 .widthIn(max = 296.dp)
+                .graphicsLayer { alpha = if (hideBubbleBody && canLiftBody) 0f else 1f }
                 .onGloballyPositioned { bubbleCoordinates = it }
                 .clip(shape)
                 .background(palette.leftBackgroundOverride ?: dsGroupedCardColor())
@@ -373,8 +379,8 @@ internal fun TeamDotLeftBubble(
                     onLongClick = {
                         if (!isTypingOnly && displayText.isNotBlank()) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
-                                onLongPress(displayText, anchor)
+                            bubbleCoordinates?.gestureScreenBounds()?.let { bounds ->
+                                onLongPress(displayText, bounds, canLiftBody)
                             }
                         }
                     },
