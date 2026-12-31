@@ -85,7 +85,7 @@ internal data class ClaimedVoiceoverJob(
 object VideoExportHost {
     internal fun exportDirectory(context: Context) = File(context.filesDir, "video_exports")
 
-    private data class Active(val id: String, val task: Job)
+    private data class Active(val id: String, val task: Job, val preview: PreviewRevision? = null)
     private data class Output(val video: File, val subtitles: File?) {
         fun remove() { video.delete(); subtitles?.delete() }
     }
@@ -125,21 +125,24 @@ object VideoExportHost {
         val transcribe = Lane("transcribe")
         val lanes = listOf(export, frames, voiceover, transcribe)
         val appContext = context.applicationContext
-        val fallbackPreviewJobs = ConcurrentHashMap<String, Job>()
+        val fallbackPreviewJobs = ConcurrentHashMap<String, PreviewCaptureSlot>()
         VideoLivePreviewBridge.resetHostReceipts()
         val previewReceipts = launch(Dispatchers.IO) {
             VideoLivePreviewBridge.publishHostReceipts(appContext, host.generation)
         }
         fun schedulePreview(planId: String, version: Int) {
-            if (version <= 0 || VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return
-            fallbackPreviewJobs.remove(planId)?.cancel()
-            fallbackPreviewJobs[planId] = launch {
+            if (version <= 0) return
+            val revision = PreviewRevision(planId, version)
+            scheduleFallbackCapture(fallbackPreviewJobs, revision, isAlreadyCovered = {
+                VideoLivePreviewBridge.hasFrameForVersion(planId, version) || frames.active.get()?.preview == revision
+            }) capture@{
                 delay(500L)
-                if (VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@launch
+                if (VideoLivePreviewBridge.current(planId)?.version != version ||
+                    VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@capture
                 try {
-                    val planJson = host.getVideoSessionPlan(planId) ?: return@launch
+                    val planJson = host.getVideoSessionPlan(planId) ?: return@capture
                     val plan = VideoBridgeClient.json.decodeFromString<EditPlan>(planJson.toString())
-                    if (VideoLivePreviewBridge.hasFrameForVersion(planId, plan.version)) return@launch
+                    if (plan.version != version || VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@capture
                     val frame = CompositionFrames.capturePreviewFrame(appContext, plan)
                     if (frame != null) {
                         val (jpeg, w, h) = frame
@@ -256,14 +259,18 @@ object VideoExportHost {
                     if (host.isAlive) delay(500L) // reconnect after disconnect, never poll jobs
                 }
             } finally {
-                fallbackPreviewJobs.values.forEach { it.cancel() }
+                fallbackPreviewJobs.values.forEach { it.job.cancel() }
                 fallbackPreviewJobs.clear()
                 lanes.forEach(Lane::close)
             }
         }
 
         // A short read never queues behind a long Media3 encode; each lane claims serially.
-        val workers = lanes.map { lane -> launch { runLane(context.applicationContext, host, lane) } }
+        val workers = lanes.map { lane -> launch {
+            runLane(context.applicationContext, host, lane) { revision ->
+                retireMatchingFallbackCapture(fallbackPreviewJobs, revision)
+            }
+        } }
         try {
             workers.joinAll()
         } finally {
@@ -273,7 +280,10 @@ object VideoExportHost {
         }
     }
 
-    private suspend fun runLane(context: Context, host: RustLocalBridge.Session, lane: Lane) {
+    private suspend fun runLane(
+        context: Context, host: RustLocalBridge.Session, lane: Lane,
+        beforeEditedPreview: suspend (PreviewRevision) -> Unit,
+    ) {
         for (signal in lane.wake) {
             while (host.isAlive) {
                 val claimed = try {
@@ -293,6 +303,13 @@ object VideoExportHost {
                     break
                 } ?: break
                 val id = claimed.getString("jobId")
+                // A source/contact-sheet read does not replace the composed live preview.
+                // Only the actual owned frame claim can suppress/cancel its optional fallback.
+                val preview = if (lane.kind == "frames" && publishesEditedPreview(claimed.optString("sampling", "nearest"),
+                        claimed.optString("exportUri").takeUnless { claimed.isNull("exportUri") })) {
+                    PreviewRevision(claimed.optString("planId"), claimed.optInt("version", 0))
+                        .takeIf { it.planId.isNotBlank() && it.version > 0 }
+                } else null
                 var artifact: Artifact? = null
                 val ownedOutput = AtomicReference<Output?>(null)
                 val result = JSONObject().put("workerId", lane.workerId)
@@ -317,16 +334,17 @@ object VideoExportHost {
                             }
                             else -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
+                                preview?.let { beforeEditedPreview(it) }
                                 val visual = VideoFrameReader.read(context, spec)
                                 // Source/contact-sheet inspection is not an edited output preview.
-                                if (spec.sampling == "composition" || spec.sampling == "guided" || spec.exportUri != null) {
+                                if (publishesEditedPreview(spec.sampling, spec.exportUri)) {
                                     publishVisualPreview(spec.planId, spec.version, visual)
                                 }
                                 Outcome(visual = visual)
                             }
                         }
                     }
-                    val running = Active(id, task)
+                    val running = Active(id, task, preview)
                     lane.active.set(running)
                     if (claimed.optString("status") == "cancelling" || lane.cancelling.get() == id) task.cancel()
                     try {
