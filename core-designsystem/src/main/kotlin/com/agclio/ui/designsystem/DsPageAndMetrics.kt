@@ -51,7 +51,7 @@ fun DsPageFrame(
     overlayHeader: Boolean = false,
     overlayHeaderSolidFraction: Float = 0.56f,
     overlayHeaderBackdrop: Boolean = true,
-    overlayHeaderFadeFrostedBoundary: Boolean = false,
+    overlayHeaderPreferCanvasFadeInLight: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val deepChroma = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
@@ -86,7 +86,7 @@ fun DsPageFrame(
                                         edge = DsEdge.Top,
                                         backdrop = overlayHeaderBackdrop,
                                         solidFraction = overlayHeaderSolidFraction,
-                                        fadeFrostedBoundary = overlayHeaderFadeFrostedBoundary,
+                                        preferCanvasFadeInLight = overlayHeaderPreferCanvasFadeInLight,
                                     )
                                     .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                             ) {

@@ -639,8 +639,6 @@ internal fun Modifier.dsInsetMaterialSurface(
         .dsSurfaceInnerRim(shape = shape, tier = DsSurfaceRimTier.TACTILE, enabled = true)
 }
 
-enum class DsEdge { Top, Bottom }
-
 /** Shared solid plateau for chat timelines fading under the floating top bar. */
 const val DS_CHAT_TOP_EDGE_SOLID_FRACTION = 0.24f
 
@@ -654,7 +652,7 @@ fun Modifier.dsEdgeMaterial(
     edge: DsEdge = DsEdge.Top,
     backdrop: Boolean = true,
     solidFraction: Float = 0f,
-    fadeFrostedBoundary: Boolean = false,
+    preferCanvasFadeInLight: Boolean = false,
 ): Modifier {
     val isDark = isAppInDarkTheme()
     val deepChromaActive = isDark && ThemeManager.deepChromaEnabled
@@ -699,7 +697,11 @@ fun Modifier.dsEdgeMaterial(
             )
         }
     }
-    val liveBackdrop = if (backdrop && material == GlassMaterialStyle.FROSTED) LocalLiquidBackdrop.current else null
+    // A rectangular sampled RenderEffect can expose its clipped open edge in light chat.
+    // Keep exactly the canvas fade in that route, not another tinted/glass overlay.
+    val useSampledBackdrop = backdrop && material == GlassMaterialStyle.FROSTED &&
+        dsUseSampledEdgeBackdrop(edge, isDark, preferCanvasFadeInLight)
+    val liveBackdrop = if (useSampledBackdrop) LocalLiquidBackdrop.current else null
     if (liveBackdrop != null) {
         return dsDrawFrostedProgressiveEdge(
             backdrop = liveBackdrop,
@@ -707,7 +709,6 @@ fun Modifier.dsEdgeMaterial(
             edge = edge,
             isDark = isDark,
             fallbackFade = fade,
-            fadeOpenBoundary = fadeFrostedBoundary && !isDark && edge == DsEdge.Top,
         )
     }
     return background(fade)
