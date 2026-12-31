@@ -69,6 +69,44 @@
         assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["status"],"CANCELLED");
     }
     #[test]
+    fn explicit_result_correlation_preserves_new_prompt_after_retired_or_foreign_result() {
+        let mut s=Stream::new();
+        for id in ["one","two"] {
+            s.admit(&json!({"type":"user","uuid":id,"message":{"role":"user"}})).unwrap();
+        }
+        s.receive(json!({"type":"command_lifecycle","state":"started","command_uuid":"one"}),100).unwrap();
+        s.receive(json!({"type":"command_lifecycle","state":"cancelled","command_uuid":"one"}),100).unwrap();
+        s.receive(json!({"type":"command_lifecycle","state":"started","command_uuid":"two"}),100).unwrap();
+        for frame in [
+            json!({"type":"result","is_error":false,"user_message_uuid":"one"}),
+            json!({"type":"result","is_error":false,"user_message_uuids":["foreign"]}),
+        ] {
+            s.receive(frame,100).unwrap();
+            assert!(s.replay.back().unwrap().2.get("_agclioTeamReceipt").is_none());
+            assert_eq!(s.result_prompt.as_deref(),Some("two"));
+        }
+        s.receive(json!({"type":"result","is_error":false,"user_message_uuids":["one","two"]}),100).unwrap();
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["turnId"],"two");
+        s.receive(json!({"type":"result","is_error":false,"user_message_uuid":"two"}),100).unwrap();
+        assert!(s.replay.back().unwrap().2.get("_agclioTeamReceipt").is_none());
+    }
+    #[test]
+    fn legacy_queue_only_advances_for_matching_explicit_results() {
+        let mut s=Stream::new();
+        for id in ["one","two"] {
+            s.admit(&json!({"type":"user","uuid":id,"message":{"role":"user"}})).unwrap();
+        }
+        s.receive(json!({"type":"result","is_error":false,"user_message_uuid":"foreign"}),100).unwrap();
+        assert_eq!(s.pending_turns(),2);
+        assert!(s.replay.back().unwrap().2.get("_agclioTeamReceipt").is_none());
+        s.receive(json!({"type":"result","is_error":false,"user_message_uuid":"one"}),100).unwrap();
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["turnId"],"one");
+        assert_eq!(s.pending_turns(),1);
+        s.receive(json!({"type":"result","is_error":false}),100).unwrap();
+        assert_eq!(s.replay.back().unwrap().2["_agclioTeamReceipt"]["turnId"],"two");
+        assert_eq!(s.pending_turns(),0);
+    }
+    #[test]
     fn history_follows_native_parent_graph() {
         let bytes=br#"{"uuid":"u","type":"user","message":{"role":"user"}}
 {"uuid":"a","parentUuid":"u","type":"assistant"}

@@ -250,6 +250,16 @@ impl Stream {
         let kind=value["type"].as_str();
         let lifecycle=kind==Some("command_lifecycle") || (kind==Some("system") && value["subtype"]=="command_lifecycle");
         let mut receipt=None;
+        // An explicit native result list is complete. A stale/foreign result
+        // must not consume the current prompt or advance the legacy FIFO.
+        let result_candidate = if self.saw_lifecycle { self.result_prompt.as_deref() } else { self.open_prompts.front().map(String::as_str) };
+        let explicit_result_match = (kind == Some("result")).then(|| {
+            if let Some(ids) = value["user_message_uuids"].as_array().filter(|ids| !ids.is_empty()) {
+                Some(result_candidate.is_some_and(|candidate| ids.iter().any(|id| id.as_str() == Some(candidate))))
+            } else {
+                value["user_message_uuid"].as_str().filter(|id| !id.is_empty()).map(|id| result_candidate == Some(id))
+            }
+        }).flatten();
         if lifecycle {
             if let Some(id)=value["command_uuid"].as_str().filter(|id|self.open_prompts.iter().any(|open|open==*id)) {
                 match value["state"].as_str(){
@@ -265,8 +275,14 @@ impl Stream {
                     _=>{}
                 }
             }
-        }else if kind==Some("result") && self.anonymous==0 {
-            let prompt=if self.saw_lifecycle {let id=self.result_prompt.take();let ambiguous=std::mem::replace(&mut self.ambiguous_result_prompt,false);id.filter(|_|!ambiguous)} else {self.open_prompts.front().cloned()};
+        }else if kind==Some("result") && self.anonymous==0 && explicit_result_match != Some(false) {
+            let prompt=if self.saw_lifecycle {
+                let id=self.result_prompt.take();
+                let ambiguous=std::mem::replace(&mut self.ambiguous_result_prompt,false);
+                // Native identity resolves ambiguity only for the selected
+                // admitted prompt. It never invents receipts for other UUIDs.
+                id.filter(|_| !ambiguous || explicit_result_match == Some(true))
+            } else {self.open_prompts.front().cloned()};
             let terminal=if value["is_error"].as_bool()==Some(true)||value["subtype"].as_str().is_some_and(|s|s.starts_with("error")){Some("FAILED")}else if value["is_error"].as_bool()==Some(false)||value["subtype"]=="success"{Some("COMPLETED")}else{None};
             if let (Some(id),Some(status))=(prompt,terminal){let summary=value["result"].as_str().map(|s|s.chars().take(4000).collect::<String>());receipt=Some(json!({"turnId":id,"status":status,"summary":summary}));}
         }
@@ -303,8 +319,11 @@ impl Stream {
             Some("command_lifecycle") => self.lifecycle(&v),
             Some("system") if v["subtype"] == "command_lifecycle" => self.lifecycle(&v),
             Some("result") => {
-                if self.anonymous > 0 { self.anonymous -= 1; }
-                else if !self.saw_lifecycle { self.open_prompts.pop_front(); }
+                if explicit_result_match != Some(false) {
+                    if self.anonymous > 0 {
+                        if explicit_result_match.is_none() { self.anonymous -= 1; }
+                    } else if !self.saw_lifecycle { self.open_prompts.pop_front(); }
+                }
             }
             Some(_) => {}
             None => return Err(invalid("Missing Claude event type")),
