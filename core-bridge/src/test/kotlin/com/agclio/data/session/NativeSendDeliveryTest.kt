@@ -73,6 +73,66 @@ class NativeSendDeliveryTest {
         assertEquals(MessageDeliveryFeedback.Accepted, row().deliveryFeedback)
     }
 
+    @Test fun startupStaysThroughReceiptButYieldsToNativeRunAndFailure() {
+        for (agent in listOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.CLAUDE, AgentKind.DSH, AgentKind.OPENCODE)) {
+            for (acp in if (agent == AgentKind.AGY) listOf(null, "agy") else listOf(null)) {
+                val conversation = draft.copy(agent = agent, acpProvider = acp, id = "session")
+                val delivery = NativeSendDelivery { it === route }
+                val key = SessionKey("soda", conversation.toProviderId(), conversation.id)
+                val prior = SessionSnapshot(key)
+                delivery.stage(route, conversation, txn, "hello", emptyList())
+                fun startup() = delivery.startupMessage(delivery.rows.value, conversation, conversation.id)
+                assertEquals(MessageDeliveryFeedback.Pending, startup()?.deliveryFeedback)
+                // A receipt-grace expiry cannot end a still-pending cold startup.
+                delivery.clearStartup(txn)
+                assertEquals(MessageDeliveryFeedback.Pending, startup()?.deliveryFeedback)
+                // Native setup can run and return idle before the actual sendTurn.
+                delivery.observeStartup(prior.copy(runState = RunState(RunPhase.STARTING)), conversation)
+                delivery.observeStartup(prior, conversation)
+                assertEquals(MessageDeliveryFeedback.Pending, startup()?.deliveryFeedback)
+                delivery.markNativeSend(txn, key, prior)
+                delivery.finish(txn, MessageDeliveryFeedback.Accepted)
+                assertEquals(MessageDeliveryFeedback.Accepted, startup()?.deliveryFeedback)
+                delivery.observeStartup(prior.copy(runState = RunState(RunPhase.RUNNING, activeTurnId = "native")), conversation)
+                assertNotNull(startup()) // render handoff remains until real UI run publication
+                delivery.observeStartup(prior, conversation)
+                assertNull(startup()) // completed or historical idle cannot remount the startup
+            }
+        }
+        val feedback = NativeSendDelivery { it === route }
+        feedback.stage(route, draft, txn, "hello", emptyList())
+        assertNotNull(feedback.startupMessage(feedback.rows.value, draft, draft.id))
+        feedback.finish(txn, MessageDeliveryFeedback.Unconfirmed)
+        assertNull(feedback.startupMessage(feedback.rows.value, draft, draft.id))
+    }
+
+    @Test fun oldFailureDoesNotSuppressNewStartupAndNewFailureDoes() {
+        val conversation = draft.copy(id = "native")
+        val feedback = NativeSendDelivery { it === route }
+        val prior = SessionSnapshot(SessionKey("soda", ProviderId.CODEX, conversation.id),
+            runState = RunState(RunPhase.ERROR, error = "previous"))
+        feedback.stage(route, conversation, txn, "new", emptyList())
+        feedback.markNativeSend(txn, prior.key, prior)
+        feedback.observeStartup(prior, conversation)
+        assertNotNull(feedback.startupMessage(feedback.rows.value, conversation, conversation.id))
+        feedback.observeStartup(prior.copy(runState = RunState(RunPhase.ERROR, error = "current")), conversation)
+        assertNull(feedback.startupMessage(feedback.rows.value, conversation, conversation.id))
+    }
+
+    @Test fun startupPromotesExactlyAndDoesNotOutliveReceiptPresentation() {
+        val feedback = NativeSendDelivery { it === route }
+        feedback.stage(route, draft, txn, "hello", emptyList())
+        assertEquals(txn, feedback.bind(txn, draft, "thread"))
+        val native = draft.copy(id = "thread")
+        feedback.finish(txn, MessageDeliveryFeedback.Echoed)
+        assertEquals("thread", feedback.startupMessage(feedback.rows.value, native, native.id)?.conversationId)
+        assertNull(feedback.startupMessage(feedback.rows.value, native.copy(agent = AgentKind.DSH), native.id))
+        feedback.clearStartup(txn)
+        assertNull(feedback.startupMessage(feedback.rows.value, native, native.id))
+        feedback.stage(route, draft, "$txn-supplement", "more", emptyList(), isSupplement = true)
+        assertNull(feedback.startupMessage(feedback.rows.value, draft, draft.id))
+    }
+
     @Test fun nativeIdsUseTheOriginalIntentAndProviderFormat() {
         assertEquals(txn, nativeDeliveryId(ProviderId.CODEX, txn))
         assertEquals("d390fb74-d69f-4de0-932c-8912cc3105d4", nativeDeliveryId(ProviderId.CLAUDE, txn))

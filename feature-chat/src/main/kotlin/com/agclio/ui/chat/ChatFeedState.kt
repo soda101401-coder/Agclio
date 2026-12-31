@@ -276,6 +276,21 @@ internal fun feedForSelection(
     return current.ifEmpty { firstUserFeed(selected, messages) }
 }
 
+/** Existing scoped delivery receipts are a visual starting state, not a native run. */
+@Composable
+internal fun rememberFocusedLocalStartup(viewModel: ChatViewModel, conversation: Conversation?): ChatMessage? {
+    val owner = viewModel.chatSessionKeyFor(conversation)
+    return key(viewModel, owner, conversation?.agent, conversation?.acpProvider) {
+        val changes = remember {
+            conversation?.takeUnless { it.readOnly }?.let { conv ->
+                viewModel.backendRegistry.rustBackendFor(conv)?.localStartupMessage(conv.id)
+            } ?: kotlinx.coroutines.flow.flowOf(null)
+        }
+        val startup by changes.collectAsStateWithLifecycle(initialValue = null)
+        startup?.takeIf { it.conversationId == conversation?.id }
+    }
+}
+
 /** The drawer and top badge still observe the full directory independently. */
 @Composable
 internal fun rememberFocusedChatRun(viewModel: ChatViewModel, conversation: Conversation?): AgentRunSnapshot {
@@ -384,6 +399,16 @@ internal fun isLatestTurnInFeed(
     } == 1
 }
 
+internal fun chatTailWorkingSnapshot(
+    messages: List<ChatMessage>,
+    run: AgentRunSnapshot,
+    isActivelyRunning: Boolean,
+    feedItems: List<ChatFeedItem>,
+    pendingNativeInteraction: Boolean,
+    handoff: FirstPromptHandoff? = null,
+): AgentRunSnapshot? = chatTailWorkingSnapshot(messages, run, isActivelyRunning, feedItems,
+    pendingNativeInteraction, handoff, localStartup = null)
+
 /** Resolve the row and its label from the same inputs; terminal state never remounts a running row. */
 internal fun chatTailWorkingSnapshot(
     messages: List<ChatMessage>,
@@ -392,6 +417,8 @@ internal fun chatTailWorkingSnapshot(
     feedItems: List<ChatFeedItem>,
     pendingNativeInteraction: Boolean,
     handoff: FirstPromptHandoff? = null,
+    localStartup: ChatMessage?,
+    startupAgent: AgentKind = run.agent,
 ): AgentRunSnapshot? {
     val last = messages.lastOrNull()
     val turnStart = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
@@ -404,6 +431,22 @@ internal fun chatTailWorkingSnapshot(
                     block is StructuredBlock.ToolExecution && block.toolCall.isPendingInteraction()
                 }
             )
+    }
+    val latestUser = messages.getOrNull(turnStart - 1)
+    val submitted = localStartup?.takeIf { local ->
+        latestUser != null && (latestUser.conversationId == local.conversationId ||
+            (handoff?.draftId == latestUser.conversationId && handoff.conversationId == local.conversationId &&
+                handoff.clientId == latestUser.renderClientId && handoff.clientId == local.renderClientId)) &&
+            (latestUser.id == local.id || (local.renderClientId != null && latestUser.renderClientId == local.renderClientId)) &&
+            !local.isSupplement && local.role == MessageRole.USER &&
+            isLatestTurnInFeed(messages, feedItems, handoff)
+    }
+    // A previous terminal receipt belongs to a previous turn. Startup is a real
+    // local editor submission, never an assertion that the model/tool is running.
+    if (submitted != null && !run.isActive && last?.isStreaming != true &&
+        !pendingNativeInteraction && !hasPendingTurnInteraction) {
+        return AgentRunSnapshot(conversationId = submitted.conversationId, agent = startupAgent,
+            phase = AgentRunPhase.WAITING_MODEL, label = "正在启动", startedAtMs = submitted.createdAt)
     }
     if (run.phase.isTerminal || pendingNativeInteraction ||
         run.phase == AgentRunPhase.WAITING_APPROVAL || run.phase == AgentRunPhase.WAITING_INPUT ||

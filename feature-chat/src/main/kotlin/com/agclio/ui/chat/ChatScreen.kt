@@ -220,6 +220,7 @@ fun ChatScreen(
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems, firstPromptHandoff?.draftId ?: convKey)
     val pendingRustRequests by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
+    val localStartup = rememberFocusedLocalStartup(viewModel, currentConv)
     val workingSnapshot = if (isReadOnlyChat) null else chatTailWorkingSnapshot(
         messages = messages,
         run = activeRunState.takeIf { it.conversationId == currentConv?.id }
@@ -227,6 +228,8 @@ fun ChatScreen(
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
         handoff = firstPromptHandoff,
+        localStartup = localStartup,
+        startupAgent = currentConv?.agent ?: activeRunState.agent,
         pendingNativeInteraction = pendingRustRequests?.takeIf { it.key == viewModel.chatSessionKeyFor(currentConv) }
             ?.items?.any { it.blocksComposer() } == true,
     )

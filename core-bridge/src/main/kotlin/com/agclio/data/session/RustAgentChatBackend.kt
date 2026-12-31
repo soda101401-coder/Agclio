@@ -1316,6 +1316,7 @@ class RustAgentChatBackend(
         suspend fun confirmNative() {
             if (nativeAccepted.compareAndSet(false, true)) {
                 localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Accepted)
+                handoffLocalStartup(submissionTxnId)
                 if (provider == ProviderId.AGY) lastSnapshot.value?.let { localDelivery.reconcileAgy(it, currentConversation.value) }
                 if (provider == ProviderId.ACP) lastSnapshot.value?.let { localDelivery.reconcileAgyAcp(it, currentConversation.value) }
                 releasePendingCopies()
@@ -1576,6 +1577,7 @@ class RustAgentChatBackend(
             val sendingFirstTurn = existing == null || retry != null
             val turnModel = retry?.model ?: if (existing == null) firstTurnModel else _selectedModelId.value
             val controlsToSend = retry?.values ?: firstTurnValues.takeIf { existing == null }.orEmpty()
+            localDelivery.markNativeSend(submissionTxnId, key, lastSnapshot.value)
             val result = try {
                 client.sendTurn(
                     key = key,
@@ -2158,8 +2160,24 @@ class RustAgentChatBackend(
     fun rejectLocalDelivery(transaction: String) =
         localDelivery.finish(transaction, MessageDeliveryFeedback.NotSent())
 
-    fun observeLocalDeliveryEcho(transaction: String) =
+    fun observeLocalDeliveryEcho(transaction: String) {
         localDelivery.finish(transaction, MessageDeliveryFeedback.Echoed)
+        handoffLocalStartup(transaction)
+    }
+
+    private fun handoffLocalStartup(transaction: String?) {
+        // An accepted/echoed receipt may arrive a frame before the native run stream.
+        // Never treat this render grace as a native running/terminal state.
+        if (transaction != null && localDelivery.rows.value[transaction]?.startup == true) scope.launch {
+            delay(1_200L)
+            localDelivery.clearStartup(transaction)
+        }
+    }
+
+    fun localStartupMessage(conversationId: String): Flow<ChatMessage?> =
+        combine(localDelivery.rows, currentConversation) { rows, conversation ->
+            localDelivery.startupMessage(rows, conversation, conversationId)
+        }.distinctUntilChanged()
 
     override fun localDeliveryMessages(conversationId: String): Flow<List<ChatMessage>> =
         combine(localDelivery.rows, currentConversation) { rows, conversation ->
@@ -2440,6 +2458,7 @@ class RustAgentChatBackend(
                 store.conversationError.value = null
             }
         }
+        localDelivery.observeStartup(snap, currentConversation.value)
         if (isFreshScope || previous.contextState !== snap.contextState || compactingChanged) {
             _contextState.value = snap.toContextWindowState()
         }

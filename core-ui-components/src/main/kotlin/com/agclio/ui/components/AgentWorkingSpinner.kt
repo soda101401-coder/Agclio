@@ -167,6 +167,7 @@ fun localizedWorkingStatusLabel(
     if (rawLabel.isNotEmpty() && rawLabel != snapshot.phase.defaultLabel() && rawLabel != snapshot.phase.compactLabel()) {
         val bgCount = BG_OBSERVING_COUNT_REGEX.matchEntire(rawLabel)?.groupValues?.get(1)?.toIntOrNull()
         val localized = when {
+            rawLabel == "正在启动" -> stringResource(R.string.runtime_host_starting)
             rawLabel == "后台观察中" -> stringResource(R.string.agclio_chat_tool_action_background_observing)
             bgCount != null -> stringResource(R.string.agclio_chat_tool_action_background_observing_count, bgCount)
             rawLabel == "正在执行钩子" && !hookName.isNullOrBlank() ->

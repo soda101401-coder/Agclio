@@ -82,6 +82,39 @@ class ChatTailWorkingRowTest {
         assertFalse(isLatestTurnInFeed(listOf(echoed.copy(conversationId = "other")), feed))
     }
 
+    @Test fun coldEditorSubmissionUsesSameWorkingRowUntilNativeActivity() {
+        val user = message("local").copy(renderClientId = "intent", deliveryFeedback = com.agclio.domain.model.MessageDeliveryFeedback.Pending)
+        val feed = withExactUserRenderIdentity(listOf(ChatFeedItem.User(user)))
+        for (agent in listOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.CLAUDE, AgentKind.DSH, AgentKind.OPENCODE)) {
+            val idle = AgentRunSnapshot(conversationId = "chat", agent = agent, phase = AgentRunPhase.IDLE)
+            fun display(run: AgentRunSnapshot, startup: ChatMessage? = user, msgs: List<ChatMessage> = listOf(user), pending: Boolean = false) =
+                chatTailWorkingSnapshot(msgs, run, run.isActive, feed, pending, localStartup = startup, startupAgent = agent)
+            assertEquals("正在启动", display(idle)?.label)
+            assertEquals(agent, display(idle)?.agent)
+            assertEquals("正在启动", display(idle.copy(phase = AgentRunPhase.COMPLETED))?.label) // old turn
+            val accepted = user.copy(deliveryFeedback = com.agclio.domain.model.MessageDeliveryFeedback.Accepted)
+            val echoed = user.copy(id = "native", deliveryFeedback = null)
+            assertEquals("正在启动", display(idle, accepted)?.label)
+            assertEquals("正在启动", display(idle, accepted, listOf(echoed))?.label)
+            val running = idle.copy(phase = AgentRunPhase.RUNNING_COMMAND)
+            assertEquals(running, display(running))
+            assertEquals(null, display(idle, null)) // receipt no longer owns startup
+            assertEquals(null, display(idle, user.copy(conversationId = "other")))
+            assertEquals(null, display(idle, pending = true))
+        }
+    }
+
+    @Test fun startupFollowsExactDraftPromotionDuringFeedHandoff() {
+        val local = message("intent").copy(conversationId = "draft", renderClientId = "client")
+        val promoted = local.copy(conversationId = "chat")
+        val handoff = com.agclio.domain.model.FirstPromptHandoff("draft", "chat", "client")
+        val feed = withExactUserRenderIdentity(listOf(ChatFeedItem.User(promoted)))
+        assertEquals("chat", chatTailWorkingSnapshot(listOf(local), AgentRunSnapshot.IDLE, false,
+            feed, false, handoff, localStartup = promoted)?.conversationId)
+        assertEquals(null, chatTailWorkingSnapshot(listOf(local), AgentRunSnapshot.IDLE, false,
+            feed, false, handoff, localStartup = promoted.copy(renderClientId = "other")))
+    }
+
     @Test fun workingRowFollowsRealPhaseAndDoesNotReappearAfterCompletion() {
         val user = message("u1")
         val reply = message("reply", MessageRole.ASSISTANT).copy(isStreaming = true)

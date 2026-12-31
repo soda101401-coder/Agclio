@@ -1,5 +1,6 @@
 package com.agclio.data.session
 
+import com.agclio.domain.model.AgentNativeTerminalReceipt
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.Conversation
@@ -19,12 +20,23 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
         val message: ChatMessage,
         val nativeId: String? = null,
         val agyOwner: AgySupplementOwner? = null,
+        // Presentation only: the existing delivery row owns startup until native activity or receipt settlement.
+        val startup: Boolean = !message.isSupplement,
+        val nativeRunSeen: Boolean = false,
+        val baseline: StartupBoundary? = null,
     ) {
         fun hasOwner(conv: Conversation) = !conv.readOnly && conv.toProviderId() == origin.toProviderId() &&
             (conv.id == nativeId || (conv.id == origin.id && conv.workspaceUri == origin.workspaceUri &&
                 conv.workingDirectory == origin.workingDirectory && conv.cloudProjectId == origin.cloudProjectId &&
                 conv.acpProvider == origin.acpProvider))
     }
+
+    internal data class StartupBoundary(
+        val key: SessionKey,
+        val epoch: Long?,
+        val run: RunState?,
+        val terminal: AgentNativeTerminalReceipt?,
+    )
 
     val rows = MutableStateFlow<Map<String, Row>>(emptyMap())
 
@@ -52,7 +64,8 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
             if (prior != null) {
                 if (current(prior.route) && prior.hasOwner(conv) &&
                     prior.message.deliveryFeedback is MessageDeliveryFeedback.NotSent) {
-                    all + (txn to prior.copy(message = prior.message.copy(deliveryFeedback = MessageDeliveryFeedback.Pending)))
+                    all + (txn to prior.copy(message = prior.message.copy(deliveryFeedback = MessageDeliveryFeedback.Pending),
+                        startup = !isSupplement, nativeRunSeen = false, baseline = null))
                 } else all
             } else {
                 // Bound memory only; eviction does not affect persisted editor text or Rust.
@@ -82,6 +95,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 (ifPending && before != MessageDeliveryFeedback.Pending) ||
                 (before == MessageDeliveryFeedback.Unconfirmed && feedback is MessageDeliveryFeedback.NotSent)
             ) all else all + (txn to row.copy(
+                startup = row.startup && feedback !is MessageDeliveryFeedback.NotSent && feedback != MessageDeliveryFeedback.Unconfirmed,
                 message = row.message.copy(
                     deliveryFeedback = feedback,
                     supplementDelivery = if (!row.message.isSupplement) row.message.supplementDelivery else when (feedback) {
@@ -96,6 +110,57 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 )
             ))
         }
+    }
+
+    /** Session setup/preview may advertise STARTING then IDLE before a user turn is submitted. */
+    fun markNativeSend(txn: String?, key: SessionKey, snapshot: SessionSnapshot?) {
+        txn ?: return
+        val previous = snapshot?.takeIf { it.key == key }
+        val baseline = StartupBoundary(key, previous?.bridgeEpoch, previous?.runState, previous?.nativeTerminalReceipt())
+        rows.update { all -> all[txn]?.takeIf { it.startup && current(it.route) &&
+            (it.nativeId ?: it.origin.id) == key.conversationId && it.origin.toProviderId() == key.provider &&
+            it.route.profile.removePrefix("shared:") == key.profile.removePrefix("shared:") }
+            ?.let { all + (txn to it.copy(baseline = baseline)) } ?: all }
+    }
+
+    /** Do not let the previous round's terminal snapshot swallow a new editor intent. */
+    fun observeStartup(snapshot: SessionSnapshot, conversation: Conversation?) {
+        if (conversation == null || conversation.id != snapshot.key.conversationId ||
+            conversation.toProviderId() != snapshot.key.provider || rows.value.values.none { it.startup }) return
+        rows.update { all -> all.mapValues { (_, row) ->
+            if (!row.startup || !current(row.route) || !row.hasOwner(conversation) ||
+                row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||
+                row.origin.acpProvider != conversation.acpProvider) row
+            else {
+                val baseline = row.baseline?.takeIf { it.key == snapshot.key && (it.epoch == null || it.epoch == snapshot.bridgeEpoch) }
+                    ?: return@mapValues row
+                val terminal = snapshot.nativeTerminalReceipt()
+                val nativeRun = snapshot.runState.phase in setOf(RunPhase.STARTING, RunPhase.RUNNING,
+                    RunPhase.WAITING_APPROVAL, RunPhase.CANCELLING)
+                val newTerminal = (terminal != null && terminal != baseline.terminal && baseline.epoch != null) ||
+                    (snapshot.runState.phase == RunPhase.ERROR && snapshot.runState != baseline.run && baseline.run != null)
+                when {
+                    newTerminal || (row.nativeRunSeen && !nativeRun) -> row.copy(startup = false)
+                    nativeRun && !row.nativeRunSeen -> row.copy(nativeRunSeen = true)
+                    // Keep the render fallback through the native publication frame.
+                    // The actual run always wins in the UI; never remount on idle/terminal.
+                    else -> row
+                }
+            }
+        } }
+    }
+
+    /** The short accepted/echo handoff is visual only. No terminal or delivery outcome is inferred. */
+    fun clearStartup(txn: String?) {
+        txn ?: return
+        rows.update { all -> all[txn]?.takeIf { it.startup && (it.message.deliveryFeedback == MessageDeliveryFeedback.Accepted ||
+            it.message.deliveryFeedback == MessageDeliveryFeedback.Echoed) }?.let { all + (txn to it.copy(startup = false)) } ?: all }
+    }
+
+    fun startupMessage(source: Map<String, Row>, conv: Conversation?, id: String): ChatMessage? {
+        if (conv == null || conv.id != id) return null
+        return source.values.lastOrNull { !it.message.isSupplement && current(it.route) && it.hasOwner(conv) && it.origin.acpProvider == conv.acpProvider }
+            ?.takeIf { it.startup }?.message?.let { if (it.conversationId == id) it else it.copy(conversationId = id) }
     }
 
     fun reconcileAgy(snapshot: SessionSnapshot, conversation: Conversation?) {
