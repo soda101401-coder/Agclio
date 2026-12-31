@@ -720,7 +720,9 @@ pub struct EditPlan {
     /// Timed visual overlays (title cards, callouts, lower thirds, watermarks, stickers, images).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,
-    /// Active curated short-form preset.
+    /// Global video layout applied before rendering text overlays.
+    #[serde(default)]
+    pub canvas_layout: crate::framing::CanvasLayout,
     #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
     pub short_form_preset: ShortFormPreset,
     /// Picture-in-Picture overlay tracks composited over Track 0.

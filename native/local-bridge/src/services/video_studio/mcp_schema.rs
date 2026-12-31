@@ -6,8 +6,10 @@ For video editing work only, use the supplied planId for every project call and 
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use the supplied assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
 - Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true) to dub each cue in its original time window. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
+- For reference-audio recuts, set referenceAudio=true, preserve source timing and mute new footage. First cut for action and speech using original color and straight cuts. Mark required subjectBox, source-time subjectSamples and avoidRects on each shot. Compile by shotId. Then choose canvasLayout and respect locked typography. For repeating top/bottom use repeat_vertical and unlocked layoutPreset=split. Add captions after framing.\n\
+- Check the fixed version with video_inspect(compositePreview=true, samplePreset=\"smart_qa\"). Review crop warnings and nextSamplePage, inspect cut_edges for timing, then export.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
-- Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches source frames/scenes or rendered frames via exportJobId; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
+- Other tools: video_trends reads Trend Browser snapshots; video_inspect reads sources, composite previews or completed exports; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
 
 const PLAN_ID_HINT: &str = "Use the supplied planId. Only when no planId was supplied may you discover or default to latest.";
 
@@ -61,7 +63,7 @@ pub(super) fn tool_definitions() -> Value {
         }),
         json!({
             "name": "video_inspect",
-            "description": "Read fixed-version output timeline ranges with source/output times and segment IDs; request optional actual source-frame contact sheet in the same call. Defaults to the currently selected version.",
+            "description": "Read fixed-version output timeline ranges with source/output times and segment IDs; request a source sheet, a rendered compositePreview or an export sheet. Defaults to the currently selected version.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -70,8 +72,12 @@ pub(super) fn tool_definitions() -> Value {
                     "startMs": { "type": "integer", "description": "Output timeline range start." },
                     "endMs": { "type": "integer", "description": "Exclusive output range end." },
                     "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
+                    "compositePreview":{"type":"boolean","description":"Render a fixed-version composition sheet with edits, PiP, layout and captions. Use output frameTimesMs or a preset. For raw assets and exported MP4 use separate requests."},
+                    "samplePreset":{"type":"string","enum":["smart_qa","segment_midpoints","cut_edges","action_peaks"],"description":"smart_qa covers shot peaks or midpoints plus otherwise unseen overlays and captions."},
+                    "samplePage":{"type":"integer","minimum":0,"description":"Zero-based preset page, up to 12 frames. Follow nextSamplePage."},
+                    "qaGuides":{"type":"boolean","description":"Draw preview-only frame, split and caption guides after measuring edge darkness."},
                     "exportJobId": {"type":"string","description":"Read actual rendered MP4 frames from a completed export of this plan. Omit frameTimesMs to sample the timeline and layer midpoints. Never mix with assetId or sceneOverview."},
-                    "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
+                    "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 times in ms on the output timeline or selected asset." },
                     "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
                     "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." },
                     "assetId": { "type": "string", "description": "Use the supplied assetId to inspect registered raw source frames/scenes before placing footage on the timeline." }
@@ -100,6 +106,8 @@ pub(super) fn tool_definitions() -> Value {
                 "shortFormPreset": { "type": "string", "enum": ["none", "feed_ad", "talking_head", "commentary_montage"], "description": "Curated short-form style preset setting pacing, 9:16 framing, caption style, and ducking guardrails." },
                 "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
                 "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                "canvasLayout":{"type":"string","enum":["single","repeat_vertical","repeat_horizontal","center_band"],"description":"Whole-video layout before titles and captions. Repeat the same cell vertically or horizontally, or center it at half height."},
+                "referenceAudio":{"type":"boolean","description":"Use the primary audio from time zero as one continuous bed, replacing detached speech and muting main video clips. Match output duration to source."},
                 "layoutPreset": { "type": "string", "enum": ["portrait", "split", "landscape"], "description": "Choose single-line typography and canvas for an unlocked plan. Read captionStyle.layout in get_edit_brief/video_inspect. When locked, update title text and timing within the saved layout." },
                 "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
                 "captionFontId": { "type": "string", "description": "Optional user-imported local font ID (e.g. font_a1b2c3d4e5f6) applied to captions and optionally titles." },
@@ -205,7 +213,7 @@ pub(super) fn tool_definitions() -> Value {
                     "includeTranscript": { "type": "boolean", "description": "For get_edit_brief: include 10x packed narration transcript (default true)." },
                     "includeTimeline": { "type": "boolean", "description": "For get_edit_brief: include compact output timeline segments (default true)." },
                     "includeContactSheets": { "type": "boolean", "description": "For get_edit_brief: attach up to maxSheets 3x3 contact sheet images in the same response (default false; set true to inspect everything in 1 turn)." },
-                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel, shotKind, peakMs, discardReason, clusterId, staticSpanMs, keepForExport, clipName})." },
+                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, avoidRects, subjectSamples, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel, shotKind, peakMs, discardReason, clusterId, staticSpanMs, keepForExport, clipName})." },
                     "includeDiscarded": { "type": "boolean", "description": "When true in list_shots, includes locally filtered discard/waste shots (default false)." },
                     "contactSheets": { "type": "array", "items": { "type": "object" }, "description": "ContactSheetArtifact array for save_contact_sheets." },
                     "maxSheets": { "type": "integer", "description": "Maximum number of 3x3 contact sheets to return in get_contact_sheets or get_edit_brief(includeContactSheets=true) (default 4, max 8)." },
@@ -216,6 +224,7 @@ pub(super) fn tool_definitions() -> Value {
                     "compile": { "type": "boolean", "description": "For set_sheet, update_entry, or upsert_shots(with sheet): immediately compile the saved ShotSheet into a new EditPlan version in the same call (default false)." },
                     "entry": { "type": "object", "description": "Single ShotSheetEntry for update_entry (approve, replace, or skip one shot)." },
                     "targetAspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                    "targetWindowRatio":{"type":"number","description":"Cell width divided by height, e.g. 1.125 for two rows on a portrait canvas. Preserves the plan aspect."},
                     "samples": { "type": "array", "items": { "type": "object" }, "description": "Time-stamped subject/face boxes ({timeMs, subject: {left, top, right, bottom, confidence}}) for compute_reframe." },
                     "config": { "type": "object", "description": "Optional ReframeConfig ({smoothingAlpha, deadband, minKeyframeGapMs, maxKeyframes, defaultFocusY})." },
                     "applyToSegmentIndex": { "type": "integer", "description": "Optional segment index to apply computed crop + keyframes immediately." },

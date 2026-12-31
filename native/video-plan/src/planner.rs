@@ -82,7 +82,7 @@ pub fn build_plan_with_assets(
         .audio_tracks
         .iter()
         .find(|t| t.role == AudioTrackRole::Voiceover && t.volume > 0.01);
-    let has_continuous_voiceover = voiceover_clip.is_some();
+    let has_continuous_voiceover = voiceover_clip.is_some() || (req.reference_audio && probe.has_audio);
 
     // Step 1: Sort tokens and classify fillers / retake cues (single & multi-token) BEFORE
     // subtitle term replacements so user typo fixes never trigger accidental deletions.
@@ -400,7 +400,7 @@ pub fn build_plan_with_assets(
     let mut kept_segments = Vec::with_capacity(source_spans.len());
     let mut out_cursor = 0u64;
     let punch_scale = rules.punch_in_scale.clamp(1.0, 1.20);
-    let enable_punch = req.punch_in && punch_scale > 1.01;
+    let enable_punch = req.punch_in && !req.reference_audio && punch_scale > 1.01;
     let mut zoomed_in = false;
     let mut last_toggle_out_ms = 0u64;
     let mut prev_src_end_ms: Option<u64> = None;
@@ -537,6 +537,9 @@ pub fn build_plan_with_assets(
     }
     out_cursor = recompute_timeline(&mut kept_segments);
 
+    crate::framing::apply(req, probe, &asset_map, &mut kept_segments, &mut stats.warnings);
+    tracks::join_voice(&mut detached_audio, &req.audio_tracks);
+
     // Step 8: Resolve independent audio tracks (BGM / voiceover / SFX + detached B-roll voice)
     // and timed visual overlays.
     let mut audio_tracks = normalize_audio_tracks(&req.audio_tracks, &asset_map, out_cursor, &mut stats.warnings);
@@ -552,6 +555,9 @@ pub fn build_plan_with_assets(
         } else {
             audio_tracks.push(voice);
         }
+    }
+    if req.reference_audio {
+        tracks::use_reference(probe, out_cursor, &mut kept_segments, &mut audio_tracks, &mut stats.warnings);
     }
     let ducking = req.ducking.clamped();
     // Resolve word anchors BEFORE normalization so anchored items without fallback timestamps
@@ -619,6 +625,7 @@ pub fn build_plan_with_assets(
         voice_denoise: req.voice_denoise,
         voice_denoise_strength: req.voice_denoise_strength.clamp(0.0, 1.0),
         overlays,
+        canvas_layout: req.canvas_layout,
         short_form_preset: req.short_form_preset,
         pip_tracks,
         caption_font_id: req.caption_font_id.clone(),
@@ -633,169 +640,8 @@ pub fn build_plan_with_assets(
 mod clip_ops;
 use clip_ops::*;
 
-fn normalize_audio_tracks(
-    tracks: &[AudioTrackClip],
-    assets: &BTreeMap<String, MediaAsset>,
-    total_out_ms: u64,
-    warnings: &mut Vec<String>,
-) -> Vec<AudioTrackClip> {
-    let mut out = Vec::with_capacity(tracks.len());
-    for track in tracks {
-        let Some(asset) = assets.get(track.asset_id.as_str()) else {
-            warnings.push(format!("Ignored audioTrack '{}' referencing unknown asset '{}'.", track.clip_id, track.asset_id));
-            continue;
-        };
-        let mut normalized = track.clone();
-        normalized.volume = normalized.volume.clamp(0.0, 2.0);
-        normalized.fade_in_ms = normalized.fade_in_ms.min(5_000);
-        normalized.fade_out_ms = normalized.fade_out_ms.min(5_000);
-        if asset.probe.duration_ms > 0 {
-            normalized.src_start_ms = normalized.src_start_ms.min(asset.probe.duration_ms);
-            if let Some(src_end) = normalized.src_end_ms {
-                normalized.src_end_ms = Some(src_end.clamp(normalized.src_start_ms, asset.probe.duration_ms));
-            }
-        }
-        if total_out_ms > 0 {
-            normalized.out_start_ms = normalized.out_start_ms.min(total_out_ms);
-            if let Some(out_end) = normalized.out_end_ms {
-                normalized.out_end_ms = Some(out_end.clamp(normalized.out_start_ms, total_out_ms));
-            }
-        }
-        out.push(normalized);
-    }
-    out
-}
-
-fn normalize_keyframes(keyframes: &[TransformKeyframe], max_dur_ms: u64) -> Vec<TransformKeyframe> {
-    let mut out: Vec<TransformKeyframe> = keyframes
-        .iter()
-        .copied()
-        .map(|k| {
-            let mut c = k.clamped();
-            c.time_ms = c.time_ms.min(max_dur_ms);
-            c
-        })
-        .collect();
-    out.sort_by_key(|k| k.time_ms);
-    out.dedup_by_key(|k| k.time_ms);
-    out
-}
-
-fn normalize_overlays(
-    overlays: &[OverlayItem],
-    assets: &BTreeMap<String, MediaAsset>,
-    total_out_ms: u64,
-    warnings: &mut Vec<String>,
-) -> Vec<OverlayItem> {
-    let mut out: Vec<OverlayItem> = overlays
-        .iter()
-        .filter_map(|item| {
-            let is_image_overlay = matches!(item.kind, OverlayKind::Sticker | OverlayKind::Image);
-            let text = item.text.trim();
-            if is_image_overlay {
-                let asset_id = item.asset_id.as_deref().map(str::trim).unwrap_or("");
-                if asset_id.is_empty() || !assets.contains_key(asset_id) {
-                    warnings.push(format!(
-                        "Ignored {:?} overlay '{}' referencing unknown asset '{}'.",
-                        item.kind, item.overlay_id, asset_id
-                    ));
-                    return None;
-                }
-            } else if text.is_empty() {
-                return None;
-            }
-            let start = item.out_start_ms.min(total_out_ms);
-            let end = item.out_end_ms.min(total_out_ms);
-            if end <= start {
-                return None;
-            }
-            let mut copy = item.clone();
-            copy.text = text.to_owned();
-            copy.subtitle = copy
-                .subtitle
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            copy.out_start_ms = start;
-            copy.out_end_ms = end;
-            copy.x = copy.x.map(|v| v.clamp(0.0, 1.0));
-            copy.y = copy.y.map(|v| v.clamp(0.0, 1.0));
-            copy.scale = copy.scale.clamp(0.1, 3.0);
-            copy.rotation_degrees = copy.rotation_degrees.clamp(-360.0, 360.0);
-            copy.opacity = copy.opacity.clamp(0.0, 1.0);
-            copy.mask = copy.mask.and_then(|m| m.normalized());
-            copy.keyframes = normalize_keyframes(&copy.keyframes, end - start);
-            Some(copy)
-        })
-        .collect();
-    out.sort_by_key(|o| (o.out_start_ms, o.out_end_ms));
-    out
-}
-
-fn normalize_pip_tracks(
-    pips: &[PipTrackItem],
-    assets: &BTreeMap<String, MediaAsset>,
-    total_out_ms: u64,
-    warnings: &mut Vec<String>,
-) -> Vec<PipTrackItem> {
-    let mut out = Vec::with_capacity(pips.len());
-    for pip in pips {
-        let Some(asset) = assets.get(pip.asset_id.as_str()) else {
-            warnings.push(format!(
-                "Ignored pipTrack '{}' referencing unknown asset '{}'.",
-                pip.pip_id, pip.asset_id
-            ));
-            continue;
-        };
-        if asset.kind == AssetKind::Audio {
-            warnings.push(format!(
-                "Ignored pipTrack '{}' referencing audio-only asset '{}'.",
-                pip.pip_id, pip.asset_id
-            ));
-            continue;
-        }
-        let out_start = pip.out_start_ms.min(total_out_ms);
-        let out_end = pip.out_end_ms.min(total_out_ms);
-        if out_end <= out_start {
-            continue;
-        }
-        let out_dur = out_end - out_start;
-        let max_src = if asset.kind == AssetKind::Image && asset.probe.duration_ms == 0 {
-            out_dur
-        } else {
-            asset.probe.duration_ms
-        };
-        let src_start = pip.src_start_ms.min(max_src);
-        let src_end = pip
-            .src_end_ms
-            .unwrap_or_else(|| src_start.saturating_add(out_dur))
-            .clamp(src_start, max_src);
-        if src_end <= src_start {
-            continue;
-        }
-        let mut copy = pip.clone();
-        copy.src_start_ms = src_start;
-        copy.src_end_ms = Some(src_end);
-        copy.out_start_ms = out_start;
-        // PiP plays at source rate. Keep following clips and preview on its actual end.
-        copy.out_end_ms = out_end.min(out_start.saturating_add(src_end - src_start));
-        copy.src_end_ms = Some(src_start + (copy.out_end_ms - out_start));
-        copy.x = copy.x.clamp(0.0, 1.0);
-        copy.y = copy.y.clamp(0.0, 1.0);
-        copy.scale = copy.scale.clamp(0.1, 1.0);
-        copy.rotation_degrees = copy.rotation_degrees.clamp(-360.0, 360.0);
-        copy.opacity = copy.opacity.clamp(0.0, 1.0);
-        copy.volume = copy.volume.clamp(0.0, 2.0);
-        copy.muted = copy.muted || !asset.probe.has_audio;
-        copy.crop_rect = copy.crop_rect.and_then(|c| c.normalized());
-        copy.mask = copy.mask.and_then(|m| m.normalized());
-        copy.keyframes = normalize_keyframes(&copy.keyframes, out_dur);
-        out.push(copy);
-    }
-    out.sort_by_key(|p| (p.out_start_ms, p.out_end_ms));
-    out
-}
+mod tracks;
+use tracks::*;
 
 #[cfg(test)]
 #[path = "planner_vad_tests.rs"]

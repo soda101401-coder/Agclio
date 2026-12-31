@@ -220,6 +220,11 @@ object Media3VideoEngine {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
         val (outW, outH) = resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution)
+        val cellW = if (plan.canvasLayout == CanvasLayout.REPEAT_HORIZONTAL) outW / 2 else outW
+        val cellH = when (plan.canvasLayout) {
+            CanvasLayout.REPEAT_VERTICAL, CanvasLayout.CENTER_BAND -> outH / 2
+            else -> outH
+        }
         val assetsById = plan.assets.associateBy { it.assetId }
         val resolvedUris = buildMap<String, Uri> {
             put(PRIMARY_ASSET_ID, sourceUri)
@@ -261,7 +266,7 @@ object Media3VideoEngine {
 
             val videoEffects = mutableListOf<Effect>()
             val srcRatio = assetProbe.width.coerceAtLeast(1).toFloat() / assetProbe.height.coerceAtLeast(1).toFloat()
-            val dstRatio = outW.toFloat() / outH.toFloat()
+            val dstRatio = cellW.toFloat() / cellH.toFloat()
             val horizontalCropSlack = if (srcRatio > dstRatio * 1.02f) (srcRatio / dstRatio) - 1f else 0f
 
             if (seg.rotationDegrees % 360 != 0 || seg.flipHorizontal || seg.flipVertical) {
@@ -302,9 +307,7 @@ object Media3VideoEngine {
             } else {
                 Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             }
-            if (outW != assetProbe.width || outH != assetProbe.height || cropRect != null || useFitLetterbox) {
-                videoEffects += Presentation.createForWidthAndHeight(outW, outH, presentationLayout)
-            }
+            videoEffects += Presentation.createForWidthAndHeight(cellW, cellH, presentationLayout)
             if (abs(seg.scale - 1f) > 0.005f) {
                 val matrix = buildPunchInMatrix(seg.scale, seg.focusX, seg.focusY)
                 videoEffects += MatrixTransformation { _ -> matrix }
@@ -466,8 +469,8 @@ object Media3VideoEngine {
         }
         var compositorSettings: VideoCompositorSettings? = null
         if (videoPips.isNotEmpty()) {
-            // Media3 uses the full Composition sequence index, including audio-only sequences.
-            val pipInputIndex = sequences.size
+            // The first video input is both foreground and clock. Cover the complete timeline.
+            val pipInputIndex = 0
             var pipSequenceHasAudio = false
             val pipSeqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO))
             var pipCursorMs = 0L
@@ -497,6 +500,11 @@ object Media3VideoEngine {
                     val ndcBottom = 1f - (c.bottom.coerceIn(c.top + 0.05f, 1f) * 2f)
                     pipEffects += Crop(ndcLeft, ndcRight, ndcBottom, ndcTop)
                 }
+                val crop = pip.cropRect ?: CropRect()
+                val ratio = pipProbe.height.toFloat() * (crop.bottom - crop.top) /
+                    (pipProbe.width.coerceAtLeast(1) * (crop.right - crop.left).coerceAtLeast(0.05f))
+                val pipHeight = (cellW * ratio).toInt().coerceAtLeast(2)
+                pipEffects += Presentation.createForWidthAndHeight(cellW, pipHeight, Presentation.LAYOUT_SCALE_TO_FIT)
                 pip.mask?.takeIf { it.kind != MaskKind.NONE }?.let { activeMask ->
                     pipEffects += MaskGlEffect(activeMask)
                 }
@@ -519,16 +527,18 @@ object Media3VideoEngine {
                 )
                 pipCursorMs = maxOf(pipCursorMs, pip.outEndMs)
             }
+            val tail = plan.stats.outputDurationMs - pipCursorMs
+            if (tail > 0) pipSeqBuilder.addGap(tail * 1000L)
             if (pipSequenceHasAudio) {
-                sequences += pipSeqBuilder.build()
+                sequences.add(0, pipSeqBuilder.build())
             } else {
                 val videoOnlyBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
                 val built = pipSeqBuilder.build()
                 videoOnlyBuilder.addItems(built.editedMediaItems)
-                sequences += videoOnlyBuilder.build()
+                sequences.add(0, videoOnlyBuilder.build())
             }
             compositorSettings = object : VideoCompositorSettings {
-                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(cellW, cellH)
                 override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
                     if (inputId != pipInputIndex) {
                         return StaticOverlaySettings.Builder().build()
@@ -548,8 +558,8 @@ object Media3VideoEngine {
                             opacity = active.opacity,
                         ),
                     )
-                    val bgX = ((active.x.coerceIn(0f, 1f) * 2f) - 1f + state.translateX).coerceIn(-1.5f, 1.5f)
-                    val bgY = (1f - (active.y.coerceIn(0f, 1f) * 2f) + state.translateY).coerceIn(-1.5f, 1.5f)
+                    val bgX = ((active.x.coerceIn(0f, 1f) * 2f) - 1f + state.translateX).coerceIn(-1f, 1f)
+                    val bgY = (1f - (active.y.coerceIn(0f, 1f) * 2f) + state.translateY).coerceIn(-1f, 1f)
                     val s = state.scale.coerceIn(0.05f, 1.5f)
                     return StaticOverlaySettings.Builder()
                         .setOverlayFrameAnchor(0f, 0f)
@@ -564,6 +574,9 @@ object Media3VideoEngine {
 
         // 3) Global single-pass GPU overlays (Text titles/callouts + animated stickers/images + static image PiPs + captions).
         val globalVideoEffects = mutableListOf<Effect>()
+        if (plan.canvasLayout != CanvasLayout.SINGLE) {
+            globalVideoEffects += CanvasLayoutEffect(plan.canvasLayout, outW, outH)
+        }
         val overlays = mutableListOf<TextureOverlay>()
         val customTypeface = if (context != null) {
             VideoFontLibrary.resolveTypeface(context, plan.captionFontId)
@@ -583,6 +596,7 @@ object Media3VideoEngine {
                     anchorX = pip.x,
                     anchorY = pip.y,
                     baseScale = pip.scale,
+                    canvasWidth = outW,
                     baseRotationDegrees = pip.rotationDegrees,
                     baseOpacity = pip.opacity,
                     mask = pip.mask,
@@ -620,9 +634,8 @@ object Media3VideoEngine {
                 captionStyle = plan.spokenStyle(),
             )
         }
-        if (overlays.isNotEmpty()) {
-            globalVideoEffects += OverlayEffect(overlays)
-        }
+        // Leave sampler headroom for the background and HDR conversion on mobile GLES.
+        overlays.chunked(7).forEach { globalVideoEffects += OverlayEffect(it) }
 
         val hasAnyAudio = mainSequenceHasAudio || plan.audioTracks.any { it.volume > 0.01f }
         val globalAudioProcessors = if (hasAnyAudio && plan.targetLufs in -30f..-6f) {

@@ -283,6 +283,10 @@ class VideoMultiTrackTest {
             stats = PlanStats(sourceDurationMs = 10_000L, outputDurationMs = 8000L),
         )
 
+        assertEquals(270 to 480, sheetCell(1080, 1920))
+        assertEquals(270 to 480, sheetCell(720, 1280))
+        assertTrue(VideoExportQa.aspectError(plan, 1080, 1920) == null)
+        assertTrue(VideoExportQa.aspectError(plan, 1920, 1080) != null)
         val ok = VideoExportQa.evaluate(plan, 2_400_000L, 7950L, hasVideoTrack = true, hasAudioTrack = true)
         assertTrue(ok.passed)
         assertTrue(ok.warnings.isEmpty())

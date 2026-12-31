@@ -61,7 +61,13 @@ pub struct EditRequest {
     /// Timed title cards, callouts, lower thirds, watermarks, stickers, and image overlays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,
-    /// Curated short-form preset guiding aesthetic defaults.
+    /// Global video layout, independent of caption typography.
+    #[serde(default)]
+    pub canvas_layout: crate::framing::CanvasLayout,
+    #[serde(default)]
+    pub reference_audio: bool,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub framing: Vec<crate::framing::Framing>,
     #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
     pub short_form_preset: ShortFormPreset,
     /// Picture-in-Picture overlay tracks composited over Track 0.
@@ -112,6 +118,9 @@ impl Default for EditRequest {
             voice_denoise: false,
             voice_denoise_strength: default_voice_denoise_strength(),
             overlays: Vec::new(),
+            canvas_layout: Default::default(),
+            reference_audio: false,
+            framing: Vec::new(),
             short_form_preset: ShortFormPreset::None,
             pip_tracks: Vec::new(),
             caption_font_id: None,
@@ -132,6 +141,12 @@ impl Default for EditRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EditPatch {
+    #[serde(default)]
+    pub canvas_layout: Option<crate::framing::CanvasLayout>,
+    #[serde(default)]
+    pub reference_audio: Option<bool>,
+    #[serde(default)]
+    pub framing: Option<Vec<crate::framing::Framing>>,
     #[serde(default)]
     pub style: Option<EditStyle>,
     #[serde(default)]
@@ -266,6 +281,9 @@ pub struct EditPatch {
 impl EditRequest {
     /// Applies an incremental `EditPatch` in place without losing unspecified fields.
     pub fn apply_patch(&mut self, patch: EditPatch) {
+        if let Some(value) = patch.reference_audio { self.reference_audio = value; }
+        if let Some(layout) = patch.canvas_layout { self.canvas_layout = layout; }
+        if let Some(framing) = patch.framing { self.framing = framing; }
         if let Some(preset) = patch.short_form_preset {
             self.short_form_preset = preset;
             match preset {

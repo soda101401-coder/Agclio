@@ -1,3 +1,4 @@
+mod inspect;
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
 pub(super) fn mcp_ok(id: Value, result: Value) -> Response {
@@ -241,115 +242,7 @@ pub(super) async fn handle_mcp_tool(
     let plan_id = plan_id.as_str();
 
     match tool_name {
-        "video_inspect" => {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Inspect {
-                version: Option<u32>,
-                start_ms: Option<u64>,
-                end_ms: Option<u64>,
-                max_segments: Option<usize>,
-                export_job_id: Option<String>,
-                frame_times_ms: Option<Vec<u64>>,
-                #[serde(default)]
-                sampling: timeline::Sampling,
-                #[serde(default)]
-                scene_overview: bool,
-                asset_id: Option<String>,
-            }
-            let req = match serde_json::from_value::<Inspect>(args.clone()) {
-                Ok(value) => value,
-                Err(err) => return mcp_tool_text(id, format!("Invalid inspection arguments: {err}"), true),
-            };
-            let record = match required_record(state, plan_id).await {
-                Ok(record) => record,
-                Err((_, err)) => return mcp_tool_text(id, err, true),
-            };
-            if let Some(job) = req.export_job_id {
-                if req.asset_id.is_some() || req.scene_overview || req.sampling == timeline::Sampling::Scene {
-                    return mcp_tool_text(id, "Use exportJobId with optional frameTimesMs only".into(),true);
-                }
-                return match jobs::review_export(state,&record,&job,req.version,req.frame_times_ms,req.sampling).await {
-                    Ok(receipt) => {
-                        let (image,mut meta) = receipt.into_mcp_parts();
-                        if let Some(obj) = meta.as_object_mut() { obj.remove("assetId"); }
-                        meta["visual"] = json!("Rendered export frames at measured presentation timestamps");
-                        meta["exportJobId"] = json!(job);
-                        mcp_ok(id,json!({"isError":false,"content":[{"type":"text","text":meta.to_string()},image]}))
-                    }
-                    Err((_,message)) => mcp_tool_text(id,message,true),
-                };
-            }
-            let snap = match snapshot(&record, req.version.unwrap_or(record.active_version)) {
-                Ok(snap) => snap,
-                Err((_, err)) => return mcp_tool_text(id, err, true),
-            };
-            let page = match timeline::page(&snap.plan, req.start_ms, req.end_ms, req.max_segments) {
-                Ok(page) => page,
-                Err((_, err)) => return mcp_tool_text(id, err, true),
-            };
-            let mut summary = json!({
-                "planId": snap.plan_id,
-                "activeVersion": record.active_version,
-                "version": snap.plan.version,
-                "versionCount": snap.version_count,
-                "probe": snap.plan.probe,
-                "assets": snap.plan.assets,
-                "audioTracks": snap.plan.audio_tracks,
-                "ducking": snap.plan.ducking,
-                "voiceDenoise": snap.plan.voice_denoise,
-                "voiceDenoiseStrength": snap.plan.voice_denoise_strength,
-                "overlays": snap.plan.overlays,
-                "shortFormPreset": snap.plan.short_form_preset,
-                "pipTracks": snap.plan.pip_tracks,
-                "transcribedAssetIds": record.asset_transcripts.keys().cloned().collect::<Vec<_>>(),
-                "request": snap.request,
-                "stats": snap.plan.stats,
-                "captionCount": snap.plan.captions.len(),
-                "segmentCount": snap.plan.kept_segments.len(),
-                "timeline": page
-            });
-            let visual = if req.scene_overview {
-                if req.frame_times_ms.is_some() {
-                    return mcp_tool_text(id, "Choose sceneOverview or explicit frameTimesMs, not both".into(), true);
-                }
-                let default_end = req
-                    .asset_id
-                    .as_deref()
-                    .filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID)
-                    .and_then(|id| snap.plan.assets.iter().find(|a| a.asset_id == id))
-                    .map(|a| a.probe.duration_ms)
-                    .unwrap_or(snap.plan.stats.output_duration_ms);
-                let start = req.start_ms.unwrap_or(0);
-                let end = req.end_ms.unwrap_or(default_end);
-                Some(jobs::read_scenes(state, snap.plan, start, end, req.asset_id).await)
-            } else if let Some(times) = req.frame_times_ms {
-                if req.sampling == timeline::Sampling::Scene {
-                    return mcp_tool_text(id, "Use sceneOverview for an automatic scene survey".into(), true);
-                }
-                Some(jobs::read_frames(state, snap.plan, times, req.sampling, req.asset_id).await)
-            } else {
-                None
-            };
-            if let Some(visual) = visual {
-                match visual {
-                    Ok(visual) => {
-                        let (image, metadata) = visual.into_mcp_parts();
-                        summary["visual"] = metadata;
-                        mcp_ok(
-                            id,
-                            json!({"isError": false, "content": [{"type": "text", "text": summary.to_string()}, image]}),
-                        )
-                    }
-                    Err((_, err)) => {
-                        summary["visualError"] = Value::String(err);
-                        mcp_tool_text(id, summary.to_string(), true)
-                    }
-                }
-            } else {
-                mcp_tool_text(id, summary.to_string(), false)
-            }
-        }
+        "video_inspect" => inspect::read(state,id,plan_id,args).await,
         "video_transcript" => {
             let threshold = args
                 .get("silenceThresholdMs")
@@ -442,6 +335,8 @@ pub(super) async fn handle_mcp_tool(
                         "version": plan.version,
                         "style": plan.style,
                         "aspectRatio": plan.aspect_ratio,
+                        "canvasLayout": plan.canvas_layout,
+                        "referenceAudio": snap.request.reference_audio,
                         "captionPreset": plan.caption_preset,
                         "captionFontId": plan.caption_font_id,
                         "applyFontToTitles": plan.apply_font_to_titles,

@@ -80,7 +80,7 @@ fn collect_primary_spans<'a>(
 
     let mut spans = Vec::with_capacity(segments.len() + audio_tracks.len());
     for seg in segments {
-        if seg.is_primary_asset() && seg.src_end_ms > seg.src_start_ms {
+        if seg.is_primary_asset() && !seg.audio_detached && seg.src_end_ms > seg.src_start_ms {
             spans.push(PrimaryTimeSpan {
                 segment: Some(seg), rates: &[],
                 src_start_ms: seg.src_start_ms,

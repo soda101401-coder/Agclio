@@ -79,6 +79,8 @@ data class ShotCard(
     val summary: String? = null,
     val tags: List<String> = emptyList(),
     val subjectBox: SubjectBox? = null,
+    val avoidRects: List<CropRect>? = null,
+    val subjectSamples: List<SubjectSample>? = null,
     val shotScale: ShotScale? = null,
     val motionScore: Float? = null,
     val sharpnessScore: Float? = null,
@@ -167,6 +169,17 @@ data class ShotSheet(
     val preset: ShortFormPreset = ShortFormPreset.NONE,
     val audioDriven: Boolean = false,
     val entries: List<ShotSheetEntry> = emptyList(),
+)
+
+@Serializable
+data class ShotFraming(
+    val assetId: String,
+    val startMs: Long,
+    val endMs: Long,
+    val subjectBox: SubjectBox? = null,
+    val peakMs: Long? = null,
+    val subjectSamples: List<SubjectSample> = emptyList(),
+    val avoidRects: List<CropRect> = emptyList(),
 )
 
 @Serializable

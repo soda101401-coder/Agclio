@@ -75,6 +75,10 @@ pub(super) struct Artifact {
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all="camelCase")]
 struct ArtifactQa {
+    #[serde(default)]
+    display_width:u32,
+    #[serde(default)]
+    display_height:u32,
     passed: bool,
     file_size_bytes: u64,
     actual_duration_ms: u64,
@@ -128,7 +132,9 @@ struct FrameWork {
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 struct FrameInfo {
-    index:usize,requested_output_ms:u64,requested_source_ms:u64,actual_source_ms:u64,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    border_black_ratio:Option<std::collections::BTreeMap<String,f32>>,
+    index:usize,requested_output_ms:u64,requested_source_ms:u64,actual_source_ms:Option<u64>,
     actual_output_ms:Option<u64>,x:u32,y:u32,width:u32,height:u32,
 }
 
@@ -153,7 +159,9 @@ impl VisualReceipt {
     pub(super) fn into_mcp_parts(mut self)->(Value,Value){
         let data=std::mem::take(&mut self.image_data);
         let image=json!({"type":"image","mimeType":self.mime_type,"data":data});
-        let visual_note = if self.asset_id.is_some() {
+        let visual_note = if self.sampling.composed() {
+            "CompositionPlayer preview at requested output positions. Source times are planned mappings, not measured PTS."
+        } else if self.asset_id.is_some() {
             "raw source frames of the requested asset in the footage pool; not rendered effects"
         } else {
             "source frames mapped to the fixed output timeline; not rendered effects"
@@ -197,16 +205,13 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
         } else {
             None
         };
-        let actual = if s.source_start_ms <= f.actual_source_ms && f.actual_source_ms < s.source_end_ms {
-            let delta = f.actual_source_ms - s.source_start_ms;
-            let mapped = segment.map_or_else(|| s.output_start_ms + delta,
-                |seg| seg.output_at_source(f.actual_source_ms));
-            Some(mapped)
-        } else {
-            None
-        };
+        if frames.sampling.composed() != f.actual_source_ms.is_none(){return Err(bad());}
+        let actual=f.actual_source_ms.filter(|t| (s.source_start_ms..s.source_end_ms).contains(t))
+            .map(|t|segment.map_or_else(||s.output_start_ms+(t-s.source_start_ms),|seg|seg.output_at_source(t)));
+        let max_source_ms=segment.and_then(|seg|plan.assets.iter().find(|a|a.asset_id==seg.asset_id))
+            .map_or(max_source_ms,|a|a.probe.duration_ms);
         if f.index!=s.index||f.requested_output_ms!=s.requested_output_ms||f.requested_source_ms!=s.requested_source_ms||
-            f.actual_source_ms>max_source_ms||f.actual_output_ms!=actual||f.width==0||f.height==0||
+            f.actual_source_ms.is_some_and(|t|t>max_source_ms)||f.actual_output_ms!=actual||f.width==0||f.height==0||
             f.x.checked_add(f.width).is_none_or(|end|end>v.width)||
             f.y.checked_add(f.height).is_none_or(|end|end>v.height){return Err(bad());}
     }

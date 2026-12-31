@@ -18,7 +18,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 3. **先看素材池，再按文案配镜头**：
    - 口播/配音稿调用 `video_transcript` 读取压缩词时码（`~` 表示估计时码，VAD 仅为音频能量区间）。
    - 对任意已注册的视频素材（含抖音/相册导入的 B-roll、产品镜头），传 `video_inspect(assetId="<id>", frameTimesMs=[...])` 或 `video_inspect(assetId="<id>", sceneOverview=true)` 直接拉取该素材的真实源帧联系表，看懂画面后再决定裁切、蒙版、特效与落点，绝不盲剪或臆造时码。
-4. **预设护栏 + 智能体自主包装**：优先按场景选择 `shortFormPreset`（`feed_ad` / `talking_head` / `commentary_montage`）确立节奏、9:16 构图、字幕风格与 BGM 闪避基线，再按镜头语义自主决定是否启用局部裁切、关键帧、蒙版、特效、贴纸或画中画，克制使用、服务转化与观感。
+4. **先锁内容，再定版式，最后加字幕**。按语音句点选择能保住完整动作的镜头，默认原色、硬切。参考片换画面时用 `referenceAudio=true`，关闭自动删词、删停顿和推近，保持时间线与参考片等长。先保存干净粗剪版本，复核构图后再加字幕和用户指定的包装。
 5. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 增量合并并返回 `diff`（版本、成片时长、改动清单）。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
 
 ## 字幕与标题排版
@@ -28,6 +28,12 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 识别后从 `captionSheet` 读取完整编号原稿，工程剪辑使用 `outputCaptionSheet` 或固定版本的 `video_transcript(captionSheet=true)`。从 `details[].words[].tokenId` 取词 ID，批量提交 `video_plan(expectedVersion=3, mergeTokenCorrections={"12":"真的？","15":"当然。"}, captionBreakBefore=[15])`。断句列表整体替换，保留仍有效的断点。口播固定字号，超宽按词时码分时显示，竖屏最宽 80%，横屏 70%。剪切、断句后复读字幕稿，按新编号补全失配译文。
 
 逐句配音前先补全 `captionTranslations`，再用 `video_session(action="synthesize_voiceover", alignToCaptions=true)`。按返回的句号和目标时长缩短过长译文，重读版本后再合成。后续改变节奏或译文时重新核对配音。
+
+## 动作构图与合成快验
+
+- 看起、峰、止三帧，用原片显示方向的左上角归一化坐标标记 `subjectBox` 和 `avoidRects`。顶部 16% 硬字幕可写为 `[{"left":0,"top":0,"right":1,"bottom":0.16}]`。动态动作补充 `subjectSamples=[{timeMs,subject}]`，时间为素材绝对毫秒。人工重新标注时可用空数组清除旧采样和禁区。用 `shotId` 编排并编译，手动指定的裁切优先。
+- 用 `video_plan(canvasLayout="repeat_vertical")` 上下同屏。左右同屏用 `repeat_horizontal`，中间半高留白用 `center_band`，恢复单画面用 `single`。排版未锁定时上下同屏搭配 `layoutPreset="split"`。检查 `stats.warnings` 的构图冲突，换镜或调整必保区。
+- 用 `video_inspect(version=..., compositePreview=true, samplePreset="smart_qa")` 查真实合成画面。按 `nextSamplePage` 续读，切点用 `cut_edges`，逐镜中点用 `segment_midpoints`，动作峰值用 `action_peaks`。也可传 1–12 个输出毫秒点。需要边界线时传 `qaGuides=true`。四边近黑像素比例仅作提示，预览定位时间不代表实测源帧时间。
 
 ## 素材与成片复核
 

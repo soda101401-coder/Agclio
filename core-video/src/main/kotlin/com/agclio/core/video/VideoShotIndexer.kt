@@ -2,14 +2,8 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.net.Uri
-import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -17,7 +11,6 @@ import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.inspector.frame.FrameExtractor
 import com.google.common.util.concurrent.ListenableFuture
-import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.ExecutionException
 import kotlin.coroutines.resume
@@ -48,14 +41,6 @@ import kotlinx.coroutines.withContext
  *    - `STATIC_HOLD` clips occupy 1 single cell (`S02 · 00:12.4 (静14.5s)`).
  */
 object VideoShotIndexer {
-    private const val GRID_COLS = 3
-    private const val GRID_ROWS = 3
-    private const val CELLS_PER_SHEET = GRID_COLS * GRID_ROWS
-    private const val PORTRAIT_CELL_W = 320
-    private const val PORTRAIT_CELL_H = 568
-    private const val LANDSCAPE_CELL_W = 426
-    private const val LANDSCAPE_CELL_H = 240
-    private const val JPEG_QUALITY = 82
     private const val MAX_SCAN_SAMPLES_ECO = 96
     private const val MAX_SCAN_SAMPLES_AUTO = 160
     private const val MAX_SCAN_SAMPLES_FINE = 240
@@ -488,9 +473,7 @@ object VideoShotIndexer {
         if (uriStr.isNullOrBlank() || probe.durationMs <= 0L) {
             return@withContext AssetIndexResult(emptyList(), emptyList(), labelStartIndex)
         }
-        val portrait = probe.height >= probe.width
-        val cellW = if (portrait) PORTRAIT_CELL_W else LANDSCAPE_CELL_W
-        val cellH = if (portrait) PORTRAIT_CELL_H else LANDSCAPE_CELL_H
+        val (cellW, cellH) = sheetCell(probe.width, probe.height)
 
         val baseStep = computeScanIntervalMs(probe.durationMs, mode)
         val maxSamples = maxScanSamplesFor(mode)
@@ -505,6 +488,7 @@ object VideoShotIndexer {
         }
 
         val metrics = mutableListOf<FrameSampleMetrics>()
+        val measured = mutableMapOf<Int, Long>()
         val selectedBitmaps = LinkedHashMap<Int, Bitmap>()
         val handTracker = HandMotionTrackerRegistry.provider
         handTracker?.reset()
@@ -512,7 +496,7 @@ object VideoShotIndexer {
         try {
             val opened = withContext(Dispatchers.Main.immediate) {
                 FrameExtractor.Builder(context.applicationContext, MediaItem.fromUri(Uri.parse(uriStr)))
-                    .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    .setSeekParameters(SeekParameters.DEFAULT)
                     .setEffects(
                         listOf(
                             Presentation.createForWidthAndHeight(
@@ -535,10 +519,10 @@ object VideoShotIndexer {
                 val bmp = frame.bitmap
                 try {
                     val stats = analyzeFrameBitmap(bmp)
-                    val handSignal = runCatching { handTracker?.detectHandMotion(bmp, t) }.getOrNull()
+                    val handSignal = runCatching { handTracker?.detectHandMotion(bmp, frame.presentationTimeMs) }.getOrNull()
                     metrics.add(
                         FrameSampleMetrics(
-                            timeMs = t,
+                            timeMs = frame.presentationTimeMs,
                             signature = stats.signature,
                             sharpnessScore = stats.sharpnessScore,
                             dHash64 = stats.dHash64,
@@ -570,6 +554,7 @@ object VideoShotIndexer {
                 val frame = withContext(Dispatchers.Main.immediate) {
                     opened.getFrame(scanTimes[idx]).await()
                 }
+                measured[idx] = frame.presentationTimeMs
                 selectedBitmaps[idx] = frame.bitmap
             }
 
@@ -595,6 +580,14 @@ object VideoShotIndexer {
                 } else {
                     null
                 }
+                val samples = if (includeInSheet && seg.shotKind == ShotKind.ACTION) {
+                    listOf(seg.startIndex, seg.peakIndex, seg.endIndex).distinct().mapNotNull { idx ->
+                        val frame = selectedBitmaps[idx] ?: return@mapNotNull null
+                        val box = if (frame === repBmp) subjectBox else
+                            runCatching { VideoAutoReframer.detectPrimarySubject(frame) }.getOrNull()
+                        box?.let { SubjectSample(measured.getValue(idx), it) }
+                    }
+                } else null
                 shots.add(
                     ShotCard(
                         shotId = shotId,
@@ -606,6 +599,7 @@ object VideoShotIndexer {
                         height = probe.height,
                         hasAudio = probe.hasAudio,
                         subjectBox = subjectBox,
+                        subjectSamples = samples,
                         motionScore = seg.motionScore,
                         sharpnessScore = seg.sharpnessScore,
                         contactSheetLabel = label,
@@ -619,12 +613,13 @@ object VideoShotIndexer {
                 )
             }
 
-            val sheets = renderMixedContactSheets(
+            val sheets = ShotContactSheets.render(
                 assetId = assetId,
                 mode = mode,
                 shots = shots,
                 segments = segmented,
                 framesByIndex = selectedBitmaps,
+                measured = measured,
                 lastSampleIndex = scanTimes.lastIndex,
                 cellW = cellW,
                 cellH = cellH,
@@ -742,231 +737,6 @@ object VideoShotIndexer {
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
         return 0.299f * r + 0.587f * g + 0.114f * b
-    }
-
-    private data class PlannedCell(
-        val slotIndex: Int,
-        val bitmap: Bitmap,
-        val caption: String,
-        val cell: ContactSheetCell,
-    )
-
-    /**
-     * Renders adaptive mixed 3x3 JPEG contact sheets:
-     * - `ACTION` shots always occupy 1 full horizontal row of 3 cells (`起 / 峰 / 止`).
-     * - `STATIC_HOLD` shots occupy 1 single cell (`S02 · 00:12.4 (静14.5s)`).
-     * - `DISCARD` and duplicate takes (`keepForExport == false`) are excluded.
-     */
-    private fun renderMixedContactSheets(
-        assetId: String,
-        mode: ShotSamplingMode,
-        shots: List<ShotCard>,
-        segments: List<SegmentedShot>,
-        framesByIndex: Map<Int, Bitmap>,
-        lastSampleIndex: Int,
-        cellW: Int,
-        cellH: Int,
-    ): List<ContactSheetArtifact> {
-        if (shots.isEmpty() || framesByIndex.isEmpty() || lastSampleIndex < 0) return emptyList()
-
-        val pages = mutableListOf<MutableList<PlannedCell>>()
-        var currentPage = mutableListOf<PlannedCell>()
-        var cursor = 0
-
-        fun flushPageIfNeeded() {
-            if (currentPage.isNotEmpty()) {
-                pages.add(currentPage)
-                currentPage = mutableListOf()
-            }
-            cursor = 0
-        }
-
-        for (i in shots.indices) {
-            val shot = shots[i]
-            val seg = segments[i]
-            if (shot.shotKind == ShotKind.DISCARD || shot.keepForExport == false) continue
-            val label = shot.contactSheetLabel ?: continue
-
-            if (shot.shotKind == ShotKind.ACTION) {
-                // Ensure the 3-frame action strip sits side-by-side in one complete horizontal row.
-                if (cursor % GRID_COLS != 0) {
-                    cursor = ((cursor / GRID_COLS) + 1) * GRID_COLS
-                }
-                if (cursor + GRID_COLS > CELLS_PER_SHEET) {
-                    flushPageIfNeeded()
-                }
-                val startBmp = framesByIndex[seg.startIndex.coerceIn(0, lastSampleIndex)] ?: continue
-                val peakBmp = framesByIndex[seg.peakIndex.coerceIn(0, lastSampleIndex)] ?: startBmp
-                val endBmp = framesByIndex[seg.endIndex.coerceIn(0, lastSampleIndex)] ?: peakBmp
-                val peakMs = shot.peakMs ?: shot.keyframeMs
-                val triples = listOf(
-                    Triple(startBmp, "$label-起 · ${formatBadgeTime(shot.startMs)}", "start" to shot.startMs),
-                    Triple(peakBmp, "$label-峰 · ${formatBadgeTime(peakMs)}", "peak" to peakMs),
-                    Triple(endBmp, "$label-止 · ${formatBadgeTime(shot.endMs)}", "end" to shot.endMs),
-                )
-                for ((bmp, cap, phasePair) in triples) {
-                    currentPage.add(
-                        PlannedCell(
-                            slotIndex = cursor,
-                            bitmap = bmp,
-                            caption = cap,
-                            cell = ContactSheetCell(
-                                cellIndex = cursor,
-                                label = label,
-                                shotId = shot.shotId,
-                                assetId = shot.assetId,
-                                startMs = shot.startMs,
-                                endMs = shot.endMs,
-                                keyframeMs = phasePair.second,
-                                sharpnessScore = shot.sharpnessScore,
-                                motionScore = shot.motionScore,
-                                phase = phasePair.first,
-                            ),
-                        ),
-                    )
-                    cursor += 1
-                }
-                if (cursor >= CELLS_PER_SHEET) {
-                    flushPageIfNeeded()
-                }
-            } else {
-                if (cursor >= CELLS_PER_SHEET) {
-                    flushPageIfNeeded()
-                }
-                val repBmp = framesByIndex[seg.representativeIndex.coerceIn(0, lastSampleIndex)] ?: continue
-                val spanSec = ((shot.staticSpanMs ?: (shot.endMs - shot.startMs)).coerceAtLeast(0L)) / 1000.0
-                val caption = String.format(
-                    Locale.US,
-                    "%s · %s (静%.1fs)",
-                    label,
-                    formatBadgeTime(shot.keyframeMs),
-                    spanSec,
-                )
-                currentPage.add(
-                    PlannedCell(
-                        slotIndex = cursor,
-                        bitmap = repBmp,
-                        caption = caption,
-                        cell = ContactSheetCell(
-                            cellIndex = cursor,
-                            label = label,
-                            shotId = shot.shotId,
-                            assetId = shot.assetId,
-                            startMs = shot.startMs,
-                            endMs = shot.endMs,
-                            keyframeMs = shot.keyframeMs,
-                            sharpnessScore = shot.sharpnessScore,
-                            motionScore = shot.motionScore,
-                            phase = "rep",
-                        ),
-                    ),
-                )
-                cursor += 1
-                if (cursor >= CELLS_PER_SHEET) {
-                    flushPageIfNeeded()
-                }
-            }
-        }
-        if (currentPage.isNotEmpty()) {
-            pages.add(currentPage)
-        }
-        if (pages.isEmpty()) return emptyList()
-
-        val sheetW = cellW * GRID_COLS
-        val sheetH = cellH * GRID_ROWS
-        val nowMs = System.currentTimeMillis()
-        val out = mutableListOf<ContactSheetArtifact>()
-
-        val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(196, 15, 17, 23)
-            style = Paint.Style.FILL
-        }
-        val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = if (cellW >= 400) 19f else 17f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val dividerPaint = Paint().apply {
-            color = Color.rgb(24, 27, 34)
-            strokeWidth = 2f
-        }
-        val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-
-        pages.forEachIndexed { pageIdx, plannedCells ->
-            val canvasBmp = Bitmap.createBitmap(sheetW, sheetH, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(canvasBmp)
-                canvas.drawColor(Color.rgb(12, 14, 18))
-
-                for (item in plannedCells) {
-                    val col = item.slotIndex % GRID_COLS
-                    val row = item.slotIndex / GRID_COLS
-                    val left = col * cellW
-                    val top = row * cellH
-                    val dest = Rect(left, top, left + cellW, top + cellH)
-                    if (!item.bitmap.isRecycled) {
-                        canvas.drawBitmap(item.bitmap, null, dest, bmpPaint)
-                    }
-
-                    val textW = badgeText.measureText(item.caption)
-                    val padH = 9f
-                    val padV = 6f
-                    val pillRect = RectF(
-                        left + 8f,
-                        top + 8f,
-                        (left + 8f + textW + padH * 2f).coerceAtMost(left + cellW - 6f),
-                        top + 8f + badgeText.textSize + padV * 2f,
-                    )
-                    canvas.drawRoundRect(pillRect, 8f, 8f, badgeBg)
-                    canvas.drawText(
-                        item.caption,
-                        pillRect.left + padH,
-                        pillRect.bottom - padV - 2f,
-                        badgeText,
-                    )
-                }
-
-                for (c in 1 until GRID_COLS) {
-                    val x = (c * cellW).toFloat()
-                    canvas.drawLine(x, 0f, x, sheetH.toFloat(), dividerPaint)
-                }
-                for (r in 1 until GRID_ROWS) {
-                    val y = (r * cellH).toFloat()
-                    canvas.drawLine(0f, y, sheetW.toFloat(), y, dividerPaint)
-                }
-
-                val baos = ByteArrayOutputStream()
-                canvasBmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, baos)
-                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                out.add(
-                    ContactSheetArtifact(
-                        sheetId = "${assetId}_grid_${pageIdx + 1}",
-                        assetId = assetId,
-                        samplingMode = mode,
-                        cols = GRID_COLS,
-                        rows = GRID_ROWS,
-                        width = sheetW,
-                        height = sheetH,
-                        mimeType = "image/jpeg",
-                        jpegBase64 = b64,
-                        cells = plannedCells.map { it.cell },
-                        createdAtMs = nowMs,
-                    ),
-                )
-            } finally {
-                if (!canvasBmp.isRecycled) canvasBmp.recycle()
-            }
-        }
-        return out
-    }
-
-    private fun formatBadgeTime(ms: Long): String {
-        val clamped = ms.coerceAtLeast(0L)
-        val totalSec = clamped / 1000L
-        val mins = totalSec / 60L
-        val secs = totalSec % 60L
-        val tenths = (clamped % 1000L) / 100L
-        return String.format(Locale.US, "%02d:%02d.%d", mins, secs, tenths)
     }
 
     private suspend fun <T> ListenableFuture<T>.await(): T = suspendCancellableCoroutine { cont ->

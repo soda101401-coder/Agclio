@@ -444,6 +444,8 @@ fn narration_beats_and_shot_card_audio_hydration_work_together() {
             summary: Some("手冲咖啡".to_owned()),
             tags: vec!["咖啡".to_owned()],
             subject_box: None,
+            avoid_rects: None,
+            subject_samples: None,
             shot_scale: Some(ShotScale::CloseUp),
             motion_score: Some(0.55),
             sharpness_score: Some(0.9),
@@ -482,6 +484,8 @@ fn audio_driven_shot_sheet_hydrates_action_peak_and_assembles_primary_and_broll_
             summary: None,
             tags: vec![],
             subject_box: None,
+            avoid_rects: None,
+            subject_samples: None,
             shot_scale: None,
             motion_score: Some(0.6),
             sharpness_score: Some(0.9),
@@ -628,4 +632,28 @@ fn assemble_timeline_pads_short_clip_to_stay_synced_with_narration_beat() {
     let plan = build_plan("p_short_pad", 1, &sample_probe(), &Transcript::default(), &req);
     assert!(plan.stats.output_duration_ms >= 4_920);
     assert!(plan.kept_segments.len() >= 2);
+}
+
+#[test]
+fn reference_bed_and_cell_crop_follow_the_versioned_layout() {
+    let mut request = EditRequest::default();
+    let patch: EditPatch = serde_json::from_value(serde_json::json!({
+        "referenceAudio": true, "canvasLayout": "repeat_vertical",
+        "framing": [{"assetId":"primary", "startMs":0, "endMs":10000,
+            "subjectBox":{"left":0.25,"right":0.75,"top":0.5,"bottom":0.91},
+            "avoidRects":[{"bottom":0.16}]}]
+    })).unwrap();
+    request.apply_patch(patch);
+    let plan = build_plan("cell", 1, &sample_probe(), &Transcript::default(), &request);
+    assert_eq!(plan.stats.output_duration_ms, 10_000);
+    assert_eq!(plan.audio_tracks.len(), 1);
+    assert_eq!(plan.audio_tracks[0].src_end_ms, Some(10_000));
+    assert_eq!(plan.audio_tracks[0].fade_in_ms, 0);
+    assert!(plan.kept_segments.iter().all(|s| s.muted));
+    let crop = plan.kept_segments[0].crop_rect.unwrap();
+    assert!((crop.bottom - crop.top - 0.5).abs() < 0.001 && crop.bottom >= 0.91);
+    request.canvas_layout = crate::framing::CanvasLayout::Single;
+    let single = build_plan("cell", 2, &sample_probe(), &Transcript::default(), &request);
+    assert!(single.kept_segments[0].crop_rect.unwrap().top >= 0.16);
+    assert_eq!(plan.canvas_layout, crate::framing::CanvasLayout::RepeatVertical);
 }

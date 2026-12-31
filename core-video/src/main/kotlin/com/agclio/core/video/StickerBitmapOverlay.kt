@@ -28,6 +28,7 @@ internal class StickerBitmapOverlay(
     private val outEndMs: Long,
     private val anchorX: Float,
     private val anchorY: Float,
+    private val canvasWidth: Int? = null,
     private val baseScale: Float = 0.35f,
     private val baseRotationDegrees: Float = 0f,
     private val baseOpacity: Float = 1f,
@@ -72,13 +73,14 @@ internal class StickerBitmapOverlay(
             ),
         )
         val entrance = KeyframeInterpolator.evaluateEntrance(entranceAnim, elapsedMs)
-        val finalScale = (kf.scale * entrance.scale).coerceIn(0.05f, 3.0f)
+        val relativeWidth = canvasWidth?.let { it.toFloat() / getBitmap(presentationTimeUs).width } ?: 1f
+        val finalScale = (kf.scale * entrance.scale).coerceIn(0.05f, 3.0f) * relativeWidth
         val finalAlpha = (kf.opacity * entrance.opacity).coerceIn(0f, 1f)
         val finalRot = kf.rotationDegrees + entrance.rotationDegrees
 
         // Convert top-left normalized anchor [0..1] to Media3 background NDC [-1..1]
-        val bgX = ((anchorX.coerceIn(0f, 1f) * 2f) - 1f + kf.translateX + entrance.translateX).coerceIn(-1.5f, 1.5f)
-        val bgY = (1f - (anchorY.coerceIn(0f, 1f) * 2f) + kf.translateY + entrance.translateY).coerceIn(-1.5f, 1.5f)
+        val bgX = ((anchorX.coerceIn(0f, 1f) * 2f) - 1f + kf.translateX + entrance.translateX).coerceIn(-1f, 1f)
+        val bgY = (1f - (anchorY.coerceIn(0f, 1f) * 2f) + kf.translateY + entrance.translateY).coerceIn(-1f, 1f)
 
         return StaticOverlaySettings.Builder()
             .setOverlayFrameAnchor(0f, 0f)

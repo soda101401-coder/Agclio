@@ -17,6 +17,7 @@
 pub mod anchors;
 pub mod breaks;
 pub mod captions;
+pub mod framing;
 pub mod model;
 pub mod pack;
 pub mod planner;

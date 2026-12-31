@@ -71,7 +71,9 @@ internal data class ClaimedFrameJob(
         require(samples.isNotEmpty() && samples.size <= maxSamples && frameTimesMs.size == samples.size) {
             "Invalid video contact sheet sample count"
         }
-        require(sampling == "nearest" || sampling == "sync" || sceneMode) { "Unknown video sampling mode" }
+        val composed = sampling == "composition" || sampling == "guided"
+        if (composed) require(assetId == null && exportUri == null)
+        require(composed || sampling == "nearest" || sampling == "sync" || sceneMode) { "Unknown video sampling mode" }
 
         val customAssetId = assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }
         if (customAssetId != null) {
@@ -131,6 +133,12 @@ internal object VideoFrameReader {
         samples.map { it.requestedSourceMs }.distinct().sorted()
 
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
+        if (spec.sampling == "composition" || spec.sampling == "guided") {
+            return@withContext CompositionFrames.read(context, spec)
+        }
+        val probe = spec.targetSecondaryAsset?.probe ?: spec.plan.probe
+        val (cellWidth, imageHeight) = sheetCell(probe.width, probe.height)
+        val cellHeight = imageHeight + 40
         val source = withContext(Dispatchers.IO) {
             val asset = spec.targetSecondaryAsset
             when {
@@ -153,7 +161,7 @@ internal object VideoFrameReader {
                 FrameExtractor.Builder(context.applicationContext, MediaItem.fromUri(source))
                     .setSeekParameters(if (spec.sampling == "sync") SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT)
                     .setEffects(listOf(
-                        Presentation.createForWidthAndHeight(CELL_WIDTH, IMAGE_HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT),
+                        Presentation.createForWidthAndHeight(cellWidth, imageHeight, Presentation.LAYOUT_SCALE_TO_FIT),
                     ))
                     .build()
                     .also { extractor = it }
@@ -201,30 +209,31 @@ internal object VideoFrameReader {
             } ?: spec.samples
             val columns = selected.size.coerceAtMost(if (selected.size > 9) 4 else 3)
             val rows = (selected.size + columns - 1) / columns
-            val image = Bitmap.createBitmap(columns * CELL_WIDTH, rows * CELL_HEIGHT, Bitmap.Config.ARGB_8888)
+            val image = Bitmap.createBitmap(columns * cellWidth, rows * cellHeight, Bitmap.Config.ARGB_8888)
             sheet = image
             val canvas = Canvas(image).apply { drawColor(Color.rgb(21, 21, 21)) }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val jsonFrames = JSONArray()
             for ((position, sample) in selected.withIndex()) {
                 val frame = decoded.getValue(sample.requestedSourceMs)
-                val x = (position % columns) * CELL_WIDTH
-                val y = (position / columns) * CELL_HEIGHT
-                canvas.drawBitmap(frame.bitmap, null, Rect(x, y, x + CELL_WIDTH, y + IMAGE_HEIGHT), paint)
+                val x = (position % columns) * cellWidth
+                val y = (position / columns) * cellHeight
+                canvas.drawBitmap(frame.bitmap, null, Rect(x, y, x + cellWidth, y + imageHeight), paint)
                 val actualSource = frame.presentationTimeMs
                 val segment = segmentBySample[sample.index]
                 val actualOutput = sample.outputTime(actualSource, segment)
                 paint.color = Color.WHITE
                 paint.textSize = 13f
                 canvas.drawText("#${sample.index + 1}  cut req ${stamp(sample.requestedOutputMs)}",
-                    x + 6f, y + IMAGE_HEIGHT + 15f, paint)
+                    x + 6f, y + imageHeight + 15f, paint)
                 canvas.drawText("src ${stamp(actualSource)}  cut ${actualOutput?.let(::stamp) ?: "outside"}",
-                    x + 6f, y + IMAGE_HEIGHT + 31f, paint)
+                    x + 6f, y + imageHeight + 31f, paint)
                 jsonFrames.put(JSONObject().put("index", sample.index)
                     .put("requestedOutputMs", sample.requestedOutputMs)
                     .put("requestedSourceMs", sample.requestedSourceMs).put("actualSourceMs", actualSource)
                     .put("actualOutputMs", actualOutput ?: JSONObject.NULL)
-                    .put("x", x).put("y", y).put("width", CELL_WIDTH).put("height", IMAGE_HEIGHT))
+                    .put("borderBlackRatio", borderRatios(frame.bitmap))
+                    .put("x", x).put("y", y).put("width", cellWidth).put("height", imageHeight))
             }
             val bytes = jpegUnderBudget(image)
             JSONObject().put("planId", spec.planId).put("version", spec.version)
@@ -266,8 +275,8 @@ internal object VideoFrameReader {
             }, java.util.concurrent.Executor { it.run() })
         }
 
-    private fun jpegUnderBudget(sheet: Bitmap): ByteArray {
-        for (quality in intArrayOf(78, 60)) {
+    internal fun jpegUnderBudget(sheet: Bitmap): ByteArray {
+        for (quality in intArrayOf(82, 70, 55, 40, 25)) {
             val image = ByteArrayOutputStream().also {
                 check(sheet.compress(Bitmap.CompressFormat.JPEG, quality, it)) { "Contact sheet JPEG encode failed" }
             }.toByteArray()
@@ -279,8 +288,5 @@ internal object VideoFrameReader {
     private fun stamp(ms: Long): String = String.format(Locale.ROOT, "%02d:%02d:%02d.%03d",
         ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
 
-    private const val CELL_WIDTH = 320
-    private const val IMAGE_HEIGHT = 184
-    private const val CELL_HEIGHT = IMAGE_HEIGHT + 40
     private const val MAX_JPEG_BYTES = 1_200_000 // base64 <= 1.6 MB, below the existing host receipt body cap
 }

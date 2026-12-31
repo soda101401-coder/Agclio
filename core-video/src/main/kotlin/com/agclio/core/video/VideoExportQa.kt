@@ -25,9 +25,13 @@ data class VideoExportQaResult(
     val hasAudioTrack: Boolean,
     val warnings: List<String> = emptyList(),
     val failureReason: String? = null,
+    val displayWidth: Int = 0,
+    val displayHeight: Int = 0,
 ) {
     fun receipt(): JSONObject = JSONObject()
         .put("passed", passed)
+        .put("displayWidth", displayWidth)
+        .put("displayHeight", displayHeight)
         .put("fileSizeBytes", fileSizeBytes)
         .put("actualDurationMs", actualDurationMs)
         .put("plannedDurationMs", plannedDurationMs)
@@ -178,11 +182,19 @@ object VideoExportQa {
             runCatching { extractor.release() }
         }
 
+        var width = 0
+        var height = 0
         var containerDurationMs = 0L
         val observations = mutableListOf<String>()
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(outputFile.absolutePath)
+            fun value(key: Int) = retriever.extractMetadata(key)?.toIntOrNull() ?: 0
+            val rawW = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            val rawH = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val swap = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0
+            width = if (swap) rawH else rawW
+            height = if (swap) rawW else rawH
             containerDurationMs = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
@@ -205,7 +217,22 @@ object VideoExportQa {
             hasAudioTrack = hasAudio,
         )
 
-        return result.copy(warnings = result.warnings + observations + plan.stats.warnings)
+        val reason = if (result.passed) aspectError(plan, width, height) else result.failureReason
+        return result.copy(passed = result.passed && reason == null, failureReason = reason,
+            displayWidth = width, displayHeight = height,
+            warnings = result.warnings + observations + plan.stats.warnings)
+    }
+
+    internal fun aspectError(plan: EditPlan, width: Int, height: Int): String? {
+        val expected = when (plan.aspectRatio) {
+            AspectRatio.PORTRAIT_9X16 -> 9.0 / 16
+            AspectRatio.LANDSCAPE_16X9 -> 16.0 / 9
+            AspectRatio.SQUARE_1X1 -> 1.0
+            AspectRatio.ORIGINAL -> return null
+        }
+        if (width <= 0 || height <= 0) return "无法核验成片显示尺寸"
+        return if (abs(width / (height * expected) - 1) > 0.02)
+            "成片显示尺寸 ${width}×${height} 与计划画幅不符" else null
     }
 
     /** Sparse warnings are review hints. Fades, stills and static title cards can be intentional. */
@@ -220,7 +247,14 @@ object VideoExportQa {
                 notes += "${ms}ms 附近无法解码，请复查"
                 continue
             }
-            val pixels = try { VideoSceneAnalyzer.signature(image) } finally { image.recycle() }
+            val pixels = try {
+                val ratios = borderRatios(image)
+                if (ratios.getDouble("left") > 0.98 && ratios.getDouble("right") > 0.98 &&
+                    ratios.getDouble("top") < 0.95 && ratios.getDouble("bottom") < 0.95) {
+                    notes += "${ms}ms 左右边缘接近全黑，请核对留白"
+                }
+                VideoSceneAnalyzer.signature(image)
+            } finally { image.recycle() }
             if (pixels.all { (it and 255) < 12 && (it shr 8 and 255) < 12 && (it shr 16 and 255) < 12 }) {
                 notes += "${ms}ms 附近抽样接近黑屏，请复查"
             }

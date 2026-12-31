@@ -49,8 +49,8 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     assert_eq!(frames.view.version,1);
     let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
         image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Nearest,
-        frames:vec![FrameInfo{index:0,requested_output_ms:500,requested_source_ms:500,
-            actual_source_ms:510,actual_output_ms:Some(510),x:0,y:0,width:8,height:8}],
+        frames:vec![FrameInfo{border_black_ratio:None,index:0,requested_output_ms:500,requested_source_ms:500,
+            actual_source_ms:Some(510),actual_output_ms:Some(510),x:0,y:0,width:8,height:8}],
         scenes:vec![],asset_id:frames.asset_id};
     finish_core(&state,&frames.view.job_id,FinishBody{worker_id:"review".into(),
         status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,
@@ -110,8 +110,8 @@ async fn bounded_frame_read_returns_one_real_jpeg_payload_to_waiting_rpc_lane() 
     let sample=&claimed.samples.as_ref().unwrap()[0];
     let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
         image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Sync,
-        frames:vec![FrameInfo{index:0,requested_output_ms:0,requested_source_ms:sample.requested_source_ms,
-            actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![],asset_id:None};
+        frames:vec![FrameInfo{border_black_ratio:None,index:0,requested_output_ms:0,requested_source_ms:sample.requested_source_ms,
+            actual_source_ms:Some(sample.requested_source_ms),actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![],asset_id:None};
     let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
         status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual),error:None}).await.unwrap();
     assert_eq!(done.status,JobStatus::Completed);
@@ -155,8 +155,8 @@ async fn scene_overview_is_one_bounded_job_for_the_fixed_output_range() {
     let sample=&samples[0];
     let visual=|approximate| VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
         image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Scene,
-        frames:vec![FrameInfo{index:sample.index,requested_output_ms:sample.requested_output_ms,
-            requested_source_ms:sample.requested_source_ms,actual_source_ms:sample.requested_source_ms,
+        frames:vec![FrameInfo{border_black_ratio:None,index:sample.index,requested_output_ms:sample.requested_output_ms,
+            requested_source_ms:sample.requested_source_ms,actual_source_ms:Some(sample.requested_source_ms),
             actual_output_ms:Some(sample.requested_output_ms),x:0,y:0,width:8,height:8}],
         scenes:vec![SceneInfo{start_ms:0,end_ms:2000,representative_index:sample.index,approximate}],asset_id:None};
     let receipt=|approx|FinishBody{worker_id:"scene".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual(approx)),error:None};
@@ -229,8 +229,8 @@ async fn multi_asset_frame_read_targets_registered_secondary_asset() {
         plan_id:"p".into(),version:claimed.view.version,mime_type:"image/jpeg".into(),
         image_data:FIXTURE_JPEG.into(),width:16,height:8,sampling:Sampling::Sync,
         frames:vec![
-            FrameInfo{index:0,requested_output_ms:500,requested_source_ms:500,actual_source_ms:500,actual_output_ms:Some(500),x:0,y:0,width:8,height:8},
-            FrameInfo{index:1,requested_output_ms:6000,requested_source_ms:6000,actual_source_ms:6000,actual_output_ms:Some(6000),x:8,y:0,width:8,height:8},
+            FrameInfo{border_black_ratio:None,index:0,requested_output_ms:500,requested_source_ms:500,actual_source_ms:Some(500),actual_output_ms:Some(500),x:0,y:0,width:8,height:8},
+            FrameInfo{border_black_ratio:None,index:1,requested_output_ms:6000,requested_source_ms:6000,actual_source_ms:Some(6000),actual_output_ms:Some(6000),x:8,y:0,width:8,height:8},
         ],
         scenes:vec![],
         asset_id:Some("broll_1".into()),

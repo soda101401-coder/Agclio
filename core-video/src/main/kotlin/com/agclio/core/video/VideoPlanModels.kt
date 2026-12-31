@@ -589,6 +589,9 @@ data class EditRequest(
     val captionTranslations: Map<Int, String> = emptyMap(),
     val translationAnchors: Map<Int, List<Int>> = emptyMap(),
     val showBilingualCaptions: Boolean = true,
+    val framing: List<ShotFraming> = emptyList(),
+    val canvasLayout: CanvasLayout = CanvasLayout.SINGLE,
+    val referenceAudio: Boolean = false,
 )
 
 /**
@@ -650,6 +653,9 @@ data class EditPatch(
     val mergeCaptionTranslations: Map<Int, String> = emptyMap(),
     val clearCaptionTranslations: Boolean = false,
     val showBilingualCaptions: Boolean? = null,
+    val framing: List<ShotFraming>? = null,
+    val canvasLayout: CanvasLayout? = null,
+    val referenceAudio: Boolean? = null,
 )
 
 @Serializable
@@ -752,6 +758,7 @@ data class EditPlan(
     val applyFontToTitles: Boolean = true,
     val captionStyle: CaptionStyleConfig? = null,
     val showBilingualCaptions: Boolean = true,
+    val canvasLayout: CanvasLayout = CanvasLayout.SINGLE,
 )
 
 @Serializable

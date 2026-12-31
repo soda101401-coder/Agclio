@@ -25,7 +25,7 @@ internal data class VideoExportPolicy(
             val nativeSize = Media3VideoEngine.resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution) ==
                 (plan.probe.width to plan.probe.height)
             val hasCaptions = plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()
-            val hasMultiTrackOrEffects = plan.audioTracks.isNotEmpty() ||
+            val hasMultiTrackOrEffects = plan.canvasLayout != CanvasLayout.SINGLE || plan.audioTracks.isNotEmpty() ||
                 plan.overlays.isNotEmpty() ||
                 plan.pipTracks.isNotEmpty() ||
                 (single != null && (

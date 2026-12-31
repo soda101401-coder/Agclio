@@ -3,7 +3,10 @@ use agclio_video_plan::{AssetKind, KeptSegment, MediaAsset};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all="snake_case")]
-pub(super) enum Sampling { #[default] Sync, Nearest, Scene }
+pub(super) enum Sampling { #[default] Sync, Nearest, Scene, Composition, Guided }
+impl Sampling {
+    pub(super) fn composed(self)->bool { matches!(self,Self::Composition|Self::Guided) }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all="camelCase")]
@@ -110,11 +113,11 @@ pub(super) fn page(plan:&EditPlan,start:Option<u64>,end:Option<u64>,limit:Option
         for seg in matching {
             if rows.len()==limit {next=Some(seg.out_start_ms);break;}
             rows.push(json!([seg.index,seg.asset_id,seg.src_start_ms,seg.src_end_ms,seg.out_start_ms,seg.out_end_ms,
-                seg.speed,seg.scale,seg.focus_x,seg.focus_y,seg.audio_fade_ms,seg.speed_changes.len()]));
+                seg.speed,seg.scale,seg.focus_x,seg.focus_y,seg.audio_fade_ms,seg.speed_changes.len(),seg.crop_rect]));
         }
     }
     Ok(json!({"version":plan.version,"timeUnit":"ms","rangeType":"output","startMs":start,"endMs":end,
-        "segmentCount":plan.kept_segments.len(),"columns":["id","assetId","sourceStartMs","sourceEndMs","outputStartMs","outputEndMs","speed","scale","focusX","focusY","audioFadeMs","speedChangeCount"],
+        "segmentCount":plan.kept_segments.len(),"columns":["id","assetId","sourceStartMs","sourceEndMs","outputStartMs","outputEndMs","speed","scale","focusX","focusY","audioFadeMs","speedChangeCount","cropRect"],
         "rows":rows,"nextStartMs":next}))
 }
 
