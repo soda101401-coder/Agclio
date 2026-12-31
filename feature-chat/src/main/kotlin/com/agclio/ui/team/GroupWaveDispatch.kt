@@ -86,7 +86,7 @@ internal class GroupWaveDispatcher(private val context: Context, private val sto
         val id = UUID.randomUUID().toString()
         val host = RustPublicServices.localTeamHosts.value ?: return null
         val result = RustPublicServices.teamControlDotStore(context, JSONObject()
-            .put("action", "group_dispatch").put("thread_id", roomId).put("operation", "claim")
+            .put("action", "group_dispatch").put("thread_id", roomId).put("operation", "claim_concurrent")
             .put("worker", worker).put("claim_id", id), host)
             ?.takeIf { it.optBoolean("ok", false) } ?: return null
         val bound = RustPublicServices.localTeamHosts.value ?: return null

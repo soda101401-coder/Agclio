@@ -51,6 +51,19 @@ pub(super) fn evidence(provider:ProviderId,result:&Value)->NativeDispatchEvidenc
     NativeDispatchEvidence{state,expected_turn}
 }
 
+/// A supplement is admitted to an existing native turn, not a new terminal reply.
+/// Keep transport-only native receipts distinct from a completed group response.
+pub(super) fn supplement_evidence(provider:ProviderId,result:&Value)->NativeDispatchEvidence {
+    let accepted = match provider {
+        ProviderId::Codex=>result["result"]["turnId"].as_str().is_some_and(|id|!id.is_empty()),
+        ProviderId::Claude=>result["written"]==true,
+        ProviderId::Dsh=>result["result"]["accepted"]==true,
+        ProviderId::Agy=>result["cascadeId"].is_string()&&result["clientMessageId"].is_string()&&result.get("response").is_some(),
+        ProviderId::Opencode=>result.is_object(),
+        ProviderId::Acp=>true, // successful native _session/steering RPC, not a terminal prompt response
+    };
+    NativeDispatchEvidence{ state:if accepted {AttemptState::Delivered}else{AttemptState::Unknown}, expected_turn:None }
+}
 pub(super) fn terminal(binding:&GroupNativeBinding,snapshot:&SessionSnapshot)->Option<AttemptState>{
     if !binding.transport_confirmed||snapshot.bridge_epoch!=binding.bridge_epoch||
         snapshot.key.profile!=binding.profile||snapshot.key.provider.as_str()!=binding.provider||snapshot.key.conversation_id!=binding.session_id {return None}
@@ -91,6 +104,13 @@ mod tests {
         snapshot.native_ext["teamTurnReceipt"]["generation"]=json!("4");
         snapshot.bridge_epoch=3;
         assert_eq!(terminal(&binding,&snapshot),None);
+    }
+    #[test]
+    fn supplement_receipts_are_delivery_not_a_new_terminal_turn() {
+        assert_eq!(supplement_evidence(ProviderId::Codex,&json!({"result":{"turnId":"same"}})).state,AttemptState::Delivered);
+        assert_eq!(supplement_evidence(ProviderId::Codex,&json!({})).state,AttemptState::Unknown);
+        assert_eq!(supplement_evidence(ProviderId::Claude,&json!({"written":false})).state,AttemptState::Unknown);
+        assert_eq!(supplement_evidence(ProviderId::Dsh,&json!({"result":{"accepted":true}})).state,AttemptState::Delivered);
     }
     #[test]
     fn actual_native_receipts_do_not_turn_pipe_writes_into_completion() {

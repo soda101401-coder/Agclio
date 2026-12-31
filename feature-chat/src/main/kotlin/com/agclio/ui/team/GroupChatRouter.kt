@@ -90,6 +90,7 @@ internal class GroupChatRouter(
     private var runningRoom: String? = null
     fun ownsRunningRoom(roomId: String): Boolean = synchronized(stateLock) { runningRoom == roomId }
     private var wakeAgain = false
+    private var drainWake: kotlinx.coroutines.channels.Channel<Unit>? = null
     private val waves = GroupWaveDispatcher(context, store)
     private val recoveredRooms = mutableSetOf<String>()
     private var recoveredHost: Any? = null
@@ -149,19 +150,36 @@ internal class GroupChatRouter(
             if (!mayResume(roomId)) return
             if (runningRoom == roomId && turn != null) {
                 wakeAgain = true
+                drainWake?.trySend(Unit)
                 return
             }
             turn?.cancel()
             runningRoom = roomId
             wakeAgain = false
+            val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            drainWake = wake
             _running.value = true
             scope.launch(start = CoroutineStart.LAZY) {
                 val self = currentCoroutineContext()[Job]
                 try {
                     processDispatch.withLock {
+                        coroutineScope {
+                        var inFlight = 0
+                        val completed = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
                         while (true) {
                             currentCoroutineContext().ensureActive()
-                            val claim = waves.claim(roomId) ?: break
+                            val claim = waves.claim(roomId)
+                            if (claim == null) {
+                                if (inFlight == 0) break
+                                kotlinx.coroutines.selects.select<Unit> {
+                                    wake.onReceive { }
+                                    completed.onReceive { inFlight-- }
+                                }
+                                continue
+                            }
+                            inFlight++
+                            launch {
+                            try {
                             var success = false
                             var abandoned = false
                             try {
@@ -193,6 +211,9 @@ internal class GroupChatRouter(
                             } finally {
                                 withContext(NonCancellable) { claim.finish(success, abandoned) }
                             }
+                            } finally { completed.trySend(Unit) }
+                            }
+                        }
                         }
                     }
                 } finally {
@@ -214,6 +235,8 @@ internal class GroupChatRouter(
         turn = null
         runningRoom = null
         wakeAgain = false
+        drainWake?.close()
+        drainWake = null
         _running.value = false
         _readingMemberIds.value = emptySet()
     }
@@ -505,6 +528,7 @@ internal class GroupChatRouter(
         val publicationLock = Any()
         var latestTools = emptyList<ToolRecord>()
         var observedReply = false
+        var lastVisibleReply = ""
         var receiptSettled = false
         fun observeNativeReply() {
             observedReply = true
@@ -560,12 +584,24 @@ internal class GroupChatRouter(
                         personalMemory = if (!publicDiscussion && personalUserTurn)
                             DotPersonalMemoryInput(user.id, user.text) else null,
                         attachments = attachments,
+                        allowSupplement = !peerFollowUp,
                         onSession = { nativeSessionId = it; store.bindBackendConversation(roomId, it) },
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },
                         onReplyObserved = { text ->
-                            if (text.isNotBlank()) {
-                                if (TeamDotGroupProtocol.sanitizeStreamingText(text).isNotBlank()) {
-                                    synchronized(publicationLock) { observeNativeReply() }
+                            val visible = TeamDotGroupProtocol.sanitizeStreamingText(
+                                stripSelfPrefix(cleanDotReplyText(text, streaming = true), member.displayName),
+                            )
+                            if (visible.isNotBlank()) synchronized(publicationLock) {
+                                observeNativeReply()
+                                if (config.dotWorkProfile == DotWorkProfile.WORK && visible != lastVisibleReply) {
+                                    lastVisibleReply = visible
+                                    val liveBubble = streamingBubble.copy(text = visible)
+                                    if (bubbleInserted) {
+                                        store.updateGroupReply(roomId, liveBubble, persist = false)
+                                    } else {
+                                        store.upsertMessage(roomId, liveBubble, persist = false)
+                                        bubbleInserted = true
+                                    }
                                 }
                             }
                         },
@@ -598,6 +634,7 @@ internal class GroupChatRouter(
             nativeSessionId = result.sessionId ?: nativeSessionId
             attemptState = when (result) {
                 is DotGroupTurnResult.Completed -> "completed"
+                is DotGroupTurnResult.SupplementAccepted -> "delivered"
                 // These adapters can report an unconfirmed transport loss as Failed or Aborted.
                 // Do not replay any turn that had a native session before the missing receipt.
                 is DotGroupTurnResult.Aborted -> if (nativeSessionId == null) "cancelled" else "unknown"
@@ -608,7 +645,16 @@ internal class GroupChatRouter(
             if (result is DotGroupTurnResult.Completed && confirmed != "completed") {
                 result = DotGroupTurnResult.Failed(nativeSessionId, context.getString(R.string.team_dot_group_dispatch_unknown))
             }
+            if (result is DotGroupTurnResult.SupplementAccepted && confirmed != "delivered") {
+                result = DotGroupTurnResult.Failed(nativeSessionId, context.getString(R.string.team_dot_group_dispatch_unknown))
+            }
             when (result) {
+                is DotGroupTurnResult.SupplementAccepted -> {
+                    if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                    receiptSettled = true
+                    // Native admission is not evidence the model has read or responded.
+                    markMemberReceipt(user.id, member.memberId, null)
+                }
                 is DotGroupTurnResult.Completed -> {
                     // Native terminal receipt also proves delivery, even if no visible text.
                     observedReply = true

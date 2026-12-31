@@ -7,6 +7,7 @@ import com.agclio.data.agent.claude.ClaudeTeamProvider
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.localTeamHosts
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
@@ -29,6 +30,7 @@ sealed interface DotGroupTurnResult {
     val sessionId: String?
 
     data class Completed(override val sessionId: String, val text: String) : DotGroupTurnResult
+    data class SupplementAccepted(override val sessionId: String) : DotGroupTurnResult
     data class Aborted(override val sessionId: String?) : DotGroupTurnResult
     data class Failed(override val sessionId: String?, val reason: String) : DotGroupTurnResult
 }
@@ -45,6 +47,8 @@ class DotGroupRuntime internal constructor(
     private class MemberSlot {
         val lock = Mutex()
         @Volatile var session: MemberSession? = null
+        @Volatile var active: MemberSession? = null
+        val supplementLock = Mutex()
         @Volatile var retireWhenIdle = false
         // Includes callers waiting for lock; changed only inside members.compute.
         var reservedTurns: Int = 0
@@ -52,6 +56,7 @@ class DotGroupRuntime internal constructor(
 
     private data class MemberSession(
         val child: NativeTeamChild,
+        val kind: AgentKind,
         val runtimeId: String,
         val profileId: String,
         val modelId: String,
@@ -205,6 +210,52 @@ class DotGroupRuntime internal constructor(
         }
     }
 
+    /** Send a user's interjection on the already active exact room/member.
+     * A null result means no send was attempted: the normal serialized turn can proceed.
+     * Once a native request has been attempted, an unknown result must not be replayed.
+     */
+    suspend fun supplementActiveMember(
+        roomId: String, memberId: String, text: String,
+        attachments: List<ChatAttachment> = emptyList(),
+    ): DotGroupTurnResult? = withContext(Dispatchers.IO) {
+        val key = MemberKey(roomId, memberId)
+        val slot = members[key] ?: return@withContext null
+        val active = slot.active ?: return@withContext null
+        val provider = providers.firstOrNull { it.supports(TeamMemberProfile(
+            id = active.acpProviderId?.let { "acp:$it" } ?: active.modelId,
+            displayName = "", agentKind = active.kind, modelId = active.modelId,
+            acpProviderId = active.acpProviderId,
+        )) } ?: return@withContext null
+        if (!(active.child.nativeCapabilities ?: provider.capabilities).supportsSteer) return@withContext null
+        slot.supplementLock.withLock {
+            if (members[key] !== slot || slot.active !== active || slot.retireWhenIdle ||
+                AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(app).id != active.runtimeId ||
+                AgentPersistentStorage.activeProfile(app) != active.profileId) return@withLock null
+            try {
+                // The slot can exist before its first prompt is admitted. Use the
+                // existing exact native projection to distinguish that from an active turn.
+                val owner = active.child.nativeOwner ?: return@withLock null
+                val host = com.agclio.data.local.RustPublicServices.localTeamHosts.value ?: return@withLock null
+                val providerId = com.agclio.data.session.ProviderId.entries.firstOrNull { it.wire == owner.provider }
+                    ?: return@withLock null
+                val nativeClient = com.agclio.data.session.AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
+                val observed = nativeClient.snapshot(com.agclio.data.session.SessionKey(owner.profile, providerId, owner.conversationId), owner.dotHeaders())
+                observed.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                val snapshot = observed.getOrNull()?.takeIf { owner.dotSnapshotBelongs(it) } ?: return@withLock null
+                if (snapshot.runState.phase !in setOf(com.agclio.data.session.RunPhase.RUNNING, com.agclio.data.session.RunPhase.WAITING_APPROVAL)) return@withLock null
+                val media = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
+                if (slot.active !== active || active.child.nativeOwner != owner ||
+                    com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return@withLock null
+                if (active.child.messageWithAttachments("[Latest user instruction — address this before continuing prior work]\n$text", media, TeamDeliveryMode.STEER))
+                    DotGroupTurnResult.SupplementAccepted(active.child.id)
+                else DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
+            }
+        }
+    }
+
     suspend fun runMemberTurn(
         roomId: String,
         memberId: String,
@@ -225,6 +276,7 @@ class DotGroupRuntime internal constructor(
         onTeamRoot:suspend(String)->Unit={},
         onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
         onReplyObserved: suspend (String) -> Unit = {},
+        allowSupplement: Boolean = false,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
             return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
@@ -258,6 +310,7 @@ class DotGroupRuntime internal constructor(
         }
         evictSessions(System.currentTimeMillis(), runtime.id, profileId)
         val effort = nativeTeamReasoningEffort(reasoningEffort)
+        if (allowSupplement) supplementActiveMember(roomId, memberId, roomPrompt, attachments)?.let { return@withContext it }
 
         withMemberTurn(key) { slot ->
             fun ownsSlot() = members[key] === slot && !slot.retireWhenIdle && routeLive()
@@ -310,12 +363,13 @@ class DotGroupRuntime internal constructor(
                     session = existing
                     sessionId = session.child.id
                     DotIsolatedSessionRegistry.get(app).register(session.child.id)
-                    val prompt = roomPrompt
+                    val prompt = dotWorkConversationPrompt(roomPrompt, pureChat)
                     promptSize = prompt.length
                     onSession(session.child.id)
                     if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
+                    slot.active = session
                     outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(session.child) {
                             // The slot serializes user turns. A provider without a native queue
@@ -329,7 +383,7 @@ class DotGroupRuntime internal constructor(
                     val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
                     else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
-                    val prompt = initialPrompt()
+                    val prompt = dotWorkConversationPrompt(initialPrompt(), pureChat)
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
                     val request = TeamChildSpawnRequest(
                         parentSessionId = roomId,
@@ -351,12 +405,13 @@ class DotGroupRuntime internal constructor(
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface)
+                    session = MemberSession(child, kind, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface)
                     slot.session = session
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
+                    slot.active = session
                     outcome = child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(child) {
                             if (nativeAttachments.isEmpty()) child.run(prompt, update = {}, onText = ::publishReply)
@@ -382,6 +437,7 @@ class DotGroupRuntime internal constructor(
                 closeSession(slot, automatic = slot.retireWhenIdle)
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
+                slot.active = null
                 _activeTurnCount.update { (it - 1).coerceAtLeast(0) }
                 if (!routeLive()) {
                     closeSession(slot)

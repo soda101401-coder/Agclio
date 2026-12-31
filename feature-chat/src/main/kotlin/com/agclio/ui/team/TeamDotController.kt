@@ -123,6 +123,7 @@ internal class TeamDotController(
         }
     }
     internal var soloJob: Job? = null
+    internal val soloSupplementMutex = kotlinx.coroutines.sync.Mutex()
     internal var voiceCallOwner: TeamDotVoiceCallOwner? = null
     internal var soloVoiceMemberId: String? = null
     internal var voiceReasoningDirectory: TeamDotReasoningOption? = null
@@ -553,8 +554,8 @@ internal data class TeamDotGroupPresenceState(
 private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
 
-internal fun cleanDotReplyText(raw: String): String {
-    val trimmed = dotVisibleReply(raw).trim()
+internal fun cleanDotReplyText(raw: String, streaming: Boolean = false): String {
+    val trimmed = dotVisibleReply(raw, streaming).trim()
     if (trimmed.isEmpty()) return ""
     return trimmed
         .replace(DOT_INTERNAL_HEADER_LINE, "")

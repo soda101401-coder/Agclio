@@ -41,6 +41,7 @@ class TeamTurnObservationTest {
         val rows = baseline.messages + listOf(msg(2,"user","question","turn-1"),msg(3,"assistant","prefix"),
             msg(4,"assistant",longReply),msg(5,"user","later","turn-2"),msg(6,"assistant","must not leak"))
         assertNull(owner.nativeTeamReceipt(snapshot(ProviderId.AGY, rows)))
+        assertEquals("prefix", teamObservedText(snapshot(ProviderId.AGY, rows.take(4)), baseline, "turn-1", false))
         assertNull(owner.nativeTeamReceipt(snapshot(ProviderId.AGY, rows,"turn-1",receiptGeneration="8")))
         val terminal = snapshot(ProviderId.AGY, rows,"turn-1")
         assertEquals("turn-1" to TeamSessionStatus.COMPLETED, owner.nativeTeamReceipt(terminal))
@@ -59,6 +60,8 @@ class TeamTurnObservationTest {
             msg("4","turn-2","another turn","final_answer"))
         val terminal = snapshot(ProviderId.CODEX,rows,"turn-1")
         assertEquals("turn-1" to TeamSessionStatus.COMPLETED,owner.nativeTeamReceipt(terminal))
+        assertEquals("progress", teamObservedText(terminal.copy(messages = rows.take(2)), old, "turn-1", false))
+        assertEquals("progress\n\n$longReply\n\nlater commentary",teamObservedText(terminal,old,"turn-1",false))
         assertEquals(longReply,teamObservedText(terminal,old,"turn-1",true))
         assertEquals("",teamObservedText(terminal.copy(messages=rows.filterNot { it.id=="2" }),old,"turn-1",true))
         assertNull(owner.nativeTeamReceipt(terminal.copy(key=terminal.key.copy(profile="other"))))

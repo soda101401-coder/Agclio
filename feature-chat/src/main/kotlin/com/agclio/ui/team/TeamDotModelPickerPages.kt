@@ -3,7 +3,8 @@ package com.agclio.ui.team
 import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
-import com.agclio.ui.components.AgentBrandLogo
+import com.agclio.ui.components.ModelBrandLogo
+import com.agclio.ui.components.ProviderBrandLogo
 import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsHairlineDivider
@@ -46,49 +47,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private val DOT_TIER_SUFFIX_REGEX = Regex(
-    """\s*\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\)""",
-    RegexOption.IGNORE_CASE,
-)
-
-private data class DotBaseModelGroup(
-    val key: String,
-    val agentKind: AgentKind,
-    val baseName: String,
-    val representative: TeamDotModelOption,
-    val variantCount: Int,
+internal data class DotSelectableModel(
+    val option: TeamDotModelOption,
     val isSelected: Boolean,
 )
 
-private fun deduplicateDotModels(
+/** Display every actual native model ID: a tier can itself be a model identity. */
+internal fun selectableDotModels(
     options: List<TeamDotModelOption>,
     isOptionSelected: (TeamDotModelOption) -> Boolean,
-): List<DotBaseModelGroup> {
-    val buckets = LinkedHashMap<String, MutableList<TeamDotModelOption>>()
-    options.forEach { opt ->
-        val baseName = opt.displayName.replace(DOT_TIER_SUFFIX_REGEX, "").trim()
-            .ifBlank { opt.displayName }
-        val key = "${opt.agentKind.name}:${baseName.lowercase()}"
-        buckets.getOrPut(key) { mutableListOf() }.add(opt)
-    }
-    return buckets.map { (key, list) ->
-        val first = list.first()
-        val baseName = first.displayName.replace(DOT_TIER_SUFFIX_REGEX, "").trim()
-            .ifBlank { first.displayName }
-        val selectedItem = list.firstOrNull { isOptionSelected(it) }
-        val representative = selectedItem
-            ?: list.firstOrNull { it.displayName.contains("Medium", ignoreCase = true) }
-            ?: first
-        DotBaseModelGroup(
-            key = key,
-            agentKind = first.agentKind,
-            baseName = if (list.size > 1) baseName else first.displayName,
-            representative = representative,
-            variantCount = list.size,
-            isSelected = selectedItem != null,
-        )
-    }
-}
+): List<DotSelectableModel> =
+    options.distinctBy { it.groupMemberId }.map { DotSelectableModel(it, isOptionSelected(it)) }
+
+internal fun dotManufacturerGroups(options: List<TeamDotModelOption>): Map<String, List<TeamDotModelOption>> =
+    options.distinctBy { it.groupMemberId }.groupBy { it.manufacturer.lowercase() }
+        .values.sortedBy { it.first().manufacturer.lowercase() }
+        .associateBy { it.first().manufacturer }
 
 /**
  * Level 1: Flat, cardless provider directory + cross-provider search + pinned favorites / group member pills.
@@ -99,7 +73,7 @@ internal fun DotModelProvidersPage(
     query: String,
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenProvider: (AgentKind) -> Unit,
+    onOpenProvider: (String) -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onToggleGroupMember: (TeamDotModelOption) -> Unit,
     onTogglePinnedModel: (TeamDotModelOption) -> Unit,
@@ -157,10 +131,10 @@ internal fun DotModelProvidersPage(
                 val filtered = rawOptions.filter { opt ->
                     opt.displayName.contains(trimmedQuery, ignoreCase = true) ||
                         opt.modelId.contains(trimmedQuery, ignoreCase = true) ||
-                        providerDisplayName(opt.agentKind).contains(trimmedQuery, ignoreCase = true) ||
+                        opt.manufacturer.contains(trimmedQuery, ignoreCase = true) ||
                         agentDisplayName(opt.agentKind).contains(trimmedQuery, ignoreCase = true)
                 }
-                deduplicateDotModels(filtered) { opt ->
+                selectableDotModels(filtered) { opt ->
                     if (isGroup) opt.groupMemberId in selectedMemberIds else opt.selected
                 }
             }
@@ -181,15 +155,12 @@ internal fun DotModelProvidersPage(
                 }
             } else {
                 matched.forEachIndexed { idx, group ->
-                    val option = group.representative
+                    val option = group.option
                     val isPinned = option.groupMemberId in pinnedKeySet
                     val enabled = !isGroup || group.isSelected || selectedMemberIds.size < TeamDotPreferences.MAX_GROUP_MEMBERS
                     DotModelSelectableRow(
                         group = group,
-                        subtitle = buildModelSubtitle(
-                            providerPrefix = agentDisplayName(option.agentKind),
-                            variantCount = group.variantCount,
-                        ),
+                        subtitle = "${option.manufacturer} · ${agentDisplayName(option.agentKind)}",
                         pinned = isPinned,
                         enabled = enabled,
                         showDivider = idx < matched.lastIndex,
@@ -240,7 +211,7 @@ internal fun DotModelProvidersPage(
                 val pinnedOpts = state.pinnedModelKeys.mapNotNull { key ->
                     rawOptions.firstOrNull { it.groupMemberId == key }
                 }
-                deduplicateDotModels(pinnedOpts) { it.selected }
+                selectableDotModels(pinnedOpts) { it.selected }
             }
             if (pinnedGroups.isNotEmpty()) {
                 DotFlatSectionLabel(
@@ -248,7 +219,7 @@ internal fun DotModelProvidersPage(
                     count = pinnedGroups.size,
                 )
                 pinnedGroups.forEachIndexed { idx, group ->
-                    val option = group.representative
+                    val option = group.option
                     DotModelSelectableRow(
                         group = group,
                         subtitle = agentDisplayName(option.agentKind),
@@ -261,19 +232,9 @@ internal fun DotModelProvidersPage(
             }
         }
 
-        // Flat Provider Directory (strictly grouped by AgentKind / Vendor)
-        val providersByAgent = remember(rawOptions) {
-            rawOptions.groupBy { it.agentKind }
-        }
-        val orderedProviders = remember(providersByAgent) {
-            listOf(
-                AgentKind.AGY,
-                AgentKind.DSH,
-                AgentKind.CLAUDE,
-                AgentKind.CODEX,
-                AgentKind.OPENCODE,
-            ).filter { it in providersByAgent }
-        }
+        // Manufacturer directory; rows retain their native CLI routing identity.
+        val providersByManufacturer = remember(rawOptions) { dotManufacturerGroups(rawOptions) }
+        val orderedProviders = providersByManufacturer.keys.toList()
 
         if (orderedProviders.isEmpty()) {
             Box(
@@ -291,9 +252,10 @@ internal fun DotModelProvidersPage(
                 title = stringResource(R.string.team_dot_models_providers_section),
                 count = orderedProviders.size,
             )
-            orderedProviders.forEachIndexed { idx, agent ->
-                val agentOptions = providersByAgent[agent].orEmpty()
-                val deduped = deduplicateDotModels(agentOptions) { opt ->
+            orderedProviders.forEachIndexed { idx, manufacturer ->
+                val agentOptions = providersByManufacturer.getValue(manufacturer)
+                val sources = agentOptions.map { agentDisplayName(it.agentKind) }.distinct().joinToString(" · ")
+                val deduped = selectableDotModels(agentOptions) { opt ->
                     if (isGroup) opt.groupMemberId in selectedMemberIds else opt.selected
                 }
                 val activeSolo = if (!isGroup) deduped.firstOrNull { it.isSelected } else null
@@ -311,14 +273,14 @@ internal fun DotModelProvidersPage(
                 val trailingHighlight = (isGroup && groupCount > 0) || (!isGroup && activeSolo != null)
 
                 DotFlatProviderRow(
-                    agent = agent,
+                    manufacturer = manufacturer,
                     subtitle = activeSolo?.let {
-                        stringResource(R.string.team_dot_models_provider_current_prefix, it.baseName)
-                    } ?: providerSubtitle(agent),
+                        stringResource(R.string.team_dot_models_provider_current_prefix, it.option.displayName)
+                    } ?: sources,
                     trailingText = trailingText,
                     trailingHighlight = trailingHighlight,
                     showDivider = idx < orderedProviders.lastIndex,
-                    onClick = { onOpenProvider(agent) },
+                    onClick = { onOpenProvider(manufacturer) },
                 )
             }
         }
@@ -337,7 +299,7 @@ private fun DotSheetBackButton(onBack: () -> Unit) {
 
 @Composable
 private fun DotModelSelectableRow(
-    group: DotBaseModelGroup,
+    group: DotSelectableModel,
     subtitle: String?,
     pinned: Boolean,
     enabled: Boolean = true,
@@ -345,16 +307,17 @@ private fun DotModelSelectableRow(
     onTogglePinnedModel: (TeamDotModelOption) -> Unit,
     onClick: () -> Unit,
 ) {
-    val option = group.representative
+    val option = group.option
     DotFlatSelectableRow(
-        title = group.baseName,
+        title = group.option.displayName,
         subtitle = subtitle,
         selected = group.isSelected,
         enabled = enabled,
         showDivider = showDivider,
         leading = {
-            AgentBrandLogo(
-                agent = option.agentKind,
+            ModelBrandLogo(
+                modelId = option.modelId,
+                displayName = option.displayName,
                 size = 22.dp,
             )
         },
@@ -375,7 +338,7 @@ private fun DotModelSelectableRow(
 @Composable
 internal fun DotProviderModelsPage(
     state: TeamDotUiState,
-    provider: AgentKind,
+    provider: String,
     onBack: () -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onToggleGroupMember: (TeamDotModelOption) -> Unit,
@@ -397,16 +360,16 @@ internal fun DotProviderModelsPage(
         } else {
             state.modelOptions
         }
-        val filtered = source.filter { it.agentKind == provider }
-        deduplicateDotModels(filtered) { opt ->
+        val filtered = source.filter { it.manufacturer.equals(provider, ignoreCase = true) }
+        selectableDotModels(filtered) { opt ->
             if (isGroup) opt.groupMemberId in selectedMemberIds else opt.selected
         }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
-        title = "${providerDisplayName(provider)} · ${agentDisplayName(provider)}",
-        subtitle = providerSubtitle(provider),
+        title = provider,
+        subtitle = providerModels.map { agentDisplayName(it.option.agentKind) }.distinct().joinToString(" · "),
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         leading = { DotSheetBackButton(onBack) },
     )
@@ -431,7 +394,7 @@ internal fun DotProviderModelsPage(
             }
         } else {
             providerModels.forEachIndexed { idx, group ->
-                val option = group.representative
+                val option = group.option
                 val isPinned = option.groupMemberId in pinnedKeySet
                 val enabled = !isGroup || group.isSelected || selectedMemberIds.size < TeamDotPreferences.MAX_GROUP_MEMBERS
                 val memberHandle = if (isGroup) {
@@ -440,7 +403,7 @@ internal fun DotProviderModelsPage(
                 DotModelSelectableRow(
                     group = group,
                     subtitle = memberHandle?.let { "@$it" }
-                        ?: buildModelSubtitle(providerPrefix = null, variantCount = group.variantCount),
+                        ?: agentDisplayName(option.agentKind),
                     pinned = isPinned,
                     enabled = enabled,
                     showDivider = idx < providerModels.lastIndex,
@@ -454,7 +417,7 @@ internal fun DotProviderModelsPage(
 
         // Conditional flat reasoning tier section (Solo mode, only when selected model belongs to this provider)
         val reasoningOption = state.reasoningOption
-        if (!isGroup && state.coordinatorAgent == provider && reasoningOption != null) {
+        if (!isGroup && providerModels.any { it.isSelected } && reasoningOption != null) {
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
             DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal))
             DotFlatSectionLabel(
@@ -490,13 +453,7 @@ internal fun DotProviderModelsPage(
             }
         }
 
-        DsSectionFooter(
-            text = stringResource(R.string.team_dot_models_provider_merged_hint),
-            modifier = Modifier.padding(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.sm,
-            ),
-        )
+
     }
     }
 }
@@ -535,7 +492,7 @@ private fun DotFlatSectionLabel(
 
 @Composable
 private fun DotFlatProviderRow(
-    agent: AgentKind,
+    manufacturer: String,
     subtitle: String,
     trailingText: String,
     trailingHighlight: Boolean,
@@ -559,8 +516,9 @@ private fun DotFlatProviderRow(
                     .background(dsGroupedCardColor()),
                 contentAlignment = Alignment.Center,
             ) {
-                AgentBrandLogo(
-                    agent = agent,
+                ProviderBrandLogo(
+                    providerId = manufacturer,
+                    providerName = manufacturer,
                     size = 20.dp,
                 )
             }
@@ -573,17 +531,12 @@ private fun DotFlatProviderRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = providerDisplayName(agent),
+                        text = manufacturer,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = agentDisplayName(agent),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
@@ -633,25 +586,4 @@ private fun DotPinActionButton(
         iconSize = 16.dp,
         onClick = onClick,
     )
-}
-
-@Composable
-private fun buildModelSubtitle(
-    providerPrefix: String?,
-    variantCount: Int,
-): String? {
-    val parts = buildList {
-        if (!providerPrefix.isNullOrBlank()) add(providerPrefix)
-        if (variantCount > 1) add(stringResource(R.string.team_dot_models_variants_merged, variantCount))
-    }
-    return parts.joinToString(" · ").ifBlank { null }
-}
-
-@Composable
-private fun providerSubtitle(agent: AgentKind): String = when (agent) {
-    AgentKind.AGY -> stringResource(R.string.team_dot_provider_subtitle_agy)
-    AgentKind.DSH -> stringResource(R.string.team_dot_provider_subtitle_dsh)
-    AgentKind.CLAUDE -> stringResource(R.string.team_dot_provider_subtitle_claude)
-    AgentKind.CODEX -> stringResource(R.string.team_dot_provider_subtitle_codex)
-    AgentKind.OPENCODE -> stringResource(R.string.team_dot_provider_subtitle_opencode)
 }

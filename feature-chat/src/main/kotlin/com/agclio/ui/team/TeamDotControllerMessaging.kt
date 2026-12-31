@@ -449,9 +449,6 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         group.submit(roomId, user, config, members, snapshotPayloads)
         return
     }
-    if (sending.value || coordinatorRunning.value) {
-        stopCoordinatorReply()
-    }
     val activeCoordinator = activeAgent()
     val threadId = convStore.activeThreadId.value.ifBlank {
         convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
@@ -472,6 +469,38 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         return
     }
     clearPendingAttachments(discardBlobs = false)
+    val previous = soloJob
+    if (previous != null && previous.isActive && pendingCoordinatorThreadId == threadId && soloVoiceMemberId == null) {
+        val bubbleId = "user-${UUID.randomUUID()}"
+        convStore.appendMessage(threadId, TeamDotThreadItem.UserBubble(bubbleId, text, now,
+            fromVoice = fromVoice, replyTo = replyTo, attachments = snapshotUi))
+        val supplementText = if (replyTo == null) text else "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
+        scope.launch {
+            val result = viewModel.teamRuntime.dotGroup.supplementActiveMember(
+                threadId, dotSoloMemberId(activeCoordinator, null), supplementText, snapshotPayloads)
+            when (result) {
+                is DotGroupTurnResult.SupplementAccepted -> Unit
+                null -> {
+                    soloSupplementMutex.withLock {
+                        previous.join()
+                        while (pendingCoordinatorThreadId == threadId && soloJob?.isActive == true) soloJob?.join()
+                        // Never replace another room's active turn or replay a native send.
+                        if (convStore.activeThreadId.value == threadId && soloJob == null) {
+                            sendIsolatedSoloTurn(threadId, activeCoordinator, text, fromVoice, replyTo, now,
+                                snapshotUi, snapshotPayloads, checkRotation = true, existingUserBubbleId = bubbleId)
+                        } else {
+                            convStore.appendMessage(threadId, TeamDotThreadItem.SystemNotice("dot-supplement-$bubbleId",
+                                System.currentTimeMillis(), appContext.getString(com.agclio.core.resources.R.string.team_dot_group_dispatch_unknown)))
+                        }
+                    }
+                }
+                else -> convStore.appendMessage(threadId, TeamDotThreadItem.SystemNotice("dot-supplement-$bubbleId",
+                    System.currentTimeMillis(), (result as? DotGroupTurnResult.Failed)?.reason
+                        ?: appContext.getString(com.agclio.core.resources.R.string.team_dot_group_dispatch_unknown)))
+            }
+        }
+        return
+    }
     sendIsolatedSoloTurn(
         threadId = threadId,
         activeCoordinator = activeCoordinator,
@@ -498,6 +527,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     voiceCall: TeamDotVoiceCallOwner? = null,
     voiceSettings: VoiceSettings? = null,
     checkRotation: Boolean = false,
+    existingUserBubbleId: String? = null,
     onVoiceStreamingText: ((String, Boolean) -> Unit)? = null,
     onVoiceEndedWithoutReply: (() -> Unit)? = null,
 ) {
@@ -508,7 +538,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
     val modelId = voiceCall?.modelId ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
     val displayName = voiceCall?.displayName ?: _uiState.value.coordinatorDisplayName
-    val userBubbleId = "user-${UUID.randomUUID()}"
+    val userBubbleId = existingUserBubbleId ?: "user-${UUID.randomUUID()}"
     val scheduling = if (voiceCall == null && voiceDirective == null && text.isNotBlank()) {
         dotScheduleContext(appContext, activeCoordinator, userBubbleId)
     } else null
@@ -525,7 +555,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     } else {
         basePrompt
     }
-    convStore.appendMessage(
+    if (existingUserBubbleId == null) convStore.appendMessage(
         threadId,
         TeamDotThreadItem.UserBubble(
             id = userBubbleId,
@@ -566,6 +596,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             displayName = displayName,
             mentionHandle = "",
         )
+        var lastVisibleReply = ""
         fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId &&
             (voiceCall == null || voiceCallOwner === voiceCall)
         try {
@@ -613,8 +644,26 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     },
                     onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
                     onReplyObserved = { reply ->
-                        if (ownsTurn() && TeamDotGroupProtocol.sanitizeStreamingText(reply).isNotBlank()) {
+                        val visible = TeamDotGroupProtocol.sanitizeStreamingText(cleanDotReplyText(reply, streaming = true))
+                        if (ownsTurn() && visible.isNotBlank()) {
                             coordinatorTyping.value = false
+                            if (config.dotWorkProfile == DotWorkProfile.WORK && voiceCall == null &&
+                                visible != lastVisibleReply &&
+                                !(scheduling != null && isDotScheduleReply(reply, streaming = true))) {
+                                lastVisibleReply = visible
+                                convStore.updateGroupReply(
+                                    threadId,
+                                    TeamDotThreadItem.DotBubble(
+                                        id = pendingId,
+                                        text = visible,
+                                        timestampMs = now + 1L,
+                                        isAck = false,
+                                        groupStatus = GroupBubbleStatus.STREAMING,
+                                        stableKey = pendingId,
+                                    ),
+                                    persist = false,
+                                )
+                            }
                         }
                     },
                     onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
@@ -628,6 +677,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             coroutineContext.ensureActive()
             if (voiceCall != null && !ownsTurn()) return@launch
             when (result) {
+                is DotGroupTurnResult.SupplementAccepted -> Unit
                 is DotGroupTurnResult.Completed -> {
                     var awaitingScheduleConfirmation = false
                     val finalText = if (scheduling != null && isDotScheduleReply(result.text)) {

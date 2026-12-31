@@ -73,7 +73,7 @@ internal enum class DotHubPage {
     PROVIDER_MODELS,
 }
 
-private data class DotHubRoute(val page: DotHubPage, val provider: AgentKind? = null) {
+private data class DotHubRoute(val page: DotHubPage, val provider: String? = null) {
     val depth: Int
         get() = when (page) {
             DotHubPage.PROFILE -> 0
@@ -91,7 +91,7 @@ private enum class DotWorkFilter { ALL, RUNNING, DONE }
  * - PERSONA: Reply style (zero-fill trailing-check rows), Dot memory, built-in prompt, custom context.
  * - SETTINGS: Compact 1-screen controls (Solo/Group, Model entry -> MODEL_PROVIDERS, Work profile, New topic).
  * - MODEL_PROVIDERS: Flat cardless Level-1 provider directory + cross-provider search + pinned/group-member bar.
- * - PROVIDER_MODELS: Flat cardless Level-2 per-provider model list with automatic tier deduplication,
+ * - PROVIDER_MODELS: Flat cardless Level-2 per-provider model list with native model identities,
  *   zero selection fill / zero selected-only font weight (aligned with 06912ec4), and conditional reasoning footer.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,7 +128,8 @@ internal fun TeamDotHubSheet(
 ) {
     var route by remember(initialPage) {
         mutableStateOf(
-            DotHubRoute(initialPage, state.coordinatorAgent.takeIf { initialPage == DotHubPage.PROVIDER_MODELS }),
+            DotHubRoute(initialPage, (state.modelOptions.firstOrNull { it.selected }?.manufacturer
+                ?: providerDisplayName(state.coordinatorAgent)).takeIf { initialPage == DotHubPage.PROVIDER_MODELS }),
         )
     }
     var modelQuery by remember { mutableStateOf("") }
@@ -153,7 +154,7 @@ internal fun TeamDotHubSheet(
         forward = { initial, target -> target.depth >= initial.depth },
         label = "team_dot_hub_route",
     ) { shown ->
-        pageState.SaveableStateProvider(shown.provider?.let { "${shown.page.name}:${it.name}" } ?: shown.page.name) {
+        pageState.SaveableStateProvider(shown.provider?.let { "${shown.page.name}:$it" } ?: shown.page.name) {
             Column(Modifier.fillMaxSize()) {
                 when (shown.page) {
                     DotHubPage.PROFILE -> DotProfileFeedPage(

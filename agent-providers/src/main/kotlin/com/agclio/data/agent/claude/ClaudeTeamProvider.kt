@@ -251,7 +251,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             val imageItems = attachments.filter { it.isImage && !it.isTeamNativeMedia() && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path = "", url = null, reference = false) }
             return checkNotNull(dispatch).dispatchSend(
                 key, binding.runtime.id, JsonPrimitive(formatTeamPromptWithAttachments(text, attachments)), imageItems + attachments.teamNativeMediaInputs(),
-                params = buildJsonObject { retainTeamMediaResources(app, attachments); mode?.let { put("teamDeliveryMode", it.name.lowercase()) } }, extraHeaders = route(),
+                params = buildJsonObject { retainTeamMediaResources(app, attachments); mode?.let { if(it == TeamDeliveryMode.STEER) put("deliveryMode", "steer") else put("teamDeliveryMode", it.name.lowercase()) } }, extraHeaders = route(),
             )
         }
 

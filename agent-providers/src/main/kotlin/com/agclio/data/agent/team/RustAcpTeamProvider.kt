@@ -220,10 +220,14 @@ private class AcpTeamChild(
         }
     }
 
-    override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean {
+    override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
+        messageWithAttachments(text, emptyList(), mode)
+
+    override suspend fun messageWithAttachments(text: String, attachments: List<ChatAttachment>, mode: TeamDeliveryMode): Boolean {
         if (mode != TeamDeliveryMode.STEER || !nativeCapabilities.supportsSteer || !live() || !active.get()) return false
         return try {
-            wire.send(key, text, emptyList(), steer = true)
+            wire.send(key, text, attachments.map { it.toSessionAttachment() }, steer = true,
+                resourceKeys = com.agclio.data.files.AttachedFiles.existingNativeMediaResourceKeys(app, attachments))
             true
         } catch (cancelled: CancellationException) {
             throw cancelled

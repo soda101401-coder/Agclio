@@ -56,7 +56,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
     override val capabilities = TeamProviderCapabilities(
         supportsReadOnly = true,
         supportsWorktree = true,
-        supportsSteer = false,
+        supportsSteer = true,
         supportsQueue = true,
         supportsInterrupt = true,
         supportsMultiHop = true,
@@ -277,7 +277,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             TeamTurnObservation(session,
                 TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, codexBinding.generation.toString()),
                 live = { binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding) },
-                isolatedDot = isolatedDotBranch)
+                terminalTextOnly = isolatedDotBranch && !autonomousDotWork)
         }
         override val turnFeed get() = turnObservation.feed
         private var observedSettings: JsonObject? = null
@@ -447,10 +447,17 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             val receiptId = "agclio-team-${UUID.randomUUID()}"
             val accepted = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(text, attachments), attachments.teamNativeMediaInputs(), params = buildJsonObject {
                 retainTeamMediaResources(app, attachments)
-                put("teamDeliveryMode", if (mode == TeamDeliveryMode.INTERRUPT) "interrupt" else "queue")
-                put("receiptId", receiptId)
+                if (mode == TeamDeliveryMode.STEER) {
+                    put("deliveryMode", "steer"); put("clientUserMessageId", receiptId)
+                } else {
+                    put("teamDeliveryMode", if (mode == TeamDeliveryMode.INTERRUPT) "interrupt" else "queue")
+                    put("receiptId", receiptId)
+                }
             }, extraHeaders = route)
-            accepted.getOrNull()?.obj()?.get("accepted") == JsonPrimitive(true)
+            val reply = accepted.getOrNull()?.obj()
+            if (mode == TeamDeliveryMode.STEER)
+                (reply?.get("result") as? JsonObject)?.get("turnId") is JsonPrimitive
+            else reply?.get("accepted") == JsonPrimitive(true)
         }
 
         override suspend fun cancel(): Boolean {

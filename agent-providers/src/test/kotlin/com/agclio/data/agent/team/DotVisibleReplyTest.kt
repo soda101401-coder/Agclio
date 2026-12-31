@@ -45,6 +45,17 @@ class DotVisibleReplyTest {
     }
 
     @Test
+    fun noCumulativePrefixShowsInternalToolMarkup() {
+        val input = "正文\n<!-- tool_call:step_1 -->\n<tool_call name=\"shell\">SECRET</tool_call>\n结束"
+        for (end in 1..input.length) {
+            val shown = dotVisibleReply(input.take(end), streaming = true)
+            assertFalse("Secret at prefix $end", "SECRET" in shown)
+            assertFalse("Markup at prefix $end", "tool_call" in shown)
+        }
+        assertEquals("正文\n结束", dotVisibleReply(input))
+    }
+
+    @Test
     fun keepsAnUnfinishedThoughtOutOfSavedReplies() {
         assertEquals("好的\n", dotVisibleReply("好的\n<!-- thought:1 -->\r\nNOT_VISIBLE"))
     }

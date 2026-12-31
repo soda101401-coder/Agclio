@@ -74,12 +74,13 @@ pub(super) struct NativeDispatchEvidence {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum AttemptState { Reserved, Dispatched, Accepted, Completed, Failed, Cancelled, Unknown }
+pub(super) enum AttemptState { Reserved, Dispatched, Accepted, Delivered, Completed, Failed, Cancelled, Unknown }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub(super) enum Command {
     Claim { worker: String, claim_id: String },
+    ClaimConcurrent { worker: String, claim_id: String },
     Reserve { worker: String, claim_id: String, attempt_id: String, member_id: String },
     BeginWave { worker: String, claim_id: String, request: Request, pace: Pace },
     AdvanceWave { worker: String, claim_id: String, step: u32, replies: Vec<WaveReply> },
@@ -193,6 +194,26 @@ impl GroupQueue {
                     json!({ "messageId": wave.message_id, "claimId": wave.claim_id })
                 } else { json!({}) }
             }
+            Command::ClaimConcurrent { worker, claim_id } => {
+                // Same APP worker may claim later user interjections without invalidating
+                // the current turn. A different process still recovers conservatively.
+                for wave in &mut self.waves {
+                    if wave.state == WaveState::Claimed && wave.worker != worker {
+                        if wave.has_native_risk() {
+                            wave.settle_unfinished();wave.state=wave.interrupted_state();wave.progress=None;
+                        } else {
+                            wave.state=WaveState::Queued;wave.attempts.clear();wave.progress=None;
+                        }
+                        changed=true;
+                    }
+                }
+                if let Some(active)=self.waves.iter().find(|w|w.state==WaveState::Claimed&&w.worker==worker&&w.claim_id==claim_id) {
+                    json!({"messageId":active.message_id,"claimId":active.claim_id})
+                } else if let Some(wave)=self.waves.iter_mut().find(|w|w.state==WaveState::Queued) {
+                    wave.state=WaveState::Claimed;wave.worker=worker;wave.claim_id=claim_id;changed=true;
+                    json!({"messageId":wave.message_id,"claimId":wave.claim_id})
+                } else {json!({})}
+            },
             Command::BeginWave { worker,claim_id,request,pace }=>{
                 let mut batch=None;
                 if let Some(wave)=self.claim_mut(&worker,&claim_id).filter(|w|w.progress.is_none()&&w.attempts.is_empty()){
@@ -204,7 +225,7 @@ impl GroupQueue {
                 json!({"batch":batch})
             },
             Command::AdvanceWave {worker,claim_id,step,replies}=>{
-                let interjected=self.pending();
+                let interjected=self.waves.iter().skip_while(|w| w.worker!=worker || w.claim_id!=claim_id).skip(1).any(|w|w.state!=WaveState::Cancelled);
                 let mut batch=None;
                 if let Some(wave)=self.claim_mut(&worker,&claim_id){
                     // A second call for an already advanced step cannot reserve
@@ -212,7 +233,7 @@ impl GroupQueue {
                     if let Some(mut progress)=wave.progress.take(){
                         if progress.step==step&&progress.may_continue&&progress.current_members.iter().all(|member|
                             wave.attempts.get(&progress.attempt_id(member)).is_some_and(|a|
-                                matches!(a.state,AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled|AttemptState::Unknown))){
+                                matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled|AttemptState::Unknown))){
                             let verified:Vec<_>=replies.iter().filter(|r|progress.is_responder(&r.member_id)&&
                                 r.attempt_id==progress.attempt_id(&r.member_id)&&wave.attempts.get(&r.attempt_id)
                                     .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed)).collect();
@@ -321,7 +342,7 @@ impl Wave {
         let Some(progress)=self.progress.as_ref() else{return WaveState::Unknown};
         if self.attempts.values().any(|a|a.state==AttemptState::Unknown){WaveState::Unknown}
         else if self.attempts.values().any(|a|a.state==AttemptState::Failed){WaveState::Failed}
-        else if !progress.may_continue&&self.attempts.values().all(|a|a.state==AttemptState::Completed){WaveState::Completed}
+        else if !progress.may_continue&&self.attempts.values().all(|a|matches!(a.state,AttemptState::Completed|AttemptState::Delivered)){WaveState::Completed}
         else{WaveState::Cancelled}
     }
 }
@@ -338,6 +359,27 @@ mod tests {
     }
     fn reserve(queue: &mut GroupQueue, worker: &str, id: &str, attempt: &str, member: &str) -> Value {
         command(queue, json!({"operation":"reserve","worker":worker,"claim_id":id,"attempt_id":attempt,"member_id":member}))
+    }
+
+    #[test]
+    fn same_worker_interjection_preserves_first_claim_and_delivery_is_not_completion() {
+        let mut q=GroupQueue::default();q.enqueue("first".into());q.enqueue("next".into());
+        let concurrent=|q:&mut GroupQueue,claim:&str|command(q,json!({"operation":"claim_concurrent","worker":"worker","claim_id":claim}));
+        assert_eq!(concurrent(&mut q,"claim")["messageId"],"first");
+        assert_eq!(reserve(&mut q,"worker","claim","original","member")["reserved"],true);
+        let original=reference("first","original","member");
+        let binding=binding("native");
+        assert!(q.bind_native(&original,binding.clone()));
+        assert_eq!(concurrent(&mut q,"next-claim")["messageId"],"next");
+        assert_eq!(reserve(&mut q,"worker","next-claim","supplement","member")["reserved"],true);
+        let mut supplement=reference("next","supplement","member");supplement.claim_id="next-claim".into();
+        assert!(q.bind_native(&supplement,binding.clone()));
+        assert!(q.record_native(&supplement,&binding,NativeDispatchEvidence{state:AttemptState::Delivered,expected_turn:None}));
+        assert_eq!(command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"next-claim","attempt_id":"supplement","state":"completed"}))["attemptState"],"delivered");
+        assert_eq!(command(&mut q,json!({"operation":"finish","worker":"worker","claim_id":"next-claim","successful":true}))["finished"],true);
+        assert!(q.claim_mut("worker","claim").is_some());
+        assert!(!q.bind_native(&supplement,binding.clone()));
+        assert!(q.record_native(&original,&binding,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("native-turn".into())}));
     }
 
     #[test]

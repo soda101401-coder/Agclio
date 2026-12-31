@@ -61,7 +61,8 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
                     line = line.substring(open.range.last + 1)
                 }
                 if (internalClose != null || (removedMarkup && line.isBlank())) continue
-                if (newline < 0 && fence == null && isDotThoughtPrefix(line, streaming)) continue
+                if (newline < 0 && fence == null && (isDotThoughtPrefix(line, streaming) ||
+                    (streaming && isDotToolPrefix(line)))) continue
             }
             append(line)
             if (newline >= 0) append('\n')
@@ -79,4 +80,16 @@ private fun isDotThoughtPrefix(line: String, streaming: Boolean): Boolean {
     if (!body.startsWith("thought")) return false
     val suffix = body.substring(7)
     return ":streaming".startsWith(suffix) || dotThoughtPartialSuffix.matches(suffix)
+}
+
+/** Until an internal tag is complete, do not flash its fragmented bytes into the bubble. */
+private fun isDotToolPrefix(line: String): Boolean {
+    val prefix = line.trimStart().lowercase()
+    if (prefix.isEmpty()) return false
+    if (listOf("<thought", "<execute_command", "<tool_call").any {
+            it.startsWith(prefix) || (prefix.startsWith("$it ") && '>' !in prefix)
+        }) return true
+    if (!prefix.startsWith("<!--")) return false
+    val body = prefix.substring(4).trimStart()
+    return "tool_call:".startsWith(body) || (body.startsWith("tool_call:") && "-->" !in body)
 }

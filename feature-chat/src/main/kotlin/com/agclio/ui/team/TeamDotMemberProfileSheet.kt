@@ -1,8 +1,10 @@
 package com.agclio.ui.team
 
 import com.agclio.core.resources.R
+import com.agclio.ui.models.ModelChoiceGroupLabel
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
+import com.agclio.ui.components.ModelBrandLogo
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsCompactSearchField
 import com.agclio.ui.designsystem.DsDangerRow
@@ -190,7 +192,7 @@ internal fun TeamDotAddMemberSheet(
         if (query.isEmpty() || options.size < 10) options else options.filter { option ->
             option.displayName.contains(query, ignoreCase = true) ||
                 option.modelId.contains(query, ignoreCase = true) ||
-                providerDisplayName(option.agentKind).contains(query, ignoreCase = true)
+                option.manufacturer.contains(query, ignoreCase = true)
         }
     }
 
@@ -254,7 +256,11 @@ internal fun TeamDotAddMemberSheet(
                             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                             contentPadding = PaddingValues(bottom = AgclioDesign.spacing.md),
                         ) {
-                            itemsIndexed(visibleOptions) { index, opt ->
+                            dotManufacturerGroups(visibleOptions).entries.forEachIndexed { groupIndex, (manufacturer, models) ->
+                                item(key = "manufacturer:$manufacturer") {
+                                    ModelChoiceGroupLabel(manufacturer, models.size, groupIndex == 0)
+                                }
+                                itemsIndexed(models, key = { _, opt -> opt.groupMemberId }) { index, opt ->
                                 if (index > 0) DsInsetDivider()
                                 val existingCount = memberCounts[opt.groupMemberId] ?: 0
                                 DsSettingsRow(
@@ -262,10 +268,10 @@ internal fun TeamDotAddMemberSheet(
                                     subtitle = if (existingCount > 0) {
                                         stringResource(R.string.team_dot_add_member_in_group_count, existingCount)
                                     } else {
-                                        providerDisplayName(opt.agentKind)
+                                        agentDisplayName(opt.agentKind)
                                     },
                                     subtitleMaxLines = 1,
-                                    leading = { AgentBrandLogo(agent = opt.agentKind, size = 22.dp) },
+                                    leading = { ModelBrandLogo(modelId = opt.modelId, displayName = opt.displayName, size = 22.dp) },
                                     trailing = {
                                         Text(
                                             text = stringResource(
@@ -284,6 +290,7 @@ internal fun TeamDotAddMemberSheet(
                                         }
                                     },
                                 )
+                                }
                             }
                         }
                     }

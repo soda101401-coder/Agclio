@@ -57,7 +57,7 @@ internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapsh
             val final = candidates.lastOrNull { (it.meta as? JsonObject).text("phase") == "final_answer" }
                 ?: candidates.lastOrNull { (it.meta as? JsonObject)?.get("replyFinal") == JsonPrimitive(true) }
                 ?: candidates.lastOrNull { (it.meta as? JsonObject).text("phase") != "commentary" }
-            if (terminal) final?.text.orEmpty() else (final ?: candidates.lastOrNull())?.text.orEmpty()
+            if (terminal) final?.text.orEmpty() else candidates.joinToString("\n\n") { it.text }
         }
         else -> ""
     }
@@ -78,7 +78,7 @@ internal class TeamTurnObservation(
     client: AgclioSessionClient,
     private val owner: TeamNativeOwner,
     private val live: () -> Boolean,
-    private val isolatedDot: Boolean = false,
+    private val terminalTextOnly: Boolean = false,
 ) {
     private val key = com.agclio.data.session.SessionKey(owner.profile,
         com.agclio.data.session.ProviderId.entries.single { it.wire == owner.provider }, owner.conversationId)
@@ -118,7 +118,7 @@ internal class TeamTurnObservation(
                     }
                     frame.project(terminal = receipt != null)
                     val text = teamObservedText(snapshot, baseline, receipt?.first ?: expected, receipt != null)
-                    if (text.isNotBlank() && text != lastText && (!isolatedDot || receipt != null)) {
+                    if (text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
                         lastText = text
                         onText(text)
                     }

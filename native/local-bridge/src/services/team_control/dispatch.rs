@@ -62,13 +62,21 @@ pub(super) async fn handle_dispatch(
         Err(err) => return err_response(err),
     };
     // Serialize sends with ordinary native commands. Cancel must not wait for an active send.
-    let _guard=if matches!(&req.action,DispatchAction::Send{..}){Some(runtime.lock_session(&key).await)}else{None};
+    let is_supplement=matches!(&req.action,DispatchAction::Send{params,..} if
+        params["deliveryMode"]=="steer" || params["teamDeliveryMode"]=="steer" ||
+        params["mode"]=="steer" || params["steer"]==true || params["isSupplement"]==true);
+    // ACP prompt RPC holds the normal lock until the terminal response. The
+    // native steering extension is independently scoped to its active execution.
+    let _guard=if matches!(&req.action,DispatchAction::Send{..}) && !(is_supplement&&key.provider==ProviderId::Acp){Some(runtime.lock_session(&key).await)}else{None};
     let mut ctx=match driver.pin_dispatch_owner(&ctx,&key).await {Ok(pinned)=>pinned,Err(err)=>return err_response(err)};
     ctx.team_dispatch=true;
     ctx.host_requests=None;
     let result = match req.action {
         DispatchAction::Send { input, mut params, attachments, timeout_ms } => {
             if let Err(err)=runtime.ensure_no_voice_dispatch(&key,&ctx){return err_response(err);}
+            if is_supplement && !runtime.store().inspect_snapshot(&key,|s|matches!(s.run_state.phase, crate::session_runtime::types::RunPhase::Running | crate::session_runtime::types::RunPhase::WaitingApproval)).unwrap_or(false) {
+                return err_response(crate::session_runtime::driver::DriverError::conflict("Native active turn ended before supplement dispatch"));
+            }
             // ACP's ordinary session API accepts executionId as an override.
             // Do not let it replace the execution just admitted for Team.
             if params.get("executionId").is_some_and(|id|
@@ -100,7 +108,7 @@ pub(super) async fn handle_dispatch(
                     }else{None};
                     let result=driver.send_turn(&ctx,&key,native_input.unwrap_or(input),attachments,params,timeout_ms).await;
                     if let (Some(reference),Some(binding),Ok(receipt))=(req.group_attempt.as_ref(),group_binding.as_ref(),&result){
-                        let evidence=super::group_native_receipt::evidence(key.provider,receipt);
+                        let evidence=if is_supplement {super::group_native_receipt::supplement_evidence(key.provider,receipt)} else {super::group_native_receipt::evidence(key.provider,receipt)};
                         if let Err(error)=super::dot_store::record_native_group(&plane,reference,binding,evidence).await{
                             // The native request has already occurred. Do not return a
                             // retryable failure or issue another native request.

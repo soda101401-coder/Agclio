@@ -68,6 +68,7 @@ fn wire_request(target:&Target,mode:DeliveryMode,body:&str,id:&str)->Option<(Val
     Some(match owner.provider {
         // Native Codex exposes queue/add and queue/start, or its interrupt
         // variant. Reuse the mailbox message ID as the durable native receipt.
+        ProviderId::Codex if mode==DeliveryMode::Steer=>(json!([{"type":"text","text":body}]),json!({"deliveryMode":"steer","clientUserMessageId":id})),
         ProviderId::Codex=>(json!([{"type":"text","text":body}]),json!({
             "teamDeliveryMode":if mode==DeliveryMode::Interrupt{"interrupt"}else{"queue"},
             "receiptId":id,
@@ -108,7 +109,7 @@ fn accepted(provider:ProviderId,mode:DeliveryMode,result:&Value)->bool{
     // response. Explicit negative receipts still fail.
     if result["accepted"]==false||result["written"]==false{return false;}
     match provider {
-        ProviderId::Codex=>result["accepted"]==true,
+        ProviderId::Codex=>if mode==DeliveryMode::Steer{result["result"]["turnId"].as_str().is_some_and(|id|!id.is_empty())}else{result["accepted"]==true},
         ProviderId::Claude=>result["written"]==true,
         ProviderId::Dsh=>result["requestId"].is_string()&&result.get("result").is_some(),
         ProviderId::Agy=>result["cascadeId"].is_string()&&result["clientMessageId"].is_string()&&result.get("response").is_some(),

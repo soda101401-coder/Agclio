@@ -4,6 +4,8 @@ import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentControlCategory
 import com.agclio.data.agent.AgentControlType
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.AiModel
+import com.agclio.domain.model.ModelFamily
 import com.agclio.domain.model.nativeCatalogDisplayName
 import com.agclio.core.resources.R
 import android.app.Application
@@ -88,6 +90,7 @@ internal object TeamDotModelRouter {
                         agentKind = kind,
                         modelId = model.id,
                         displayName = name,
+                        manufacturer = dotModelManufacturer(kind, model),
                         selected = kind == selectedAgent && (
                             selectedModelId == model.id ||
                                 (selectedModelId.isBlank() && options.none { it.selected })
@@ -205,4 +208,20 @@ internal object TeamDotModelRouter {
             else -> 60
         }
     }
+}
+
+/** Use the same provider metadata as the native model sheets; preserve the CLI/model identity. */
+internal fun dotModelManufacturer(kind: AgentKind, model: AiModel): String = when (kind) {
+    AgentKind.AGY -> when (model.family) {
+        ModelFamily.CLAUDE -> providerDisplayName(AgentKind.CLAUDE)
+        ModelFamily.GEMINI -> providerDisplayName(AgentKind.AGY)
+        ModelFamily.OTHER -> providerDisplayName(kind)
+    }
+    AgentKind.OPENCODE -> model.baseName.ifBlank {
+        model.id.substringBefore('/', missingDelimiterValue = providerDisplayName(kind))
+    }
+    AgentKind.DSH -> model.description.ifBlank {
+        model.id.substringBefore(':', missingDelimiterValue = providerDisplayName(kind))
+    }
+    else -> providerDisplayName(kind)
 }

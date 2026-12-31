@@ -69,6 +69,7 @@ data class TeamDotModelOption(
     val modelId: String,
     val displayName: String,
     val selected: Boolean = false,
+    val manufacturer: String = providerDisplayName(agentKind),
 )
 
 @Immutable
