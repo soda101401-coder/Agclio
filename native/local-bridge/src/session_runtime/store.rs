@@ -738,6 +738,33 @@ impl SessionStore {
     fn snapshot_has_active_work(s: &SessionSnapshot) -> bool {
         !s.pending_approvals.is_empty() || s.canonical_meta.queued_count>0 || s.canonical_meta.compacting ||
             matches!(s.run_state.phase, RunPhase::Starting|RunPhase::Running|RunPhase::WaitingApproval|RunPhase::Cancelling)
+            || (s.key.provider == super::types::ProviderId::Acp &&
+                s.native_ext["executionId"].as_str().is_some_and(|execution| s.subagents.iter().any(|child|
+                    child.child_session_id.as_deref().is_some_and(|id| id != s.key.conversation_id) &&
+                    child.acp_activity.as_ref().is_some_and(|activity| activity.confirmed_active(execution)))))
+    }
+
+    /// A native ACP parent connection closed. Retain historical terminal
+    /// outcomes, but no live child activity can remain confirmed.
+    pub(crate) fn clear_acp_child_activity(&self, key: &SessionKey, execution: &str) {
+        use super::subagent_types::{AcpSubagentState, subagent_status_active};
+        if key.provider != super::types::ProviderId::Acp { return; }
+        let rows = self.inspect_snapshot(key, |s| {
+            if s.native_ext["executionId"].as_str() != Some(execution) { return Vec::new(); }
+            s.subagents.iter().filter(|row| row.acp_activity.as_ref()
+                .is_some_and(|activity| activity.execution_id.as_deref() == Some(execution)))
+                .cloned().collect::<Vec<_>>()
+        }).unwrap_or_default();
+        for mut row in rows {
+            if let Some(activity) = &mut row.acp_activity {
+                activity.state = Some(AcpSubagentState::Unconfirmed);
+                activity.can_cancel = Some(false);
+            }
+            if subagent_status_active(&row.status) { row.status = "unknown".into(); }
+            row.can_cancel = false;
+            self.apply_delta_if(key, SessionDelta::SubagentUpdated { subagent: row }, |s|
+                s.is_some_and(|s| s.native_ext["executionId"].as_str() == Some(execution)));
+        }
     }
     pub(crate) fn any_active_work(&self)->bool{
         self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.values().any(|slot|Self::snapshot_has_active_work(&slot.snapshot))
@@ -1010,6 +1037,20 @@ fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
     }
 }
 
+fn invalidate_acp_child_receipts(snapshot: &mut SessionSnapshot, execution: Option<&str>) {
+    if snapshot.key.provider != super::types::ProviderId::Acp { return; }
+    for child in &mut snapshot.subagents {
+        if execution.is_some() && child.acp_activity.as_ref().and_then(|a|a.execution_id.as_deref()) == execution {
+            continue;
+        }
+        if super::subagent_types::subagent_status_active(&child.status) {
+            child.status = "unknown".into();
+        }
+        child.acp_activity = None;
+        child.can_cancel = false;
+    }
+}
+
 fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
     let previous_phase = snapshot.run_state.phase.clone();
     let was_non_terminal = matches!(
@@ -1033,6 +1074,7 @@ fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
         snapshot.run_state.status_text = None;
         seal_streaming_messages(snapshot, true);
     }
+    invalidate_acp_child_receipts(snapshot, None);
     // In-flight approvals from a dead bridge process can never be answered after restart.
     snapshot.pending_approvals.clear();
     clear_compacting_flag(snapshot);
@@ -1433,7 +1475,14 @@ pub(super) fn apply_delta_to_snapshot(
             snapshot.canonical_meta = canonical_meta.clone();
         }
         SessionDelta::NativeExtPatched { patch } => {
+            let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
+                Some(snapshot.native_ext["executionId"].as_str().map(str::to_owned))
+            } else { None };
             merge_json(&mut snapshot.native_ext, patch);
+            if let Some(previous) = previous_acp_owner {
+                let current = snapshot.native_ext["executionId"].as_str().map(str::to_owned);
+                if previous != current { invalidate_acp_child_receipts(snapshot, current.as_deref()); }
+            }
             sync_canonical_meta(snapshot);
         }
         SessionDelta::SnapshotReplaced { snapshot: next } => {

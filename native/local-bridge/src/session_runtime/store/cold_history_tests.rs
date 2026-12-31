@@ -207,3 +207,21 @@ fn eviction_keeps_idle_queued_native_work_and_reclaims_subscription_placeholders
     assert!(index.cold.is_empty(), "ephemeral placeholders must not grow the cold index");
     assert_eq!(index.loaded.len(), super::super::MAX_SESSIONS);
 }
+
+
+#[test]
+fn recovered_acp_child_receipts_are_not_confirmed_live_work() {
+    let mut snap = SessionSnapshot::empty(key("work", ProviderId::Acp, "parent"));
+    snap.native_ext = json!({"executionId":"dead"});
+    snap.subagents = vec![
+        serde_json::from_value(json!({"subagentId":"active","childSessionId":"active","status":"running","acpActivity":{"executionId":"dead","state":"running"},"canCancel":true})).unwrap(),
+        serde_json::from_value(json!({"subagentId":"done","childSessionId":"done","status":"completed","acpActivity":{"executionId":"dead","state":"idle"}})).unwrap(),
+    ];
+    assert!(SessionStore::snapshot_has_active_work(&snap));
+    normalize_recovered_snapshot(&mut snap);
+    assert!(!SessionStore::snapshot_has_active_work(&snap));
+    assert_eq!(snap.subagents[0].status,"unknown");
+    assert!(!snap.subagents[0].can_cancel);
+    assert_eq!(snap.subagents[1].status,"completed");
+    assert!(snap.subagents.iter().all(|child|child.acp_activity.is_none()));
+}

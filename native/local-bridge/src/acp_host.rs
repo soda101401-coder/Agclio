@@ -258,6 +258,11 @@ impl Host {
             let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
             let Some(execution) = routes.remove(&(profile.to_owned(), session_id.to_owned())) else { return };
             let channel = channels.get(&execution).filter(|channel| channel.profile == profile).cloned();
+            if let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() {
+                if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
+                    store.clear_acp_child_activity(&key, &execution);
+                }
+            }
             if let Some(channel) = channel.as_ref() {
                 channel.setup_receipts.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
             }
@@ -441,6 +446,33 @@ impl Host {
             AcpInboundFrame::Notification { method, raw } if method == "session/update" => {
                 let Some(params) = raw.get("params") else { return false };
                 let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else { return false };
+                if params["update"]["sessionUpdate"] == "subagent_update" {
+                    // A child activity receipt needs the already live, exact
+                    // parent route. A late frame must not recreate that route
+                    // after close or detach. Hold the existing connection lock
+                    // through this small projection so its cleanup wins races.
+                    let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+                    if !channels.get(execution_id).is_some_and(|channel| channel.profile == profile) { return false; }
+                    let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+                    if routes.get(&(profile.to_owned(),session_id.to_owned())).map(String::as_str) != Some(execution_id) {
+                        return false;
+                    }
+                    drop(routes);
+                    let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false; };
+                    let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) else { return false; };
+                    use crate::session_runtime::types::SessionDelta;
+                    let delta = SessionDelta::NativeExtPatched { patch: json!({"lastSubagentUpdate":params["update"]}) };
+                    if store.apply_delta_if(&key, delta.clone(), |s| s.is_some_and(|s|
+                        s.native_ext["executionId"].as_str() == Some(execution_id))).is_some() {
+                        crate::session_runtime::drivers::subagent_projection::project_acp_subagent_owned(
+                            &store,&key,&params["update"],Some(execution_id));
+                    } else if store.apply_delta_if(&key, delta, |s|
+                        s.is_none_or(|s| s.native_ext["executionId"].as_str().is_none())).is_some() {
+                        // Pre-setup/replay display has no confirmed execution.
+                        crate::session_runtime::drivers::subagent_projection::project_acp_subagent(&store,&key,&params["update"]);
+                    }
+                    return true;
+                }
                 if !self.register_session_route(profile, session_id, execution_id) { return false; }
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
@@ -635,30 +667,19 @@ impl Host {
                 let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) else {
                     continue;
                 };
-                let non_terminal = store
-                    .inspect_snapshot(&key, |snap| {
-                        matches!(
-                            snap.run_state.phase,
-                            RunPhase::Starting
-                                | RunPhase::Running
-                                | RunPhase::WaitingApproval
-                                | RunPhase::Cancelling
-                        )
-                    })
-                    .unwrap_or(false);
-                if non_terminal {
-                    store.apply_delta(
-                        &key,
-                        SessionDelta::RunStateChanged {
-                            run_state: RunState {
-                                phase: RunPhase::Error,
-                                active_turn_id: None,
-                                status_text: None,
-                                error: Some("ACP stdio connection closed".to_owned()),
-                            },
-                        },
-                    );
-                }
+                store.clear_acp_child_activity(&key, id);
+                store.apply_delta_if(&key, SessionDelta::RunStateChanged {
+                    run_state: RunState {
+                        phase: RunPhase::Error,
+                        active_turn_id: None,
+                        status_text: None,
+                        error: Some("ACP stdio connection closed".to_owned()),
+                    },
+                }, |snapshot| snapshot.is_some_and(|s|
+                    s.native_ext["executionId"].as_str().is_none_or(|execution| execution == id) && matches!(
+                        s.run_state.phase, RunPhase::Starting | RunPhase::Running |
+                            RunPhase::WaitingApproval | RunPhase::Cancelling)));
+
             }
         }
     }
@@ -935,6 +956,37 @@ fn close_reason(reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn live_native_child_receipt_survives_parent_prompt_then_releases_with_parent_route() {
+        use crate::session_runtime::{store::SessionStore, types::{SessionDelta, RunState, RunPhase}};
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        let store = SessionStore::new();
+        host.attach_session_store(store.clone());
+        let key = SessionKey::validated("work", ProviderId::Acp, "parent").unwrap();
+        let _old = host.attach_test_channel("old","work",Some("parent"));
+        store.apply_delta(&key, SessionDelta::NativeExtPatched {patch:json!({"executionId":"old","runtimeId":"runtime"})});
+        store.apply_delta(&key, SessionDelta::RunStateChanged {run_state:RunState{phase:RunPhase::Running,active_turn_id:Some("turn".into()),..Default::default()}});
+        let frame = json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"parent",
+            "update":{"sessionUpdate":"subagent_update","sessionId":"child","state":{"state":"running"}}}}).to_string();
+        assert!(host.inject_stdout_for_test("old","work",&frame));
+        host.publish_turn_state(&store,&key,Some("old"),"turn",RunState::default(),Some("end_turn"));
+        assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Idle);
+        assert!(store.any_active_work());
+        host.release_session_route("work","parent");
+        assert!(!store.any_active_work());
+        assert!(!host.inject_stdout_for_test("old","work",&frame));
+        let _new = host.attach_test_channel("new","work",Some("parent"));
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"executionId":"new"})});
+        assert!(host.inject_stdout_for_test("new","work",&frame));
+        assert!(store.any_active_work());
+        host.detach_channel("old");
+        assert!(store.any_active_work());
+        host.detach_channel("new");
+        assert!(!store.any_active_work());
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"unknown");
+    }
 
     #[tokio::test]
     async fn abandoned_non_prompt_rpc_does_not_retain_waiter_until_native_eof() {

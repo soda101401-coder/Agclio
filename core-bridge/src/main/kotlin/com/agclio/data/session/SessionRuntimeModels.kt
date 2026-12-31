@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -734,11 +735,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             canonicalMeta = delta.canonicalMeta,
             updatedAtMs = ts,
         )
-        is SessionDelta.NativeExtPatched -> copy(
-            revision = envelope.revision,
-            nativeExt = mergeJson(nativeExt, delta.patch),
-            updatedAtMs = ts,
-        )
+        is SessionDelta.NativeExtPatched -> {
+            val merged = mergeJson(nativeExt, delta.patch)
+            val previousExecution = ((nativeExt as? JsonObject)?.get("executionId") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            val execution = ((merged as? JsonObject)?.get("executionId") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            copy(
+                revision = envelope.revision,
+                nativeExt = merged,
+                subagents = if (key.provider == ProviderId.ACP && previousExecution != execution)
+                    subagents.invalidateAcpChildReceipts(execution) else subagents,
+                updatedAtMs = ts,
+            )
+        }
         is SessionDelta.SnapshotReplaced -> delta.snapshot.copy(
             key = key,
             bridgeEpoch = nextEpoch,

@@ -24,7 +24,45 @@ pub struct SessionSubagent {
     pub updated_at_ms: i64,
     #[serde(default)]
     pub can_cancel: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_activity: Option<AcpSubagentActivity>,
 }
+
+/// The native connection's current foreground snapshot, not a tool-derived
+/// child guess. None of the patch fields asserts a state when omitted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpSubagentActivity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<AcpSubagentState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_cancel: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpSubagentState {
+    Running,
+    RequiresAction,
+    Idle,
+    Unknown,
+    // State null or loss of its native connection. No native snapshot is confirmed.
+    Unconfirmed,
+}
+
+impl AcpSubagentActivity {
+    pub(crate) fn confirmed_active(&self, execution_id: &str) -> bool {
+        self.execution_id.as_deref() == Some(execution_id) &&
+            matches!(self.state, Some(AcpSubagentState::Running | AcpSubagentState::RequiresAction))
+    }
+}
+
+pub(crate) fn subagent_status_active(status: &str) -> bool {
+    matches!(status_rank(status), 1 | 2)
+}
+
 
 fn non_blank(opt: &Option<String>) -> Option<&str> {
     opt.as_deref().map(str::trim).filter(|s| !s.is_empty())
@@ -62,12 +100,35 @@ pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: Ses
     if let Some(prev) = existing {
         let prev_rank = status_rank(&prev.status);
         let next_rank = status_rank(&incoming.status);
-        let keep_prev_status = next_rank == 0
-            || (prev_rank == 3
-                && next_rank < 3
-                && incoming.updated_at_ms <= prev.updated_at_ms);
-        if !keep_prev_status {
-            prev.status = incoming.status;
+        // Standard ACP state objects replace foreground state, including an
+        // explicit unknown/cleared state. They are ordered on their connection.
+        // Do not let a display-only event replace a connection-owned receipt.
+        let incoming_acp = incoming.acp_activity.take();
+        let owned_prior = prev.acp_activity.as_ref().and_then(|a| a.execution_id.as_ref()).is_some();
+        let mut acp_merged = false;
+        if let Some(mut next) = incoming_acp {
+            if !owned_prior || next.execution_id.is_some() {
+                let same_connection = prev.acp_activity.as_ref().is_some_and(|old| old.execution_id == next.execution_id);
+                if next.state.is_some() || !same_connection {
+                    prev.status = incoming.status.clone();
+                    // A concrete state replaces its old stop reason and failure information.
+                    prev.result_summary = incoming.result_summary.clone();
+                }
+                if same_connection {
+                    if let Some(old) = &prev.acp_activity {
+                        next.state = next.state.or(old.state);
+                        next.can_cancel = next.can_cancel.or(old.can_cancel);
+                    }
+                }
+                prev.can_cancel = next.can_cancel.unwrap_or(false) && subagent_status_active(&prev.status);
+                prev.acp_activity = Some(next);
+                acp_merged = true;
+            }
+        }
+        if !acp_merged && !owned_prior {
+            let keep_prev_status = next_rank == 0
+                || (prev_rank == 3 && next_rank < 3 && incoming.updated_at_ms <= prev.updated_at_ms);
+            if !keep_prev_status { prev.status = incoming.status; }
         }
         if non_blank(&incoming.child_session_id).is_some() {
             prev.child_session_id = incoming.child_session_id;
@@ -88,13 +149,14 @@ pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: Ses
             prev.turn_id = incoming.turn_id;
         }
         prev.updated_at_ms = prev.updated_at_ms.max(incoming.updated_at_ms);
-        prev.can_cancel = if is_terminal_status(&prev.status) {
-            false
-        } else {
-            incoming.can_cancel || prev.can_cancel
-        };
+        if !acp_merged && !owned_prior {
+            prev.can_cancel = if is_terminal_status(&prev.status) { false }
+                else { incoming.can_cancel || prev.can_cancel };
+        }
     } else {
-        if is_terminal_status(&incoming.status) {
+        if let Some(activity) = &incoming.acp_activity {
+            incoming.can_cancel = activity.can_cancel.unwrap_or(false) && subagent_status_active(&incoming.status);
+        } else if is_terminal_status(&incoming.status) {
             incoming.can_cancel = false;
         }
         list.push(incoming);
@@ -117,6 +179,7 @@ mod tests {
             turn_id: Some("turn-1".to_owned()),
             updated_at_ms: ts,
             can_cancel: true,
+            acp_activity: None,
         }
     }
 

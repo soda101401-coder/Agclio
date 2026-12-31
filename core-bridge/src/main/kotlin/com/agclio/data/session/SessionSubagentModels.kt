@@ -16,6 +16,14 @@ data class SessionSubagent(
     val turnId: String? = null,
     val updatedAtMs: Long = 0L,
     val canCancel: Boolean = false,
+    val acpActivity: AcpSubagentActivity? = null,
+)
+
+@Serializable
+data class AcpSubagentActivity(
+    val executionId: String? = null,
+    val state: String? = null,
+    val canCancel: Boolean? = null,
 )
 
 private fun subagentStatusRank(status: String): Int = when (status.trim().lowercase()) {
@@ -44,25 +52,52 @@ internal fun List<SessionSubagent>.upsertCanonicalSubagent(incoming: SessionSuba
         val nextRank = subagentStatusRank(incoming.status)
         val keepPrevStatus = nextRank == 0 ||
             (prevRank == 3 && nextRank < 3 && incoming.updatedAtMs <= prev.updatedAtMs)
-        val mergedStatus = if (keepPrevStatus) prev.status else incoming.status
+        val ownedPrior = prev.acpActivity?.executionId != null
+        val native = incoming.acpActivity?.takeIf { !ownedPrior || it.executionId != null }
+        val sameConnection = native != null && prev.acpActivity?.executionId == native.executionId && prev.acpActivity != null
+        val mergedNative = if (native != null && sameConnection) native.copy(
+            state = native.state ?: prev.acpActivity?.state,
+            canCancel = native.canCancel ?: prev.acpActivity?.canCancel,
+        ) else native ?: prev.acpActivity
+        val mergedStatus = when {
+            native != null -> if (native.state != null || !sameConnection) incoming.status else prev.status
+            ownedPrior || keepPrevStatus -> prev.status
+            else -> incoming.status
+        }
+        val mergedCanCancel = when {
+            native != null -> mergedNative?.canCancel == true && subagentStatusRank(mergedStatus) in 1..2
+            ownedPrior -> prev.canCancel
+            isTerminalSubagentStatus(mergedStatus) -> false
+            else -> incoming.canCancel || prev.canCancel
+        }
         next[idx] = prev.copy(
             childSessionId = incoming.childSessionId.nonBlankOrNull() ?: prev.childSessionId,
             role = incoming.role.nonBlankOrNull() ?: prev.role,
             agentType = incoming.agentType.nonBlankOrNull() ?: prev.agentType,
             status = mergedStatus,
             taskPrompt = incoming.taskPrompt.nonBlankOrNull() ?: prev.taskPrompt,
-            resultSummary = incoming.resultSummary.nonBlankOrNull() ?: prev.resultSummary,
+            resultSummary = if (native != null && (native.state != null || !sameConnection))
+                incoming.resultSummary else incoming.resultSummary.nonBlankOrNull() ?: prev.resultSummary,
             turnId = incoming.turnId.nonBlankOrNull() ?: prev.turnId,
             updatedAtMs = maxOf(prev.updatedAtMs, incoming.updatedAtMs),
-            canCancel = if (isTerminalSubagentStatus(mergedStatus)) false else (incoming.canCancel || prev.canCancel),
+            canCancel = mergedCanCancel,
+            acpActivity = mergedNative,
         )
     } else {
-        next.add(
-            if (isTerminalSubagentStatus(incoming.status)) incoming.copy(canCancel = false)
-            else incoming
-        )
+        next.add(when {
+            incoming.acpActivity != null -> incoming.copy(
+                canCancel = incoming.acpActivity.canCancel == true && subagentStatusRank(incoming.status) in 1..2)
+            isTerminalSubagentStatus(incoming.status) -> incoming.copy(canCancel = false)
+            else -> incoming
+        })
     }
     return next
+}
+
+internal fun List<SessionSubagent>.invalidateAcpChildReceipts(execution: String?): List<SessionSubagent> = map { child ->
+    if (execution != null && child.acpActivity?.executionId == execution) child
+    else child.copy(status = if (subagentStatusRank(child.status) in 1..2) "unknown" else child.status,
+        canCancel = false, acpActivity = null)
 }
 
 fun SessionSubagent.toExecutionState(): ExecutionState = when (status.trim().lowercase()) {

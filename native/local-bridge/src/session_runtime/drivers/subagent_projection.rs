@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::super::{
     store::SessionStore,
-    subagent_types::SessionSubagent,
+    subagent_types::{AcpSubagentActivity, AcpSubagentState, SessionSubagent},
     types::{now_ms, PlanEntry, SessionDelta, SessionKey, SessionPlan, ToolRecord},
 };
 
@@ -36,9 +36,14 @@ fn normalize_subagent_status(raw: Option<&str>) -> String {
 /// Project an ACP v1 `subagent_update` notification into a canonical `SessionDelta::SubagentUpdated`.
 ///
 /// Follows ACP v1 `SubagentUpdate` JSON Merge Patch semantics:
-/// - Status lives in nested `state.status` + `state.stopReason` (with top-level `status` fallback).
-/// - Omitted `state` or `state: null` preserves prior status (`"unknown"` -> kept by `upsert_subagent`).
+/// - Standard foreground state uses nested `state.state`; legacy status
+///   spellings are display-only compatibility.
+/// - Omitted state preserves; explicit null or unknown removes confirmation.
 pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, update: &Value) {
+    project_acp_subagent_owned(store, key, update, None);
+}
+
+pub(crate) fn project_acp_subagent_owned(store: &SessionStore, key: &SessionKey, update: &Value, execution: Option<&str>) {
     let Some(subagent_id) = non_empty_str(
         update,
         &["sessionId", "subagentId", "childSessionId", "id"],
@@ -64,7 +69,41 @@ pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, updat
     .map(str::to_owned);
 
     let state_obj = update.get("state").and_then(Value::as_object);
-    let status = if let Some(st) = state_obj {
+    if update["sessionId"].as_str() == Some(key.conversation_id.as_str()) { return; }
+    let standard_child = update["sessionId"].as_str() == Some(subagent_id);
+    let standard_state = if standard_child {
+        if let Some(raw) = update.get("state") {
+            if raw.is_null() { Some(AcpSubagentState::Unconfirmed) }
+            else if raw["status"].is_string() && raw["state"].is_null() {
+                // Legacy status is display-only. If this explicit nonstandard
+                // replacement arrives for an already confirmed native child,
+                // stop claiming the old foreground state rather than inventing
+                // idle/terminal success from an unrelated status spelling.
+                execution.filter(|exec| store.inspect_snapshot(key, |s| s.subagents.iter().any(|row|
+                    row.subagent_id == subagent_id && row.acp_activity.as_ref().is_some_and(|activity|
+                        activity.execution_id.as_deref() == Some(*exec)))).unwrap_or(false))
+                    .map(|_| AcpSubagentState::Unconfirmed)
+            } else { Some(match raw["state"].as_str() {
+                Some("running") => AcpSubagentState::Running,
+                Some("requires_action") => AcpSubagentState::RequiresAction,
+                Some("idle") => AcpSubagentState::Idle,
+                _ => AcpSubagentState::Unknown,
+            }) }
+        } else { None }
+    } else { None };
+    let status = if let Some(phase) = standard_state {
+        match phase {
+            AcpSubagentState::Running => "running",
+            AcpSubagentState::RequiresAction => "waiting_input",
+            AcpSubagentState::Unknown | AcpSubagentState::Unconfirmed => "unknown",
+            AcpSubagentState::Idle => match update["state"]["stopReason"].as_str() {
+                Some("error") => "failed",
+                Some("cancelled" | "canceled") => "canceled",
+                Some("end_turn") => "completed",
+                _ => "idle",
+            },
+        }.to_owned()
+    } else if let Some(st) = state_obj {
         let st_val = st.get("status").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase());
         let stop_reason = st.get("stopReason").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase());
         match (st_val.as_deref(), stop_reason.as_deref()) {
@@ -102,9 +141,18 @@ pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, updat
         .or_else(|| update.get("canCancel").and_then(Value::as_bool))
         .unwrap_or(status == "running" || status == "waiting_approval" || status == "waiting_input");
 
-    store.apply_delta(
-        key,
-        SessionDelta::SubagentUpdated {
+    // The genuine standard child ID is the parent session's announcement,
+    // not a tool/task ID. The caller supplies the existing live native execution
+    // only after confirming the connection and its parent route.
+    let standard_patch = standard_child && (standard_state.is_some() || update.get("state").is_none() &&
+        (execution.is_some() || store.inspect_snapshot(key, |s| s.subagents.iter().any(|row|
+            row.subagent_id == subagent_id && row.acp_activity.is_some())).unwrap_or(false)));
+    let acp_activity = standard_patch.then(|| AcpSubagentActivity {
+        execution_id: execution.map(str::to_owned),
+        state: standard_state,
+        can_cancel: update.get("capabilities").map(|caps| caps["cancel"].is_object()),
+    });
+    let delta = SessionDelta::SubagentUpdated {
             subagent: SessionSubagent {
                 subagent_id: subagent_id.to_owned(),
                 child_session_id,
@@ -116,9 +164,15 @@ pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, updat
                 turn_id,
                 updated_at_ms,
                 can_cancel,
+                acp_activity,
             },
-        },
-    );
+        };
+    if let Some(execution) = execution {
+        store.apply_delta_if(key, delta, |current| current.is_some_and(|s|
+            s.native_ext["executionId"].as_str() == Some(execution)));
+    } else {
+        store.apply_delta(key, delta);
+    }
 }
 
 /// Build a canonical `SessionSubagent` from Claude Code background task events
@@ -157,6 +211,7 @@ pub(crate) fn build_claude_task_subagent(ev: &Value) -> Option<SessionSubagent> 
         turn_id: None,
         updated_at_ms: now_ms(),
         can_cancel,
+        acp_activity: None,
     })
 }
 
@@ -273,6 +328,7 @@ pub(crate) fn build_tool_subagent(
         turn_id: turn_id.map(str::to_owned),
         updated_at_ms: now_ms(),
         can_cancel,
+        acp_activity: None,
     })
 }
 
@@ -392,6 +448,68 @@ mod tests {
         assert_eq!(done.subagents[0].status, "failed");
         assert_eq!(done.subagents[0].result_summary.as_deref(), Some("Timed out"));
         assert!(!done.subagents[0].can_cancel);
+    }
+
+    #[test]
+    fn official_acp_child_activity_holds_host_after_parent_idle_and_releases_only_on_native_evidence() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Acp, "parent").unwrap();
+        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"executionId":"exec-a","runtimeId":"runtime"}) });
+        let update = |payload: Value| project_acp_subagent_owned(&store,&key,&payload,Some("exec-a"));
+        update(json!({"sessionId":"child","state":{"state":"running"},"capabilities":{"cancel":{}}}));
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"running");
+        assert!(store.any_active_work()); // parent RunState is already idle
+        update(json!({"sessionId":"child","title":"worker"}));
+        assert!(store.any_active_work());
+        update(json!({"sessionId":"child","state":{"state":"requires_action"}}));
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"waiting_input");
+        assert!(store.any_active_work());
+        update(json!({"sessionId":"child","state":null}));
+        let cleared = store.snapshot(&key).unwrap();
+        assert_eq!(cleared.subagents[0].status,"unknown");
+        assert_eq!(cleared.subagents[0].acp_activity.as_ref().unwrap().state,Some(AcpSubagentState::Unconfirmed));
+        assert!(!store.any_active_work());
+        update(json!({"sessionId":"child","state":{"state":"running"}}));
+        assert!(store.any_active_work());
+        update(json!({"sessionId":"child","state":{"state":"idle"}}));
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"idle");
+        assert!(!store.any_active_work());
+        update(json!({"sessionId":"child","state":{"state":"running"}}));
+        update(json!({"sessionId":"child","state":{"state":"idle","stopReason":"error","error":{"message":"native failure"}}}));
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"failed");
+        assert!(!store.any_active_work());
+        update(json!({"sessionId":"child","state":{"state":"running"}}));
+        assert!(store.snapshot(&key).unwrap().subagents[0].result_summary.is_none());
+        assert!(store.any_active_work());
+        update(json!({"sessionId":"child","state":{"status":"done"}}));
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"unknown");
+        assert!(!store.any_active_work());
+    }
+
+    #[test]
+    fn acp_child_activity_requires_current_native_execution_and_disconnect_does_not_guess_completion() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Acp, "parent").unwrap();
+        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"executionId":"old"}) });
+        let active = json!({"sessionId":"child","state":{"state":"running"}});
+        project_acp_subagent(&store,&key,&active);
+        assert!(!store.any_active_work()); // display-only projection
+        project_acp_subagent_owned(&store,&key,&active,Some("old"));
+        assert!(store.any_active_work());
+        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"executionId":"new"}) });
+        assert!(!store.any_active_work()); // old receipt cannot hold a new connection
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"unknown");
+        project_acp_subagent_owned(&store,&key,&active,Some("old"));
+        assert!(!store.any_active_work());
+        project_acp_subagent_owned(&store,&key,&active,Some("new"));
+        assert!(store.any_active_work());
+        store.clear_acp_child_activity(&key,"old");
+        assert!(store.any_active_work());
+        store.clear_acp_child_activity(&key,"new");
+        assert!(!store.any_active_work());
+        assert_eq!(store.snapshot(&key).unwrap().subagents[0].status,"unknown");
+        project_acp_subagent_owned(&store,&key,&json!({"sessionId":"parent","state":{"state":"running"}}),Some("new"));
+        assert!(!store.any_active_work());
     }
 
     #[test]

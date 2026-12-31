@@ -169,6 +169,7 @@ impl Children {
             status: status.into(),
             updated_at_ms,
             can_cancel: false,
+            acp_activity: None,
         };
         if !store
             .inspect_snapshot(key, |s| s.subagents.contains(&subagent))
