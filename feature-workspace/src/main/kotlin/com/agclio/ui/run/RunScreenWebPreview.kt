@@ -701,8 +701,8 @@ internal fun WebPreviewPanel(
                                 },
                             ))
                         },
-                        onRelease = { host ->
-                            val wv = host.releaseWebView()
+                        onRelease = release@{ host ->
+                            val wv = host.releaseWebView() ?: return@release
                             if (activeWebView === wv) {
                                 readyPage = null
                                 activeWebView = null

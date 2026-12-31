@@ -405,8 +405,8 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                             openPreviewUrl("https://$PREVIEW_HOST/")
                         })
                     },
-                    onRelease = { host ->
-                        val view = host.releaseWebView()
+                    onRelease = release@{ host ->
+                        val view = host.releaseWebView() ?: return@release
                         if (webView === view) webView = null
                         ChatWebViewCache.destroyView(view)
                     }

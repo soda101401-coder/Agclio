@@ -232,15 +232,13 @@ class ChatWebViewCache(context: Context) {
 }
 
 /** Compose owns this stable AndroidView root; the application owns its WebView child. */
-class PreviewWebViewHost(context: Context, val webView: WebView) : FrameLayout(context) {
+class PreviewWebViewHost(context: Context, webView: WebView) : FrameLayout(context) {
     init { addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
 
-    fun mountedWebView(): WebView? = webView.takeIf { it.parent === this }
+    // The view can already have died or moved to a new host. Keep no reference to a detached child.
+    fun mountedWebView(): WebView? = getChildAt(0) as? WebView
 
-    fun releaseWebView(): WebView {
-        if (webView.parent === this) removeView(webView)
-        return webView
-    }
+    fun releaseWebView(): WebView? = mountedWebView()?.also { removeView(it) }
 }
 
 /**
@@ -272,7 +270,7 @@ fun KeptWebView(
                 PreviewWebViewHost(ctx, factory(ctx))
             },
             update = { host -> host.mountedWebView()?.let(update) },
-            onRelease = { ChatWebViewCache.destroyView(it.releaseWebView()) },
+            onRelease = { host -> host.releaseWebView()?.let { ChatWebViewCache.destroyView(it) } },
             modifier = modifier
         )
         return
@@ -286,7 +284,7 @@ fun KeptWebView(
                 PreviewWebViewHost(ctx, cache.obtain(slot, owner) { factory(ctx) })
             },
             update = { host -> host.mountedWebView()?.let(update) },
-            onRelease = { cache.release(slot, it.releaseWebView(), owner) },
+            onRelease = { host -> host.releaseWebView()?.let { cache.release(slot, it, owner) } },
             modifier = modifier
         )
     }

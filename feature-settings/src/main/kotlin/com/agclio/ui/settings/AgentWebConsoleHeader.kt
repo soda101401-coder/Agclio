@@ -39,7 +39,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
+import com.agclio.ui.components.ChatWebViewCache
+import com.agclio.ui.components.PreviewWebViewHost
+import com.agclio.ui.components.RendererSafeWebViewClient
 import java.io.ByteArrayInputStream
 import java.util.UUID
 
@@ -145,6 +147,65 @@ internal fun IsolatedAgentWebConsoleView(
                     loadWithOverviewMode = true
                 }
             }.isSuccess
+            view.webViewClient = object : RendererSafeWebViewClient({ lost ->
+                if (lost === currentWebView()) {
+                    onReleaseWebView(lost)
+                    onFailed()
+                }
+            }) {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView, request: WebResourceRequest
+                ): Boolean = !isAllowedUrl(request.url.toString())
+
+                override fun shouldInterceptRequest(
+                    view: WebView, request: WebResourceRequest
+                ): WebResourceResponse? {
+                    if (isAllowedUrl(request.url.toString())) return null
+                    return WebResourceResponse(
+                        "text/plain", "utf-8", 403, "Forbidden", emptyMap(),
+                        ByteArrayInputStream(byteArrayOf())
+                    )
+                }
+
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    if (isActive && view === currentWebView() && !isAllowedUrl(url)) {
+                        view.stopLoading()
+                        onFailed()
+                    }
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    if (isActive && view === currentWebView()) onCanGoBackChange(view.canGoBack())
+                }
+
+                override fun onReceivedHttpAuthRequest(
+                    view: WebView, handler: HttpAuthHandler,
+                    host: String, realm: String,
+                ) {
+                    if (onReceivedHttpAuthRequest != null) {
+                        handler.cancel()
+                        if (isActive && view === currentWebView()) onReceivedHttpAuthRequest(handler)
+                    } else {
+                        super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView, request: WebResourceRequest, response: WebResourceResponse,
+                ) {
+                    if (isActive && onReceivedHttpError != null && view === currentWebView()) {
+                        onReceivedHttpError(request, response)
+                    } else {
+                        super.onReceivedHttpError(view, request, response)
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView, request: WebResourceRequest, error: WebResourceError
+                ) {
+                    if (isActive && request.isForMainFrame && view === currentWebView()) onFailed()
+                }
+            }
             if (ready && isCurrentSession()) {
                 onAttachWebView(view)
                 view.webChromeClient = object : WebChromeClient() {
@@ -152,84 +213,31 @@ internal fun IsolatedAgentWebConsoleView(
                         if (view === currentWebView()) onLoadProgress(newProgress)
                     }
                 }
-                view.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView, request: WebResourceRequest
-                    ): Boolean = !isAllowedUrl(request.url.toString())
-
-                    override fun shouldInterceptRequest(
-                        view: WebView, request: WebResourceRequest
-                    ): WebResourceResponse? {
-                        if (isAllowedUrl(request.url.toString())) return null
-                        return WebResourceResponse(
-                            "text/plain", "utf-8", 403, "Forbidden", emptyMap(),
-                            ByteArrayInputStream(byteArrayOf())
-                        )
-                    }
-
-                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                        if (!isAllowedUrl(url)) {
-                            view.stopLoading()
-                            onFailed()
-                        }
-                    }
-
-                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                        if (view === currentWebView()) onCanGoBackChange(view.canGoBack())
-                    }
-
-                    override fun onReceivedHttpAuthRequest(
-                        view: WebView, handler: HttpAuthHandler,
-                        host: String, realm: String,
-                    ) {
-                        if (onReceivedHttpAuthRequest != null) {
-                            handler.cancel()
-                            if (view === currentWebView()) onReceivedHttpAuthRequest(handler)
-                        } else {
-                            super.onReceivedHttpAuthRequest(view, handler, host, realm)
-                        }
-                    }
-
-                    override fun onReceivedHttpError(
-                        view: WebView, request: WebResourceRequest, response: WebResourceResponse,
-                    ) {
-                        if (onReceivedHttpError != null && view === currentWebView()) {
-                            onReceivedHttpError(request, response)
-                        } else {
-                            super.onReceivedHttpError(view, request, response)
-                        }
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView, request: WebResourceRequest, error: WebResourceError
-                    ) {
-                        if (request.isForMainFrame && view === currentWebView()) onFailed()
-                    }
-                }
                 view.loadUrl(initialUrl)
             } else {
                 onFailed()
             }
-            view
+            PreviewWebViewHost(ctx, view)
         },
         onReset = null,
-        onRelease = { view ->
-            onReleaseWebView(view)
-            view.onPause()
-            view.stopLoading()
-            view.webChromeClient = null
-            view.webViewClient = WebViewClient()
-            view.loadUrl("about:blank")
-            view.clearHistory()
-            view.removeAllViews()
-            runCatching {
-                val profile = WebViewCompat.getProfile(view)
-                if (profile.name == profileName) {
-                    profile.cookieManager.removeAllCookies(null)
-                    profile.webStorage.deleteAllData()
+        onRelease = { host ->
+            host.mountedWebView()?.let { view ->
+                (view.webViewClient as? RendererSafeWebViewClient)?.retire()
+                host.releaseWebView()
+                onReleaseWebView(view)
+                view.onPause()
+                view.stopLoading()
+                view.webChromeClient = null
+                view.clearHistory()
+                runCatching {
+                    val profile = WebViewCompat.getProfile(view)
+                    if (profile.name == profileName) {
+                        profile.cookieManager.removeAllCookies(null)
+                        profile.webStorage.deleteAllData()
+                    }
                 }
+                ChatWebViewCache.destroyView(view)
             }
-            view.destroy()
             // Some WebView versions defer profile deletion. Never reuse the name.
             runCatching { ProfileStore.getInstance().deleteProfile(profileName) }
         },

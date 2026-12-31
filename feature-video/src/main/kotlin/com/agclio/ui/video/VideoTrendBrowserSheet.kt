@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +51,11 @@ import com.agclio.core.video.TrendDomExtractor
 import com.agclio.core.video.TrendSnapshotSummary
 import com.agclio.core.video.VideoBridgeClient
 import com.agclio.theme.AgclioDesign
+import com.agclio.core.resources.R
 import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatWebViewCache
+import com.agclio.ui.components.PreviewWebViewHost
+import com.agclio.ui.components.RendererSafeWebViewClient
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
@@ -126,6 +130,7 @@ internal fun VideoTrendBrowserSheet(
     var lastCaptured by remember { mutableStateOf<TrendSnapshotSummary?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var defaultMobileUa by remember { mutableStateOf<String?>(null) }
+    var renderGeneration by remember { mutableIntStateOf(0) }
 
     fun refreshSnapshots() {
         scope.launch {
@@ -153,7 +158,7 @@ internal fun VideoTrendBrowserSheet(
         webViewRef?.let { wv ->
             wv.settings.userAgentString = if (nextDesktop) DESKTOP_USER_AGENT else defaultMobileUa
             wv.loadUrl(normalized)
-        }
+        } ?: run { renderGeneration++ }
     }
 
     fun toggleDesktopUa() {
@@ -162,7 +167,7 @@ internal fun VideoTrendBrowserSheet(
         webViewRef?.let { wv ->
             wv.settings.userAgentString = if (next) DESKTOP_USER_AGENT else defaultMobileUa
             wv.reload()
-        }
+        } ?: run { renderGeneration++ }
     }
 
     fun captureCurrentPage() {
@@ -172,6 +177,7 @@ internal fun VideoTrendBrowserSheet(
         val fallbackUrl = wv.url ?: currentUrl
         val fallbackTitle = wv.title ?: currentTitle
         wv.evaluateJavascript(TrendDomExtractor.EXTRACT_PAGE_JS) { rawResult ->
+            if (webViewRef !== wv) return@evaluateJavascript
             scope.launch {
                 val request = TrendDomExtractor.parseEvaluateJavascriptResult(
                     rawJsResult = rawResult,
@@ -328,7 +334,7 @@ internal fun VideoTrendBrowserSheet(
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Refresh,
                             contentDescription = "刷新",
-                            onClick = { webViewRef?.reload() },
+                            onClick = { webViewRef?.reload() ?: run { renderGeneration++ } },
                         )
                     }
                 }
@@ -377,56 +383,72 @@ internal fun VideoTrendBrowserSheet(
                         .clip(DsSquircleShape(AgclioDesign.radii.md))
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                defaultMobileUa = settings.userAgentString
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                settings.mediaPlaybackRequiresUserGesture = true
-                                if (desktopMode) {
-                                    settings.userAgentString = DESKTOP_USER_AGENT
-                                }
-                                CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        loadProgress = newProgress
+                    key(renderGeneration) {
+                        AndroidView(
+                            factory = { ctx ->
+                                val wv = WebView(ctx).apply {
+                                    defaultMobileUa = settings.userAgentString
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.useWideViewPort = true
+                                    settings.loadWithOverviewMode = true
+                                    settings.builtInZoomControls = true
+                                    settings.displayZoomControls = false
+                                    settings.mediaPlaybackRequiresUserGesture = true
+                                    if (desktopMode) {
+                                        settings.userAgentString = DESKTOP_USER_AGENT
                                     }
+                                    CookieManager.getInstance().setAcceptCookie(true)
+                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
-                                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                                        if (!title.isNullOrBlank()) currentTitle = title
-                                    }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        super.onPageFinished(view, url)
-                                        if (!url.isNullOrBlank()) {
-                                            currentUrl = url
-                                            urlInput = url
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            if (view === webViewRef) loadProgress = newProgress
                                         }
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                        runCatching { CookieManager.getInstance().flush() }
+
+                                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                                            if (view === webViewRef && !title.isNullOrBlank()) currentTitle = title
+                                        }
                                     }
+                                    webViewClient = object : RendererSafeWebViewClient({ lost ->
+                                        if (webViewRef === lost) {
+                                            webViewRef = null
+                                            loadProgress = 100
+                                            canGoBack = false
+                                            canGoForward = false
+                                            isCapturing = false
+                                            AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_renderer_error), ChatToastType.ERROR)
+                                        }
+                                    }) {
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            if (!isActive || webViewRef !== view) return
+                                            super.onPageFinished(view, url)
+                                            if (!url.isNullOrBlank()) {
+                                                currentUrl = url
+                                                urlInput = url
+                                            }
+                                            canGoBack = view?.canGoBack() == true
+                                            canGoForward = view?.canGoForward() == true
+                                            runCatching { CookieManager.getInstance().flush() }
+                                        }
+                                    }
+                                    webViewRef = this
+                                    loadUrl(currentUrl)
                                 }
-                                webViewRef = this
-                                loadUrl(currentUrl)
-                            }
-                        },
-                        onRelease = { wv ->
-                            runCatching { CookieManager.getInstance().flush() }
-                            if (webViewRef === wv) webViewRef = null
-                            wv.stopLoading()
-                            wv.destroy()
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                                PreviewWebViewHost(ctx, wv)
+                            },
+                            onRelease = { host ->
+                                host.mountedWebView()?.let { wv ->
+                                    (wv.webViewClient as? RendererSafeWebViewClient)?.retire()
+                                    host.releaseWebView()
+                                    runCatching { CookieManager.getInstance().flush() }
+                                    if (webViewRef === wv) webViewRef = null
+                                    ChatWebViewCache.destroyView(wv)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     if (loadProgress in 1..99) {
                         Box(

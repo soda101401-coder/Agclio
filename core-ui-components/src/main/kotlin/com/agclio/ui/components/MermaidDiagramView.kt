@@ -359,8 +359,8 @@ fun MermaidFullscreenDialog(
                             webViewRef = webView
                             webView.loadDocument(documentKey, "https://cdn.jsdelivr.net", htmlContent)
                         },
-                        onRelease = { host ->
-                            val webView = host.releaseWebView()
+                        onRelease = release@{ host ->
+                            val webView = host.releaseWebView() ?: return@release
                             if (webViewRef === webView) webViewRef = null
                             ChatWebViewCache.destroyView(webView)
                         },

@@ -537,15 +537,9 @@ fun YouTubeVideoView(
                         }
                     }
                 } else {
-                    DisposableEffect(video.videoId) {
-                        onDispose {
-                            com.agclio.data.media.YouTubeMediaSessionManager.parkActivePlayer(context)
-                        }
-                    }
-
                     AndroidView(
                         factory = { ctx ->
-                            com.agclio.data.media.YouTubeMediaSessionManager.getOrCreatePlayer(
+                            PreviewWebViewHost(ctx, com.agclio.data.media.YouTubeMediaSessionManager.getOrCreatePlayer(
                                 context = ctx,
                                 video = video,
                                 onCustomView = { view, callback ->
@@ -560,9 +554,10 @@ fun YouTubeVideoView(
                                     customFullscreenView = null
                                     customViewCallback = null
                                 }
-                            )
+                            ))
                         },
-                        update = { _ ->
+                        update = updatePlayer@{ host ->
+                            if (host.mountedWebView() == null) return@updatePlayer
                             com.agclio.data.media.YouTubeMediaSessionManager.updateCallbacks(
                                 onCustomView = { view, callback ->
                                     (view.parent as? android.view.ViewGroup)?.removeView(view)
@@ -577,6 +572,11 @@ fun YouTubeVideoView(
                                     customViewCallback = null
                                 }
                             )
+                        },
+                        onRelease = { host ->
+                            host.releaseWebView()?.let { player ->
+                                com.agclio.data.media.YouTubeMediaSessionManager.parkActivePlayer(context, player)
+                            }
                         },
                         modifier = Modifier.fillMaxSize()
                     )

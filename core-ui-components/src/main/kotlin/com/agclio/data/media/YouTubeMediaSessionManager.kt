@@ -28,7 +28,9 @@ import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.agclio.ui.components.ChatWebViewCache
 import com.agclio.ui.components.MarkdownBlock
+import com.agclio.ui.components.RendererSafeWebViewClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -208,8 +210,8 @@ object YouTubeMediaSessionManager {
      * Park the active WebView in a tiny invisible container attached to the Window
      * so that Chromium never considers it detached when scrolled offscreen.
      */
-    fun parkActivePlayer(context: Context) {
-        val wv = activeWebView ?: return
+    fun parkActivePlayer(context: Context, wv: WebView) {
+        if (activeWebView !== wv) return
         val activity = (context as? Activity)
             ?: (wv.context as? Activity)
             ?: ((context as? android.content.ContextWrapper)?.baseContext as? Activity)
@@ -298,23 +300,36 @@ object YouTubeMediaSessionManager {
                 false
             }
 
+            val player = this
+            webViewClient = RendererSafeWebViewClient { lost ->
+                if (activeWebView === lost) {
+                    // The dead view is already destroyed. Drop only this playback and its controls.
+                    activeWebView = null
+                    hideCustomViewHandler?.invoke()
+                    release()
+                }
+            }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
-                    customViewHandler?.invoke(view, callback)
+                    if (activeWebView === player) customViewHandler?.invoke(view, callback)
                 }
 
                 override fun onHideCustomView() {
-                    hideCustomViewHandler?.invoke()
+                    if (activeWebView === player) hideCustomViewHandler?.invoke()
                 }
             }
 
             addJavascriptInterface(
                 YouTubeMediaJsInterface(
                     onStateChange = { state, currentTimeMs, durationMs ->
-                        handlePlayerState(appContext, state, currentTimeMs, durationMs)
+                        runOnMainThread {
+                            if (activeWebView === player) handlePlayerState(appContext, state, currentTimeMs, durationMs)
+                        }
                     },
                     onTimeUpdate = { currentTimeMs, durationMs ->
-                        handleTimeUpdate(appContext, currentTimeMs, durationMs)
+                        runOnMainThread {
+                            if (activeWebView === player) handleTimeUpdate(appContext, currentTimeMs, durationMs)
+                        }
                     }
                 ),
                 "AndroidMedia"
@@ -707,11 +722,12 @@ object YouTubeMediaSessionManager {
             }
             parkHolder = null
 
-            activeWebView?.let { wv ->
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                try { wv.destroy() } catch (_: Exception) {}
-            }
+            val player = activeWebView
             activeWebView = null
+            player?.let { wv ->
+                (wv.webViewClient as? RendererSafeWebViewClient)?.retire()
+                ChatWebViewCache.destroyView(wv)
+            }
             activeVideoId = null
             activeTitle = "YouTube Video"
             activeThumbnailUrl = null

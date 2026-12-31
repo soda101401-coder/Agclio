@@ -214,8 +214,8 @@ fun OfficeStudioDialog(
                         }
                         webView.loadDocument(documentKey, "https://localhost", studioHtml)
                     },
-                    onRelease = { host ->
-                        val webView = host.releaseWebView()
+                    onRelease = release@{ host ->
+                        val webView = host.releaseWebView() ?: return@release
                         controller.detach(webView)
                         ChatWebViewCache.destroyView(webView)
                     },

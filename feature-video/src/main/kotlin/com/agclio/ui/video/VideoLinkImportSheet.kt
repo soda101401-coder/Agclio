@@ -9,7 +9,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.agclio.core.video.LinkMediaImporter
 import com.agclio.theme.AgclioDesign
+import com.agclio.core.resources.R
+import com.agclio.ui.components.ChatWebViewCache
+import com.agclio.ui.components.PreviewWebViewHost
+import com.agclio.ui.components.RendererSafeWebViewClient
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -302,20 +305,25 @@ internal fun VideoLinkImportSheet(
                     ) {
                         AndroidView(
                             factory = { ctx ->
-                                WebView(ctx).apply {
+                                val wv = WebView(ctx).apply {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
                                     settings.mediaPlaybackRequiresUserGesture = false
                                     CookieManager.getInstance().setAcceptCookie(true)
                                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                     webChromeClient = WebChromeClient()
-                                    webViewClient = object : WebViewClient() {
+                                    webViewClient = object : RendererSafeWebViewClient({
+                                        if (phase === current) {
+                                            sniffHandled.set(false)
+                                            phase = LinkImportPhase.Failed(context.getString(R.string.interactive_ui_view_renderer_error))
+                                        }
+                                    }) {
                                         override fun shouldInterceptRequest(
                                             view: WebView?,
                                             request: WebResourceRequest?,
                                         ): WebResourceResponse? {
                                             val candidate = request?.url?.toString().orEmpty()
-                                            if (candidate.startsWith("http") &&
+                                            if (isActive && candidate.startsWith("http") &&
                                                 LinkMediaImporter.looksLikeDirectVideoUrl(candidate) &&
                                                 sniffHandled.compareAndSet(false, true)
                                             ) {
@@ -326,6 +334,7 @@ internal fun VideoLinkImportSheet(
                                                     ?.firstOrNull { it.key.equals("user-agent", ignoreCase = true) }
                                                     ?.value
                                                 scope.launch(Dispatchers.Main) {
+                                                    if (!isActive || phase !== current) return@launch
                                                     stopLoading()
                                                     startDownload(
                                                         mediaUrl = candidate,
@@ -340,7 +349,7 @@ internal fun VideoLinkImportSheet(
 
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
-                                            if (sniffHandled.get() || view == null) return
+                                            if (!isActive || sniffHandled.get() || view == null) return
                                             val js = """
                                                 (function() {
                                                   var v = document.querySelector('video');
@@ -354,6 +363,7 @@ internal fun VideoLinkImportSheet(
                                                 })();
                                             """.trimIndent()
                                             view.evaluateJavascript(js) { rawResult ->
+                                                if (!isActive || phase !== current) return@evaluateJavascript
                                                 val cleaned = rawResult
                                                     ?.trim()
                                                     ?.removeSurrounding("\"")
@@ -368,6 +378,7 @@ internal fun VideoLinkImportSheet(
                                                     val cookie = mergeCookies(cleaned, pageUrl)
                                                     val ua = view.settings.userAgentString
                                                     scope.launch(Dispatchers.Main) {
+                                                        if (!isActive || phase !== current) return@launch
                                                         view.stopLoading()
                                                         startDownload(
                                                             mediaUrl = cleaned,
@@ -382,16 +393,17 @@ internal fun VideoLinkImportSheet(
                                     }
                                     loadUrl(current.pageUrl)
                                 }
+                                PreviewWebViewHost(ctx, wv)
                             },
-                            onRelease = { view ->
-                                view.onPause()
-                                view.stopLoading()
-                                view.webChromeClient = null
-                                view.webViewClient = WebViewClient()
-                                view.loadUrl("about:blank")
-                                view.clearHistory()
-                                view.removeAllViews()
-                                view.destroy()
+                            onRelease = { host ->
+                                host.mountedWebView()?.let { view ->
+                                    (view.webViewClient as? RendererSafeWebViewClient)?.retire()
+                                    host.releaseWebView()
+                                    view.onPause()
+                                    view.webChromeClient = null
+                                    view.clearHistory()
+                                    ChatWebViewCache.destroyView(view)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
