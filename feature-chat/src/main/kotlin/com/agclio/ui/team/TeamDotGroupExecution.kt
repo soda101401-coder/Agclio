@@ -178,7 +178,7 @@ internal fun TeamDotGroupNativeRequests(
                     else submit(req, error = UnifiedChatRequestPayloads.approvalCancelError())
                 }
             }
-            val firstApproval = approvalItems.firstOrNull() ?: return@key
+            val firstApproval = approvalItems.first()
             TeamDotApprovalBubble(
                 senderName = member.displayName,
                 item = firstApproval,
