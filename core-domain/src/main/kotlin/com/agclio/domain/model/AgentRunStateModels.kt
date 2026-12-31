@@ -183,6 +183,8 @@ data class AgentRunSnapshot(
     /** Compact credit usage summary from AgentStateUpdate.credit_usage_summary. */
     val consumedCreditsSummary: String? = null,
     val nativeTerminalReceipt: AgentNativeTerminalReceipt? = null,
+    /** Opaque native request identities for alert deduplication, not approval authority. */
+    val attentionRequestIds: List<String> = emptyList(),
 ) {
     val isActive: Boolean get() = phase.isActive
 

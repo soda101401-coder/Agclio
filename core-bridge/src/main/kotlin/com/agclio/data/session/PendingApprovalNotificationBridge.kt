@@ -13,6 +13,7 @@ object PendingApprovalNotificationBridge {
     data class PendingApprovalEntry(
         val conversationId: String,
         val requestId: String,
+        val alertIdentity: String,
         val title: String,
         val preview: String?,
         val allowChoiceId: String?,

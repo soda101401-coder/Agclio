@@ -35,7 +35,7 @@ data class ScopedSessionRun(val owner: SessionRunOwner, val snapshot: AgentRunSn
             nativeTerminalReceipt = observed.nativeTerminalReceipt,
         ) else observed.copy(foregroundActive = null, allTasksIdle = null,
             backgroundTaskCount = null, backgroundTaskSummary = null,
-            pendingApprovalCount = null, pendingInputCount = null)
+            pendingApprovalCount = null, pendingInputCount = null, attentionRequestIds = emptyList())
         return copy(snapshot = stale, linkedOperation = retainedOperation, liveTransport = false)
     }
 }

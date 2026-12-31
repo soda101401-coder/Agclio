@@ -105,7 +105,7 @@ internal fun ChatCompletionNoticeEffects(
         com.agclio.data.agent.ChatCompletionMonitor.events.collect { completion ->
             val (conv, run) = completion
             // DOT publishes actual public messages through the Android message channel, not developer task toasts.
-            if (isDotConversation(conv)) return@collect
+            if (!completion.notifyUser || isDotConversation(conv)) return@collect
             val owner = completion.owner ?: return@collect
             if (!chatViewModel.canOpenRunOwner(owner)) return@collect
             val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&
@@ -140,19 +140,21 @@ internal fun ChatCompletionNoticeEffects(
     }
 
     LaunchedEffect(chatViewModel) {
-        val notifiedAttention = mutableSetOf<String>()
         com.agclio.data.agent.ChatCompletionMonitor.liveRunStates.collect { states ->
-            val currentKeys = HashSet<String>()
+            if (!com.agclio.data.local.LocalAgentLifecycleSignal.window.value.foreground) return@collect
             states.forEach { (owner, snap) ->
                 if (snap.phase.needsAttention && !dotSessions.contains(owner.key.conversationId) &&
                     chatViewModel.allConversations.value.none { c -> c.id == owner.key.conversationId &&
                         chatViewModel.activeRunStates.value.owner(c) == owner && isDotConversation(c) } &&
                     chatViewModel.canOpenRunOwner(owner)) {
-                    val key = "${owner.hashCode()}:${snap.phase}"
-                    currentKeys += key
                     val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&
                         chatViewModel.currentConversation.value?.let(chatViewModel.activeRunStates.value::owner) == owner
-                    if (!viewingSameChat && notifiedAttention.add(key)) {
+                    val fresh = snap.attentionRequestIds.filter { requestId ->
+                        com.agclio.data.agent.ChatCompletionMonitor.claimAttention(activity, owner, requestId)
+                    }
+                    if (!viewingSameChat && fresh.isNotEmpty() &&
+                        com.agclio.data.local.LocalAgentLifecycleSignal.window.value.foreground &&
+                        chatViewModel.canOpenRunOwner(owner)) {
                         val agentLabel = snap.displayName.takeIf { it.isNotBlank() } ?: snap.agent.name
                         com.agclio.ui.components.AppToastHelper.showNotice(
                             message = activity.getString(R.string.agent_live_update_notice_waiting, agentLabel),
@@ -161,13 +163,12 @@ internal fun ChatCompletionNoticeEffects(
                             longDuration = true,
                             actionLabel = activity.getString(R.string.agent_live_update_action_review),
                             showAppLogo = true,
-                            dedupeKey = "bg_agent_attn:$key",
+                            dedupeKey = "bg_agent_attn:${owner.hashCode()}:${fresh.joinToString()}",
                             onAction = { if (chatViewModel.canOpenRunOwner(owner)) openChatState.value(snap.conversationId) }
                         )
                     }
                 }
             }
-            notifiedAttention.retainAll(currentKeys)
         }
     }
 }

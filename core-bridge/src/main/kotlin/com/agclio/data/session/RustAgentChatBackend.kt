@@ -2026,11 +2026,10 @@ class RustAgentChatBackend(
         respondCurrentApproval(conversationId, pending, result, error, onFailure = { store.conversationError.value = it })
     }
 
-    private fun publishPendingApprovalsToNotification(
-        conversationId: String,
-        approvals: List<ApprovalItem>,
-    ) {
-        val entries = approvals.mapNotNull { approval ->
+    private fun publishPendingApprovalsToNotification(snapshot: SessionSnapshot) {
+        val conversationId = snapshot.key.conversationId
+        val owner = SessionRunOwner(snapshot.key, currentRunHost())
+        val entries = snapshot.pendingApprovals.mapNotNull { approval ->
             if (approval.nonBlockingInteraction || approval.requestId.isBlank()) return@mapNotNull null
             val allowId = approval.options.firstOrNull { opt ->
                 opt.kind?.contains("allow_once", ignoreCase = true) == true ||
@@ -2053,11 +2052,13 @@ class RustAgentChatBackend(
             PendingApprovalNotificationBridge.PendingApprovalEntry(
                 conversationId = conversationId,
                 requestId = approval.requestId,
+                alertIdentity = owner.alertReceiptKey("attention", snapshot.approvalAlertIdentity(approval)),
                 title = approval.title,
                 preview = approval.preview,
                 allowChoiceId = allowId,
                 rejectChoiceId = rejectId,
-                resolve = { decision ->
+                resolve = resolve@{ decision ->
+                    if (owner.host != currentRunHost() || !ownsPendingApproval(conversationId, approval)) return@resolve false
                     val chosen = when (decision) {
                         PendingApprovalNotificationBridge.Decision.ALLOW_ONCE -> allowId
                         PendingApprovalNotificationBridge.Decision.REJECT -> rejectId
@@ -2398,7 +2399,7 @@ class RustAgentChatBackend(
         if (approvalsChanged) {
             if (!sameApprovalScope) _pendingApprovals.value = emptyList()
             _pendingApprovals.value = snap.pendingApprovals
-            publishPendingApprovalsToNotification(snap.key.conversationId, snap.pendingApprovals)
+            publishPendingApprovalsToNotification(snap)
         }
         if (approvalsChanged || nativeExtChanged) {
             val prior = if (sameApprovalScope) _pendingRequests.value else emptyList()

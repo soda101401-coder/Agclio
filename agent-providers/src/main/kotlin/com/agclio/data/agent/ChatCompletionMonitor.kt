@@ -10,6 +10,8 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AgentRunPhase
 import com.agclio.domain.model.AgentRunSnapshot
 import com.agclio.data.session.SessionRunOwner
+import com.agclio.data.session.alertReceiptKey
+import kotlinx.coroutines.withContext
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.Conversation
 import com.agclio.domain.model.ExecutionState
@@ -41,6 +43,7 @@ data class ChatTurnCompletion(
     val run: AgentRunSnapshot,
     val legacyHistoryScope: String? = null,
     val owner: SessionRunOwner? = null,
+    val notifyUser: Boolean = true,
 )
 
 /** Presents live activity and announces confirmed native turn outcomes, not loss of activity. */
@@ -88,6 +91,11 @@ object ChatCompletionMonitor {
     private val _liveRunStates = MutableStateFlow<Map<SessionRunOwner, AgentRunSnapshot>>(emptyMap())
     /** Live backend phases enriched with frontend presentation and native catalog activity. */
     val liveRunStates: StateFlow<Map<SessionRunOwner, AgentRunSnapshot>> = _liveRunStates.asStateFlow()
+
+    suspend fun claimAttention(context: Context, owner: SessionRunOwner, requestId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            DeveloperAlertReceipts.claim(context, owner.alertReceiptKey("attention", requestId))
+        }
 
     fun setVibrate(on: Boolean) {
         _vibrate.value = on
@@ -247,10 +255,13 @@ object ChatCompletionMonitor {
                             if (finished != null && conv != null && finished.agent == conv.agent) {
                                 val dotOwned = com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(app)
                                     .isKnownDotConversation(conv)
+                                val notify = !dotOwned && withContext(Dispatchers.IO) {
+                                    DeveloperAlertReceipts.claim(app, owner.alertReceiptKey("terminal", qualified.id))
+                                }
                                 onFinished(ChatTurnCompletion(conv, finished, legacyHistoryScope?.takeIf {
                                     legacyHistorySourceMatches(c, conv, rustOwned = false)
-                                }, owner), notifyTaskCompletion = !dotOwned)
-                                if (!dotOwned && _liveRunStates.value.values.none { it.isActive }) {
+                                }, owner, notifyUser = notify), notifyTaskCompletion = notify)
+                                if (notify && _liveRunStates.value.values.none { it.isActive }) {
                                     AgentLiveUpdateNotification.showFinished(
                                         app, finished.agent, finished.phase, c.id, finished.startedAtMs,
                                         displayName.ifBlank { finished.displayName }

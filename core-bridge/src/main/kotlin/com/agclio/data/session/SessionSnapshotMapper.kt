@@ -706,6 +706,8 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         turnId = effectiveTurnId,
         terminalConfirmed = false,
         nativeTerminalReceipt = nativeTerminalReceipt(),
+        attentionRequestIds = pendingApprovals.filter { it.blocksComposer() && it.requestId.isNotBlank() }
+            .map(::approvalAlertIdentity).distinct(),
         isCanceling = runState.phase == RunPhase.CANCELLING,
     )
 }

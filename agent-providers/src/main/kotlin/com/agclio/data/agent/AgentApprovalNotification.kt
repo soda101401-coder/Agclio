@@ -36,12 +36,14 @@ object AgentApprovalNotification {
     const val ACTION_DECIDE = "com.agclio.action.AGENT_APPROVAL_DECIDE"
     const val EXTRA_CONVERSATION_ID = "approval_conversation_id"
     const val EXTRA_REQUEST_ID = "approval_request_id"
+    const val EXTRA_ALERT_IDENTITY = "approval_alert_identity"
     const val EXTRA_DECISION = "approval_decision"
     private const val REQ_CODE_OPEN = 13420
     private const val REQ_CODE_ALLOW = 13421
     private const val REQ_CODE_REJECT = 13422
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val entriesByScope = ConcurrentHashMap<String, List<PendingApprovalEntry>>()
 
     @Volatile
@@ -81,15 +83,17 @@ object AgentApprovalNotification {
         context: Context,
         conversationId: String,
         requestId: String,
+        alertIdentity: String,
         decision: Decision,
     ): Boolean {
         val all = entriesByScope.values.flatten()
         val match = all.firstOrNull {
-            it.conversationId == conversationId && it.requestId == requestId
+            it.conversationId == conversationId && it.requestId == requestId && it.alertIdentity == alertIdentity
         }
         if (match == null) {
             Log.d(TAG, "Ignoring stale notification approval requestId=$requestId")
-            cancel(context)
+            // The stale action must not remove a newer request notification.
+            render(context)
             return false
         }
         val handled = runCatching { match.resolve(decision) }
@@ -98,7 +102,7 @@ object AgentApprovalNotification {
         if (handled) {
             for ((scopeKey, list) in entriesByScope) {
                 val filtered = list.filterNot {
-                    it.conversationId == conversationId && it.requestId == requestId
+                    it.alertIdentity == alertIdentity
                 }
                 if (filtered.isEmpty()) entriesByScope.remove(scopeKey)
                 else entriesByScope[scopeKey] = filtered
@@ -115,19 +119,33 @@ object AgentApprovalNotification {
     }
 
     private fun render(contextOverride: Context? = null) {
+        scope.launch { renderCurrent(contextOverride) }
+    }
+
+    private var lastPosted: List<Triple<String, String, String?>>? = null
+
+    private fun renderCurrent(contextOverride: Context? = null) {
         val ctx = contextOverride ?: appRef ?: return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val inForeground = LocalAgentLifecycleSignal.window.value.foreground
         val allPending = entriesByScope.values
             .flatten()
             .filter { it.requestId.isNotBlank() }
-            .distinctBy { "${it.conversationId}:${it.requestId}" }
+            .distinctBy { it.alertIdentity }
+            .sortedBy { it.alertIdentity }
 
         if (inForeground || allPending.isEmpty()) {
             runCatching { nm.cancel(NOTIFICATION_ID) }
+            lastPosted = null
             return
         }
 
+        // A dismissed/foreground-cleared old pending request must not alert
+        // again. It remains actionable in the original conversation.
+        val fresh = allPending.map { DeveloperAlertReceipts.claim(ctx, it.alertIdentity) }.any { it }
+        val posted = runCatching { nm.activeNotifications.any { it.id == NOTIFICATION_ID } }.getOrDefault(false)
+        val presentation = allPending.map { Triple(it.alertIdentity, it.title, it.preview) }
+        if (!shouldPostApprovalNotice(fresh, posted, lastPosted != presentation)) return
         ensureChannel(nm)
         val single = allPending.singleOrNull()
         val title = if (single != null) {
@@ -149,7 +167,7 @@ object AgentApprovalNotification {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setCategory(Notification.CATEGORY_STATUS)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!fresh)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
 
         if (openPending != null) {
@@ -158,13 +176,15 @@ object AgentApprovalNotification {
 
         // Only attach inline Allow/Reject buttons when exactly one request is pending.
         if (single != null) {
-            val allowPi = buildActionIntent(ctx, single.conversationId, single.requestId, Decision.ALLOW_ONCE, REQ_CODE_ALLOW)
-            val rejectPi = buildActionIntent(ctx, single.conversationId, single.requestId, Decision.REJECT, REQ_CODE_REJECT)
+            val allowPi = buildActionIntent(ctx, single.conversationId, single.requestId, single.alertIdentity, Decision.ALLOW_ONCE, REQ_CODE_ALLOW)
+            val rejectPi = buildActionIntent(ctx, single.conversationId, single.requestId, single.alertIdentity, Decision.REJECT, REQ_CODE_REJECT)
             builder.addAction(Notification.Action.Builder(null, "允许一次", allowPi).build())
             builder.addAction(Notification.Action.Builder(null, "拒绝", rejectPi).build())
         }
 
+        if (LocalAgentLifecycleSignal.window.value.foreground) return
         runCatching { nm.notify(NOTIFICATION_ID, builder.build()) }
+            .onSuccess { lastPosted = presentation }
             .onFailure { Log.w(TAG, "Failed to post approval notification", it) }
     }
 
@@ -199,6 +219,7 @@ object AgentApprovalNotification {
         ctx: Context,
         conversationId: String,
         requestId: String,
+        alertIdentity: String,
         decision: Decision,
         requestCode: Int,
     ): PendingIntent {
@@ -207,6 +228,7 @@ object AgentApprovalNotification {
             .authority("approval")
             .appendPath(conversationId)
             .appendPath(requestId)
+            .appendPath(com.agclio.domain.util.sha256Hex(alertIdentity))
             .appendPath(decision.name)
             .build()
         val intent = Intent(ctx, AgentApprovalActionReceiver::class.java).apply {
@@ -214,6 +236,7 @@ object AgentApprovalNotification {
             data = uri
             putExtra(EXTRA_CONVERSATION_ID, conversationId)
             putExtra(EXTRA_REQUEST_ID, requestId)
+            putExtra(EXTRA_ALERT_IDENTITY, alertIdentity)
             putExtra(EXTRA_DECISION, decision.name)
         }
         return PendingIntent.getBroadcast(
@@ -224,3 +247,8 @@ object AgentApprovalNotification {
         )
     }
 }
+
+
+/** A dismissed request does not resurrect; an existing card can update silently. */
+internal fun shouldPostApprovalNotice(freshReceipt: Boolean, alreadyPosted: Boolean, changed: Boolean): Boolean =
+    freshReceipt || (alreadyPosted && changed)

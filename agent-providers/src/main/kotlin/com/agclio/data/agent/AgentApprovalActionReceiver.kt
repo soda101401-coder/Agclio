@@ -24,6 +24,8 @@ class AgentApprovalActionReceiver : BroadcastReceiver() {
             ?.takeIf { it.isNotBlank() } ?: return
         val requestId = intent.getStringExtra(AgentApprovalNotification.EXTRA_REQUEST_ID)
             ?.takeIf { it.isNotBlank() } ?: return
+        val alertIdentity = intent.getStringExtra(AgentApprovalNotification.EXTRA_ALERT_IDENTITY)
+            ?.takeIf { it.isNotBlank() } ?: return
         val rawDecision = intent.getStringExtra(AgentApprovalNotification.EXTRA_DECISION) ?: return
         val decision = when (rawDecision) {
             Decision.ALLOW_ONCE.name -> Decision.ALLOW_ONCE
@@ -40,6 +42,7 @@ class AgentApprovalActionReceiver : BroadcastReceiver() {
                         context = appContext,
                         conversationId = conversationId,
                         requestId = requestId,
+                        alertIdentity = alertIdentity,
                         decision = decision,
                     )
                 }
