@@ -169,14 +169,14 @@ internal object VideoFrameReader {
             val decoded = mutableMapOf<Long, FrameExtractor.Frame>()
             for (requestedSourceMs in decodeOrder(spec.samples)) {
                 val frame = withContext(Dispatchers.Main.immediate) {
-                    opened.getFrame(requestedSourceMs).awaitFrame()
+                    opened.getFrame(requestedSourceMs).awaitFrame().also { frameBitmaps.add(it.bitmap) }
                 }
                 check(frame.presentationTimeMs >= 0 && frame.bitmap.width > 0 && frame.bitmap.height > 0) {
                     "Media3 did not return an actual decoded frame"
                 }
                 // Media3 may return the same Frame when a seek resolves to the prior position.
                 // Hold each returned Bitmap until the extractor is closed, not per iteration.
-                frameBitmaps.add(frame.bitmap)
+                // Ownership was recorded before the dispatch boundary can discard a cancelled result.
                 decoded[requestedSourceMs] = frame
             }
             val segmentBySample = spec.samples.associate { s ->

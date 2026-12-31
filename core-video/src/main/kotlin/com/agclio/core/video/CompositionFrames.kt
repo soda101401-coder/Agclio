@@ -47,21 +47,28 @@ internal object CompositionFrames {
             val grouped = spec.samples.groupBy { it.requestedOutputMs }.toSortedMap()
             val distinctTimes = grouped.keys.toList()
             val captionBoundsByTime = LinkedHashMap<Long, JSONObject?>(distinctTimes.size)
-            val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris) { overlay ->
-                for (time in distinctTimes) {
-                    captionBoundsByTime[time] = overlay.boundsAt(time)?.let { box ->
-                        JSONObject().put("left", box.left).put("top", box.top)
-                            .put("right", box.right).put("bottom", box.bottom)
+            suspend fun freshComposition(): Composition = withContext(Dispatchers.Default) {
+                // Effect instances own GL/Bitmap resources. A released player cannot share its
+                // CaptionBitmapOverlay/TitleOverlay instances with a new fallback player.
+                Media3VideoEngine.buildPreviewComposition(source, plan, context, uris) { overlay ->
+                    if (captionBoundsByTime.isEmpty()) for (time in distinctTimes) {
+                        captionBoundsByTime[time] = overlay.boundsAt(time)?.let { box ->
+                            JSONObject().put("left", box.left).put("top", box.top)
+                                .put("right", box.right).put("bottom", box.bottom)
+                        }
                     }
                 }
             }
 
             // Reuse one ImageReader + CompositionPlayer across sorted timestamps to avoid
             // 12x player rebuild overhead; fall back to isolated single-frame capture if a seek stalls.
-            val capturedFrames = withContext(Dispatchers.Main.immediate) {
-                captureBatch(context, composition, distinctTimes, width, height, multi)
-            }
+            var capturedFrames = linkedMapOf<Long, Bitmap>()
             try {
+                // Transfer ownership on the Media3 looper, before withContext can discard
+                // a successful result when the caller is cancelled on return.
+                withContext(Dispatchers.Main.immediate) {
+                    capturedFrames = captureBatch(context, ::freshComposition, distinctTimes, width, height, multi)
+                }
                 for ((time, samples) in grouped) {
                     val frame = capturedFrames[time] ?: error("合成预览在 ${time}ms 未取得图像")
                     val edges = borderRatios(frame)
@@ -106,30 +113,33 @@ internal object CompositionFrames {
         val sampleMs = (plan.stats.outputDurationMs / 3L)
             .coerceIn(0L, (plan.stats.outputDurationMs - 1L).coerceAtLeast(0L))
         val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris)
-        val bitmap = withContext(Dispatchers.Main.immediate) {
-            captureSingle(context, composition, sampleMs, width, height, multi)
-        }
+        var bitmap: Bitmap? = null
         try {
-            Triple(VideoFrameReader.jpegUnderBudget(bitmap), bitmap.width, bitmap.height)
+            withContext(Dispatchers.Main.immediate) {
+                bitmap = captureSingle(context, composition, sampleMs, width, height, multi)
+            }
+            val captured = requireNotNull(bitmap)
+            Triple(VideoFrameReader.jpegUnderBudget(captured), captured.width, captured.height)
         } finally {
-            bitmap.recycle()
+            bitmap?.recycle()
         }
     }
 
     private suspend fun captureBatch(
         context: Context,
-        composition: Composition,
+        freshComposition: suspend () -> Composition,
         times: List<Long>,
         width: Int,
         height: Int,
         multi: Boolean,
-    ): LinkedHashMap<Long, Bitmap> {
-        val results = LinkedHashMap<Long, Bitmap>(times.size)
-        if (times.isEmpty()) return results
-        if (times.size == 1) {
-            results[times[0]] = captureSingle(context, composition, times[0], width, height, multi)
-            return results
-        }
+    ): LinkedHashMap<Long, Bitmap> = collectFrameBatch(times, recycle = Bitmap::recycle,
+        batch = { results -> captureBatchSession(context, freshComposition(), times, width, height, multi, results) },
+        single = { time -> captureSingle(context, freshComposition(), time, width, height, multi) })
+
+    private suspend fun captureBatchSession(
+        context: Context, composition: Composition, times: List<Long>, width: Int, height: Int, multi: Boolean,
+        results: LinkedHashMap<Long, Bitmap>,
+    ) {
         val mainHandler = Handler(Looper.getMainLooper())
         ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).use { reader ->
             val player = CompositionPlayer.Builder(context).apply {
@@ -189,13 +199,8 @@ internal object CompositionFrames {
                 player.setComposition(composition, times[0])
                 player.prepare()
 
-                var sessionHealthy = true
-                for ((idx, time) in times.withIndex()) {
-                    if (!sessionHealthy) {
-                        results[time] = captureSingle(context, composition, time, width, height, multi)
-                        continue
-                    }
-                    try {
+                val failed = tryFrameBatch {
+                    for ((idx, time) in times.withIndex()) {
                         if (idx > 0) {
                             captured?.close()
                             captured = null
@@ -221,21 +226,15 @@ internal object CompositionFrames {
                         lastTimestampNs = current.timestamp
                         awaitingSeekFrame = false
                         results[time] = copyImageToBitmap(current, width, height)
-                    } catch (_: Throwable) {
-                        // Fall back to an isolated single-frame player for this and remaining timestamps.
-                        sessionHealthy = false
-                        captured?.close()
-                        captured = null
-                        results[time] = captureSingle(context, composition, time, width, height, multi)
                     }
                 }
+                if (failed != null) android.util.Log.w("CompositionFrames", "Batch seek failed; retrying missing frames after release", failed)
             } finally {
                 reader.setOnImageAvailableListener(null, null)
                 captured?.close()
                 player.release()
             }
         }
-        return results
     }
 
     private suspend fun captureSingle(
@@ -304,8 +303,13 @@ internal object CompositionFrames {
                 bytes.rewind()
                 bytes
             }
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-                copyPixelsFromBuffer(packed)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.copyPixelsFromBuffer(packed)
+                bitmap
+            } catch (failure: Throwable) {
+                bitmap.recycle()
+                throw failure
             }
         }
 
