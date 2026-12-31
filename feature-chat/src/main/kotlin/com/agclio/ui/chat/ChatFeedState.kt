@@ -57,73 +57,33 @@ internal class ChatAgentMode(conversation: com.agclio.domain.model.Conversation?
     val isAgy = nativeAgent == AgentKind.AGY
 }
 
-/** Resolve the model pill once, retaining each native agent's own fallback semantics. */
+/** Resolve the model pill once, without turning a cold catalog into a required selection. */
 @Composable
 internal fun chatDisplayModel(
     mode: ChatAgentMode,
-    conversation: com.agclio.domain.model.Conversation?,
+    conversation: Conversation?,
     selectedModelId: String,
     availableModels: List<AiModel>,
     enabledModels: List<AiModel>,
-    preferredModelName: String,
-    refreshing: Boolean,
-    claudeModelsFailed: Boolean,
-    openCodeModelsFailed: Boolean,
     codexModelsFailed: Boolean,
-    dshModelsFailed: Boolean = false,
+    focusedModelNames: Map<String, String>,
     codexModelScope: String? = null,
 ): AiModel {
-    val model = when {
-        mode.isAcp -> enabledModels.find { it.id == selectedModelId }
-            ?: AiModel(selectedModelId, "选择模型", family = com.agclio.domain.model.ModelFamily.OTHER, supportsThinking = false)
-        mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh -> {
-            val models = if (mode.isClaude) availableModels else enabledModels
-            val matchedModel = models.find { it.id == selectedModelId }
-                ?: if (mode.isDsh && selectedModelId.isNotBlank()) {
-                    val bareSelected = selectedModelId.substringAfter(':', selectedModelId)
-                    models.find { it.id.substringAfter(':', it.id).equals(bareSelected, ignoreCase = true) }
-                } else null
-                ?: if (models.isNotEmpty() && (selectedModelId.isBlank() || selectedModelId == "default")) {
-                    models.firstOrNull { it.isDefault } ?: models.first()
-                } else null
-            val retainedCodexLabel = if (mode.isCodex) {
-                val handoff = conversation?.firstPromptHandoff
-                var label by remember(codexModelScope, handoff?.draftId ?: conversation?.id, selectedModelId) {
-                    mutableStateOf<String?>(null)
-                }
-                matchedModel?.let { matched -> SideEffect { label = matched.displayName } }
-                label.takeIf { handoff != null && !codexModelsFailed }
-            } else null
-            matchedModel ?: run {
-                val failed = when {
-                    mode.isClaude -> claudeModelsFailed
-                    mode.isOpenCode -> openCodeModelsFailed
-                    mode.isDsh -> dshModelsFailed
-                    else -> codexModelsFailed
-                }
-                val name = when {
-                    retainedCodexLabel != null -> retainedCodexLabel
-                    refreshing -> stringResource(R.string.main_ui_loading_models)
-                    failed && mode.isClaude -> stringResource(R.string.main_ui_models_unavailable)
-                    failed -> stringResource(R.string.main_ui_no_models)
-                    !mode.isClaude && selectedModelId.isNotBlank() -> when {
-                        mode.isOpenCode -> selectedModelId.substringAfter('/')
-                        mode.isDsh -> selectedModelId.substringAfter(':')
-                        else -> selectedModelId
-                    }
-                    else -> stringResource(R.string.main_ui_choose_model)
-                }
-                val fallback = AiModel(selectedModelId.ifBlank { "default" }, name)
-                when {
-                    mode.isClaude -> fallback.copy(family = com.agclio.domain.model.ModelFamily.CLAUDE)
-                    mode.isOpenCode -> fallback.copy(family = com.agclio.domain.model.ModelFamily.OTHER, supportsThinking = false)
-                    mode.isCodex || mode.isDsh -> fallback.copy(family = com.agclio.domain.model.ModelFamily.OTHER)
-                    else -> fallback
-                }
-            }
+    val directory = if (mode.isClaude) availableModels else enabledModels
+    val defaultLabel = stringResource(R.string.agent_team_role_default_model)
+    val observed = resolveComposerDisplayModel(
+        mode.nativeAgent, selectedModelId, conversation?.modelId, directory, defaultLabel, focusedModelNames,
+    )
+    val retainedCodexLabel = if (mode.isCodex) {
+        val handoff = conversation?.firstPromptHandoff
+        var label by remember(codexModelScope, handoff?.draftId ?: conversation?.id, observed.id) {
+            mutableStateOf<String?>(null)
         }
-        else -> AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
-    }
+        if (directory.any { it.id == observed.id }) SideEffect { label = observed.displayName }
+        label.takeIf { handoff != null && !codexModelsFailed }
+    } else null
+    val model = if (retainedCodexLabel != null && directory.none { it.id == observed.id })
+        observed.copy(displayName = retainedCodexLabel) else observed
     if (!mode.isAgy || mode.isAcp) return model
     val cleanName = com.agclio.domain.model.agyModelDisplayTitle(model.displayName)
         .replace(AGY_MODEL_SUFFIX_REGEX, "")

@@ -120,7 +120,6 @@ fun ChatScreen(
     }
     val isReadOnlyChat = currentConv?.readOnly == true
     val quotaSummary = if (mode.isAgy) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
-    val preferredModelName = if (mode.isAgy) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val showTopContext = showContextUsage &&
         contextPosition == com.agclio.data.preferences.ContextIndicatorPosition.TOP_CAPSULE &&
         contextNavStyle.usesBottomWorkspace
@@ -233,9 +232,7 @@ fun ChatScreen(
     )
     val currentModel = chatDisplayModel(
         mode, currentConv, selectedModelId,
-        availableModels, enabledModels, preferredModelName, isRefreshingModels,
-        statuses.claudeModelsFailed, statuses.openCodeModelsFailed, statuses.codexModelsFailed,
-        statuses.dshModelsFailed,
+        availableModels, enabledModels, statuses.codexModelsFailed, focusedModelNames,
         codexModelScope = if (mode.isCodex) {
             if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl
             else currentConv?.id?.let(viewModel::codexNativeRuntimeId) ?: statuses.runtimeSelection.id
