@@ -81,6 +81,11 @@
     <string name="team_dot_hud_status_discussing">讨论中</string>
     <string name="team_dot_hud_status_members_count">%1$d 位成员</string>
     <string name="team_dot_hud_status_replying">回复中</string>
+    <string name="team_dot_header_status_approval">待确认</string>
+    <string name="team_dot_header_status_summarizing">整理中</string>
+    <string name="team_dot_header_status_reading">阅读中</string>
+    <string name="team_dot_header_status_thinking">思考中</string>
+    <string name="team_dot_header_status_executing">执行中</string>
     <string name="team_dot_hud_mode_direct">Dot · 单聊</string>
     <string name="team_dot_hud_mode_group">群聊 · %1$d</string>
     <string name="team_dot_routing_mention_only">仅 @ 触发</string>

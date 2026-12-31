@@ -81,6 +81,11 @@
     <string name="team_dot_hud_status_discussing">Discussing</string>
     <string name="team_dot_hud_status_members_count">%1$d members</string>
     <string name="team_dot_hud_status_replying">Replying</string>
+    <string name="team_dot_header_status_approval">Approval</string>
+    <string name="team_dot_header_status_summarizing">Summarizing</string>
+    <string name="team_dot_header_status_reading">Reading</string>
+    <string name="team_dot_header_status_thinking">Thinking</string>
+    <string name="team_dot_header_status_executing">Running</string>
     <string name="team_dot_hud_mode_direct">Dot · Direct</string>
     <string name="team_dot_hud_mode_group">Group · %1$d</string>
     <string name="team_dot_routing_mention_only">@ mention only</string>
