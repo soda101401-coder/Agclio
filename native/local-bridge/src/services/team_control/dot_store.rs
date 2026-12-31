@@ -30,6 +30,7 @@ static DOT_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(super) enum DotStoreAction {
     LoadIndex,
+    DeleteRoom { thread_id: String },
     SaveIndex {
         index: Value,
     },
@@ -117,6 +118,30 @@ fn combine_ids(old: &Value, incoming: &Value) -> Value {
     Value::Array(rows)
 }
 
+fn is_deleted(index: &Value, id: &str) -> bool {
+    index["deletedRoomIds"].as_array().is_some_and(|ids| ids.iter().any(|v| v.as_str() == Some(id)))
+}
+
+fn delete_room_index(index: &mut Value, id: &str) -> io::Result<()> {
+    if matches!(id, "dot-stream-solo" | "dot-stream-group" | "dot-room-video" | "dot-room-novel") {
+        return Err(io::Error::other("Built-in Dot room cannot be deleted"));
+    }
+    if is_deleted(index, id) { return Ok(()); }
+    let rows = index["threads"].as_array_mut().ok_or_else(|| io::Error::other("Dot room not found"))?;
+    let at = rows.iter().position(|v| v["id"] == id && v["mode"] == "GROUP_CHAT")
+        .ok_or_else(|| io::Error::other("Custom Dot group not found"))?;
+    let removed = rows.remove(at);
+    index["hiddenBackendConversationIds"] = combine_ids(&index["hiddenBackendConversationIds"], &removed["boundBackendConversationIds"]);
+    index["deletedRoomIds"] = combine_ids(&index["deletedRoomIds"], &json!([id]));
+    index["pendingRoomCleanupIds"] = combine_ids(&index["pendingRoomCleanupIds"], &json!([id]));
+    if index["activeThreadId"] == id { index["activeThreadId"] = json!("dot-stream-solo"); }
+    Ok(())
+}
+
+pub(super) fn room_deleted(home: &Path, id: &str) -> io::Result<bool> {
+    Ok(is_deleted(&read_document(&index_path(home), Value::Null)?.value, id))
+}
+
 /// Only fields changed by this UI intent are written; bindings are add-only and never lost.
 fn merge_index(authority: &mut Value, incoming: &Value, previous: Option<&Value>) {
     if !authority.is_object() {
@@ -130,6 +155,7 @@ fn merge_index(authority: &mut Value, incoming: &Value, previous: Option<&Value>
     let mut rows = authority["threads"].as_array().cloned().unwrap_or_default();
     for item in incoming["threads"].as_array().into_iter().flatten() {
         let Some(id) = item["id"].as_str() else { continue; };
+        if is_deleted(authority, id) { continue; }
         let Some(current) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id)) else {
             rows.push(item.clone()); continue;
         };
@@ -145,6 +171,9 @@ fn merge_index(authority: &mut Value, incoming: &Value, previous: Option<&Value>
                 current_fields.insert(key.clone(), value.clone());
             }
         }
+    }
+    if authority["activeThreadId"].as_str().is_some_and(|id| is_deleted(authority, id)) {
+        authority["activeThreadId"] = json!("dot-stream-solo");
     }
     authority["threads"] = Value::Array(rows);
 }
@@ -317,6 +346,7 @@ fn mutate_native_group(
 )->Result<bool,DriverError> {
     let tid=validate_thread_id(&reference.room_id).map_err(|(_,message)|DriverError::bad_request(message))?;
     plane.store.with_home_lock(|home|{
+        if room_deleted(home, tid)? { return Ok(false); }
         let path=thread_path(home,tid);
         let mut document=read_document(&path,json!([]))?;
         let changed=update(&mut document.group_queue);
@@ -343,11 +373,45 @@ pub(super) async fn record_native_group(
     if changed {Ok(())}else{Err(DriverError::conflict("Group member native dispatch receipt is unconfirmed"))}
 }
 
+/// Retry only unfinished cleanup during the existing index sync; no timer or CLI wake.
+fn finish_room_cleanup(plane: &TeamControlPlane, home: &Path, index: &mut HistoryDocument) -> io::Result<()> {
+    let pending = index.value["pendingRoomCleanupIds"].as_array().cloned().unwrap_or_default();
+    if pending.is_empty() { return Ok(()); }
+    let remaining = pending.into_iter().filter(|entry| {
+        let Some(id) = entry.as_str().filter(|id| validate_thread_id(id).is_ok() && is_deleted(&index.value, id)) else { return false; };
+        let messages = fs::remove_file(thread_path(home, id)).or_else(|err| {
+            if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) }
+        });
+        let metadata = super::group_files::delete_room_locked(&plane.store, id);
+        messages.is_err() || metadata.is_err()
+    }).collect::<Vec<_>>();
+    index.value["pendingRoomCleanupIds"] = json!(remaining);
+    save_document(&index_path(home), index)
+}
+
 fn execute_action(
     plane: &TeamControlPlane,
     action: DotStoreAction,
 ) -> Result<Value, (StatusCode, String)> {
     match action {
+        DotStoreAction::DeleteRoom { thread_id } => {
+            let tid = validate_thread_id(&thread_id)?;
+            plane.store.with_home_lock(|home| {
+                let path = index_path(home);
+                let mut index = read_document(&path, Value::Null)?;
+                let thread = thread_path(home, tid);
+                if !is_deleted(&index.value, tid) && read_document(&thread, json!([]))?.group_queue.has_open_wave() {
+                    return Err(io::Error::other("Dot group is still working"));
+                }
+                delete_room_index(&mut index.value, tid)?;
+                save_document(&path, &index)?;
+                // Keep the tombstone and pending marker authoritative even if cleanup fails.
+                let cleanup = finish_room_cleanup(plane, home, &mut index);
+                let cleanup_pending = cleanup.is_err() || index.value["pendingRoomCleanupIds"].as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id == tid));
+                Ok(json!({"deleted": true, "threadId": tid, "index": index.value, "cleanupPending": cleanup_pending}))
+            }).map_err(|err| (StatusCode::CONFLICT, format!("Failed to delete Dot group: {err}")))
+        }
         DotStoreAction::LoadIndex => {
             let result = plane.store.with_home_lock(|home| {
                 let path = index_path(home);
@@ -374,7 +438,24 @@ fn execute_action(
             }
             plane
                 .store
-                .with_home_lock(|home| replace_document(&index_path(home), index))
+                .with_home_lock(|home| {
+                    let path = index_path(home);
+                    let mut doc = read_document(&path, Value::Null)?;
+                    let mut incoming = index;
+                    if doc.value["deletedRoomIds"].is_array() {
+                        incoming["deletedRoomIds"] = doc.value["deletedRoomIds"].clone();
+                        incoming["pendingRoomCleanupIds"] = doc.value["pendingRoomCleanupIds"].clone();
+                        incoming["hiddenBackendConversationIds"] = combine_ids(&doc.value["hiddenBackendConversationIds"], &incoming["hiddenBackendConversationIds"]);
+                        let retained = incoming["threads"].as_array().into_iter().flatten()
+                            .filter(|row| row["id"].as_str().is_none_or(|id| !is_deleted(&doc.value, id))).cloned().collect::<Vec<_>>();
+                        incoming["threads"] = json!(retained);
+                        if incoming["activeThreadId"].as_str().is_some_and(|id| is_deleted(&doc.value, id)) {
+                            incoming["activeThreadId"] = json!("dot-stream-solo");
+                        }
+                    }
+                    doc.value = incoming;
+                    save_document(&path, &doc)
+                })
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -387,7 +468,7 @@ fn execute_action(
             let tid = validate_thread_id(&thread_id)?.to_owned();
             let result = plane.store.with_home_lock(|home| {
                 let path = thread_path(home, &tid);
-                if !path.exists() {
+                if room_deleted(home, &tid)? || !path.exists() {
                     return Ok(json!({
                         "exists": false,
                         "threadId": tid,
@@ -424,7 +505,10 @@ fn execute_action(
             let saved_count = messages.len();
             plane
                 .store
-                .with_home_lock(|home| replace_document(&thread_path(home, &tid), Value::Array(messages)))
+                .with_home_lock(|home| {
+                    if room_deleted(home, &tid)? { return Err(io::Error::other("Dot room deleted")); }
+                    replace_document(&thread_path(home, &tid), Value::Array(messages))
+                })
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -440,6 +524,7 @@ fn execute_action(
         DotStoreAction::GroupDispatch { thread_id, mut command } => {
             let tid = validate_thread_id(&thread_id)?;
             plane.store.with_home_lock(|home| {
+                if room_deleted(home, tid)? { return Err(io::Error::other("Dot room deleted")); }
                 let path = thread_path(home, tid);
                 let mut document = read_document(&path, json!([]))?;
                 // The APP's ordered history outbox remains the only writer of public
@@ -469,15 +554,31 @@ fn execute_action(
         DotStoreAction::SyncHistory { thread_id, writer, changes } => {
             let id = thread_id.as_deref().map(validate_thread_id).transpose()?;
             plane.store.with_home_lock(|home| {
+                if let Some(id) = id {
+                    if room_deleted(home, id)? {
+                        let accepted = changes.iter().map(|change| change.seq).max().unwrap_or(0);
+                        return Ok(json!({"value": [], "accepted": accepted, "groupPending": false, "queueRevision": 0, "terminalPayloads": []}));
+                    }
+                }
                 let path = id.map(|id| thread_path(home, id)).unwrap_or_else(|| index_path(home));
-                sync_document(&path, id.is_none(), writer, changes)
+                let mut receipt = sync_document(&path, id.is_none(), writer, changes)?;
+                if id.is_none() && receipt["value"]["pendingRoomCleanupIds"].as_array().is_some_and(|ids| !ids.is_empty()) {
+                    let mut document = read_document(&path, Value::Null)?;
+                    if finish_room_cleanup(plane, home, &mut document).is_ok() {
+                        receipt["value"] = document.value;
+                    }
+                }
+                Ok(receipt)
             }).map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to sync Dot history: {err}")))
         }
         DotStoreAction::ClearMessages { thread_id } => {
             let tid = validate_thread_id(&thread_id)?.to_owned();
             plane
                 .store
-                .with_home_lock(|home| replace_document(&thread_path(home, &tid), json!([])))
+                .with_home_lock(|home| {
+                    if room_deleted(home, &tid)? { return Err(io::Error::other("Dot room deleted")); }
+                    replace_document(&thread_path(home, &tid), json!([]))
+                })
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -516,6 +617,44 @@ mod tests {
         let plane = TeamControlPlane::new(dir.path().to_path_buf(), WsHub::new());
         plane.load_and_recover().unwrap();
         (dir, plane)
+    }
+
+    #[test]
+    fn custom_room_deletion_is_receipted_and_stale_journal_cannot_revive_it() {
+        let (dir, plane) = test_plane();
+        let index = json!({"activeThreadId":"dot-room-custom","threads":[
+            {"id":"dot-room-custom","mode":"GROUP_CHAT","boundBackendConversationIds":["native-custom"]},
+            {"id":"dot-room-video","mode":"GROUP_CHAT"},
+            {"id":"dot-stream-solo","mode":"COORDINATOR"},
+            {"id":"dot-room-other","mode":"GROUP_CHAT"}
+        ]});
+        execute_action(&plane, DotStoreAction::SaveIndex { index:index.clone() }).unwrap();
+        execute_action(&plane, DotStoreAction::SaveMessages { thread_id:"dot-room-custom".into(), messages:vec![json!({"id":"private", "type":"user"})] }).unwrap();
+        execute_action(&plane, DotStoreAction::SaveMessages { thread_id:"dot-room-other".into(), messages:vec![json!({"id":"other", "type":"user"})] }).unwrap();
+        assert!(execute_action(&plane, DotStoreAction::DeleteRoom { thread_id:"dot-room-video".into() }).is_err());
+        let queued = execute_action(&plane, DotStoreAction::SyncHistory { thread_id:Some("dot-room-custom".into()), writer:"app".into(), changes:vec![JournalChange { seq:1, operation:HistoryOperation::EnqueueGroup {item:json!({"id":"pending"}),visible:false} }] }).unwrap();
+        assert_eq!(queued["groupPending"], true);
+        assert!(execute_action(&plane, DotStoreAction::DeleteRoom { thread_id:"dot-room-custom".into() }).is_err());
+        execute_action(&plane, DotStoreAction::SyncHistory { thread_id:Some("dot-room-custom".into()), writer:"app".into(), changes:vec![JournalChange { seq:2, operation:HistoryOperation::CancelGroup }] }).unwrap();
+        let notes_path = plane.store.data_dir().join("group-files.json");
+        fs::write(&notes_path, r#"{"dot-room-custom":[],"dot-room-other":[]}"#).unwrap();
+        let receipt = execute_action(&plane, DotStoreAction::DeleteRoom { thread_id:"dot-room-custom".into() }).unwrap();
+        assert_eq!(receipt["cleanupPending"], false);
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(notes_path).unwrap()).unwrap(),json!({"dot-room-other":[]}));
+        assert_eq!(receipt["deleted"], true);
+        assert_eq!(receipt["threadId"], "dot-room-custom");
+        assert_eq!(receipt["index"]["deletedRoomIds"], json!(["dot-room-custom"]));
+        assert_eq!(receipt["index"]["hiddenBackendConversationIds"], json!(["native-custom"]));
+        assert_eq!(receipt["index"]["activeThreadId"], "dot-stream-solo");
+        assert!(!thread_path(dir.path(),"dot-room-custom").exists());
+        assert!(thread_path(dir.path(),"dot-room-other").exists());
+        let stale = execute_action(&plane, DotStoreAction::SyncHistory { thread_id:None, writer:"stale".into(), changes:vec![JournalChange { seq:1, operation: HistoryOperation::Import {value:index} }] }).unwrap();
+        assert_eq!(stale["value"]["threads"].as_array().unwrap().len(),3);
+        let late = execute_action(&plane, DotStoreAction::SyncHistory { thread_id:Some("dot-room-custom".into()), writer:"late".into(), changes:vec![JournalChange { seq:1, operation:HistoryOperation::Upsert {item:json!({"id":"late"})} }] }).unwrap();
+        assert_eq!(late["accepted"],1);
+        assert_eq!(late["value"],json!([]));
+        assert!(!thread_path(dir.path(),"dot-room-custom").exists());
+        assert!(execute_action(&plane, DotStoreAction::DeleteRoom { thread_id:"dot-room-custom".into() }).is_ok());
     }
 
     #[test]

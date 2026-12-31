@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -93,6 +95,7 @@ internal fun TeamDotGroupInfoSheet(
     onSetMaxRelayRounds: (Int) -> Unit,
     onOpenDotSettings: () -> Unit,
     onClearHistory: () -> Unit,
+    onDeleteGroup: suspend (String) -> Boolean,
     isActive: Boolean = true,
 ) {
     var removeMode by remember { mutableStateOf(false) }
@@ -104,6 +107,9 @@ internal fun TeamDotGroupInfoSheet(
     var showFiles by remember(state.activeThreadId) { mutableStateOf(false) }
     var showSummaryConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var deleteGroupId by remember { mutableStateOf<String?>(null) }
+    var deletingGroup by remember { mutableStateOf(false) }
+    val deletionScope = rememberCoroutineScope()
     var pendingRemoveMemberId by remember(state.activeThreadId) { mutableStateOf<String?>(null) }
     var pendingUnpinIds by remember(state.activeThreadId) { mutableStateOf<List<String>?>(null) }
 
@@ -309,6 +315,14 @@ internal fun TeamDotGroupInfoSheet(
                             icon = DsRoundedIcons.Delete,
                             onClick = { showClearConfirm = true },
                         )
+                        if (isDeletableDotGroup(state.activeThreadId, state.mode)) {
+                            DsDangerRow(
+                                label = stringResource(R.string.team_dot_delete_group),
+                                detail = stringResource(R.string.team_dot_delete_group_detail),
+                                icon = DsRoundedIcons.Delete,
+                                onClick = { if (!deletingGroup) deleteGroupId = state.activeThreadId },
+                            )
+                        }
                     }
                 }
             }
@@ -502,6 +516,25 @@ internal fun TeamDotGroupInfoSheet(
                 onSelect = { saveToAnnouncement = it },
             )
         }
+    }
+
+    deleteGroupId?.let { roomId ->
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_delete_group_confirm),
+            message = stringResource(R.string.team_dot_delete_group_detail),
+            confirmLabel = stringResource(R.string.team_dot_action_delete),
+            dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+            destructive = true,
+            onConfirm = {
+                deleteGroupId = null
+                deletingGroup = true
+                deletionScope.launch {
+                    try { if (onDeleteGroup(roomId)) onDismiss() }
+                    finally { deletingGroup = false }
+                }
+            },
+            onDismiss = { deleteGroupId = null },
+        )
     }
 
     if (showClearConfirm) {

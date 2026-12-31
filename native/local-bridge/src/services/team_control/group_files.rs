@@ -191,10 +191,23 @@ fn import_legacy(home: &Path) -> io::Result<RoomData> {
     })
 }
 
+/// Called only inside the Dot store's existing home lock after a canonical tombstone.
+pub(super) fn delete_room_locked(store: &ControlStore, room_id: &str) -> io::Result<()> {
+    let path = store.data_dir().join("group-files.json");
+    let mut index: BTreeMap<String, StoredRoom> = read_optional_json(&path)?.unwrap_or_default();
+    if index.remove(room_id).is_some() {
+        store.write_atomic_locked(&path, &index)?;
+    }
+    Ok(())
+}
+
 fn apply(store: &ControlStore, root: &str, action: Action) -> io::Result<Value> {
     // Use the existing inter-process lock and atomic write path, without cloning
     // or rewriting the graph/mailbox every time somebody edits a note.
     store.with_home_lock(|home| {
+        if super::dot_store::room_deleted(home, root)? {
+            return Err(io::Error::other("Dot room deleted"));
+        }
         let path = store.data_dir().join("group-files.json");
         let mut index: BTreeMap<String, StoredRoom> = read_optional_json(&path)?.unwrap_or_default();
         let (mut changed, mut room) = match index.remove(root) {

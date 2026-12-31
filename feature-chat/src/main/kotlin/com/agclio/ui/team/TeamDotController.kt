@@ -209,6 +209,32 @@ internal class TeamDotController(
         }
     }
 
+    suspend fun deleteCustomGroup(roomId: String): Boolean {
+        val target = convStore.threads.value.firstOrNull { it.id == roomId } ?: return false
+        if (!isDeletableDotGroup(target.id, target.mode)) return false
+        val nativeWork = channel.snapshot.value.nodes.any { node ->
+            (node.sessionId in target.boundTeamRootIds || node.rootSessionId in target.boundTeamRootIds) &&
+                !node.status.isTerminal && node.status != TeamControlNodeStatus.IDLE
+        }
+        if (group.ownsRunningRoom(roomId) || convStore.groupHasPending(roomId) || nativeWork) {
+            AppToastHelper.showToast(appContext.getString(R.string.team_dot_delete_group_busy), ChatToastType.ERROR)
+            return false
+        }
+        val deleted = try { convStore.deleteCustomGroup(roomId) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+        if (!deleted) {
+            AppToastHelper.showToast(appContext.getString(R.string.team_dot_delete_group_failed), ChatToastType.ERROR)
+            return false
+        }
+        group.onTopicReset(roomId)
+        if (pendingAttachmentRoomId == roomId) switchPendingAttachmentRoom(convStore.activeThreadId.value)
+        val payloads = roomAttachmentDrafts.remove(roomId)?.payloads?.values.orEmpty()
+        scope.launch(Dispatchers.IO) { payloads.forEach { runCatching { AttachedFiles.discardLocal(appContext, it) } } }
+        prefs.removeRoomProfile(roomId)
+        return true
+    }
+
     fun createAndEnterRoom(
         preset: TeamDotGroupPreset?,
         mode: TeamDotMode,

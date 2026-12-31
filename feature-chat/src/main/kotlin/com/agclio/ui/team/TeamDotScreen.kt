@@ -667,6 +667,7 @@ private fun TeamDotRoomConversation(
             activePage = TeamDotScreenPage.HUB
         },
         onClearHistory = controller::clearCurrentHistory,
+        onDeleteGroup = controller::deleteCustomGroup,
     )
 
     TeamDotScreenPage.HUB -> TeamDotHubSheet(

@@ -169,6 +169,13 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         saveToDisk(next)
     }
 
+    fun removeRoomProfile(roomId: String) {
+        if (_config.value.activeRoomProfileId == roomId) {
+            activateRoom(TeamDotConversationStore.GROUP_STREAM_ID)
+        }
+        update { it.copy(roomProfiles = it.roomProfiles - roomId) }
+    }
+
     fun setDotModel(agent: AgentKind, modelId: String) {
         update { prev ->
             val modelChanged = prev.dotAgent != agent || prev.dotModelId != modelId

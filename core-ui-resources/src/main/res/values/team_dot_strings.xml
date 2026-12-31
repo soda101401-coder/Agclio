@@ -349,4 +349,9 @@
     <string name="team_dot_approval_deny">Not now</string>
     <string name="team_dot_receipt_all_unread_count">%1$d unread</string>
     <string name="team_dot_import_cancelled_room_changed">Import cancelled because you switched rooms. Select the file again.</string>
+    <string name="team_dot_delete_group">Delete group</string>
+    <string name="team_dot_delete_group_detail">Deletes this group and its chat history. Shared work files remain.</string>
+    <string name="team_dot_delete_group_confirm">Delete group?</string>
+    <string name="team_dot_delete_group_busy">Stop the group’s current work before deleting it.</string>
+    <string name="team_dot_delete_group_failed">Group deletion was not confirmed. Please retry.</string>
 </resources>

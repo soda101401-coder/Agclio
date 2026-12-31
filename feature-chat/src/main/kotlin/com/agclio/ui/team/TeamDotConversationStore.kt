@@ -15,28 +15,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
-
-/**
- * Metadata for an isolated Team Dot conversation thread.
- * Completely independent from the left-side single-agent developer history drawer
- * and cleanly namespaced away from group-chat modules.
- */
-internal data class TeamDotThreadMeta(
-    val id: String,
-    val title: String,
-    val createdAtMs: Long,
-    val updatedAtMs: Long,
-    val lastPreview: String = "",
-    val mode: TeamDotMode = TeamDotMode.COORDINATOR,
-    val presetId: String = "",
-    val avatarEmoji: String = "",
-    val boundBackendConversationIds: Set<String> = emptySet(),
-    val boundTeamRootIds: Set<String> = emptySet(),
-)
 
 /**
  * Dedicated local conversation & message manager for Team Dot.
@@ -75,11 +58,14 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     fun cancelGroupWaves(roomId: String) = synchronized(lock) {
+        if (_threads.value.none { it.id == roomId }) return@synchronized
         saveMessagesLocked(roomId, messagesOfThreadLocked(roomId), DotHistoryIntent.CancelGroup)
     }
     private val syncRequests = Channel<Unit>(Channel.CONFLATED)
     private val syncKeys = linkedSetOf<String?>()
     private val resourceMutex = Mutex()
+    private val syncMutex = Mutex()
+    private val flushMutex = Mutex()
     private lateinit var lastIndexIntent: DotHistoryIndexSnapshot
     private var dirtyIndexBase: DotHistoryIndexSnapshot? = null
     // Optimization only: native Rust store owns refs; touched solely by existing serial persistScope.
@@ -246,6 +232,47 @@ internal class TeamDotConversationStore private constructor(private val appConte
             timestampMs = System.currentTimeMillis(),
         )
         appendMessageToThreadLocked(threadId, divider)
+    }
+
+    /** Native receipt is authoritative; a failed request leaves the room and drafts intact. */
+    suspend fun deleteCustomGroup(id: String): Boolean = withContext(Dispatchers.IO) {
+        val target = synchronized(lock) {
+            _threads.value.firstOrNull { it.id == id && isDeletableDotGroup(it.id, it.mode) }
+        } ?: return@withContext false
+        val host = RustPublicServices.localTeamHosts.value ?: return@withContext false
+        // Stage local writes before sending deletion so a newly-created room is visible to native.
+        flushPendingWrites()
+        requestHistorySync(null)
+        syncHistory()
+        syncMutex.withLock {
+            if (RustPublicServices.localTeamHosts.value !== host) return@withLock false
+            val receipt = RustPublicServices.teamControlDotStore(appContext,
+                JSONObject().put("action", "delete_room").put("thread_id", id), host)
+                ?.takeIf { it.optBoolean("ok") && it.optBoolean("deleted") && it.optString("threadId") == id }
+                ?: return@withLock false
+            val canonical = receipt.optJSONObject("index") ?: return@withLock false
+            if (receipt.optBoolean("cleanupPending")) android.util.Log.w("AgclioDotHistory", "Deleted Dot room cleanup will retry on history sync")
+            val deleted = canonical.optJSONArray("deletedRoomIds") ?: return@withLock false
+            if ((0 until deleted.length()).none { deleted.optString(it) == id }) return@withLock false
+            synchronized(lock) {
+                journal.acceptRoomDeletion(indexFile, canonical)
+                retiredHiddenIds.addAll(target.boundBackendConversationIds)
+                retiredHiddenIds.addAll(decodeDotHistoryIndex(canonical).hiddenIds)
+                _threads.update { it.filterNot { row -> row.id == id } }
+                dirtyThreadSnapshots.remove(id)
+                dirtyMessageIntents.remove(id)
+                messagesCache.remove(id)
+                messageMutations.remove(id)
+                syncKeys.remove(id)
+                if (_activeThreadId.value == id) selectRoomLocked(ensureModeStream(TeamDotMode.COORDINATOR))
+                recomputeHiddenIdsLocked()
+                saveIndexLocked()
+            }
+            android.util.AtomicFile(threadFile(id)).delete()
+            resourceMutex.withLock { updateMessageResources(id, emptyList(), deletedGroup = true) }
+            true
+        }
+
     }
 
     fun clearThreadMessages(id: String) = synchronized(lock) {
@@ -499,8 +526,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
         syncRequests.trySend(Unit)
     }
 
-    private suspend fun syncHistory() {
-        val host = RustPublicServices.localTeamHosts.value ?: return
+    private suspend fun syncHistory(): Unit = syncMutex.withLock {
+        val host = RustPublicServices.localTeamHosts.value ?: return@withLock
         val keys = synchronized(lock) { syncKeys.toList().also { syncKeys.clear() } }
         suspend fun sync(file: File, threadId: String?): Any? {
             var latestEnqueue: String? = null
@@ -582,7 +609,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 persistScope.launch { resourceMutex.withLock { updateMessageResources(id, loaded) } }
                 synchronized(lock) {
                     // Do not replace live transient replies or a mutation awaiting the disk flush.
-                    if (id !in dirtyThreadSnapshots && messageMutations[id] == messagesBeforeSync &&
+                    if (_threads.value.any { it.id == id } && id !in dirtyThreadSnapshots && messageMutations[id] == messagesBeforeSync &&
                         messagesCache[id].orEmpty().none {
                             it is TeamDotThreadItem.DotBubble && it.groupStatus in setOf(GroupBubbleStatus.STREAMING, GroupBubbleStatus.QUEUED)
                         }) {
@@ -658,14 +685,14 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private suspend fun flushPendingWrites() {
+    private suspend fun flushPendingWrites(): Unit = flushMutex.withLock {
         while (true) {
             val threadBatch: List<Triple<String, List<TeamDotThreadItem>, List<DotHistoryIntent>>>
             val indexIntent: Pair<DotHistoryIndexSnapshot, DotHistoryIndexSnapshot?>?
             synchronized(lock) {
                 if (dirtyThreadSnapshots.isEmpty() && !indexDirty) {
                     persistScheduled = false
-                    return
+                    return@withLock
                 }
                 threadBatch = dirtyThreadSnapshots.entries.map { (id, items) ->
                     Triple(id, items, dirtyMessageIntents.remove(id).orEmpty())
@@ -711,12 +738,12 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 }
                 android.util.Log.e("AgclioDotHistory", "Could not persist Dot history; intent retained", failure)
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
-                return
+                return@withLock
             }
         }
     }
 
-    private suspend fun updateMessageResources(threadId: String, items: List<TeamDotThreadItem>) {
+    private suspend fun updateMessageResources(threadId: String, items: List<TeamDotThreadItem>, deletedGroup: Boolean = false) {
         runCatching {
             val files = com.agclio.data.files.AttachedFiles
             val newAttachments = items.takeLast(MAX_PERSISTED_MESSAGES).filterIsInstance<TeamDotThreadItem.UserBubble>()
@@ -726,9 +753,9 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 ) }.distinct()
             val attempt = lastResourceAttempt[threadId]
             val now = android.os.SystemClock.elapsedRealtime()
-            val changed = lastIndexedAttachments[threadId] != newAttachments &&
+            val changed = deletedGroup || lastIndexedAttachments[threadId] != newAttachments &&
                 (attempt == null || attempt.first != newAttachments || now - attempt.second >= 60_000L)
-            val mode = synchronized(lock) { _threads.value.firstOrNull { it.id == threadId }?.mode }
+            val mode = if (deletedGroup) TeamDotMode.GROUP_CHAT else synchronized(lock) { _threads.value.firstOrNull { it.id == threadId }?.mode }
             val owner = files.teamResourceOwner(threadId, mode == TeamDotMode.GROUP_CHAT)
             val txn = if (changed && mode != null) UUID.randomUUID().toString() else null
             if (txn != null) lastResourceAttempt[threadId] = newAttachments to now
@@ -736,7 +763,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 .onFailure { android.util.Log.e("AgclioResources", "Could not stage Dot resources", it) }.isSuccess
             if (staged && txn != null) runCatching {
                 files.replaceCopies(appContext, owner, txn, newAttachments)
-                lastIndexedAttachments[threadId] = newAttachments
+                if (deletedGroup) lastIndexedAttachments.remove(threadId)
+                else lastIndexedAttachments[threadId] = newAttachments
                 lastResourceAttempt.remove(threadId)
             }.onFailure { android.util.Log.e("AgclioResources", "Could not commit Dot resources", it) }
         }

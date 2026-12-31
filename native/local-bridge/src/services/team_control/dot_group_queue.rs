@@ -109,6 +109,10 @@ impl GroupQueue {
             .map(|w| w.message_id.as_str()).collect()
     }
 
+    pub(super) fn has_open_wave(&self) -> bool {
+        self.waves.iter().any(|wave| matches!(wave.state, WaveState::Queued | WaveState::Claimed))
+    }
+
     pub(super) fn pending(&self) -> bool {
         self.waves.iter().any(|w| w.state == WaveState::Queued)
     }

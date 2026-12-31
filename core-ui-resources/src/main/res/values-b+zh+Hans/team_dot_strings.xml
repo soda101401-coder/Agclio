@@ -349,4 +349,9 @@
     <string name="team_dot_approval_deny">先不了</string>
     <string name="team_dot_receipt_all_unread_count">%1$d 人未读</string>
     <string name="team_dot_import_cancelled_room_changed">已切换房间，本次未完成的附件导入已取消，请重新选择文件。</string>
+    <string name="team_dot_delete_group">删除群聊</string>
+    <string name="team_dot_delete_group_detail">删除当前群组及聊天记录，保留共享工作文件。</string>
+    <string name="team_dot_delete_group_confirm">删除群聊？</string>
+    <string name="team_dot_delete_group_busy">请先停止当前群组的任务，再删除群聊。</string>
+    <string name="team_dot_delete_group_failed">群聊删除未确认，请重试。</string>
 </resources>

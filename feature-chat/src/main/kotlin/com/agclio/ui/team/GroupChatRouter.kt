@@ -422,7 +422,9 @@ internal class GroupChatRouter(
         // The active room observes native changes between member turns; a background room
         // uses only the snapshot loaded for its own user wave.
         val announcement = if (store.activeThreadId.value == roomId) {
-            TeamDotPreferences.get(context).config.value.groupAnnouncement
+            TeamDotPreferences.get(context).config.value.forRoomProjection(
+                store.threads.value.firstOrNull { it.id == roomId }
+            ).groupAnnouncement
         } else {
             config.groupAnnouncement
         }

@@ -70,6 +70,14 @@ internal class DotHistoryJournal {
         return Acknowledgement(value, remaining.length() > 0)
     }
 
+    @Synchronized
+    fun acceptRoomDeletion(file: File, canonical: JSONObject) {
+        val entry = read(file, true)
+        var value: Any = canonical
+        for (change in entry.changes.objects()) value = project(value, change)
+        write(file, entry.copy(value = value))
+    }
+
     private fun readRaw(file: File): Any? = try {
         JSONTokener(AtomicFile(file).readFully().toString(Charsets.UTF_8)).nextValue()
     } catch (_: FileNotFoundException) { null }
@@ -121,8 +129,10 @@ private fun project(value: Any, change: JSONObject): Any {
         }
         result.put("hiddenBackendConversationIds", combinedIds(result.optJSONArray("hiddenBackendConversationIds"), incoming.optJSONArray("hiddenBackendConversationIds")))
         val rows = result.optJSONArray("threads").objects().toMutableList()
+        val deleted = result.optJSONArray("deletedRoomIds")
         for (item in incoming.optJSONArray("threads").objects()) {
             val id = item.optString("id")
+            if ((0 until (deleted?.length() ?: 0)).any { deleted?.optString(it) == id }) continue
             val current = rows.firstOrNull { it.optString("id") == id }
             if (current == null) { rows.add(item); continue }
             val old = prior?.optJSONArray("threads").objects().firstOrNull { it.optString("id") == id }
@@ -133,6 +143,9 @@ private fun project(value: Any, change: JSONObject): Any {
                     current.put(key, item.get(key))
                 }
             }
+        }
+        if ((0 until (deleted?.length() ?: 0)).any { deleted?.optString(it) == result.optString("activeThreadId") }) {
+            result.put("activeThreadId", TeamDotConversationStore.SOLO_STREAM_ID)
         }
         return result.put("threads", JSONArray(rows))
     }
