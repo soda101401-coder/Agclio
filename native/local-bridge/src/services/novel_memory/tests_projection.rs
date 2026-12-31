@@ -112,7 +112,7 @@ fn immutable_history_supersedes_and_trace_lineage() {
             "chapter {chapter} lost {visible}"
         );
         assert!(!result.packet.items.iter().any(|n| n.node_id == hidden));
-        let anchor = store.create_stage_anchor("historical", chapter).unwrap();
+        let anchor = store.create_stage_anchor("historical", chapter, None).unwrap();
         assert!(anchor.active_node_ids.iter().any(|id| id == visible));
         assert!(!anchor.active_node_ids.iter().any(|id| id == hidden));
     }

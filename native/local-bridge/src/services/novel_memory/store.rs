@@ -45,9 +45,26 @@ pub trait MemoryStore: Send + Sync {
         &self,
         label: &str,
         up_to_story_seq: u64,
+        narrative_summary: Option<String>,
     ) -> Result<StageAnchor, String>;
     fn save_manifest(&self, manifest: &ContextManifest) -> Result<(), String>;
     fn load_manifest(&self, manifest_id: &str) -> Result<ContextManifest, String>;
+    fn save_pool(&self, pool: &CandidatePool) -> Result<(), String>;
+    fn load_pool(&self, pool_id: &str) -> Result<CandidatePool, String>;
+    fn record_workspace_artifact(
+        &self,
+        proposal: WorkspaceArtifactProposal,
+    ) -> Result<WorkspaceArtifact, String>;
+    fn load_workspace_artifact(&self, artifact_id: &str) -> Result<WorkspaceArtifact, String>;
+    fn approve_workspace_artifact(
+        &self,
+        artifact_id: &str,
+        approval_note: Option<String>,
+    ) -> Result<WorkspaceArtifact, String>;
+    fn list_workspace_artifacts(
+        &self,
+        kind_filter: Option<WorkspaceArtifactKind>,
+    ) -> Result<Vec<WorkspaceArtifact>, String>;
 }
 
 pub struct JsonlGraphStore {
@@ -66,6 +83,10 @@ impl JsonlGraphStore {
             .map_err(|e| format!("failed to create opportunities dir: {e}"))?;
         fs::create_dir_all(root.join("manifests"))
             .map_err(|e| format!("failed to create manifests dir: {e}"))?;
+        fs::create_dir_all(root.join("pools"))
+            .map_err(|e| format!("failed to create pools dir: {e}"))?;
+        fs::create_dir_all(root.join("workspace"))
+            .map_err(|e| format!("failed to create workspace dir: {e}"))?;
 
         let snapshot = Self::load_or_rebuild_snapshot(&root)?;
         Ok(Self {
@@ -95,6 +116,16 @@ impl JsonlGraphStore {
     fn manifest_path(&self, id: &str) -> Result<PathBuf, String> {
         validate_safe_id(id)?;
         Ok(self.root.join("manifests").join(format!("{id}.json")))
+    }
+
+    fn pool_path(&self, id: &str) -> Result<PathBuf, String> {
+        validate_safe_id(id)?;
+        Ok(self.root.join("pools").join(format!("{id}.json")))
+    }
+
+    fn workspace_artifact_path(&self, id: &str) -> Result<PathBuf, String> {
+        validate_safe_id(id)?;
+        Ok(self.root.join("workspace").join(format!("{id}.json")))
     }
 
     fn load_or_rebuild_snapshot(root: &Path) -> Result<MemorySnapshot, String> {
@@ -256,7 +287,14 @@ impl JsonlGraphStore {
             );
             let is_restricted_prose_writer = matches!(
                 role_norm.as_str(),
-                "writer" | "drafter" | "scene_writer" | "reader" | "blind_reader" | "beta_reader"
+                "writer"
+                    | "drafter"
+                    | "scene_writer"
+                    | "reader"
+                    | "blind_reader"
+                    | "beta_reader"
+                    | "novel-downstream-lead"
+                    | "downstream"
             );
 
             match proposal.write_origin {
@@ -442,6 +480,7 @@ impl MemoryStore for JsonlGraphStore {
             .list_candidates(Some(CandidateStatus::Pending))?
             .len();
         let emergent_opportunities = self.list_opportunities()?.len();
+        let workspace_artifacts = self.list_workspace_artifacts(None)?.len();
 
         Ok(MemoryStats {
             schema_version: snap.schema_version,
@@ -455,6 +494,7 @@ impl MemoryStore for JsonlGraphStore {
             pending_candidates,
             emergent_opportunities,
             stage_anchors: snap.anchors.len(),
+            workspace_artifacts,
         })
     }
 
@@ -814,6 +854,7 @@ impl MemoryStore for JsonlGraphStore {
         &self,
         label: &str,
         up_to_story_seq: u64,
+        narrative_summary: Option<String>,
     ) -> Result<StageAnchor, String> {
         let mut guard = self
             .cache
@@ -864,6 +905,9 @@ impl MemoryStore for JsonlGraphStore {
             snapshot_sha256,
             active_node_ids,
             open_thread_ids,
+            narrative_summary: narrative_summary
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
         };
 
         let event = LedgerEvent::StageAnchorCreated {
@@ -893,6 +937,130 @@ impl MemoryStore for JsonlGraphStore {
             .map_err(|e| format!("failed to read manifest '{manifest_id}': {e}"))?;
         serde_json::from_str(&raw)
             .map_err(|e| format!("failed to parse manifest '{manifest_id}': {e}"))
+    }
+
+    fn save_pool(&self, pool: &CandidatePool) -> Result<(), String> {
+        let path = self.pool_path(&pool.pool_id)?;
+        let bytes = serde_json::to_vec_pretty(pool)
+            .map_err(|e| format!("failed to serialize candidate pool: {e}"))?;
+        atomic_write(&path, &bytes)
+    }
+
+    fn load_pool(&self, pool_id: &str) -> Result<CandidatePool, String> {
+        let path = self.pool_path(pool_id)?;
+        if !path.is_file() {
+            return Err(format!("candidate pool '{pool_id}' not found"));
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read candidate pool '{pool_id}': {e}"))?;
+        serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse candidate pool '{pool_id}': {e}"))
+    }
+
+    fn record_workspace_artifact(
+        &self,
+        proposal: WorkspaceArtifactProposal,
+    ) -> Result<WorkspaceArtifact, String> {
+        if proposal.title.trim().is_empty() {
+            return Err("workspace artifact title cannot be empty".to_owned());
+        }
+        if proposal.content.trim().is_empty() {
+            return Err("workspace artifact content cannot be empty".to_owned());
+        }
+        let id = next_id("art");
+        let content_sha256 = sha256_hex(proposal.content.as_bytes());
+        let artifact = WorkspaceArtifact {
+            id: id.clone(),
+            kind: proposal.kind,
+            title: proposal.title.trim().to_owned(),
+            producer_role: proposal.producer_role.trim().to_owned(),
+            story_seq: proposal.story_seq,
+            status: WorkspaceArtifactStatus::Draft,
+            content: proposal.content,
+            content_sha256,
+            derived_from: proposal.derived_from,
+            manifest_id: proposal.manifest_id,
+            source_refs: proposal.source_refs,
+            created_at: Utc::now().to_rfc3339(),
+            approved_at: None,
+            approval_note: None,
+        };
+        let path = self.workspace_artifact_path(&id)?;
+        let bytes = serde_json::to_vec_pretty(&artifact)
+            .map_err(|e| format!("failed to serialize workspace artifact: {e}"))?;
+        atomic_write(&path, &bytes)?;
+        Ok(artifact)
+    }
+
+    fn load_workspace_artifact(&self, artifact_id: &str) -> Result<WorkspaceArtifact, String> {
+        let path = self.workspace_artifact_path(artifact_id)?;
+        if !path.is_file() {
+            return Err(format!("workspace artifact '{artifact_id}' not found"));
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read workspace artifact '{artifact_id}': {e}"))?;
+        serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse workspace artifact '{artifact_id}': {e}"))
+    }
+
+    fn approve_workspace_artifact(
+        &self,
+        artifact_id: &str,
+        approval_note: Option<String>,
+    ) -> Result<WorkspaceArtifact, String> {
+        let path = self.workspace_artifact_path(artifact_id)?;
+        let _guard = self
+            .cache
+            .write()
+            .map_err(|_| "memory snapshot lock poisoned".to_owned())?;
+        if !path.is_file() {
+            return Err(format!("workspace artifact '{artifact_id}' not found"));
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read workspace artifact '{artifact_id}': {e}"))?;
+        let mut artifact: WorkspaceArtifact = serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse workspace artifact '{artifact_id}': {e}"))?;
+        if artifact.status == WorkspaceArtifactStatus::AuthorApproved {
+            return Err(format!("workspace artifact '{artifact_id}' is already approved"));
+        }
+        artifact.status = WorkspaceArtifactStatus::AuthorApproved;
+        artifact.approved_at = Some(Utc::now().to_rfc3339());
+        artifact.approval_note = approval_note
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let bytes = serde_json::to_vec_pretty(&artifact)
+            .map_err(|e| format!("failed to serialize approved workspace artifact: {e}"))?;
+        atomic_write(&path, &bytes)?;
+        Ok(artifact)
+    }
+
+    fn list_workspace_artifacts(
+        &self,
+        kind_filter: Option<WorkspaceArtifactKind>,
+    ) -> Result<Vec<WorkspaceArtifact>, String> {
+        let dir = self.root.join("workspace");
+        let mut out = Vec::new();
+        if !dir.is_dir() {
+            return Ok(out);
+        }
+        for entry in
+            fs::read_dir(&dir).map_err(|e| format!("failed to read workspace dir: {e}"))?
+        {
+            let entry = entry.map_err(|e| format!("failed to read dir entry: {e}"))?;
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let raw = fs::read_to_string(&path)
+                .map_err(|e| format!("failed to read workspace artifact {:?}: {e}", path))?;
+            if let Ok(art) = serde_json::from_str::<WorkspaceArtifact>(&raw) {
+                if kind_filter.is_none_or(|k| k == art.kind) {
+                    out.push(art);
+                }
+            }
+        }
+        out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+        Ok(out)
     }
 }
 

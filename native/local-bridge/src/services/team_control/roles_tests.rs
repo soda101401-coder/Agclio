@@ -218,3 +218,30 @@ fn prunes_untouched_retired_presets_and_keeps_user_modified_roles() {
     assert!(!dir.join("novel-downstream-lead.md").exists());
     assert!(dir.join("reviewer.md").exists());
 }
+
+#[test]
+fn seed_novel_team_creates_three_pillar_roles_idempotently() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path();
+
+    let first = run(home, "work", Action::SeedNovelTeam, 10).unwrap();
+    let roles = first["roles"].as_array().expect("roles array");
+    let ids: Vec<&str> = roles
+        .iter()
+        .filter_map(|r| r["config"]["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"novel-upstream-lead"));
+    assert!(ids.contains(&"novel-memory-keeper"));
+    assert!(ids.contains(&"novel-downstream-lead"));
+    for role in roles {
+        assert_eq!(role["config"]["enabled"], true);
+    }
+
+    // Customize novel-memory-keeper markdown and re-seed: custom edit must be preserved.
+    let md = home.join("agclio_team/work/roles/novel-memory-keeper.md");
+    let custom = "# Novel Memory Keeper\n\nCustom project rules.";
+    fs::write(&md, custom).unwrap();
+    let second = run(home, "work", Action::SeedNovelTeam, 20).unwrap();
+    assert_eq!(second["roles"].as_array().unwrap().len(), 3);
+    assert_eq!(fs::read_to_string(&md).unwrap(), custom);
+}

@@ -19,4 +19,12 @@ class TeamWorkflowMcpTest {
             assertEquals(JsonPrimitive("http://127.0.0.1:23145/mcp"), config["url"])
         }
     }
+
+    @Test
+    fun resolvesNovelLockedRoleFromTeamProfileId() {
+        assertEquals("novel-memory-keeper", resolveNovelLockedRole("  Novel-Memory-Keeper "))
+        assertEquals("novel-upstream-lead", resolveNovelLockedRole("novel-upstream-lead"))
+        assertEquals(null, resolveNovelLockedRole("   "))
+        assertEquals(null, resolveNovelLockedRole(null))
+    }
 }

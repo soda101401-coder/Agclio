@@ -365,7 +365,7 @@ fn stale_propagation_stage_anchor_and_ledger_rebuild() {
         assert_eq!(stale_res.affected_node_ids, vec!["evt_ch04_lab"]);
 
         // Create stage anchor up to Chapter 12.
-        let anchor = store.create_stage_anchor("第一卷前12章锚点", 12).unwrap();
+        let anchor = store.create_stage_anchor("第一卷前12章锚点", 12, None).unwrap();
         assert_eq!(anchor.archived_threads_count, 1);
         assert_eq!(anchor.stale_nodes_count, 1);
         assert_eq!(anchor.active_open_threads_count, 0);
@@ -775,4 +775,362 @@ async fn author_memory_is_merged_into_leads_and_writers_but_hidden_from_blind_re
     let reader_payload: serde_json::Value =
         serde_json::from_str(reader_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert!(reader_payload["packet"].get("author_memory_context").is_none());
+}
+
+#[tokio::test]
+async fn memory_keeper_hybrid_curation_acl_and_three_pillar_workspace_lineage() {
+    use super::api::NOVEL_ROLE_HEADER;
+    use axum::http::HeaderValue;
+
+    let project = TempDir::new().unwrap();
+    let store = JsonlGraphStore::open(project.path()).unwrap();
+
+    // Seed canon: 1 past WorldFact, 1 past ReaderKnown, 1 AuthorPlan twist, 1 future WorldFact
+    let past_fact = make_node(
+        "evt_ch02_airlock",
+        NodeKind::Event,
+        "气闸门手动锁死",
+        "林深在第2章手动锁死了B区气闸门，留下金属划痕。",
+        2,
+        EpistemicLayer::WorldFact,
+        vec!["ent_linshen"],
+    );
+    let past_reader = make_node(
+        "evt_ch03_signal",
+        NodeKind::ReaderState,
+        "异常脉冲信号",
+        "读者已知L2-09观测站收到了来自背面的重复脉冲。",
+        3,
+        EpistemicLayer::ReaderKnown,
+        vec!["ent_linshen"],
+    );
+    let mut twist = make_node(
+        "plan_ch40_betrayal",
+        NodeKind::OpenThread,
+        "第40章背叛计划",
+        "作者计划第40章让副舰长反水，写手绝不能提前获知。",
+        3,
+        EpistemicLayer::AuthorPlan,
+        vec!["ent_linshen"],
+    );
+    twist.source_refs.clear();
+    let future_fact = make_node(
+        "evt_ch10_collapse",
+        NodeKind::Event,
+        "第10章轨道坠落",
+        "第10章观测站失稳坠落。",
+        10,
+        EpistemicLayer::WorldFact,
+        vec!["ent_linshen"],
+    );
+
+    let seed_cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "初始化测试正史".to_owned(),
+            proposer_role: "author".to_owned(),
+            story_seq: 10,
+            write_origin: WriteOrigin::AuthorExplicit,
+            author_instruction_excerpt: Some("seed test canon".to_owned()),
+            nodes_to_add: vec![past_fact, past_reader, twist, future_fact],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    store.commit_candidate(&seed_cand.id, None).unwrap();
+
+    let state = NovelMemoryState::new(project.path().to_path_buf());
+    let proj_str = project.path().to_string_lossy().to_string();
+
+    let call_mcp = |role: &str, name: &str, args: Value| {
+        let state = state.clone();
+        let role = role.to_owned();
+        let name = name.to_owned();
+        async move {
+            let mut headers = HeaderMap::new();
+            headers.insert(NOVEL_ROLE_HEADER, HeaderValue::from_str(&role).unwrap());
+            let resp = novel_memory_mcp(
+                State(state),
+                headers,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": args }
+                })),
+            )
+            .await;
+            let body = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+            let v: Value = serde_json::from_slice(&body).unwrap();
+            let is_err = v["result"]["isError"].as_bool().unwrap_or(false);
+            let text = v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            (is_err, text)
+        }
+    };
+
+    // 1. Upstream Lead records a StoryPackage Draft, but CANNOT self-approve it.
+    let (is_err, text) = call_mcp(
+        "novel-upstream-lead",
+        "novel_memory_record_artifact",
+        json!({
+            "project_path": proj_str,
+            "kind": "story_package",
+            "title": "第5章故事包",
+            "producer_role": "spoofed_role",
+            "story_seq": 5,
+            "content": "本章目标：林深检查气闸门划痕并发现异常信号源头。"
+        }),
+    )
+    .await;
+    assert!(!is_err, "upstream record_artifact failed: {text}");
+    let pkg: Value = serde_json::from_str(&text).unwrap();
+    let pkg_id = pkg["id"].as_str().unwrap().to_owned();
+    assert_eq!(pkg["producer_role"], "novel-upstream-lead");
+    assert_eq!(pkg["status"], "draft");
+
+    let (is_err, err_msg) = call_mcp(
+        "novel-upstream-lead",
+        "novel_memory_approve_artifact",
+        json!({ "project_path": proj_str, "artifact_id": pkg_id }),
+    )
+    .await;
+    assert!(is_err, "upstream must not self-approve StoryPackage");
+    assert!(err_msg.contains("not authorized"));
+
+    // 1b. Memory Keeper CANNOT bind an unapproved Draft StoryPackage to prepare_candidates.
+    let (is_err, err_msg) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_prepare_candidates",
+        json!({
+            "project_path": proj_str,
+            "role": "writer",
+            "story_seq": 5,
+            "focus_entities": ["ent_linshen"],
+            "story_package_id": pkg_id
+        }),
+    )
+    .await;
+    assert!(is_err, "unapproved Draft StoryPackage must be rejected");
+    assert!(err_msg.contains("AuthorApproved"));
+
+    // 2. Author approves the StoryPackage.
+    let (is_err, text) = call_mcp(
+        "author",
+        "novel_memory_approve_artifact",
+        json!({
+            "project_path": proj_str,
+            "artifact_id": pkg_id,
+            "approval_note": "批准开写第5章"
+        }),
+    )
+    .await;
+    assert!(!is_err, "author approve_artifact failed: {text}");
+    let approved_pkg: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(approved_pkg["status"], "author_approved");
+
+    // 3. Memory Keeper runs Phase 1 (prepare_candidates) for target role `writer` at story_seq=5.
+    let (is_err, text) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_prepare_candidates",
+        json!({
+            "project_path": proj_str,
+            "role": "writer",
+            "story_seq": 5,
+            "focus_entities": ["ent_linshen"],
+            "scene_goal": "检查气闸门划痕",
+            "char_budget": 3000,
+            "story_package_id": pkg_id
+        }),
+    )
+    .await;
+    assert!(!is_err, "prepare_candidates failed: {text}");
+    let pool: Value = serde_json::from_str(&text).unwrap();
+    let pool_id = pool["pool_id"].as_str().unwrap().to_owned();
+    let cand_ids: Vec<&str> = pool["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["node_id"].as_str())
+        .collect();
+    assert!(cand_ids.contains(&"evt_ch02_airlock"));
+    assert!(cand_ids.contains(&"evt_ch03_signal"));
+    assert!(!cand_ids.contains(&"plan_ch40_betrayal"), "AuthorPlan must be blocked from writer pool");
+    assert!(!cand_ids.contains(&"evt_ch10_collapse"), "Future node must be blocked from writer pool");
+    assert!(pool.get("forbidden_entries").is_none(), "forbidden metadata must be hidden from model view");
+    assert_eq!(pool["forbidden_count"], 2);
+
+    // 4. Security check: Memory Keeper CANNOT smuggle a forbidden/future node into finalize_packet.
+    let (is_err, err_msg) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_finalize_packet",
+        json!({
+            "project_path": proj_str,
+            "pool_id": pool_id,
+            "curator_role": "novel-memory-keeper",
+            "selections": [
+                { "node_id": "plan_ch40_betrayal", "tier": "PRIMARY", "reason": "smuggle attempt" }
+            ]
+        }),
+    )
+    .await;
+    assert!(is_err, "smuggling forbidden node must fail");
+    assert!(err_msg.contains("not in legal candidate pool"));
+
+    // 5. Memory Keeper finalizes a clean curated packet for Writer.
+    let (is_err, text) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_finalize_packet",
+        json!({
+            "project_path": proj_str,
+            "pool_id": pool_id,
+            "curator_role": "spoofed",
+            "selections": [
+                {
+                    "node_id": "evt_ch02_airlock",
+                    "tier": "PRIMARY",
+                    "reason": "直接关联本章气闸门检查",
+                    "condensed_summary": "林深第2章手锁B区气闸门并留划痕。"
+                }
+            ],
+            "suppressions": [
+                { "node_id": "evt_ch03_signal", "reason": "本章暂不展开脉冲信号细节" }
+            ]
+        }),
+    )
+    .await;
+    assert!(!is_err, "finalize_packet failed: {text}");
+    let finalized: Value = serde_json::from_str(&text).unwrap();
+    let manifest_id = finalized["packet"]["manifest_id"].as_str().unwrap().to_owned();
+    assert_eq!(finalized["packet"]["curator_role"], "novel-memory-keeper");
+    assert_eq!(finalized["packet"]["story_package_id"], pkg_id);
+    assert_eq!(finalized["packet"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        finalized["packet"]["items"][0]["summary"],
+        "林深第2章手锁B区气闸门并留划痕。"
+    );
+    assert_eq!(finalized["manifest"]["suppressed_count"], 1);
+    assert_eq!(finalized["manifest"]["forbidden_count"], 2);
+
+    // 6. Downstream Lead records finalized ChapterDraft linked to manifest_id and StoryPackage.
+    let (is_err, text) = call_mcp(
+        "novel-downstream-lead",
+        "novel_memory_record_artifact",
+        json!({
+            "project_path": proj_str,
+            "kind": "chapter_draft",
+            "title": "第5章定稿",
+            "producer_role": "novel-downstream-lead",
+            "story_seq": 5,
+            "content": "林深蹲在B区气闸门前，指腹摩挲着那道新鲜的划痕。",
+            "derived_from": [pkg_id],
+            "manifest_id": manifest_id
+        }),
+    )
+    .await;
+    assert!(!is_err, "downstream record_artifact failed: {text}");
+
+    // 7. Writer is strictly read-only and blocked from proposing deltas or artifacts.
+    let (is_err, err_msg) = call_mcp(
+        "writer",
+        "novel_memory_propose_delta",
+        json!({
+            "project_path": proj_str,
+            "title": "写手越权写记忆",
+            "proposer_role": "writer",
+            "story_seq": 5
+        }),
+    )
+    .await;
+    assert!(is_err, "writer must be blocked from propose_delta");
+    assert!(err_msg.contains("not authorized"));
+
+    // 7b. Writer & blind_reader are also blocked from raw trace & workspace artifact listing (anti-spoiler).
+    let (is_err, err_msg) = call_mcp(
+        "writer",
+        "novel_memory_list_artifacts",
+        json!({ "project_path": proj_str }),
+    )
+    .await;
+    assert!(is_err, "writer must be blocked from listing upstream StoryPackages");
+    assert!(err_msg.contains("not authorized"));
+
+    let (is_err, err_msg) = call_mcp(
+        "blind_reader",
+        "novel_memory_trace",
+        json!({ "project_path": proj_str, "node_id": "plan_ch40_betrayal" }),
+    )
+    .await;
+    assert!(is_err, "blind_reader must be blocked from raw node trace");
+    assert!(err_msg.contains("not authorized"));
+
+    // 8. Memory Keeper proposes finalized-prose delta, CANNOT self-commit; Author commits cleanly.
+    let new_node = make_node(
+        "evt_ch05_scratch_clue",
+        NodeKind::Event,
+        "发现二次撬动痕迹",
+        "林深确认气闸门划痕旁出现了新的二次撬动痕迹。",
+        5,
+        EpistemicLayer::WorldFact,
+        vec!["ent_linshen"],
+    );
+    let (is_err, text) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_propose_delta",
+        json!({
+            "project_path": proj_str,
+            "title": "第5章定稿增量拆解",
+            "proposer_role": "novel-memory-keeper",
+            "story_seq": 5,
+            "write_origin": "finalized_prose",
+            "nodes_to_add": [new_node]
+        }),
+    )
+    .await;
+    assert!(!is_err, "memory keeper propose_delta failed: {text}");
+    let cand: Value = serde_json::from_str(&text).unwrap();
+    let cand_id = cand["id"].as_str().unwrap().to_owned();
+
+    let (is_err, err_msg) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_commit",
+        json!({ "project_path": proj_str, "candidate_id": cand_id }),
+    )
+    .await;
+    assert!(is_err, "memory keeper must NOT self-commit canon");
+    assert!(err_msg.contains("not authorized"));
+
+    let (is_err, text) = call_mcp(
+        "author",
+        "novel_memory_commit",
+        json!({
+            "project_path": proj_str,
+            "candidate_id": cand_id,
+            "review_note": "作者确认入库"
+        }),
+    )
+    .await;
+    assert!(!is_err, "author commit failed: {text}");
+    let committed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(committed["status"], "committed");
+
+    // 9. Memory Keeper creates a narrative StageAnchor summarizing up to chapter 5.
+    let (is_err, text) = call_mcp(
+        "novel-memory-keeper",
+        "novel_memory_stage_anchor",
+        json!({
+            "project_path": proj_str,
+            "label": "第一卷前5章锚点",
+            "up_to_story_seq": 5,
+            "narrative_summary": "林深发现气闸门二次撬动痕迹，观测站内鬼悬念正式建立。"
+        }),
+    )
+    .await;
+    assert!(!is_err, "stage_anchor failed: {text}");
+    let anchor: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        anchor["narrative_summary"],
+        "林深发现气闸门二次撬动痕迹，观测站内鬼悬念正式建立。"
+    );
 }

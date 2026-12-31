@@ -185,7 +185,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         if (request.isolatedDotBranch || request.dotImMode) {
             com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
         }
-        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CLAUDE, request.workSurface)
+        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CLAUDE, request.workSurface, lockedRole = request.profile.id)
         val teamEndpoint = enrollment?.endpoint ?: request.teamMcpEndpoint
         val mcpConfig = if (request.dotImMode || (workflow == null && teamEndpoint == null)) null
             else buildTeamMcpConfig(teamEndpoint, workflow)

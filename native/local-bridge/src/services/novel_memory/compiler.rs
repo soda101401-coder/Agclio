@@ -345,6 +345,8 @@ pub fn compile_working_memory(
         total_chars: used_chars,
         estimated_tokens,
         payload_sha256: payload_sha256.clone(),
+        story_package_id: None,
+        curator_role: None,
     };
 
     let manifest = ContextManifest {
@@ -358,6 +360,8 @@ pub fn compile_working_memory(
         total_chars: used_chars,
         estimated_tokens,
         payload_sha256,
+        story_package_id: None,
+        curator_role: None,
     };
 
     store.save_manifest(&manifest)?;
@@ -368,7 +372,16 @@ pub fn compile_working_memory(
 fn is_epistemic_allowed(layer: &EpistemicLayer, cue: &CompileCue) -> bool {
     let role = cue.role.trim().to_lowercase();
     let role_allows = match role.as_str() {
-        "editor" | "continuity" | "architect" | "author" | "director" | "planner" => true,
+        "editor"
+        | "continuity"
+        | "architect"
+        | "author"
+        | "director"
+        | "planner"
+        | "novel-upstream-lead"
+        | "novel-memory-keeper"
+        | "memory-keeper"
+        | "memory_keeper" => true,
         "reader" | "blind_reader" | "beta_reader" => matches!(layer, EpistemicLayer::ReaderKnown),
         "writer" | "drafter" | "scene_writer" => match layer {
             EpistemicLayer::WorldFact | EpistemicLayer::ReaderKnown => true,
@@ -518,4 +531,542 @@ pub fn role_allows_author_memory(role: &str) -> bool {
         role.trim().to_lowercase().as_str(),
         "reader" | "blind_reader" | "beta_reader"
     )
+}
+
+const DEFAULT_POOL_CHAR_BUDGET: usize = 12_000;
+
+/// Phase 1 of two-phase hybrid Attention:
+/// Rust deterministically enforces all hard gates (future story_seq, epistemic layer, role visibility,
+/// stale nodes) and builds a wide, strictly legal candidate pool for `novel-memory-keeper` to curate.
+pub fn prepare_candidate_pool(
+    store: &dyn MemoryStore,
+    cue: CompileCue,
+    pool_char_budget: Option<usize>,
+    story_package_id: Option<String>,
+    author_memory_context: String,
+) -> Result<CandidatePool, String> {
+    if let Some(pkg_id) = story_package_id.as_deref() {
+        let pkg = store.load_workspace_artifact(pkg_id)?;
+        if pkg.kind != WorkspaceArtifactKind::StoryPackage {
+            return Err(format!(
+                "workspace artifact '{pkg_id}' has kind {:?}, expected StoryPackage",
+                pkg.kind
+            ));
+        }
+        if pkg.status != WorkspaceArtifactStatus::AuthorApproved {
+            return Err(format!(
+                "StoryPackage '{pkg_id}' is {:?}; only AuthorApproved StoryPackages can be bound to working memory",
+                pkg.status
+            ));
+        }
+    }
+    let snap = store.snapshot_at(cue.story_seq)?;
+    let pool_budget = pool_char_budget
+        .filter(|&b| b > 0)
+        .unwrap_or(DEFAULT_POOL_CHAR_BUDGET);
+
+    let mut forbidden_entries: Vec<ManifestEntry> = Vec::new();
+    let mut eligible_nodes: HashMap<String, &MemoryNode> = HashMap::new();
+
+    for node in snap.nodes.values() {
+        let char_cost = estimate_node_chars(node);
+        match node.validity {
+            Validity::Superseded | Validity::Archived => continue,
+            Validity::Stale => {
+                forbidden_entries.push(ManifestEntry {
+                    node_id: node.id.clone(),
+                    title: node.title.clone(),
+                    kind: node.kind.clone(),
+                    tier: AttentionTier::Forbidden,
+                    reason: "stale_source_ref".to_owned(),
+                    story_seq: node.story_seq,
+                    epistemic_layer: node.epistemic_layer.clone(),
+                    char_cost,
+                });
+                continue;
+            }
+            Validity::Active => {}
+        }
+
+        if node.story_seq > cue.story_seq {
+            forbidden_entries.push(ManifestEntry {
+                node_id: node.id.clone(),
+                title: node.title.clone(),
+                kind: node.kind.clone(),
+                tier: AttentionTier::Forbidden,
+                reason: format!(
+                    "future_story_seq: node_seq={} > cue_seq={}",
+                    node.story_seq, cue.story_seq
+                ),
+                story_seq: node.story_seq,
+                epistemic_layer: node.epistemic_layer.clone(),
+                char_cost,
+            });
+            continue;
+        }
+
+        if !is_epistemic_allowed(&node.epistemic_layer, &cue) {
+            forbidden_entries.push(ManifestEntry {
+                node_id: node.id.clone(),
+                title: node.title.clone(),
+                kind: node.kind.clone(),
+                tier: AttentionTier::Forbidden,
+                reason: format!(
+                    "epistemic_layer_blocked: role='{}' cannot access '{}'",
+                    cue.role,
+                    node.epistemic_layer.as_wire_str()
+                ),
+                story_seq: node.story_seq,
+                epistemic_layer: node.epistemic_layer.clone(),
+                char_cost,
+            });
+            continue;
+        }
+
+        if !is_visibility_allowed(&node.visibility, &cue.role) {
+            forbidden_entries.push(ManifestEntry {
+                node_id: node.id.clone(),
+                title: node.title.clone(),
+                kind: node.kind.clone(),
+                tier: AttentionTier::Forbidden,
+                reason: format!("role_visibility_blocked: role='{}'", cue.role),
+                story_seq: node.story_seq,
+                epistemic_layer: node.epistemic_layer.clone(),
+                char_cost,
+            });
+            continue;
+        }
+
+        eligible_nodes.insert(node.id.clone(), node);
+    }
+
+    let mut adj: HashMap<String, Vec<&MemoryEdge>> = HashMap::new();
+    let mut eligible_edges: Vec<&MemoryEdge> = Vec::new();
+    for edge in snap.edges.values() {
+        if edge.validity != Validity::Active
+            || edge.story_seq > cue.story_seq
+            || !is_epistemic_allowed(&edge.epistemic_layer, &cue)
+            || !is_visibility_allowed(&edge.visibility, &cue.role)
+        {
+            continue;
+        }
+        if !eligible_nodes.contains_key(&edge.from_id) || !eligible_nodes.contains_key(&edge.to_id) {
+            continue;
+        }
+        eligible_edges.push(edge);
+        adj.entry(edge.from_id.clone()).or_default().push(edge);
+        adj.entry(edge.to_id.clone()).or_default().push(edge);
+    }
+
+    let focus_lower: Vec<String> = cue
+        .focus_entities
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut primary_ids: HashSet<String> = HashSet::new();
+    for (id, node) in &eligible_nodes {
+        if matches_focus(node, &focus_lower) {
+            primary_ids.insert(id.clone());
+        } else if node.kind == NodeKind::OpenThread
+            && node.entity_ids.iter().any(|e| {
+                let el = e.to_lowercase();
+                focus_lower.iter().any(|f| f == &el)
+            })
+        {
+            primary_ids.insert(id.clone());
+        }
+    }
+
+    let mut secondary_hops: HashMap<String, u8> = HashMap::new();
+    let mut queue: VecDeque<(String, u8)> = VecDeque::new();
+    let mut sorted_primary: Vec<String> = primary_ids.iter().cloned().collect();
+    sorted_primary.sort();
+    for pid in &sorted_primary {
+        queue.push_back((pid.clone(), 0));
+    }
+    while let Some((curr_id, depth)) = queue.pop_front() {
+        if depth >= 2 {
+            continue;
+        }
+        if let Some(edges) = adj.get(&curr_id) {
+            for edge in edges {
+                if !is_structural_edge(&edge.kind) {
+                    continue;
+                }
+                let neighbor_id = if edge.from_id == curr_id {
+                    &edge.to_id
+                } else {
+                    &edge.from_id
+                };
+                if primary_ids.contains(neighbor_id) {
+                    continue;
+                }
+                let next_depth = depth + 1;
+                let should_visit = match secondary_hops.get(neighbor_id) {
+                    Some(&existing) => next_depth < existing,
+                    None => true,
+                };
+                if should_visit {
+                    secondary_hops.insert(neighbor_id.clone(), next_depth);
+                    queue.push_back((neighbor_id.clone(), next_depth));
+                }
+            }
+        }
+    }
+
+    let goal_tokens = tokenize_mixed(&cue.scene_goal);
+    let mut background_scored: Vec<(usize, &MemoryNode)> = Vec::new();
+    let mut remaining_nodes: Vec<&MemoryNode> = Vec::new();
+    for (id, node) in &eligible_nodes {
+        if primary_ids.contains(id) || secondary_hops.contains_key(id) {
+            continue;
+        }
+        let score = lexical_overlap_score(node, &goal_tokens);
+        if score > 0 {
+            background_scored.push((score, *node));
+        } else {
+            remaining_nodes.push(*node);
+        }
+    }
+
+    let mut primary_nodes: Vec<&MemoryNode> = primary_ids
+        .iter()
+        .filter_map(|id| eligible_nodes.get(id).copied())
+        .collect();
+    primary_nodes.sort_by(|a, b| b.story_seq.cmp(&a.story_seq).then_with(|| a.id.cmp(&b.id)));
+
+    let mut secondary_nodes: Vec<(u8, &MemoryNode)> = secondary_hops
+        .iter()
+        .filter_map(|(id, hop)| eligible_nodes.get(id).copied().map(|n| (*hop, n)))
+        .collect();
+    secondary_nodes.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| b.1.story_seq.cmp(&a.1.story_seq))
+            .then_with(|| a.1.id.cmp(&b.1.id))
+    });
+
+    background_scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.story_seq.cmp(&a.1.story_seq))
+            .then_with(|| a.1.id.cmp(&b.1.id))
+    });
+
+    remaining_nodes.sort_by(|a, b| b.story_seq.cmp(&a.story_seq).then_with(|| a.id.cmp(&b.id)));
+
+    let mut candidates: Vec<CandidatePoolItem> = Vec::new();
+    let mut included_ids: HashSet<String> = HashSet::new();
+    let mut used_chars: usize = 0;
+
+    let mut push_candidate = |node: &MemoryNode, tier: AttentionTier, reason: String| {
+        let cost = estimate_node_chars(node);
+        if used_chars + cost > pool_budget {
+            return;
+        }
+        used_chars += cost;
+        included_ids.insert(node.id.clone());
+        candidates.push(CandidatePoolItem {
+            node_id: node.id.clone(),
+            kind: node.kind.clone(),
+            open_thread_kind: node.open_thread_kind.clone(),
+            suggested_tier: tier,
+            suggested_reason: reason,
+            title: node.title.clone(),
+            summary: node.summary.clone(),
+            entity_ids: node.entity_ids.clone(),
+            tags: node.tags.clone(),
+            story_seq: node.story_seq,
+            epistemic_layer: node.epistemic_layer.clone(),
+            validity: node.validity.clone(),
+            char_cost: cost,
+            source_refs: node.source_refs.clone(),
+        });
+    };
+
+    for node in primary_nodes {
+        push_candidate(node, AttentionTier::Primary, "focus_entity_match".to_owned());
+    }
+    for (hop, node) in secondary_nodes {
+        push_candidate(
+            node,
+            AttentionTier::Secondary,
+            format!("graph_adjacency_{hop}hop"),
+        );
+    }
+    for (score, node) in background_scored {
+        push_candidate(
+            node,
+            AttentionTier::Background,
+            format!("associative_recall_score_{score}"),
+        );
+    }
+    for node in remaining_nodes {
+        push_candidate(node, AttentionTier::Background, "recent_eligible_context".to_owned());
+    }
+
+    let mut pool_edges: Vec<WorkingSetEdge> = eligible_edges
+        .into_iter()
+        .filter(|e| included_ids.contains(&e.from_id) && included_ids.contains(&e.to_id))
+        .map(|e| WorkingSetEdge {
+            edge_id: e.id.clone(),
+            kind: e.kind.clone(),
+            from_id: e.from_id.clone(),
+            to_id: e.to_id.clone(),
+            confirmation: e.confirmation.clone(),
+            rationale: e.rationale.clone(),
+        })
+        .collect();
+    pool_edges.sort_by(|a, b| a.edge_id.cmp(&b.edge_id));
+
+    let safe_author_mem = if role_allows_author_memory(&cue.role) {
+        author_memory_context
+    } else {
+        String::new()
+    };
+
+    let forbidden_count = forbidden_entries.len();
+    let pool = CandidatePool {
+        pool_id: next_id("pool"),
+        created_at: Utc::now().to_rfc3339(),
+        cue,
+        story_package_id,
+        author_memory_context: safe_author_mem,
+        candidates,
+        edges: pool_edges,
+        forbidden_entries,
+        forbidden_count,
+        pool_chars: used_chars,
+    };
+
+    store.save_pool(&pool)?;
+    Ok(pool.model_view())
+}
+
+/// Phase 2 of two-phase hybrid Attention:
+/// Validates `novel-memory-keeper`'s semantic selections strictly against the persisted legal
+/// CandidatePool (rejecting any unknown/forbidden/future node ID), enforces the target char_budget,
+/// and emits a verifiable WorkingSetPacket + ContextManifest.
+pub fn finalize_curated_packet(
+    store: &dyn MemoryStore,
+    req: FinalizePacketRequest,
+) -> Result<CompileResult, String> {
+    let pool = store.load_pool(&req.pool_id)?;
+    let budget = if pool.cue.char_budget == 0 {
+        4000
+    } else {
+        pool.cue.char_budget
+    };
+
+    let pool_map: HashMap<&str, &CandidatePoolItem> = pool
+        .candidates
+        .iter()
+        .map(|item| (item.node_id.as_str(), item))
+        .collect();
+
+    let mut seen_selected: HashSet<String> = HashSet::new();
+    let mut validated_selections: Vec<(&CandidatePoolItem, AttentionTier, String, String)> =
+        Vec::new();
+
+    for sel in &req.selections {
+        let Some(&cand) = pool_map.get(sel.node_id.as_str()) else {
+            return Err(format!(
+                "curator attempted to include node '{}' which is not in legal candidate pool '{}'",
+                sel.node_id, pool.pool_id
+            ));
+        };
+        if !matches!(
+            sel.tier,
+            AttentionTier::Primary | AttentionTier::Secondary | AttentionTier::Background
+        ) {
+            return Err(format!(
+                "invalid curated tier {:?} for node '{}'; selections must be PRIMARY, SECONDARY, or BACKGROUND",
+                sel.tier, sel.node_id
+            ));
+        }
+        if !seen_selected.insert(sel.node_id.clone()) {
+            continue;
+        }
+        let summary = sel
+            .condensed_summary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| cand.summary.clone());
+        let reason = if sel.reason.trim().is_empty() {
+            format!("curated_by_{}", req.curator_role)
+        } else {
+            sel.reason.trim().to_owned()
+        };
+        validated_selections.push((cand, sel.tier, reason, summary));
+    }
+
+    validated_selections.sort_by(|a, b| {
+        tier_sort_rank(a.1)
+            .cmp(&tier_sort_rank(b.1))
+            .then_with(|| b.0.story_seq.cmp(&a.0.story_seq))
+            .then_with(|| a.0.node_id.cmp(&b.0.node_id))
+    });
+
+    let suppression_reasons: HashMap<&str, &str> = req
+        .suppressions
+        .iter()
+        .map(|s| (s.node_id.as_str(), s.reason.trim()))
+        .collect();
+
+    let mut manifest_entries: Vec<ManifestEntry> = pool.forbidden_entries.clone();
+    let mut included_items: Vec<WorkingSetItem> = Vec::new();
+    let mut included_ids: HashSet<String> = HashSet::new();
+    let mut used_chars: usize = 0;
+
+    for (cand, tier, reason, summary) in validated_selections {
+        let cost = cand.title.chars().count() + summary.chars().count() + 24;
+        if used_chars + cost <= budget {
+            used_chars += cost;
+            included_ids.insert(cand.node_id.clone());
+            included_items.push(WorkingSetItem {
+                node_id: cand.node_id.clone(),
+                kind: cand.kind.clone(),
+                open_thread_kind: cand.open_thread_kind.clone(),
+                tier,
+                title: cand.title.clone(),
+                summary,
+                story_seq: cand.story_seq,
+                epistemic_layer: cand.epistemic_layer.clone(),
+                validity: cand.validity.clone(),
+                source_refs: cand.source_refs.clone(),
+            });
+            manifest_entries.push(ManifestEntry {
+                node_id: cand.node_id.clone(),
+                title: cand.title.clone(),
+                kind: cand.kind.clone(),
+                tier,
+                reason,
+                story_seq: cand.story_seq,
+                epistemic_layer: cand.epistemic_layer.clone(),
+                char_cost: cost,
+            });
+        } else {
+            manifest_entries.push(ManifestEntry {
+                node_id: cand.node_id.clone(),
+                title: cand.title.clone(),
+                kind: cand.kind.clone(),
+                tier: AttentionTier::Suppressed,
+                reason: format!(
+                    "char_budget_exceeded (wanted={tier:?}, cost={cost}, remaining={})",
+                    budget.saturating_sub(used_chars)
+                ),
+                story_seq: cand.story_seq,
+                epistemic_layer: cand.epistemic_layer.clone(),
+                char_cost: cost,
+            });
+        }
+    }
+
+    // Record all unselected pool candidates as Suppressed with explicit curator reason or default.
+    for cand in &pool.candidates {
+        if seen_selected.contains(&cand.node_id) {
+            continue;
+        }
+        let reason = suppression_reasons
+            .get(cand.node_id.as_str())
+            .copied()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("curator_omitted")
+            .to_owned();
+        manifest_entries.push(ManifestEntry {
+            node_id: cand.node_id.clone(),
+            title: cand.title.clone(),
+            kind: cand.kind.clone(),
+            tier: AttentionTier::Suppressed,
+            reason,
+            story_seq: cand.story_seq,
+            epistemic_layer: cand.epistemic_layer.clone(),
+            char_cost: cand.char_cost,
+        });
+    }
+
+    let mut included_edges: Vec<WorkingSetEdge> = pool
+        .edges
+        .into_iter()
+        .filter(|e| included_ids.contains(&e.from_id) && included_ids.contains(&e.to_id))
+        .collect();
+    included_edges.sort_by(|a, b| a.edge_id.cmp(&b.edge_id));
+
+    manifest_entries.sort_by(|a, b| {
+        tier_sort_rank(a.tier)
+            .cmp(&tier_sort_rank(b.tier))
+            .then_with(|| a.node_id.cmp(&b.node_id))
+    });
+
+    let author_memory_context = if role_allows_author_memory(&pool.cue.role) {
+        req.author_memory_override
+            .as_deref()
+            .map(str::trim)
+            .map(|s| s.chars().take(1200).collect::<String>())
+            .unwrap_or(pool.author_memory_context)
+    } else {
+        String::new()
+    };
+
+    let included_count = included_items.len();
+    let suppressed_count = manifest_entries
+        .iter()
+        .filter(|e| e.tier == AttentionTier::Suppressed)
+        .count();
+    let forbidden_count = manifest_entries
+        .iter()
+        .filter(|e| e.tier == AttentionTier::Forbidden)
+        .count();
+
+    let payload_bytes = serde_json::to_vec(&(&included_items, &included_edges, &author_memory_context))
+        .map_err(|e| format!("failed to hash curated working set payload: {e}"))?;
+    let payload_sha256 = sha256_hex(&payload_bytes);
+    let total_with_author = used_chars + author_memory_context.chars().count();
+    let estimated_tokens = if total_with_author == 0 {
+        0
+    } else {
+        (total_with_author / 2).max(1)
+    };
+
+    let manifest_id = next_id("mfst");
+    let created_at = Utc::now().to_rfc3339();
+    let curator = Some(req.curator_role.clone());
+
+    let packet = WorkingSetPacket {
+        manifest_id: manifest_id.clone(),
+        role: pool.cue.role.clone(),
+        story_seq: pool.cue.story_seq,
+        scene_goal: pool.cue.scene_goal.clone(),
+        author_memory_context,
+        items: included_items,
+        edges: included_edges,
+        total_chars: used_chars,
+        estimated_tokens,
+        payload_sha256: payload_sha256.clone(),
+        story_package_id: pool.story_package_id.clone(),
+        curator_role: curator.clone(),
+    };
+
+    let manifest = ContextManifest {
+        manifest_id,
+        created_at,
+        cue: pool.cue,
+        entries: manifest_entries,
+        included_count,
+        suppressed_count,
+        forbidden_count,
+        total_chars: used_chars,
+        estimated_tokens,
+        payload_sha256,
+        story_package_id: pool.story_package_id,
+        curator_role: curator,
+    };
+
+    store.save_manifest(&manifest)?;
+    Ok(CompileResult {
+        packet,
+        manifest: manifest.model_view(),
+    })
 }

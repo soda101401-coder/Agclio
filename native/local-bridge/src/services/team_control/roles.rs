@@ -2,7 +2,7 @@
 use super::store::ControlStore;
 use super::{
     TeamControlPlane, err_json, now_ms, ok_json,
-    role_templates::{DRAFT, RETIRED_PRESETS},
+    role_templates::{DRAFT, NOVEL_TEAM_ROLES, RETIRED_PRESETS},
 };
 use crate::services::storage::shared_profile;
 use axum::{Json, extract::State, http::StatusCode, response::Response};
@@ -124,6 +124,7 @@ enum Action {
         id: String,
         expected_markdown: String,
     },
+    SeedNovelTeam,
 }
 
 fn invalid(msg: &str) -> io::Error {
@@ -632,6 +633,30 @@ fn run(home: &Path, profile: &str, action: Action, ts: u64) -> io::Result<Value>
                 return Err(error);
             }
             return Ok(snapshot(&state, &bodies, false, ts, Some(&id)));
+        }
+        Action::SeedNovelTeam => {
+            let mut last_seeded: Option<String> = None;
+            for (id, name, summary, body) in NOVEL_TEAM_ROLES {
+                if state.roles.iter().any(|r| r.id == id) {
+                    continue;
+                }
+                let md = roles_dir.join(format!("{id}.md"));
+                let actual_body = match read(&md, MARKDOWN_LIMIT)? {
+                    Some(existing) => existing,
+                    None => {
+                        write_md(&md, body)?;
+                        body.to_owned()
+                    }
+                };
+                let mut role = preset(id, name, summary, ts);
+                role.built_in = false;
+                role.enabled = true;
+                role.approved_content = Some(digest(&actual_body));
+                state.roles.push(role);
+                bodies.push(actual_body);
+                last_seeded = Some(id.to_owned());
+            }
+            changed_id = last_seeded;
         }
         Action::Depth | Action::SetDepth { .. } => {
             unreachable!("Settings handled before reading Markdown")

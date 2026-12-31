@@ -1,4 +1,4 @@
-use super::compiler::{compile_working_memory, role_allows_author_memory};
+use super::compiler::{compile_working_memory, finalize_curated_packet, prepare_candidate_pool, role_allows_author_memory};
 use super::model::*;
 use super::store::{JsonlGraphStore, MemoryStore};
 use crate::services::mcp_protocol::negotiate_mcp_protocol_version;
@@ -158,6 +158,7 @@ pub struct ProjectQuery {
     status: Option<String>,
     node_id: Option<String>,
     manifest_id: Option<String>,
+    kind: Option<String>,
 }
 
 pub async fn novel_memory_http(
@@ -311,10 +312,68 @@ fn dispatch_http(
                 .get("up_to_story_seq")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| (StatusCode::BAD_REQUEST, "up_to_story_seq is required".to_owned()))?;
+            let narrative_summary = body
+                .get("narrative_summary")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             let anchor = store
-                .create_stage_anchor(label, up_to_story_seq)
+                .create_stage_anchor(label, up_to_story_seq, narrative_summary)
                 .map_err(internal_err)?;
             Ok(serde_json::to_value(anchor).map_err(ser_err)?)
+        }
+        (&Method::POST, "prepare-candidates") => {
+            let cue: CompileCue = parse_cue(body)?;
+            let pool_char_budget = body
+                .get("pool_char_budget")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            let story_package_id = body
+                .get("story_package_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let project_root = state
+                .resolve_project_root(project_path, project)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+            let author_mem = state.recall_author_memory(&project_root, &cue);
+            let pool = prepare_candidate_pool(
+                store.as_ref(),
+                cue,
+                pool_char_budget,
+                story_package_id,
+                author_mem,
+            )
+            .map_err(internal_err)?;
+            Ok(serde_json::to_value(pool).map_err(ser_err)?)
+        }
+        (&Method::POST, "finalize-packet") => {
+            let req: FinalizePacketRequest = parse_finalize(body)?;
+            let res = finalize_curated_packet(store.as_ref(), req).map_err(bad_req)?;
+            Ok(serde_json::to_value(res).map_err(ser_err)?)
+        }
+        (&Method::GET, "artifacts") => {
+            let kind_filter = parse_artifact_kind(query.kind.as_deref())?;
+            let list = store
+                .list_workspace_artifacts(kind_filter)
+                .map_err(internal_err)?;
+            Ok(serde_json::to_value(list).map_err(ser_err)?)
+        }
+        (&Method::POST, "artifacts") => {
+            let proposal: WorkspaceArtifactProposal = parse_artifact(body)?;
+            let art = store.record_workspace_artifact(proposal).map_err(bad_req)?;
+            Ok(serde_json::to_value(art).map_err(ser_err)?)
+        }
+        (&Method::POST, "approve-artifact") => {
+            let aid = req_str(body, "artifact_id")?;
+            let note = body
+                .get("approval_note")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let art = store
+                .approve_workspace_artifact(aid, note)
+                .map_err(|e| (StatusCode::CONFLICT, e))?;
+            Ok(serde_json::to_value(art).map_err(ser_err)?)
         }
         _ => Err((
             StatusCode::NOT_FOUND,
@@ -421,12 +480,69 @@ pub async fn novel_memory_mcp(
     }
 }
 
+fn authorize_mcp_tool(tool_name: &str, locked_role: Option<&str>) -> Result<(), String> {
+    let Some(raw_role) = locked_role.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let role = raw_role.to_lowercase();
+    let allowed = match role.as_str() {
+        "author" | "owner" | "admin" => true,
+        "novel-memory-keeper" | "memory-keeper" | "memory_keeper" | "continuity" | "editor" => {
+            matches!(
+                tool_name,
+                "novel_memory_compile"
+                    | "novel_memory_prepare_candidates"
+                    | "novel_memory_finalize_packet"
+                    | "novel_memory_propose_delta"
+                    | "novel_memory_propose_opportunity"
+                    | "novel_memory_trace"
+                    | "novel_memory_inspect_manifest"
+                    | "novel_memory_mark_stale"
+                    | "novel_memory_stage_anchor"
+                    | "novel_memory_record_artifact"
+                    | "novel_memory_list_artifacts"
+            )
+        }
+        "novel-upstream-lead"
+        | "upstream"
+        | "planner"
+        | "architect"
+        | "director"
+        | "novel-downstream-lead"
+        | "downstream" => {
+            matches!(
+                tool_name,
+                "novel_memory_compile"
+                    | "novel_memory_propose_delta"
+                    | "novel_memory_propose_opportunity"
+                    | "novel_memory_trace"
+                    | "novel_memory_inspect_manifest"
+                    | "novel_memory_record_artifact"
+                    | "novel_memory_list_artifacts"
+            )
+        }
+        _ => {
+            // Writers, blind readers, reviewers, and unknown roles may ONLY receive
+            // role-locked compiled packets (no raw node tracing or upstream workspace artifacts).
+            matches!(tool_name, "novel_memory_compile")
+        }
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "role '{raw_role}' is not authorized to invoke '{tool_name}'; author approval or designated curator role is required"
+        ))
+    }
+}
+
 fn execute_mcp_tool(
     state: &NovelMemoryState,
     tool_name: &str,
     args: &Value,
     locked_role: Option<&str>,
 ) -> Result<Value, String> {
+    authorize_mcp_tool(tool_name, locked_role)?;
     let project_path = args.get("project_path").and_then(Value::as_str);
     let project = args.get("project").and_then(Value::as_str);
     let store = state.resolve_store(project_path, project)?;
@@ -497,8 +613,66 @@ fn execute_mcp_tool(
                 .get("up_to_story_seq")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| "up_to_story_seq is required".to_owned())?;
-            let anchor = store.create_stage_anchor(label, up_to_story_seq)?;
+            let narrative_summary = args
+                .get("narrative_summary")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let anchor = store.create_stage_anchor(label, up_to_story_seq, narrative_summary)?;
             serde_json::to_value(anchor).map_err(|e| e.to_string())
+        }
+        "novel_memory_prepare_candidates" => {
+            let cue = parse_cue(args).map_err(|(_, m)| m)?;
+            let pool_char_budget = args
+                .get("pool_char_budget")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            let story_package_id = args
+                .get("story_package_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let project_root = state.resolve_project_root(project_path, project)?;
+            let author_mem = state.recall_author_memory(&project_root, &cue);
+            let pool = prepare_candidate_pool(
+                store.as_ref(),
+                cue,
+                pool_char_budget,
+                story_package_id,
+                author_mem,
+            )?;
+            serde_json::to_value(pool).map_err(|e| e.to_string())
+        }
+        "novel_memory_finalize_packet" => {
+            let mut req = parse_finalize(args).map_err(|(_, m)| m)?;
+            if let Some(role) = locked_role {
+                req.curator_role = role.to_owned();
+            }
+            let res = finalize_curated_packet(store.as_ref(), req)?;
+            serde_json::to_value(res).map_err(|e| e.to_string())
+        }
+        "novel_memory_record_artifact" => {
+            let mut proposal = parse_artifact(args).map_err(|(_, m)| m)?;
+            if let Some(role) = locked_role {
+                proposal.producer_role = role.to_owned();
+            }
+            let art = store.record_workspace_artifact(proposal)?;
+            serde_json::to_value(art).map_err(|e| e.to_string())
+        }
+        "novel_memory_approve_artifact" => {
+            let aid = req_str(args, "artifact_id").map_err(|(_, m)| m)?;
+            let note = args
+                .get("approval_note")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let art = store.approve_workspace_artifact(aid, note)?;
+            serde_json::to_value(art).map_err(|e| e.to_string())
+        }
+        "novel_memory_list_artifacts" => {
+            let kind_filter = parse_artifact_kind(args.get("kind").and_then(Value::as_str))
+                .map_err(|(_, m)| m)?;
+            let list = store.list_workspace_artifacts(kind_filter)?;
+            serde_json::to_value(list).map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown tool: {tool_name}")),
     }
@@ -639,16 +813,102 @@ fn mcp_tools_schema() -> Value {
             },
             {
                 "name": "novel_memory_stage_anchor",
-                "description": "Create a rebuildable StageAnchor checkpoint summarizing active nodes and open threads up to up_to_story_seq.",
+                "description": "Create a rebuildable StageAnchor checkpoint summarizing active nodes, open threads, and optional narrative synthesis up to up_to_story_seq.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "project": { "type": "string" },
                         "project_path": { "type": "string" },
                         "label": { "type": "string" },
-                        "up_to_story_seq": { "type": "integer" }
+                        "up_to_story_seq": { "type": "integer" },
+                        "narrative_summary": { "type": "string" }
                     },
                     "required": ["label", "up_to_story_seq"]
+                }
+            },
+            {
+                "name": "novel_memory_prepare_candidates",
+                "description": "Phase 1 of hybrid Attention (Memory Keeper): enforce all Rust hard gates for a target role and return a wide, strictly legal CandidatePool for semantic curation.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "role": { "type": "string", "description": "Target consumer role (e.g. writer, blind_reader) to filter legal candidates for." },
+                        "story_seq": { "type": "integer" },
+                        "focus_entities": { "type": "array", "items": { "type": "string" } },
+                        "scene_goal": { "type": "string" },
+                        "char_budget": { "type": "integer" },
+                        "pool_char_budget": { "type": "integer" },
+                        "observer_character_id": { "type": "string" },
+                        "allowed_epistemic_layers": { "type": "array", "items": { "type": "string" } },
+                        "story_package_id": { "type": "string" }
+                    },
+                    "required": ["role", "story_seq"]
+                }
+            },
+            {
+                "name": "novel_memory_finalize_packet",
+                "description": "Phase 2 of hybrid Attention (Memory Keeper): validate curated selections against a persisted CandidatePool and emit a narrow WorkingSetPacket + ContextManifest.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "pool_id": { "type": "string" },
+                        "curator_role": { "type": "string" },
+                        "selections": { "type": "array" },
+                        "suppressions": { "type": "array" },
+                        "author_memory_override": { "type": "string" },
+                        "curator_note": { "type": "string" }
+                    },
+                    "required": ["pool_id", "curator_role", "selections"]
+                }
+            },
+            {
+                "name": "novel_memory_record_artifact",
+                "description": "Record a task-scoped A-Workspace handoff artifact (StoryPackage, ChapterDraft, ReviewVerdict, MemoryHandoff) with lineage links.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "review_verdict", "memory_handoff"] },
+                        "title": { "type": "string" },
+                        "producer_role": { "type": "string" },
+                        "story_seq": { "type": "integer" },
+                        "content": { "type": "string" },
+                        "derived_from": { "type": "array", "items": { "type": "string" } },
+                        "manifest_id": { "type": "string" },
+                        "source_refs": { "type": "array" }
+                    },
+                    "required": ["kind", "title", "producer_role", "story_seq", "content"]
+                }
+            },
+            {
+                "name": "novel_memory_approve_artifact",
+                "description": "Author-only gate: lock a WorkspaceArtifact (e.g. StoryPackage) as AuthorApproved with immutable sha256.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "artifact_id": { "type": "string" },
+                        "approval_note": { "type": "string" }
+                    },
+                    "required": ["artifact_id"]
+                }
+            },
+            {
+                "name": "novel_memory_list_artifacts",
+                "description": "List task-scoped A-Workspace artifacts, optionally filtered by kind.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "review_verdict", "memory_handoff"] }
+                    }
                 }
             }
         ]
@@ -671,6 +931,34 @@ fn parse_opportunity(v: &Value) -> Result<EmergentOpportunityProposal, (StatusCo
     let target = v.get("opportunity").unwrap_or(v);
     serde_json::from_value::<EmergentOpportunityProposal>(target.clone())
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid opportunity proposal: {e}")))
+}
+
+fn parse_finalize(v: &Value) -> Result<FinalizePacketRequest, (StatusCode, String)> {
+    let target = v.get("finalize").unwrap_or(v);
+    serde_json::from_value::<FinalizePacketRequest>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid finalize packet request: {e}")))
+}
+
+fn parse_artifact(v: &Value) -> Result<WorkspaceArtifactProposal, (StatusCode, String)> {
+    let target = v.get("artifact").unwrap_or(v);
+    serde_json::from_value::<WorkspaceArtifactProposal>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid workspace artifact proposal: {e}")))
+}
+
+fn parse_artifact_kind(
+    raw: Option<&str>,
+) -> Result<Option<WorkspaceArtifactKind>, (StatusCode, String)> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some("story_package") => Ok(Some(WorkspaceArtifactKind::StoryPackage)),
+        Some("chapter_draft") => Ok(Some(WorkspaceArtifactKind::ChapterDraft)),
+        Some("review_verdict") => Ok(Some(WorkspaceArtifactKind::ReviewVerdict)),
+        Some("memory_handoff") => Ok(Some(WorkspaceArtifactKind::MemoryHandoff)),
+        Some(other) => Err((
+            StatusCode::BAD_REQUEST,
+            format!("invalid workspace artifact kind: '{other}'"),
+        )),
+    }
 }
 
 fn req_str<'a>(v: &'a Value, key: &str) -> Result<&'a str, (StatusCode, String)> {

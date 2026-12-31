@@ -166,7 +166,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
         val normalizedEffort = request.reasoningEffort?.trim()?.takeIf(String::isNotBlank)
         val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
-        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CODEX, request.workSurface)
+        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CODEX, request.workSurface, lockedRole = request.profile.id)
         val enrollment = if (team != null) {
             team.enroll(codexBinding.session).also {
                 if (it == null && requireEnrollment) error("Codex native team is unavailable.")

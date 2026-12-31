@@ -357,6 +357,10 @@ pub struct ContextManifest {
     pub total_chars: usize,
     pub estimated_tokens: usize,
     pub payload_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_package_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curator_role: Option<String>,
 }
 
 impl ContextManifest {
@@ -405,6 +409,10 @@ pub struct WorkingSetPacket {
     pub total_chars: usize,
     pub estimated_tokens: usize,
     pub payload_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_package_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curator_role: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +434,8 @@ pub struct StageAnchor {
     pub snapshot_sha256: String,
     pub active_node_ids: Vec<String>,
     pub open_thread_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrative_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -457,6 +467,8 @@ pub struct MemoryStats {
     pub pending_candidates: usize,
     pub emergent_opportunities: usize,
     pub stage_anchors: usize,
+    #[serde(default)]
+    pub workspace_artifacts: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -506,4 +518,146 @@ impl Default for MemorySnapshot {
             anchors: Vec::new(),
         }
     }
+}
+
+// ============================================================================
+// Two-Phase Hybrid Attention (Rust Hard Gate -> Memory Keeper Curation)
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatePoolItem {
+    pub node_id: String,
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_thread_kind: Option<OpenThreadKind>,
+    pub suggested_tier: AttentionTier,
+    pub suggested_reason: String,
+    pub title: String,
+    pub summary: String,
+    #[serde(default)]
+    pub entity_ids: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub story_seq: u64,
+    pub epistemic_layer: EpistemicLayer,
+    pub validity: Validity,
+    pub char_cost: usize,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatePool {
+    pub pool_id: String,
+    pub created_at: String,
+    pub cue: CompileCue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_package_id: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author_memory_context: String,
+    pub candidates: Vec<CandidatePoolItem>,
+    pub edges: Vec<WorkingSetEdge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forbidden_entries: Vec<ManifestEntry>,
+    pub forbidden_count: usize,
+    pub pool_chars: usize,
+}
+
+impl CandidatePool {
+    /// Never expose forbidden node metadata to model callers; keep full audit on disk.
+    pub(super) fn model_view(mut self) -> Self {
+        self.forbidden_entries.clear();
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CuratedSelection {
+    pub node_id: String,
+    pub tier: AttentionTier,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condensed_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CuratedSuppression {
+    pub node_id: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinalizePacketRequest {
+    pub pool_id: String,
+    pub curator_role: String,
+    #[serde(default)]
+    pub selections: Vec<CuratedSelection>,
+    #[serde(default)]
+    pub suppressions: Vec<CuratedSuppression>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_memory_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curator_note: Option<String>,
+}
+
+// ============================================================================
+// Lightweight A-Workspace Artifact Handoff & Lineage
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceArtifactKind {
+    StoryPackage,
+    ChapterDraft,
+    ReviewVerdict,
+    MemoryHandoff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceArtifactStatus {
+    Draft,
+    AuthorApproved,
+    Superseded,
+    Archived,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceArtifactProposal {
+    pub kind: WorkspaceArtifactKind,
+    pub title: String,
+    pub producer_role: String,
+    pub story_seq: u64,
+    pub content: String,
+    #[serde(default)]
+    pub derived_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_id: Option<String>,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceArtifact {
+    pub id: String,
+    pub kind: WorkspaceArtifactKind,
+    pub title: String,
+    pub producer_role: String,
+    pub story_seq: u64,
+    pub status: WorkspaceArtifactStatus,
+    pub content: String,
+    pub content_sha256: String,
+    #[serde(default)]
+    pub derived_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_id: Option<String>,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_note: Option<String>,
 }
