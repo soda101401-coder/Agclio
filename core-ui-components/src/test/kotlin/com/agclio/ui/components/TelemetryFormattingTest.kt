@@ -79,4 +79,50 @@ class TelemetryFormattingTest {
         assertEquals("Gemini Neon", telemetryModelLabel(id, catalog, com.agclio.domain.model.AgentKind.AGY, "custom-acp"))
         assertEquals("gpt-native", telemetryModelLabel("gpt-native", emptyList(), com.agclio.domain.model.AgentKind.CODEX, null))
     }
+    @Test fun dshCompositeIdIsNotAModelDisplayName() {
+        val kind = com.agclio.domain.model.AgentKind.DSH
+        val id = "deepseek-account:deepseek-flash"
+        val catalog = listOf(com.agclio.domain.model.AiModel(id, "DeepSeek-V4.1-Flash"))
+        assertEquals("DeepSeek-V4.1-Flash", telemetryModelLabel(id, catalog, kind, null))
+        assertNull(telemetryModelLabel(id, emptyList(), kind, null))
+        assertNull(telemetryModelLabel(id, listOf(com.agclio.domain.model.AiModel(id, id)), kind, null))
+    }
+
+    @Test fun sharedStatOrderKeepsMissingRowsBlankAndKnownNativeZerosVisible() {
+        val raw = turnUsagePanel(
+            usage = TokenUsage(promptTokens = 80, cachedTokens = 30, outputTokens = 99,
+                equivalentCostCny = 0.0, equivalentCostUsd = 0.01, costUsd = 0.0),
+            nativeCounters = mapOf("cachedReadTokens" to 0L, "totalTokens" to 0L),
+            durationMs = 1000L,
+            model = "Public model",
+        )
+        val rows = raw.coreRows()
+        val blank = turnUsagePanel(null, emptyMap(), null, null).coreRows()
+        assertEquals(rows.map { it.field }, blank.map { it.field })
+        assertEquals(true, blank.all { it.value == null })
+        fun value(field: UsageField) = rows.single { it.field == field }.value
+        assertEquals("0 tokens", value(UsageField.CACHE_READ))
+        assertEquals("0 tokens", value(UsageField.TOTAL))
+        assertNull(value(UsageField.CACHE_WRITE))
+        assertEquals("≈¥0.0000", value(UsageField.API_CNY))
+        assertEquals("≈\$0.0100", value(UsageField.API_USD))
+        assertEquals("\$0.0000", value(UsageField.ACTUAL_COST))
+        // The two scopes use the same relative order and number of common rows.
+        val cumulative = UsagePanelDetails(cumulative = true).coreRows()
+        assertEquals(listOf(UsageField.MODEL, UsageField.DURATION, UsageField.REQUESTS, UsageField.TOTAL,
+            UsageField.CACHE_READ, UsageField.CACHE_WRITE, UsageField.CACHE_HIT, UsageField.REASONING,
+            UsageField.ACTUAL_COST, UsageField.API_CNY, UsageField.API_USD), rows.map { it.field })
+        assertEquals(rows.map { it.field }, cumulative.map { it.field })
+    }
+
+    @Test fun legacyZeroCountsDontInventAnObservedZeroAndScopedCatalogIgnoresOtherModels() {
+        val panel = turnUsagePanel(TokenUsage(totalTokens = 2), null, null, null)
+        assertNull(panel.cacheRead)
+        assertNull(panel.cacheWrite)
+        assertNull(panel.requests)
+        val kind = com.agclio.domain.model.AgentKind.OPENCODE
+        assertNull(telemetryModelLabel("provider/model", emptyList(), kind, null))
+        assertEquals("Public Model", telemetryModelLabel("provider/model",
+            listOf(com.agclio.domain.model.AiModel("provider/model", "Public Model")), kind, null))
+    }
 }

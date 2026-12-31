@@ -110,7 +110,6 @@ fun ChatTelemetryContent(
 
     val cacheEfficiencyFraction = if (useSummary) sessionUsage.cacheHitFraction else
         com.agclio.domain.model.normalizedCacheHit(totalPromptTokens, totalCachedTokens, totalCreationTokens)
-    val cacheEfficiencyPct = cacheEfficiencyFraction?.let { (it * 100f).toInt() } ?: 0
 
     // Resolve single-turn view data (either focused reply or latest/active turn)
     val targetMessage = focusMessage ?: remember(conversation?.id, messages) {
@@ -249,18 +248,12 @@ fun ChatTelemetryContent(
         ) { tab ->
             if (tab == TelemetryScopeTab.TURN) {
                 TurnUsageTotals(turnUsageForBody, turnNativeCounters)
-            } else if (reportedUsage != null || useSummary || turnsWithUsage.isNotEmpty()) {
+            } else {
                 UsageTokenPair(
                     input = if (reportedUsage != null) reportedUsage.inputTokens else totalPromptTokens.takeIf { it > 0L },
                     output = if (reportedUsage != null) reportedUsage.outputTokens else totalOutputTokens.takeIf { it > 0L },
                     cumulative = true,
                     normalized = reportedUsage == null,
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.chat_telemetry_no_session_usage),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -278,8 +271,6 @@ fun ChatTelemetryContent(
                 TurnUsageDetailsBody(
                     usage = turnUsageForBody,
                     onViewPayload = turnViewPayload,
-                    onDismiss = onDismiss,
-                    stepCount = turnUsageForBody?.stepCount ?: 0,
                     nativeCounters = turnNativeCounters,
                     responseDurationMs = turnDurationMs,
                     modelLabel = modelLabel,
@@ -287,33 +278,32 @@ fun ChatTelemetryContent(
                 )
             } else {
                 SessionCumulativeBody(
-                    conversation = conversation,
-                    reportedUsage = reportedUsage,
-                    useSummary = useSummary,
-                    hasTurns = turnsWithUsage.isNotEmpty(),
-                    totalReasoningTokens = totalReasoningTokens,
-                    totalCachedTokens = totalCachedTokens,
-                    totalCreationTokens = totalCreationTokens,
-                    totalCombinedTokens = if (reportedUsage != null) null else totalCombinedTokens.takeIf { it > 0L },
-                    totalRequests = totalRequests,
-                    totalDurationMs = totalDurationMs,
-                    totalCostUsd = totalCostUsd,
-                    totalCostCurrency = totalCostCurrency,
-                    totalCostEstimated = useSummary && sessionUsage.source == MetricSource.ESTIMATED,
-                    equivalentCostCny = sessionUsage.equivalentApiCny,
-                    equivalentCostUsd = sessionUsage.equivalentApiUsd,
-                    sessionQuotaDelta = sessionQuotaDelta,
-                    cacheEfficiencyFraction = cacheEfficiencyFraction,
-                    cacheEfficiencyPct = cacheEfficiencyPct,
+                    details = UsagePanelDetails(
+                        cumulative = true,
+                        model = modelLabel(conversation?.modelId),
+                        durationMs = totalDurationMs.takeIf { it > 0L },
+                        requests = totalRequests.takeIf { it > 0 },
+                        total = if (reportedUsage != null) null else
+                            sessionUsage.reportedTotalTokens?.takeIf { it >= 0L } ?: totalCombinedTokens.takeIf { it > 0L },
+                        cacheRead = if (reportedUsage != null) reportedUsage.cacheReadTokens else totalCachedTokens.takeIf { it > 0L },
+                        cacheWrite = totalCreationTokens.takeIf { reportedUsage == null && it > 0L },
+                        reasoning = totalReasoningTokens.takeIf { reportedUsage == null && it > 0L },
+                        cacheHit = cacheEfficiencyFraction.takeIf { reportedUsage == null },
+                        nativeCounting = reportedUsage != null,
+                        actualCost = totalCostUsd.takeUnless { useSummary && sessionUsage.source == MetricSource.ESTIMATED },
+                        currency = totalCostCurrency,
+                        equivalentCny = sessionUsage.equivalentApiCny,
+                        equivalentUsd = sessionUsage.equivalentApiUsd,
+                        quota = sessionQuotaDelta,
+                        updatedAtMs = sessionUsage.updatedAtMs.takeIf { useSummary && it > 0L },
+                        messageCounts = if (userMessagesCount > 0 || assistantMessagesCount > 0) "$userMessagesCount / $assistantMessagesCount" else null,
+                        tools = toolsExecutedCount.takeIf { userMessagesCount > 0 || assistantMessagesCount > 0 },
+                    ),
                     modelRecords = sessionUsage.modelRecords,
                     compactionRecords = sessionUsage.compactionRecords,
-                    userMessagesCount = userMessagesCount,
-                    assistantMessagesCount = assistantMessagesCount,
-                    toolsExecutedCount = toolsExecutedCount,
-                    numberFormat = numberFormat,
                     modelLabel = modelLabel,
                     onOpenSystemPrompt = onOpenSystemPrompt,
-                    onDismiss = onDismiss
+                    onDismiss = onDismiss,
                 )
             }
         }
@@ -440,30 +430,9 @@ private fun ContextWindowDetails(
 
 @Composable
 private fun SessionCumulativeBody(
-    conversation: Conversation?,
-    reportedUsage: com.agclio.domain.model.ReportedTokenUsage?,
-    useSummary: Boolean,
-    hasTurns: Boolean,
-    totalReasoningTokens: Long,
-    totalCachedTokens: Long,
-    totalCreationTokens: Long,
-    totalCombinedTokens: Long?,
-    totalRequests: Int,
-    totalDurationMs: Long,
-    totalCostUsd: Double?,
-    totalCostCurrency: String?,
-    totalCostEstimated: Boolean,
-    equivalentCostCny: Double?,
-    equivalentCostUsd: Double?,
-    sessionQuotaDelta: String?,
-    cacheEfficiencyFraction: Float?,
-    cacheEfficiencyPct: Int,
+    details: UsagePanelDetails,
     modelRecords: List<com.agclio.domain.model.ModelUsageRecord>,
     compactionRecords: List<com.agclio.domain.model.ContextCompactionRecord>,
-    userMessagesCount: Int,
-    assistantMessagesCount: Int,
-    toolsExecutedCount: Int,
-    numberFormat: NumberFormat,
     modelLabel: (String?) -> String?,
     onOpenSystemPrompt: (() -> Unit)?,
     onDismiss: () -> Unit
@@ -472,72 +441,9 @@ private fun SessionCumulativeBody(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        if (reportedUsage != null) {
-            DsGroupedCard {
-                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-                    CleanStatRow(
-                        stringResource(R.string.chat_telemetry_cache_read),
-                        reportedUsage.cacheReadTokens?.let { "${numberFormat.format(it)} tokens" } ?: stringResource(R.string.chat_telemetry_unknown)
-                    )
-                }
-            }
-        } else if ((useSummary || hasTurns) && totalCachedTokens > 0L) {
-            DsGroupedCard {
-                Column(
-                    modifier = Modifier.padding(AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    if (cacheEfficiencyFraction != null) DsMetricBar(
-                        label = stringResource(R.string.chat_telemetry_total_cache_hit_rate),
-                        value = "$cacheEfficiencyPct%",
-                        fraction = cacheEfficiencyFraction,
-                        tone = DsStatusTone.SUCCESS
-                    )
-                    CleanStatRow(stringResource(R.string.chat_telemetry_total_cache_read), "${numberFormat.format(totalCachedTokens)} tokens")
-                }
-            }
-        }
-
-        if (reportedUsage != null || useSummary || hasTurns || userMessagesCount > 0 || assistantMessagesCount > 0) {
-            DsGroupedCard {
-                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-                    totalCombinedTokens?.let {
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total), "${numberFormat.format(it)} tokens")
-                    }
-                    // Raw native input/output may overlap reasoning or cache fields.
-                    if (reportedUsage == null && totalReasoningTokens > 0L) {
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_reasoning), "${numberFormat.format(totalReasoningTokens)} tokens")
-                    }
-                    if (reportedUsage == null && totalCreationTokens > 0L) {
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cache_write), "${numberFormat.format(totalCreationTokens)} tokens")
-                    }
-                    if (totalDurationMs > 0L) {
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_duration), formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
-                    }
-                    if (totalRequests > 0) {
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_requests), stringResource(R.string.chat_telemetry_count_times, totalRequests))
-                    }
-                    if (!totalCostEstimated) totalCostUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let { c ->
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), formatTelemetryCost(c, totalCostCurrency))
-                    }
-                    EquivalentApiCostRows(equivalentCostCny, equivalentCostUsd)
-                    ObservedQuotaDeltaRows(sessionQuotaDelta)
-                    if (totalCombinedTokens != null || totalCostUsd != null || equivalentCostCny != null ||
-                        equivalentCostUsd != null || !sessionQuotaDelta.isNullOrBlank() ||
-                        totalDurationMs > 0L || totalRequests > 0) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
-                    }
-                    val currentModel = conversation?.modelId?.takeIf { it.isNotBlank() }
-                    CleanStatRow(stringResource(R.string.chat_telemetry_current_model),
-                        modelLabel(currentModel) ?: stringResource(if (currentModel == null)
-                            R.string.chat_telemetry_default_model else R.string.chat_telemetry_unknown))
-                    CleanStatRow(stringResource(R.string.chat_telemetry_user_assistant), "$userMessagesCount / $assistantMessagesCount")
-                    CleanStatRow(stringResource(R.string.chat_telemetry_tool_calls), stringResource(R.string.chat_telemetry_count_times, toolsExecutedCount))
-                }
-            }
-
-            val totalRecords = modelRecords.size + compactionRecords.size
-            if (totalRecords > 0) {
+        UsagePanelRows(details)
+        val totalRecords = modelRecords.size + compactionRecords.size
+        if (totalRecords > 0) {
                 DsSectionHeader(title = stringResource(R.string.chat_telemetry_records_header, totalRecords))
                 DsGroupedCard {
                     Column(
@@ -575,7 +481,6 @@ private fun SessionCumulativeBody(
                                 }
                     }
                 }
-            }
         }
 
         if (onOpenSystemPrompt != null) {

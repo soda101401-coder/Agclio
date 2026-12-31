@@ -62,7 +62,7 @@
 - **审批与问答**：复用 `AgentRequestFrame` 与公共问答组件，固定输入区上方、长内容内部滚动；标准权限直接呈现「取消 / 确认」，明确授权且协议支持本会话范围时直接提供「本对话不再询问」；项目/全局授权及拒绝反馈独立在更多操作中展示。真实问答与表单仍用提交，不合并取消执行与停止本轮等不同原生选项，不猜持久化范围；仅呈现协议支持选项，防重复提交且切页不丢未答请求。
 - **正文**：复用 `MarkdownContent`、`CodeBlock`、`AssistantMessageFooter`、`SelectTextSheet`，保留公式、表格、Mermaid 与 HTML 预览。
 - **Mermaid 与 A2UI 图表**：统一复用静态内容卡 `DsCard`（`AgclioDesign.radii.cardGroup` 连续超椭圆、`dsGroupedCardColor()`、贴底禁玻璃）与 6 色高对比度语义色盘（`sharedVisualPalette`）。Mermaid 同心收敛分组 `16dp` / 节点 `14dp` 圆角，手机内联态将横向流程图（`LR/RL`）自动转竖排（`TD`），不可转竖排保底最小字号并支持单指横滑；短图（`≤400dp`）走 `DsHairlineDivider` 实底紧凑底栏无假渐隐，超长图（`>400dp`）才叠 5 段渐隐与「打开全屏」主胶囊（解析失败显示原文）；A2UI 多系列图例支持点击聚焦。
-- **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge`，标明来源、单位、窗口、剩余或消耗及实测/估算口径，无数据不画进度；Rust 账户额度快照的实际窗口变化按窗口逐行本地化显示，保留符号和百分比，不与 Token 总量、实际费用或等效 API 费用混算；无数值时不捏造「总计」，模型名引用当前会话的原生目录。上下文摘要用 `ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`。
+- **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge`，标明来源、单位、窗口、剩余或消耗及实测/估算口径，无数据不画进度；Rust 账户额度快照的实际窗口变化按窗口逐行本地化显示，保留符号和百分比，不与 Token 总量、实际费用或等效 API 费用混算；无数值时不捏造「总计」，模型名引用当前会话的原生目录。统计累计与该轮共用单一明细行布局，公共指标相对位置固定，缺值保留空白值列；已知零不隐藏。人民币/美元分别一行。统计半屏沿用标准中/大档位，滚动内容不决定档位高度。上下文摘要用 `ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`。
 
 #### 附件、媒体与产物交付
 

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -76,18 +77,10 @@ internal fun ChatTopBarSessionStatsSheet(
     onOpenNativeTerminals: (() -> Unit)?,
     onDismissSessionStats: () -> Unit,
 ) {
-    // Read exactly the focused conversation's native model catalog. Do not wake a CLI
-    // or reuse the previous route's unscoped model selection to name historical replies.
-    val mode = ChatAgentMode(currentConv)
-    val backend = mode.nativeAgent?.let(viewModel.backendRegistry::backendOf)
-    val modelCatalog = if (mode.isAcp) {
-        val controls by viewModel.activeControls.collectAsStateWithLifecycle()
-        controls?.takeIf { it.conversationId == currentConv?.id }?.models.orEmpty()
-    } else key(backend) {
-        val models by (if (mode.isOpenCode) viewModel.openCodeBackend.chatAvailableModels
-            else backend?.availableModels ?: viewModel.availableModels).collectAsStateWithLifecycle()
-        models
-    }
+    // Same conversation-scoped Rust projection used by the composer, for all providers.
+    // No catalogue refresh, CLI wake or fallback to a previous conversation.
+    val controls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
+    val modelCatalog = controls?.takeIf { it.conversationId == currentConv?.id }?.models.orEmpty()
     val nativeHeaderActions: (@Composable () -> Unit)? = if (onOpenNativeReview != null || onOpenNativeTerminals != null) {
         {
             com.agclio.ui.designsystem.DsGroupedCard {
@@ -129,7 +122,7 @@ internal fun ChatTopBarSessionStatsSheet(
         imePadding = false,
         animateContentSize = false
     ) {
-        DsSheetScrollColumn {
+        DsSheetScrollColumn(modifier = Modifier.fillMaxHeight()) {
             ChatTelemetryContent(
                 conversation = currentConv,
                 messages = messages,
