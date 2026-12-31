@@ -481,6 +481,14 @@ sealed class WsServerFrame {
     ) : WsServerFrame()
 
     @Serializable
+    @SerialName("historyPage")
+    data class HistoryPageFrame(val page: HistoryPage) : WsServerFrame()
+
+    @Serializable
+    @SerialName("historyPageStale")
+    data class HistoryPageStale(val key: SessionKey) : WsServerFrame()
+
+    @Serializable
     @SerialName("error")
     data class Error(val message: String) : WsServerFrame()
 

@@ -34,4 +34,5 @@
     <string name="thread_history_handoff_failed">无法准备对话接力。</string>
     <string name="thread_history_reference_attached">已引用到当前对话：%1$s</string>
     <string name="thread_history_reference_failed">无法引用该历史对话。</string>
+    <string name="chat_history_load_older">加载更早消息</string>
 </resources>

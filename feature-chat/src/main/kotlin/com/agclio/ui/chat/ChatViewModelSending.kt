@@ -671,6 +671,19 @@ private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: Agent
 
 internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
     val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
+    val historyBackend = backendRegistry.rustBackendFor(conversation)
+    if (historyBackend?.hasOmittedHistory(conversation.id) == true) {
+        val origin = currentSendOrigin()
+        viewModelScope.launch {
+            if (historyBackend.restoreCurrentHistory(conversation.id) &&
+                origin.matchesSendOwner(currentSendOrigin()) && !historyBackend.hasOmittedHistory(conversation.id)) {
+                retryMessageImpl(target)
+            } else if (origin.matchesSendOwner(currentSendOrigin())) {
+                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_unavailable))
+            }
+        }
+        return
+    }
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_retry))
         AgentBackendRegistry.Owner.NATIVE -> {
@@ -692,6 +705,19 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
 
 internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
     val conversation = store.currentConversation.value?.takeIf { it.id == targetMsg.conversationId } ?: return
+    val historyBackend = backendRegistry.rustBackendFor(conversation)
+    if (historyBackend?.hasOmittedHistory(conversation.id) == true) {
+        val origin = currentSendOrigin()
+        viewModelScope.launch {
+            if (historyBackend.restoreCurrentHistory(conversation.id) &&
+                origin.matchesSendOwner(currentSendOrigin()) && !historyBackend.hasOmittedHistory(conversation.id)) {
+                revertAndEditLastUserMessageImpl(targetMsg, onRestored)
+            } else if (origin.matchesSendOwner(currentSendOrigin())) {
+                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_unavailable))
+            }
+        }
+        return
+    }
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_revert))
@@ -721,7 +747,8 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
             }
         }
     }
-    val firstUser = backendRegistry.backendOf(agent).messages.value.firstOrNull { it.role == MessageRole.USER }?.id == targetMsg.id
+    val firstUser = backendRegistry.rustBackendFor(conversation)?.hasOmittedHistory(conversation.id) != true &&
+        backendRegistry.backendOf(agent).messages.value.firstOrNull { it.role == MessageRole.USER }?.id == targetMsg.id
     val restored: (String) -> Unit = { text ->
         if (firstUser) com.agclio.data.context.GlobalContext.forget(conversation.id)
         if (firstUser) com.agclio.data.memory.AgentMemory.resendAfterCompaction(conversation.id)

@@ -177,6 +177,7 @@ class AgclioSessionClient(
     suspend fun snapshot(
         key: SessionKey,
         extraHeaders: Map<String, String> = emptyMap(),
+        historyWindow: Boolean = false,
     ): Result<SessionSnapshot> = withContext(Dispatchers.IO) {
         runCatching {
             val url = (baseUrl() + "/api/v2/sessions/snapshot").toHttpUrl().newBuilder()
@@ -185,7 +186,7 @@ class AgclioSessionClient(
                 .addQueryParameter("conversationId", key.conversationId)
                 .build()
             val req = Request.Builder().url(url).get()
-                .applyHeaders(key.profile, extraHeaders)
+                .applyHeaders(key.profile, extraHeaders + if (historyWindow) mapOf("x-agclio-history-window" to "1") else emptyMap())
                 .build()
             val obj = executeJson(req)
             SessionRuntimeJson.decodeFromJsonElement<SessionSnapshot>(
@@ -261,6 +262,7 @@ class AgclioSessionClient(
         key: SessionKey,
         params: JsonElement = JsonObject(emptyMap()),
         extraHeaders: Map<String, String> = emptyMap(),
+        historyWindow: Boolean = false,
     ): Result<SessionSnapshot> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -269,7 +271,7 @@ class AgclioSessionClient(
                 put("conversationId", key.conversationId)
                 put("params", params)
             }
-            val obj = postCommand(key.profile, body, extraHeaders)
+            val obj = postCommand(key.profile, body, extraHeaders + if (historyWindow) mapOf("x-agclio-history-window" to "1") else emptyMap())
             SessionRuntimeJson.decodeFromJsonElement<SessionSnapshot>(
                 obj["snapshot"] ?: error("Missing snapshot payload")
             )
@@ -615,16 +617,18 @@ class AgclioSessionClient(
         initialKey: SessionKey,
         initialSnapshot: SessionSnapshot? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        historyWindow: Boolean = false,
     ): SessionStream {
         val base = initialSnapshot?.takeIf { it.key == initialKey && it.revision > 0L && it.bridgeEpoch > 0L }
         val stream = SessionStream(initialKey, base)
-        val sinceRevision = base?.revision
-        val sinceEpoch = base?.bridgeEpoch
+        val sinceRevision = base?.takeIf { it.historyWindow == null }?.revision
+        val sinceEpoch = base?.takeIf { it.historyWindow == null }?.bridgeEpoch
         val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
             .addQueryParameter("profile", initialKey.profile)
             .addQueryParameter("provider", initialKey.provider.wire)
             .addQueryParameter("conversationId", initialKey.conversationId)
             .apply {
+                if (historyWindow) addQueryParameter("historyWindow", "true")
                 sinceRevision?.let { addQueryParameter("sinceRevision", it.toString()) }
                 sinceEpoch?.let { addQueryParameter("sinceEpoch", it.toString()) }
             }
@@ -859,6 +863,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
     private val _connected = MutableStateFlow(false)
     private val _observationLive = MutableStateFlow(false)
     private var resyncPending = false
+    private var historyPageLoading = false
     private val _lastError = MutableStateFlow<String?>(null)
     private val _disconnect = MutableStateFlow<StreamDisconnect?>(null)
     private val _healthyFrames = MutableStateFlow(0L)
@@ -939,9 +944,44 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                 _snapshot.value = null
                 _observationLive.value = false
                 resyncPending = false
+                historyPageLoading = false
             }
             socket?.send(text) == true
         }
+    }
+
+    /** Explicit requests operate on the current socket/owner/revision only. */
+    fun loadOlderHistory(): Boolean = synchronized(lock) {
+        val base = _snapshot.value?.takeIf { it.key == selectedKey } ?: return@synchronized false
+        val cursor = base.historyWindow ?: return@synchronized false
+        if (closed || terminated || resyncPending || !_observationLive.value || historyPageLoading) return@synchronized false
+        val frame = buildJsonObject {
+            put("type", "historyBefore")
+            put("key", SessionRuntimeJson.encodeToJsonElement(SessionKey.serializer(), base.key))
+            put("bridgeEpoch", base.bridgeEpoch); put("revision", base.revision)
+            put("beforeMessageId", cursor.firstMessageId); put("beforeCount", cursor.beforeCount)
+        }
+        val sent = socket?.send(frame.toString()) == true
+        if (sent) historyPageLoading = true
+        sent
+    }
+
+    suspend fun restoreFullHistory(): Boolean {
+        val active = synchronized(lock) {
+            val base = _snapshot.value?.takeIf { it.key == selectedKey } ?: return false
+            if (base.historyWindow == null) return true
+            if (closed || terminated || resyncPending || !_observationLive.value) return false
+            val frame = buildJsonObject {
+                put("type", "historyFull")
+                put("key", SessionRuntimeJson.encodeToJsonElement(SessionKey.serializer(), base.key))
+            }
+            if (socket?.send(frame.toString()) != true) return false
+            selectedKey
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            _snapshot.first { it != null && it.key == active && it.historyWindow == null && it.bridgeEpoch > 0L && it.revision > 0L }
+            synchronized(lock) { selectedKey == active && !closed && !resyncPending }
+        } == true
     }
 
     private fun isCurrentSocketLocked(webSocket: WebSocket): Boolean {
@@ -961,6 +1001,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
         socket = null
         _connected.value = false
         _observationLive.value = false
+        historyPageLoading = false
         if (message != null) _lastError.value = message
         _disconnect.value = StreamDisconnect(code = code, message = message, retryable = retryable, requiresFullSnapshot = requiresFullSnapshot)
     }
@@ -1005,7 +1046,16 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                             cur.bridgeEpoch != 0L &&
                             frame.snapshot.bridgeEpoch != cur.bridgeEpoch
                         if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
-                        _snapshot.value = frame.snapshot
+                        if (cur != null && !epochChanged && cur.key == expectedKey && frame.snapshot.historyWindow != null &&
+                            (cur.historyWindow == null || cur.revision == frame.snapshot.revision &&
+                                cur.historyWindow.beforeCount < frame.snapshot.historyWindow.beforeCount)) {
+                            // A bounded response cannot discard already loaded pages.
+                            if (cur.revision < frame.snapshot.revision) {
+                                requireResyncLocked()
+                                return
+                            }
+                        } else _snapshot.value = frame.snapshot
+                        historyPageLoading = false
                         resyncPending = false
                         _observationLive.value = true
                         _healthyFrames.value = _healthyFrames.value + 1L
@@ -1021,10 +1071,34 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                             cur.bridgeEpoch != 0L &&
                             frame.snapshot.bridgeEpoch != cur.bridgeEpoch
                         if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
-                        _snapshot.value = frame.snapshot
+                        if (cur != null && !epochChanged && cur.key == expectedKey && frame.snapshot.historyWindow != null &&
+                            (cur.historyWindow == null || cur.revision == frame.snapshot.revision &&
+                                cur.historyWindow.beforeCount < frame.snapshot.historyWindow.beforeCount)) {
+                            // A bounded response cannot discard already loaded pages.
+                            if (cur.revision < frame.snapshot.revision) {
+                                requireResyncLocked()
+                                return
+                            }
+                        } else _snapshot.value = frame.snapshot
+                        historyPageLoading = false
                         resyncPending = false
                         _observationLive.value = true
                         _healthyFrames.value = _healthyFrames.value + 1L
+                    }
+                    is WsServerFrame.HistoryPageFrame -> {
+                        if (frame.page.key != expectedKey) return
+                        val base = _snapshot.value?.takeIf { it.key == expectedKey } ?: return
+                        val merged = base.prependHistory(frame.page)
+                        historyPageLoading = false
+                        if (merged != null) _snapshot.value = merged
+                        else if (base.historyWindow != null) requireResyncLocked()
+                        _healthyFrames.value = _healthyFrames.value + 1L
+                    }
+                    is WsServerFrame.HistoryPageStale -> {
+                        if (frame.key == expectedKey) {
+                            historyPageLoading = false
+                            if (_snapshot.value?.historyWindow != null) requireResyncLocked()
+                        }
                     }
                     is WsServerFrame.Delta -> {
                         if (frame.event.key != expectedKey) return
@@ -1048,6 +1122,11 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                         }
                         if (base.revision > 0L && frame.event.revision > base.revision + 1L) {
                             // Revision gap detected; refetch authoritative snapshot before applying further deltas.
+                            requireResyncLocked()
+                            return
+                        }
+                        if (base.historyWindow != null && (frame.event.canonicalMeta != null || !frame.event.delta.isHistoryWindowSafeDelta())) {
+                            // An old/unsupported producer sent a mutation over a partial base.
                             requireResyncLocked()
                             return
                         }

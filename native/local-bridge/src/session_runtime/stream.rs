@@ -52,6 +52,8 @@ pub(super) struct WsQuery {
     pub runtime_id: Option<String>,
     pub since_revision: Option<u64>,
     pub since_epoch: Option<u64>,
+    #[serde(default)]
+    pub history_window: bool,
 }
 
 pub(super) async fn serve_ws(
@@ -97,7 +99,7 @@ pub(super) async fn serve_ws(
     ws.max_message_size(WS_MAX_MESSAGE)
         .max_frame_size(WS_MAX_MESSAGE)
         .on_upgrade(move |socket| {
-            handle_socket(state.store, state.shutdown, socket, initial_key, since_revision, since_epoch)
+            handle_socket(state.store, state.shutdown, socket, initial_key, since_revision, since_epoch, query.history_window)
         })
 }
 
@@ -123,9 +125,13 @@ async fn deliver_initial(
     last_sent_revision: &mut u64,
     key: &SessionKey,
     bridge_epoch: u64,
+    windowed: bool,
+    partial: &mut bool,
 ) -> bool {
     match initial {
         ReplayResult::FullSnapshot(snapshot) => {
+            let snapshot = if windowed { super::history_window::bounded(snapshot) } else { snapshot };
+            *partial = snapshot.history_window.is_some();
             *last_sent_revision = snapshot.revision;
             send_frame(socket, &WsServerFrame::Snapshot { snapshot }).await
         }
@@ -177,10 +183,12 @@ async fn handle_socket(
     mut active_key: SessionKey,
     since_revision: Option<u64>,
     since_epoch: Option<u64>,
+    windowed: bool,
 ) {
+    let mut partial = false;
     let (mut rx, initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
     let mut last_sent_revision = since_revision.unwrap_or(0);
-    if !deliver_initial(&mut socket, initial, &mut last_sent_revision, &active_key, store.bridge_epoch()).await {
+    if !deliver_initial(&mut socket, initial, &mut last_sent_revision, &active_key, store.bridge_epoch(), windowed, &mut partial).await {
         return;
     }
 
@@ -221,6 +229,24 @@ async fn handle_socket(
                                 return;
                             }
                         }
+                        WsClientFrame::HistoryBefore { key, bridge_epoch, revision, before_message_id, before_count } => {
+                            if !windowed || !partial || key != active_key { continue; }
+                            let snapshot = store.snapshot_or_empty(&active_key);
+                            let page = (last_sent_revision == revision).then(||
+                                super::history_window::older(&snapshot, bridge_epoch, revision, &before_message_id, before_count)).flatten();
+                            let frame = if let Some(page) = page {
+                                partial = page.before_count != 0;
+                                WsServerFrame::HistoryPage { page }
+                            } else { WsServerFrame::HistoryPageStale { key: active_key.clone() } };
+                            if !send_frame(&mut socket, &frame).await { return; }
+                        }
+                        WsClientFrame::HistoryFull { key } => {
+                            if !windowed || !partial || key != active_key { continue; }
+                            let snapshot = store.snapshot_or_empty(&active_key);
+                            last_sent_revision = snapshot.revision;
+                            partial = false;
+                            if !send_frame(&mut socket, &WsServerFrame::Snapshot { snapshot }).await { return; }
+                        }
                         WsClientFrame::Switch { profile, provider, conversation_id, since_revision, since_epoch } => {
                             let target_profile = profile.unwrap_or_else(|| active_key.profile.clone());
                             let next_key = match SessionKey::validated(target_profile, provider, conversation_id) {
@@ -233,10 +259,11 @@ async fn handle_socket(
                                 }
                             };
                             active_key = next_key;
+                            partial = false;
                             let (next_rx, next_initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
                             rx = next_rx;
                             last_sent_revision = since_revision.unwrap_or(0);
-                            if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision, &active_key, store.bridge_epoch()).await {
+                            if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision, &active_key, store.bridge_epoch(), windowed, &mut partial).await {
                                 return;
                             }
                         }
@@ -248,6 +275,19 @@ async fn handle_socket(
             },
             event = rx.recv() => match event {
                 Ok(ev) => {
+                    if partial && ev.key == active_key && ev.revision > last_sent_revision &&
+                        (ev.canonical_meta.is_some() || !matches!(&ev.delta,
+                        super::types::SessionDelta::UsageUpdated{..} | super::types::SessionDelta::ContextUpdated{..}
+                        | super::types::SessionDelta::ConfigUpdated{..} | super::types::SessionDelta::SlashCommandsUpdated{..})) {
+                        // Do not manufacture an old message from a partial
+                        // reducer base. A live mutation restores complete
+                        // authoritative history once, then resumes deltas.
+                        let snapshot = store.snapshot_or_empty(&active_key);
+                        last_sent_revision = snapshot.revision;
+                        partial = false;
+                        if !send_frame(&mut socket, &WsServerFrame::Snapshot { snapshot }).await {return;}
+                        continue;
+                    }
                     if !deliver_live_event(&mut socket, &active_key, &mut last_sent_revision, ev)
                     .await
                     {
@@ -257,6 +297,7 @@ async fn handle_socket(
                 Err(broadcast::error::RecvError::Lagged(dropped)) => {
                     let snapshot = store.snapshot_or_empty(&active_key);
                     last_sent_revision = snapshot.revision;
+                    partial = false;
                     if !send_frame(&mut socket, &WsServerFrame::Resync {
                         key: active_key.clone(),
                         reason: format!("lagged:{dropped}"),
@@ -351,6 +392,75 @@ mod tests {
         assert_eq!(frame["synchronized"],json!({"key":key,"bridgeEpoch":event.bridge_epoch,"revision":event.revision}));
         let _=ws.close(None).await;
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn negotiated_settled_history_pages_and_live_fallback_preserve_native_snapshot() {
+        use futures_util::{SinkExt,StreamExt};
+        use tokio_tungstenite::{client_async,tungstenite::{client::IntoClientRequest,Message as ClientMessage}};
+        let builder=crate::session_runtime::SessionRuntime::builder();
+        let store=builder.store();
+        let key=SessionKey::validated("work",ProviderId::Codex,"window").unwrap();
+        let mut original=store.snapshot_or_empty(&key);
+        for i in 0..240 {
+            original.messages.push(serde_json::from_value(json!({"id":format!("m{i}"),
+                "role":if i%2==0{"user"}else{"assistant"},"text":"sample".repeat(3000)})).unwrap());
+        }
+        let canonical=store.replace_snapshot(original);
+        let runtime=builder.build();
+        let token_file=tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(token_file.path(),"123456789abc").unwrap();
+        let auth=crate::auth::Auth::from_file(token_file.path()).unwrap();
+        let app:axum::Router=runtime.routes();
+        let app=app.layer(axum::middleware::from_fn_with_state(auth,crate::auth::require_auth));
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
+        let url=format!("ws://{addr}/api/v2/sessions/ws?profile=work&provider=codex&conversationId=window");
+        let mut legacy_req=url.clone().into_client_request().unwrap();
+        legacy_req.headers_mut().insert("x-ag123456789abc_9qx","1".parse().unwrap());
+        let (mut legacy,_)=client_async(legacy_req,tokio::net::TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        let legacy_first=timeout(Duration::from_secs(5),legacy.next()).await.unwrap().unwrap().unwrap();
+        let legacy_frame:serde_json::Value=serde_json::from_str(legacy_first.to_text().unwrap()).unwrap();
+        assert!(legacy_frame["snapshot"].get("historyWindow").is_none());
+        assert_eq!(legacy_frame["snapshot"]["messages"].as_array().unwrap().len(),240);
+        let _=legacy.close(None).await;
+
+        let mut request=format!("{url}&historyWindow=true").into_client_request().unwrap();
+        request.headers_mut().insert("x-ag123456789abc_9qx","1".parse().unwrap());
+        let (mut ws,_)=client_async(request,tokio::net::TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        let first=timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap();
+        let frame:serde_json::Value=serde_json::from_str(first.to_text().unwrap()).unwrap();
+        let cursor=frame["snapshot"]["historyWindow"].clone();
+        let before=cursor["beforeCount"].as_u64().unwrap();
+        assert!(before>0);
+        assert_eq!(store.snapshot_or_empty(&key),canonical);
+        let request=json!({"type":"historyBefore","key":key,"bridgeEpoch":canonical.bridge_epoch,
+            "revision":canonical.revision,"beforeMessageId":cursor["firstMessageId"],"beforeCount":before});
+        let mut stale=request.clone();stale["revision"]=json!(canonical.revision+1);
+        ws.send(ClientMessage::Text(stale.to_string().into())).await.unwrap();
+        let response=timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(response.to_text().unwrap()).unwrap()["type"],"historyPageStale");
+        ws.send(ClientMessage::Text(request.to_string().into())).await.unwrap();
+        let response=timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap();
+        let page:serde_json::Value=serde_json::from_str(response.to_text().unwrap()).unwrap();
+        assert_eq!(page["type"],"historyPage");
+        assert!(page["page"]["beforeCount"].as_u64().unwrap()<before);
+
+        // A native mutation on an omitted row must never become a fake append.
+        store.apply_delta(&key,SessionDelta::MessageUpsert{message:serde_json::from_value(json!({"id":"m0","role":"user","text":"updated older row"})).unwrap()});
+        let response=timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap();
+        let full:serde_json::Value=serde_json::from_str(response.to_text().unwrap()).unwrap();
+        assert_eq!(full["type"],"snapshot");
+        assert!(full["snapshot"].get("historyWindow").is_none());
+        assert_eq!(full["snapshot"]["messages"].as_array().unwrap().len(),240);
+        assert_eq!(full["snapshot"]["messages"][0]["text"],"updated older row");
+        store.apply_delta(&key,SessionDelta::MessageAppend{message_id:"new".into(),role:"assistant".into(),turn_id:None,delta:"new".into()});
+        let response=timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap();
+        let delta:serde_json::Value=serde_json::from_str(response.to_text().unwrap()).unwrap();
+        assert_eq!(delta["type"],"delta");
+        assert_eq!(delta["event"]["revision"].as_u64(),full["snapshot"]["revision"].as_u64().map(|r|r+1));
+        let _=ws.close(None).await;server.abort();
     }
 
     #[test]

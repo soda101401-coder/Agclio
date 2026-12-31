@@ -700,15 +700,16 @@ object ChatFeedCache {
 data class ConversationScrollPosition(
     val index: Int,
     val offset: Int,
-    val isNearBottom: Boolean
+    val isNearBottom: Boolean,
+    val itemKey: String? = null,
 )
 
 object ConversationScrollCache {
     private val scrollPositions = java.util.concurrent.ConcurrentHashMap<String, ConversationScrollPosition>()
 
-    fun save(convId: String, index: Int, offset: Int, isNearBottom: Boolean) {
+    fun save(convId: String, index: Int, offset: Int, isNearBottom: Boolean, itemKey: String? = null) {
         if (convId.isBlank() || convId == "empty") return
-        scrollPositions[convId] = ConversationScrollPosition(index, offset, isNearBottom)
+        scrollPositions[convId] = ConversationScrollPosition(index, offset, isNearBottom, itemKey)
     }
 
     fun get(convId: String?): ConversationScrollPosition? {

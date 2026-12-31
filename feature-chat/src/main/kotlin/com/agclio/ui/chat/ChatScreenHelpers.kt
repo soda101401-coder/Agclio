@@ -272,6 +272,18 @@ internal fun rememberChatListScrollState(
     val isScrollInProgress by remember(listState) {
         derivedStateOf { listState.isScrollInProgress }
     }
+    var anchorRestored by remember(viewportKey) { mutableStateOf(false) }
+    LaunchedEffect(feedItems, viewportKey) {
+        val saved = initialSavedPos ?: return@LaunchedEffect
+        val anchor = saved.itemKey ?: return@LaunchedEffect
+        if (anchorRestored || saved.isNearBottom || isScrollInProgress) return@LaunchedEffect
+        val index = feedItems.indexOfFirst { it.key == anchor }
+        if (index >= 0) {
+            anchorRestored = true
+            listState.scrollToItem(index, saved.offset.coerceAtLeast(0))
+        }
+    }
+
     com.agclio.ui.designsystem.DsRouteMotionToken(
         active = isScrollInProgress,
         kind = com.agclio.ui.designsystem.DsRouteMotionKind.Gesture,

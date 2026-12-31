@@ -28,6 +28,8 @@ data class SessionSnapshot(
     val plans: List<SessionPlan> = emptyList(),
     val subagents: List<SessionSubagent> = emptyList(),
     @Transient val observedReply: ObservedReply? = null,
+    /** Explicitly incomplete presentation. Never use this as a full history read. */
+    val historyWindow: HistoryWindow? = null,
 )
 
 /** Event timestamps from the same bridge generation only. Never start a clock on history load. */

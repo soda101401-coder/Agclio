@@ -9,6 +9,8 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.dsAgentStatusEnter
 import com.agclio.ui.designsystem.dsObjectItemMotion
 import com.agclio.ui.designsystem.DsLabeledDivider
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
 
 
 import com.agclio.core.resources.R
@@ -61,6 +63,8 @@ import com.agclio.ui.components.LocalFileLinkHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.ScrollState
 import com.agclio.ui.components.copyPlainTextToClipboard
 
@@ -116,6 +120,22 @@ internal fun ChatTimeline(
     val expandedToolRuns = state.expandedToolRuns
     val isAgyChat = state.isAgyChat
     val isReadOnlyChat = state.isReadOnlyChat
+    val historyBackend = currentConv?.let(viewModel.backendRegistry::rustBackendFor)
+    val historyObservation = remember(historyBackend, currentConv?.id) {
+        currentConv?.id?.let { historyBackend?.observeFocusedSnapshot(it)?.map { snapshot -> snapshot?.historyWindow }?.distinctUntilChanged() }
+            ?: kotlinx.coroutines.flow.flowOf(null)
+    }
+    val historyWindow by historyObservation.collectAsStateWithLifecycle(initialValue = null)
+    val oldAnchor = remember(currentConv?.id) { ConversationScrollCache.get(currentConv?.id) }
+    LaunchedEffect(historyWindow, currentConv?.id, oldAnchor) {
+        // A saved non-tail viewport may reference an omitted page. Use the
+        // existing complete-history route instead of clamping to a different row.
+        val id = currentConv?.id ?: return@LaunchedEffect
+        if (historyWindow != null && oldAnchor?.isNearBottom == false &&
+            (oldAnchor.itemKey == null || feedItems.none { it.key == oldAnchor.itemKey })) {
+            historyBackend?.restoreCurrentHistory(id)
+        }
+    }
     val forkFromReply = rememberNativeReplyFork(viewModel, currentConv?.takeUnless { isReadOnlyChat || it.acpProvider == null }?.id, messages, isReadOnlyChat)
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
@@ -335,6 +355,18 @@ internal fun ChatTimeline(
                                         key = { _, item -> item.key },
                                         contentType = { _, item -> item.contentType }
                                     ) { index, feedItem ->
+                                        // Keep the existing item indices/scroll anchors: this
+                                        // lightweight action is part of the first visible row,
+                                        // rather than an extra indexed timeline item.
+                                        if (index == 0 && historyWindow != null) {
+                                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                                DsButton(
+                                                    text = stringResource(R.string.chat_history_load_older),
+                                                    kind = DsButtonKind.TEXT,
+                                                    onClick = { currentConv?.id?.let { historyBackend?.loadOlderFocusedHistory(it) } },
+                                                )
+                                            }
+                                        }
                                         val previewWindow = remember(visibleIndexSnapshot, index, previewRouteVisible) {
                                             derivedStateOf {
                                                 if (!previewRouteVisible) return@derivedStateOf com.agclio.ui.components.ChatPreviewWindow(false, false)

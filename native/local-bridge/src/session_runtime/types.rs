@@ -452,6 +452,9 @@ pub struct SessionSnapshot {
     pub bridge_epoch: u64,
     pub revision: u64,
     pub messages: Vec<SessionMessage>,
+    /// Present only in explicitly negotiated transport views, never store snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_window: Option<super::history_window::HistoryWindow>,
     pub run_state: RunState,
     pub context_state: ContextWindowState,
     pub usage: UsageSummary,
@@ -477,6 +480,7 @@ impl SessionSnapshot {
             bridge_epoch: 0,
             revision: 0,
             messages: Vec::new(),
+            history_window: None,
             run_state: RunState::default(),
             context_state: ContextWindowState::default(),
             usage: UsageSummary::default(),
@@ -716,6 +720,8 @@ pub enum WsServerFrame {
         reason: String,
         snapshot: SessionSnapshot,
     },
+    HistoryPage { page: super::history_window::HistoryPage },
+    HistoryPageStale { key: SessionKey },
     Error {
         message: String,
     },
@@ -750,6 +756,17 @@ pub enum WsClientFrame {
         #[serde(rename = "sinceEpoch", default)]
         since_epoch: Option<u64>,
     },
+    HistoryBefore {
+        key: SessionKey,
+        #[serde(rename = "bridgeEpoch")]
+        bridge_epoch: u64,
+        revision: u64,
+        #[serde(rename = "beforeMessageId")]
+        before_message_id: String,
+        #[serde(rename = "beforeCount")]
+        before_count: usize,
+    },
+    HistoryFull { key: SessionKey },
     Ping,
 }
 

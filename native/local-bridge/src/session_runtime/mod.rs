@@ -21,6 +21,7 @@ mod queue_projection;
 mod draft_controls;
 pub mod store;
 pub mod stream;
+mod history_window;
 mod run_directory;
 pub mod subagent_types;
 pub mod sync;
@@ -1172,6 +1173,7 @@ async fn get_snapshot(
     if let Ok(driver) = runtime.driver(provider) {
         driver.hydrate_offline_snapshot(&mut snapshot);
     }
+    let snapshot = if headers.get("x-agclio-history-window").and_then(|v|v.to_str().ok()) == Some("1") { history_window::bounded(snapshot) } else { snapshot };
     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
 }
 
@@ -1312,6 +1314,7 @@ async fn dispatch_command(
             let _session_guard = runtime.lock_session(&key).await;
             match driver.resume_session(&ctx, &key, params).await {
                 Ok(snapshot) => {
+                    let snapshot = if headers.get("x-agclio-history-window").and_then(|v|v.to_str().ok()) == Some("1") { history_window::bounded(snapshot) } else { snapshot };
                     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
                 }
                 Err(e) => err_response(e),

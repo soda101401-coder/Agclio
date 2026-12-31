@@ -34,4 +34,5 @@
     <string name="thread_history_handoff_failed">Could not prepare the handoff.</string>
     <string name="thread_history_reference_attached">Referenced in this chat: %1$s</string>
     <string name="thread_history_reference_failed">Could not reference this conversation.</string>
+    <string name="chat_history_load_older">Load earlier messages</string>
 </resources>

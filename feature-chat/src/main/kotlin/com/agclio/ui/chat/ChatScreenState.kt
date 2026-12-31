@@ -32,7 +32,8 @@ internal fun saveVisibleConversationScroll(
     isAtBottom: Boolean,
 ) {
     if (id.isNullOrBlank() || !hasFeedItems) return
-    ConversationScrollCache.save(id, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }
+    ConversationScrollCache.save(id, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom, first?.key as? String)
 }
 
 enum class MessageActionType { EDIT, RETRY }

@@ -711,6 +711,59 @@ class RustAgentChatBackend(
         snapshot?.takeIf { owner != null && it.key == owner.key && it.key == activeKey }
     }
 
+    private fun canWindowFocusedHistory(owner: Focus): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || policy.isDirectRoute(owner.route.scope)) return false
+        val conv = currentConversation.value?.takeIf { it.id == owner.key.conversationId && !it.isCloud } ?: return false
+        if (localDelivery.rows.value.values.any { row ->
+                isCurrentRoute(row.route) && row.hasOwner(conv) && row.message.deliveryFeedback != MessageDeliveryFeedback.Echoed
+            }) return false
+        if (offlineControllerDelegate.isInitialized() && offlineOutbox.value.any { it.key == owner.key }) return false
+        return true
+    }
+
+    fun loadOlderFocusedHistory(conversationId: String): Boolean {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
+        return stream?.takeIf { streamAttempt?.owner === owner && it.activeKey == owner.key }?.loadOlderHistory() == true
+    }
+
+    suspend fun restoreCurrentHistory(conversationId: String): Boolean {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
+        return restoreFocusedHistory(owner)
+    }
+
+    fun hasOmittedHistory(conversationId: String): Boolean = lastSnapshot.value?.let {
+        it.key.conversationId == conversationId && it.historyWindow != null
+    } == true
+
+    /** The window is a presentation, never a new authority for active sends. */
+    private suspend fun restoreFocusedHistory(owner: Focus): Boolean {
+        val cached = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return true
+        if (cached.historyWindow == null) return true
+        fun fullReceipt(full: SessionSnapshot): Boolean = full.key == owner.key && full.historyWindow == null &&
+            full.bridgeEpoch > 0 && full.revision > 0 &&
+            (if (full.bridgeEpoch == cached.bridgeEpoch) full.revision >= cached.revision
+             else stream?.takeIf { streamAttempt?.owner === owner && it.observationLive.value }
+                 ?.snapshot?.value?.let { it.key == owner.key && it.bridgeEpoch == full.bridgeEpoch } == true)
+        fun published(full: SessionSnapshot): Boolean = isCurrentFocus(owner) && lastSnapshot.value?.let {
+            fullReceipt(it) && it.bridgeEpoch == full.bridgeEpoch && it.revision >= full.revision
+        } == true
+        val active = stream?.takeIf { streamAttempt?.owner === owner && it.activeKey == owner.key }
+        if (active?.restoreFullHistory() == true) {
+            val full = active.snapshot.value?.takeIf(::fullReceipt) ?: return false
+            applyFocusedSnapshot(owner, full) { isCurrentFocus(owner) && stream === active }
+            return published(full)
+        }
+        if (!isCurrentFocus(owner)) return false
+        // The ordinary full read remains available if the observation socket
+        // disconnected between pressing Send and requesting a complete view.
+        val result = client.snapshot(owner.key, extraHeaders = headersForSession(owner.key))
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        val full = result.getOrNull()?.takeIf(::fullReceipt) ?: return false
+        if (!isCurrentFocus(owner)) return false
+        applyFocusedSnapshot(owner, full)
+        return published(full)
+    }
+
     fun currentRunHost(): SessionRunHost = connectionIdentity().let { SessionRunHost(it.first, it.second) }
     fun currentRunCatalogSnapshot(): SessionRunCatalogSnapshot? =
         if (catalogRoute?.let(::isCurrentRoute) == true)
@@ -1038,21 +1091,22 @@ class RustAgentChatBackend(
             if (!isCurrentFocus(owner)) return@launch
             val local = !AuthPreferences.isRemoteEndpoint()
             val readCached = local && policy.readCachedSnapshotLocally
+            val windowedHistory = canWindowFocusedHistory(owner)
             runCatching {
                 if (readCached) {
-                    client.snapshot(key, extraHeaders = headersForSession(key)).getOrThrow()
+                    client.snapshot(key, extraHeaders = headersForSession(key), historyWindow = windowedHistory).getOrThrow()
                 } else {
                     val headers = sessionCommandHeaders(key.conversationId, start = !local)
                     if (!isCurrentFocus(owner)) return@launch
                     (if (policy.resumeEnsuresConnected) resumeAcp(owner, headers)
                     else client.resumeSession(key, params = buildJsonObject {
                         if (cloudResumeHint) put("cloud", true)
-                    }, extraHeaders = headers)).getOrThrow()
+                    }, extraHeaders = headers, historyWindow = windowedHistory)).getOrThrow()
                 }
             }.recoverCatching { failure ->
                 if (failure is CancellationException) throw failure
                 if (!local || readCached) throw failure
-                client.snapshot(key, extraHeaders = headersForSession(key)).getOrThrow()
+                client.snapshot(key, extraHeaders = headersForSession(key), historyWindow = windowedHistory).getOrThrow()
             }
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key) {
@@ -1413,6 +1467,11 @@ class RustAgentChatBackend(
                 } }
             }
             val existing = explicitKey ?: currentKey
+            val historyOwner = focus?.takeIf { existing == it.key && isCurrentFocus(it) }
+            if (historyOwner != null && !restoreFocusedHistory(historyOwner)) {
+                reportNotSent("Could not restore the complete conversation before sending")
+                return@launch
+            }
             fun JsonObject.withComposer(firstTurn: Boolean = existing == null): JsonObject {
                 val composer = buildJsonObject {
                     put("firstTurn", firstTurn)
@@ -1848,7 +1907,7 @@ class RustAgentChatBackend(
     suspend fun readSessionMessages(conversationId: String): List<ChatMessage> {
         val route = currentRoute()
         val key = SessionKey(profile = route.profile, provider = provider, conversationId = conversationId)
-        lastSnapshot.value?.takeIf { it.key == key && activeKey == key && isCurrentRoute(route) }
+        lastSnapshot.value?.takeIf { it.historyWindow == null && it.key == key && activeKey == key && isCurrentRoute(route) }
             ?.projectChatMessages()?.takeIf { it.isNotEmpty() }?.let { return it }
         val headers = runCatching { sessionCommandHeaders(conversationId, start = false) }.getOrDefault(emptyMap())
         if (!isCurrentRoute(route)) return emptyList()
@@ -2226,6 +2285,7 @@ class RustAgentChatBackend(
         collectorJob = scope.launch {
             var reconnectAttempt = 0
             var forceFullSnapshot = false
+            var firstSubscription = true
             while (isCurrentFocus(owner) && streamAttempt === attempt && isCurrentRoute(owner.route)) {
                 val lastKnown = lastSnapshot.value?.takeIf { it.key == owner.key && !forceFullSnapshot }
                 val headers = try {
@@ -2242,6 +2302,7 @@ class RustAgentChatBackend(
                         initialKey = owner.key,
                         initialSnapshot = lastKnown,
                         extraHeaders = headers,
+                        historyWindow = firstSubscription && !forceFullSnapshot && canWindowFocusedHistory(owner),
                     )
                 } catch (error: CancellationException) {
                     throw error
@@ -2266,6 +2327,7 @@ class RustAgentChatBackend(
                     next.close()
                     return@launch
                 }
+                firstSubscription = false
                 stream = next
                 streamRoute = owner.route
 
@@ -2383,9 +2445,24 @@ class RustAgentChatBackend(
         eligible: () -> Boolean = { true },
     ) {
         while (isCurrentFocus(owner) && eligible() && incoming.key == owner.key) {
+            if (incoming.historyWindow != null && !canWindowFocusedHistory(owner)) {
+                // An editor/queue intent may have appeared while the window
+                // was in flight. Do not feed it to receipt reconciliation.
+                val active = stream?.takeIf { streamAttempt?.owner === owner && it.activeKey == owner.key }
+                val restored = if (active?.restoreFullHistory() == true) active.snapshot.value else null
+                val result = if (restored != null && restored.historyWindow == null) Result.success(restored)
+                    else client.snapshot(owner.key, extraHeaders = headersForSession(owner.key))
+                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                result.getOrNull()?.takeIf { it.key == owner.key && it.historyWindow == null }?.let {
+                    applyFocusedSnapshot(owner, it, eligible)
+                }
+                return
+            }
             val previous = lastSnapshot.value
             if (previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch &&
-                previous.revision > incoming.revision) return
+                (previous.revision > incoming.revision ||
+                    (previous.historyWindow == null && incoming.historyWindow != null) ||
+                    (previous.revision == incoming.revision && (previous.historyWindow?.beforeCount ?: 0) < (incoming.historyWindow?.beforeCount ?: 0)))) return
             val sameScope = previous?.sameInteractionScope(incoming) == true
             val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameScope)
             val prepared = if (requiresTranscriptProjection(previous, snap)) {
@@ -2425,8 +2502,8 @@ class RustAgentChatBackend(
         val sameApprovalScope = previous?.sameInteractionScope(snap) == true
         val isFreshScope = previous == null || !sameApprovalScope
         lastSnapshot.value = snap
-        if (provider == ProviderId.AGY) localDelivery.reconcileAgy(snap, currentConversation.value)
-        if (provider == ProviderId.ACP) localDelivery.reconcileAgyAcp(snap, currentConversation.value)
+        if (snap.historyWindow == null && provider == ProviderId.AGY) localDelivery.reconcileAgy(snap, currentConversation.value)
+        if (snap.historyWindow == null && provider == ProviderId.ACP) localDelivery.reconcileAgyAcp(snap, currentConversation.value)
         observePromotedControls(snap)
         val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {

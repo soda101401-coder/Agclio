@@ -31,6 +31,7 @@ internal fun isUrgentSessionSnapshotTransition(
 ): Boolean {
     if (previous == null) return true
     if (previous.key != next.key || previous.bridgeEpoch != next.bridgeEpoch) return true
+    if (previous.historyWindow != next.historyWindow) return true
     if (previous.runState.phase != next.runState.phase ||
         previous.runState.activeTurnId != next.runState.activeTurnId) return true
     if (previous.nativeExt !== next.nativeExt && previous.nativeTerminalReceipt() != next.nativeTerminalReceipt()) return true
@@ -158,7 +159,8 @@ internal suspend fun SessionStream.collectUntilDisconnect(
     suspend fun publishLatest(value: SessionSnapshot) {
         val previous = delivered
         if (previous?.key == value.key && previous.bridgeEpoch == value.bridgeEpoch &&
-            previous.revision >= value.revision) return
+            (previous.revision > value.revision || previous.revision == value.revision &&
+                (previous.historyWindow?.beforeCount ?: 0) <= (value.historyWindow?.beforeCount ?: 0))) return
         publish(value)
         delivered = value
     }
