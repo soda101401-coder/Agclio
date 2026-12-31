@@ -1100,6 +1100,34 @@ class RustAgentChatBackend(
         attachmentContext?.let { NativeOutboxController(it.applicationContext,client,scope,{outboxBinding(true)},{outboxBinding(false)},prepareChatHost) }
     }
     private val offlineController by offlineControllerDelegate
+    private data class OutboxPresenceOwner(val focus: Focus, val runtime: String?, val epoch: Long)
+    private val outboxPresence = NativeOutboxPresenceProbe<OutboxPresenceOwner>(scope,
+        scan = {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    attachmentContext?.let { context ->
+                        java.io.File(context.noBackupFilesDir, "native-turn-outbox/v1").list()?.any { it.endsWith(".json") }
+                    } == true
+                }.getOrDefault(false)
+            }
+        },
+        onPresent = { owner ->
+            if (isCurrentFocus(owner.focus) && lastSnapshot.value?.let { snap ->
+                    snap.key == owner.focus.key && snap.canonicalMeta.runtimeId == owner.runtime && snap.bridgeEpoch == owner.epoch
+                } == true) {
+                offlineController?.refreshAndDrain()
+            }
+        }
+    )
+    private fun refreshSnapshotOutbox(snap: SessionSnapshot) {
+        if (offlineControllerDelegate.isInitialized()) {
+            outboxPresence.clear()
+            offlineController?.refreshAndDrain()
+        } else if (attachmentContext != null) {
+            val owner = focus?.takeIf { it.key == snap.key && isCurrentFocus(it) } ?: return
+            outboxPresence.request(OutboxPresenceOwner(owner, snap.canonicalMeta.runtimeId, snap.bridgeEpoch))
+        }
+    }
     private val emptyOutbox=MutableStateFlow<List<OfflineOutboxEntry>>(emptyList())
     val offlineOutbox: StateFlow<List<OfflineOutboxEntry>>
         get()=offlineController?.rows ?: emptyOutbox.asStateFlow()
@@ -1724,6 +1752,7 @@ class RustAgentChatBackend(
     }
 
     override fun detach() {
+        outboxPresence.clear()
         focus = null
         draftId = null
         agyCloudDraftOwner = null
@@ -2375,8 +2404,7 @@ class RustAgentChatBackend(
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {
             // No storage scan/launch per token update. Rehydrate only when a
             // native binding becomes available or genuinely changes.
-            val pendingFiles=attachmentContext?.let{java.io.File(it.noBackupFilesDir,"native-turn-outbox/v1").list()?.any{it.endsWith(".json")}}==true
-            if(offlineControllerDelegate.isInitialized() || pendingFiles)offlineController?.refreshAndDrain()
+            refreshSnapshotOutbox(snap)
         }
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
@@ -2475,6 +2503,7 @@ class RustAgentChatBackend(
         if(controlsChanged)refreshAcpControls()
     }
     private fun clearProjection() {
+        outboxPresence.clear()
         if(offlineControllerDelegate.isInitialized())offlineController?.clearView()
         controlCatalogAttempt = null
         catalogRefreshJob?.cancel()
