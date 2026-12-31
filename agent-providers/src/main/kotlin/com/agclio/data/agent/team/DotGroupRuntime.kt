@@ -425,7 +425,7 @@ class DotGroupRuntime internal constructor(
                     val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
                     else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
-                    val prompt = dotWorkConversationPrompt(initialPrompt(), pureChat)
+                    val prompt = dotWorkConversationPrompt(initialPrompt(), pureChat, firstNativeTurn = true)
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
                     val request = TeamChildSpawnRequest(
                         parentSessionId = roomId,
