@@ -22,6 +22,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -94,6 +99,16 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
 /** Provided only by the chat message timeline (and its live appearance preview). */
 val LocalChatContentMuted = compositionLocalOf { false }
 
+/**
+ * Controls whether inline Markdown renders clickable file/commit/web/conversation pills.
+ * DOT chat bubbles set this to `false` so messages use pure IM typography: non-clickable
+ * rounded neutral emphasis for inline code/paths and dotted-underline text for web links.
+ */
+val LocalMarkdownInlinePillsEnabled = compositionLocalOf { true }
+
+private const val INLINE_EMPHASIS_TAG = "agclio_inline_emphasis"
+private const val DOTTED_LINK_TAG = "agclio_dotted_link"
+
 object MarkdownTextCache {
     private data class CacheKey(
         val text: String,
@@ -102,6 +117,7 @@ object MarkdownTextCache {
         val muted: Boolean,
         val palette: ChatContentColors,
         val hasCommitHandler: Boolean,
+        val inlinePillsEnabled: Boolean,
         val density: Float,
         val fontScale: Float
     )
@@ -118,7 +134,8 @@ object MarkdownTextCache {
         density: Density?,
         hasCommitHandler: Boolean,
         muted: Boolean,
-        palette: ChatContentColors
+        palette: ChatContentColors,
+        inlinePillsEnabled: Boolean = true
     ) = CacheKey(
         text = text,
         strikethrough = isStrikethrough,
@@ -126,6 +143,7 @@ object MarkdownTextCache {
         muted = muted,
         palette = palette,
         hasCommitHandler = hasCommitHandler,
+        inlinePillsEnabled = inlinePillsEnabled,
         density = density?.density ?: 0f,
         fontScale = density?.fontScale ?: 0f
     )
@@ -137,9 +155,10 @@ object MarkdownTextCache {
         density: Density? = null,
         hasCommitHandler: Boolean = false,
         muted: Boolean = false,
-        palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
+        palette: ChatContentColors = ChatPaletteSettings.colors(isDark),
+        inlinePillsEnabled: Boolean = true
     ): FormattedInlineResult? {
-        return cache.get(makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette))
+        return cache.get(makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette, inlinePillsEnabled))
     }
 
     fun put(
@@ -150,9 +169,10 @@ object MarkdownTextCache {
         hasCommitHandler: Boolean = false,
         muted: Boolean = false,
         palette: ChatContentColors = ChatPaletteSettings.colors(isDark),
+        inlinePillsEnabled: Boolean = true,
         result: FormattedInlineResult
     ) {
-        cache.put(makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette), result)
+        cache.put(makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette, inlinePillsEnabled), result)
     }
 
     fun getOrCompute(
@@ -162,10 +182,11 @@ object MarkdownTextCache {
         density: Density? = null,
         fileLinkHandler: FileLinkHandler? = null,
         muted: Boolean = false,
-        palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
+        palette: ChatContentColors = ChatPaletteSettings.colors(isDark),
+        inlinePillsEnabled: Boolean = true
     ): FormattedInlineResult {
         val hasCommitHandler = fileLinkHandler?.onOpenCommit != null
-        val cacheKey = makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette)
+        val cacheKey = makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette, inlinePillsEnabled)
         cache.get(cacheKey)?.let { return it }
 
         // Fast path for plain text without markdown tokens, link/path references, or semantic emoji:
@@ -199,7 +220,8 @@ object MarkdownTextCache {
             fileLinkHandler = null,
             hasCommitHandler = hasCommitHandler,
             muted = muted,
-            palette = palette
+            palette = palette,
+            inlinePillsEnabled = inlinePillsEnabled
         )
         cache.put(cacheKey, res)
         return res
@@ -232,8 +254,9 @@ fun FormattedInlineText(
     val hasCommitHandler = fileLinkHandler.onOpenCommit != null
 
     val muted = LocalChatContentMuted.current
+    val inlinePillsEnabled = LocalMarkdownInlinePillsEnabled.current
     val palette = chatContentColors()
-    val syncHit = remember(text, isStrikethrough, isDark, palette, density, hasCommitHandler, muted) {
+    val syncHit = remember(text, isStrikethrough, isDark, palette, density, hasCommitHandler, muted, inlinePillsEnabled) {
         MarkdownTextCache.peek(
             text = text,
             isStrikethrough = isStrikethrough,
@@ -241,7 +264,8 @@ fun FormattedInlineText(
             density = density,
             hasCommitHandler = hasCommitHandler,
             muted = muted,
-            palette = palette
+            palette = palette,
+            inlinePillsEnabled = inlinePillsEnabled
         )
     }
     val latestText by rememberUpdatedState(text)
@@ -269,7 +293,8 @@ fun FormattedInlineText(
         palette,
         density,
         hasCommitHandler,
-        muted
+        muted,
+        inlinePillsEnabled
     ) {
         var cacheJob: Job? = null
         snapshotFlow { latestText }
@@ -283,7 +308,8 @@ fun FormattedInlineText(
                     density = density,
                     hasCommitHandler = hasCommitHandler,
                     muted = muted,
-                    palette = palette
+                    palette = palette,
+                    inlinePillsEnabled = inlinePillsEnabled
                 )
                 if (hit != null) {
                     value = hit
@@ -297,7 +323,8 @@ fun FormattedInlineText(
                             fileLinkHandler = null,
                             hasCommitHandler = hasCommitHandler,
                             muted = muted,
-                            palette = palette
+                            palette = palette,
+                            inlinePillsEnabled = inlinePillsEnabled
                         )
                     }
                     value = computed
@@ -312,6 +339,7 @@ fun FormattedInlineText(
                             hasCommitHandler = hasCommitHandler,
                             muted = muted,
                             palette = palette,
+                            inlinePillsEnabled = inlinePillsEnabled,
                             result = computed
                         )
                     }
@@ -319,12 +347,83 @@ fun FormattedInlineText(
             }
     }
     val result = syncHit ?: asyncResult
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val emphasisColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.13f else 0.08f)
+    val dottedLinkColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.52f else 0.45f)
     ColorDetailSheetHost {
         Text(
             text = result.annotatedString,
             inlineContent = result.inlineContent,
             style = style,
-            modifier = modifier
+            onTextLayout = { textLayoutResult = it },
+            modifier = modifier.drawBehind {
+                val layout = textLayoutResult ?: return@drawBehind
+                val textLen = result.annotatedString.length
+                if (textLen == 0 || layout.layoutInput.text.length != textLen) return@drawBehind
+
+                val emphasisRanges = result.annotatedString.getStringAnnotations(INLINE_EMPHASIS_TAG, 0, textLen)
+                if (emphasisRanges.isNotEmpty()) {
+                    val padX = 2.dp.toPx()
+                    val insetY = 1.dp.toPx()
+                    val radius = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                    for (range in emphasisRanges) {
+                        val start = range.start.coerceIn(0, textLen - 1)
+                        val endExclusive = range.end.coerceIn(start + 1, textLen)
+                        val startLine = layout.getLineForOffset(start)
+                        val endLine = layout.getLineForOffset(endExclusive - 1)
+                        for (line in startLine..endLine) {
+                            val lineStart = maxOf(start, layout.getLineStart(line))
+                            val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
+                            if (lineEndExclusive <= lineStart) continue
+                            val firstBox = layout.getBoundingBox(lineStart)
+                            val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
+                            val left = (minOf(firstBox.left, lastBox.left) - padX).coerceAtLeast(0f)
+                            val right = maxOf(firstBox.right, lastBox.right) + padX
+                            val top = minOf(firstBox.top, lastBox.top) + insetY
+                            val bottom = maxOf(firstBox.bottom, lastBox.bottom) - insetY
+                            if (right > left && bottom > top) {
+                                drawRoundRect(
+                                    color = emphasisColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(right - left, bottom - top),
+                                    cornerRadius = radius,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val linkRanges = result.annotatedString.getStringAnnotations(DOTTED_LINK_TAG, 0, textLen)
+                if (linkRanges.isNotEmpty()) {
+                    val strokePx = 1.3.dp.toPx()
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.5.dp.toPx()), 0f)
+                    for (range in linkRanges) {
+                        val start = range.start.coerceIn(0, textLen - 1)
+                        val endExclusive = range.end.coerceIn(start + 1, textLen)
+                        val startLine = layout.getLineForOffset(start)
+                        val endLine = layout.getLineForOffset(endExclusive - 1)
+                        for (line in startLine..endLine) {
+                            val lineStart = maxOf(start, layout.getLineStart(line))
+                            val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
+                            if (lineEndExclusive <= lineStart) continue
+                            val firstBox = layout.getBoundingBox(lineStart)
+                            val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
+                            val left = minOf(firstBox.left, lastBox.left)
+                            val right = maxOf(firstBox.right, lastBox.right)
+                            val y = maxOf(firstBox.bottom, lastBox.bottom) - 1.dp.toPx()
+                            if (right > left) {
+                                drawLine(
+                                    color = dottedLinkColor,
+                                    start = Offset(left, y),
+                                    end = Offset(right, y),
+                                    strokeWidth = strokePx,
+                                    pathEffect = dash,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         )
     }
 }
@@ -332,6 +431,42 @@ fun FormattedInlineText(
 
 private fun strikethroughColor(isDark: Boolean): Color =
     if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
+
+private fun appendInlineCodeEmphasis(
+    builder: AnnotatedString.Builder,
+    content: String,
+) {
+    if (content.isEmpty()) return
+    builder.append("\u200A")
+    builder.pushStringAnnotation(tag = INLINE_EMPHASIS_TAG, annotation = "1")
+    builder.pushStyle(
+        SpanStyle(
+            fontWeight = FontWeight.Medium,
+            fontSize = 0.91.em,
+        )
+    )
+    builder.append("\u2009$content\u2009")
+    builder.pop()
+    builder.pop()
+    builder.append("\u200A")
+}
+
+private fun appendDottedWebLink(
+    builder: AnnotatedString.Builder,
+    displayLabel: String,
+    targetUrl: String,
+) {
+    val safeUrl = targetUrl.trim()
+    if (safeUrl.isEmpty()) {
+        builder.append(displayLabel)
+        return
+    }
+    builder.pushLink(LinkAnnotation.Url(url = safeUrl))
+    builder.pushStringAnnotation(tag = DOTTED_LINK_TAG, annotation = safeUrl)
+    builder.append(displayLabel)
+    builder.pop()
+    builder.pop()
+}
 
 private fun appendFormattedContent(
     builder: AnnotatedString.Builder,
@@ -343,7 +478,8 @@ private fun appendFormattedContent(
     inlineContentMap: MutableMap<String, InlineTextContent>,
     depth: Int,
     muted: Boolean,
-    palette: ChatContentColors
+    palette: ChatContentColors,
+    inlinePillsEnabled: Boolean = true
 ) {
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
@@ -364,7 +500,8 @@ private fun appendFormattedContent(
         hasCommitHandler = hasCommitHandler,
         depth = depth + 1,
         muted = muted,
-        palette = palette
+        palette = palette,
+        inlinePillsEnabled = inlinePillsEnabled
     )
     builder.append(nested.annotatedString)
     inlineContentMap.putAll(nested.inlineContent)
@@ -380,7 +517,8 @@ private fun appendResolvedLinkPill(
     muted: Boolean,
     density: Density?,
     fileLinkHandler: FileLinkHandler?,
-    inlineContentMap: MutableMap<String, InlineTextContent>
+    inlineContentMap: MutableMap<String, InlineTextContent>,
+    inlinePillsEnabled: Boolean = true
 ) {
     if (isConversation) {
         val convId = linkUrl.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
@@ -389,16 +527,20 @@ private fun appendResolvedLinkPill(
         } else {
             "Chat #${convId.take(8)}"
         }
-        appendConversationPill(
-            builder = builder,
-            displayLabel = displayLabel,
-            convId = convId,
-            isDark = isDark,
-            muted = muted,
-            density = density,
-            fileLinkHandler = fileLinkHandler,
-            inlineContentMap = inlineContentMap
-        )
+        if (inlinePillsEnabled) {
+            appendConversationPill(
+                builder = builder,
+                displayLabel = displayLabel,
+                convId = convId,
+                isDark = isDark,
+                muted = muted,
+                density = density,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
+            )
+        } else {
+            builder.append(displayLabel)
+        }
     } else if (isFile) {
         val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
         val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
@@ -407,27 +549,36 @@ private fun appendResolvedLinkPill(
         } else {
             linkTitle
         }
-        appendReferencePill(
-            builder = builder,
-            displayLabel = displayLabel,
-            targetPath = linkUrl,
-            isDark = isDark,
-            muted = muted,
-            density = density,
-            fileLinkHandler = fileLinkHandler,
-            inlineContentMap = inlineContentMap
-        )
+        if (inlinePillsEnabled) {
+            appendReferencePill(
+                builder = builder,
+                displayLabel = displayLabel,
+                targetPath = linkUrl,
+                isDark = isDark,
+                muted = muted,
+                density = density,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
+            )
+        } else {
+            appendInlineCodeEmphasis(builder, displayLabel)
+        }
     } else {
-        appendWebPill(
-            builder = builder,
-            displayLabel = linkTitle.ifBlank { linkUrl },
-            targetUrl = linkUrl,
-            isDark = isDark,
-            muted = muted,
-            density = density,
-            fileLinkHandler = fileLinkHandler,
-            inlineContentMap = inlineContentMap
-        )
+        val displayLabel = linkTitle.ifBlank { linkUrl }
+        if (inlinePillsEnabled) {
+            appendWebPill(
+                builder = builder,
+                displayLabel = displayLabel,
+                targetUrl = linkUrl,
+                isDark = isDark,
+                muted = muted,
+                density = density,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
+            )
+        } else {
+            appendDottedWebLink(builder, displayLabel, linkUrl)
+        }
     }
 }
 
@@ -440,7 +591,8 @@ internal fun buildRichAnnotatedString(
     hasCommitHandler: Boolean = fileLinkHandler?.onOpenCommit != null,
     depth: Int = 0,
     muted: Boolean = false,
-    palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
+    palette: ChatContentColors = ChatPaletteSettings.colors(isDark),
+    inlinePillsEnabled: Boolean = true
 ): FormattedInlineResult {
     val builder = AnnotatedString.Builder()
     val inlineContentMap = mutableMapOf<String, InlineTextContent>()
@@ -451,7 +603,7 @@ internal fun buildRichAnnotatedString(
 
     // Pre-process <br> tags and unwrap redundant outer brackets around inline reference pills
     val normalizedText = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
-    val cleanText = if (depth == 0) unwrapParenthesizedReferencePills(normalizedText) else normalizedText
+    val cleanText = if (depth == 0 && inlinePillsEnabled) unwrapParenthesizedReferencePills(normalizedText) else normalizedText
 
     val matcher = INLINE_MARKDOWN_PATTERN.matcher(cleanText)
     var directoryHint: String? = null
@@ -494,7 +646,8 @@ internal fun buildRichAnnotatedString(
                 muted = muted,
                 density = density,
                 fileLinkHandler = fileLinkHandler,
-                inlineContentMap = inlineContentMap
+                inlineContentMap = inlineContentMap,
+                inlinePillsEnabled = inlinePillsEnabled
             )
         } else if (fullMatch.startsWith("<a", ignoreCase = true)) {
             // HTML Link <a href="url">title</a>
@@ -512,26 +665,38 @@ internal fun buildRichAnnotatedString(
                 muted = muted,
                 density = density,
                 fileLinkHandler = fileLinkHandler,
-                inlineContentMap = inlineContentMap
+                inlineContentMap = inlineContentMap,
+                inlinePillsEnabled = inlinePillsEnabled
             )
         } else if (fullMatch.startsWith("<") && fullMatch.endsWith(">") && WEB_LINK.matches(fullMatch.substring(1, fullMatch.length - 1))) {
             val target = fullMatch.substring(1, fullMatch.length - 1)
-            appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            if (inlinePillsEnabled) {
+                appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            } else {
+                appendDottedWebLink(builder, target, target)
+            }
         } else if (WEB_LINK.matches(fullMatch)) {
             val target = trimBareWebLink(fullMatch)
-            appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            if (inlinePillsEnabled) {
+                appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            } else {
+                appendDottedWebLink(builder, target, target)
+            }
             builder.append(fullMatch.substring(target.length))
         } else if (fullMatch.startsWith("conversation://", ignoreCase = true)) {
             // Bare conversation link
             val convId = fullMatch.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
             val displayLabel = "Chat #${convId.take(8)}"
-            appendConversationPill(builder, displayLabel, convId, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            if (inlinePillsEnabled) {
+                appendConversationPill(builder, displayLabel, convId, isDark, muted, density, fileLinkHandler, inlineContentMap)
+            } else {
+                builder.append(displayLabel)
+            }
         } else if (GIT_HASH.matches(fullMatch)) {
-            if (!hasCommitHandler) {
-                val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em, background = neutralChipBg))
-                builder.append("\u2009$fullMatch\u2009")
-                builder.pop()
+            if (!inlinePillsEnabled) {
+                builder.append(fullMatch)
+            } else if (!hasCommitHandler) {
+                appendInlineCodeEmphasis(builder, fullMatch)
             } else {
                 appendReferencePill(builder, fullMatch, fullMatch, isDark, muted, openCommit = fileLinkHandler?.onOpenCommit,
                     isCommit = true, density = density, fileLinkHandler = fileLinkHandler, inlineContentMap = inlineContentMap)
@@ -539,17 +704,21 @@ internal fun buildRichAnnotatedString(
         } else if (FILE_URI_REFERENCE.matches(fullMatch) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
             val reference = if (FILE_URI_REFERENCE.matches(fullMatch)) trimBareWebLink(fullMatch) else fullMatch
-            appendReferencePill(
-                builder = builder,
-                displayLabel = reference,
-                targetPath = reference,
-                directoryHint = hintFor(reference),
-                isDark = isDark,
-                muted = muted,
-                density = density,
-                fileLinkHandler = fileLinkHandler,
-                inlineContentMap = inlineContentMap
-            )
+            if (inlinePillsEnabled) {
+                appendReferencePill(
+                    builder = builder,
+                    displayLabel = reference,
+                    targetPath = reference,
+                    directoryHint = hintFor(reference),
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
+                )
+            } else {
+                builder.append(reference)
+            }
             builder.append(fullMatch.substring(reference.length))
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
             // Inline code `...` or <code>...</code> with Color Swatch preview support
@@ -560,12 +729,16 @@ internal fun buildRichAnnotatedString(
                 fileCandidate.indexOf('/', 1) > 1 && !fileCandidate.contains('\n')) || ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
-                appendWebPill(builder, fileCandidate, fileCandidate, isDark, muted, density, fileLinkHandler, inlineContentMap)
-            } else if (GIT_HASH.matches(fileCandidate) && hasCommitHandler) {
+                if (inlinePillsEnabled) {
+                    appendWebPill(builder, fileCandidate, fileCandidate, isDark, muted, density, fileLinkHandler, inlineContentMap)
+                } else {
+                    appendDottedWebLink(builder, fileCandidate, fileCandidate)
+                }
+            } else if (inlinePillsEnabled && GIT_HASH.matches(fileCandidate) && hasCommitHandler) {
                 appendReferencePill(builder, fileCandidate, fileCandidate, isDark, muted,
                     openCommit = fileLinkHandler?.onOpenCommit, isCommit = true, density = density, fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap)
-            } else if (isFileReference) {
+            } else if (inlinePillsEnabled && isFileReference) {
                 appendReferencePill(
                     builder = builder,
                     displayLabel = fileCandidate,
@@ -577,7 +750,7 @@ internal fun buildRichAnnotatedString(
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
-            } else if (parsedColor != null) {
+            } else if (inlinePillsEnabled && parsedColor != null) {
                 appendColorSwatchPill(
                     builder = builder,
                     codeContent = codeContent,
@@ -588,16 +761,7 @@ internal fun buildRichAnnotatedString(
                     inlineContentMap = inlineContentMap,
                 )
             } else {
-                val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
-                builder.pushStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        background = neutralChipBg,
-                        fontSize = 0.88.em
-                    )
-                )
-                builder.append("\u2009$codeContent\u2009")
-                builder.pop()
+                appendInlineCodeEmphasis(builder, codeContent)
             }
         } else if ((fullMatch.startsWith("$") && fullMatch.endsWith("$") && fullMatch.length > 2) || (fullMatch.startsWith("\\(") && fullMatch.endsWith("\\)"))) {
             // Native JLatexMath Inline Math
@@ -655,67 +819,67 @@ internal fun buildRichAnnotatedString(
             // Bold Italic ***...***
             val content = fullMatch.removeSurrounding("***")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("___") && fullMatch.endsWith("___") && fullMatch.length >= 6) {
             // Bold Italic ___...___
             val content = fullMatch.removeSurrounding("___")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("**") && fullMatch.endsWith("**") && fullMatch.length >= 4) {
             // Bold **...**
             val content = fullMatch.removeSurrounding("**")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("__") && fullMatch.endsWith("__") && fullMatch.length >= 4) {
             // Bold __...__
             val content = fullMatch.removeSurrounding("__")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("<b", ignoreCase = true) || fullMatch.startsWith("<strong", ignoreCase = true)) {
             // HTML Bold <b>...</b> or <strong>...</strong>
             val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("~~") && fullMatch.endsWith("~~") && fullMatch.length >= 4) {
             // Strikethrough ~~...~~
             val content = fullMatch.removeSurrounding("~~")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
             // HTML Underline <u>...</u>
             val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("*") && fullMatch.endsWith("*") && fullMatch.length >= 2) {
             // Italic *...*
             val content = fullMatch.removeSurrounding("*")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("_") && fullMatch.endsWith("_") && fullMatch.length >= 2) {
             // Italic _..._
             val content = fullMatch.removeSurrounding("_")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("<i", ignoreCase = true) || fullMatch.startsWith("<em", ignoreCase = true)) {
             // HTML Italic <i>...</i> or <em>...</em>
             val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
             val content = fullMatch.replace(HTML_TAG_REGEX, "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, hasCommitHandler, inlineContentMap, depth, muted, palette, inlinePillsEnabled)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
             // HTML Keyboard Key <kbd>key</kbd>

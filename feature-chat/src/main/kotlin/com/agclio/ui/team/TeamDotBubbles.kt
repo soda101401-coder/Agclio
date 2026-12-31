@@ -4,6 +4,7 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
+import com.agclio.ui.components.LocalMarkdownInlinePillsEnabled
 import com.agclio.ui.components.MarkdownContent
 import com.agclio.ui.chat.gestureScreenBounds
 import com.agclio.ui.designsystem.DsButton
@@ -45,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -395,7 +397,9 @@ internal fun TeamDotLeftBubble(
                             )
                         }
                     } else if (renderMarkdown) {
-                        MarkdownContent(content = displayText)
+                        CompositionLocalProvider(LocalMarkdownInlinePillsEnabled provides false) {
+                            MarkdownContent(content = displayText)
+                        }
                     } else {
                         Text(
                             text = displayText,

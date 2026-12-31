@@ -106,23 +106,24 @@ fun MarkdownTableView(
     val plainRows = remember(normalizedRows) {
         normalizedRows.map { row -> row.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } }
     }
+    val inlinePillsEnabled = LocalMarkdownInlinePillsEnabled.current
     val cachedHeaders by produceState(
         initialValue = plainHeaders,
-        normalizedHeaders, isDark, palette, density, muted, literalCells
+        normalizedHeaders, isDark, palette, density, muted, literalCells, inlinePillsEnabled
     ) {
         if (literalCells) {
             value = plainHeaders
         } else {
             value = withContext(Dispatchers.Default) {
                 normalizedHeaders.map { header ->
-                    buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
+                    buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled)
                 }
             }
         }
     }
     val cachedRows by produceState(
         initialValue = plainRows,
-        normalizedRows, isDark, palette, density, muted, literalCells
+        normalizedRows, isDark, palette, density, muted, literalCells, inlinePillsEnabled
     ) {
         if (literalCells) {
             value = plainRows
@@ -130,7 +131,7 @@ fun MarkdownTableView(
             value = withContext(Dispatchers.Default) {
                 normalizedRows.map { row ->
                     row.map { cell ->
-                        buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
+                        buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled)
                     }
                 }
             }
