@@ -203,20 +203,19 @@ internal object NativeToolPackages {
     }
 
     internal fun copyAptArchives(source: File, destination: File) =
-        copyCacheFiles(source, destination, 1) { it.fileName.toString().endsWith(".deb") }
+        copyCacheFiles(source, destination, 1) { NativePackageCache.isPackage(it, "apt") }
 
     internal fun copyApkArchives(source: File, destination: File) =
         copyCacheFiles(source, destination, 1) {
             val name = it.fileName.toString()
-            name.endsWith(".apk") || (name.startsWith("APKINDEX.") &&
+            NativePackageCache.isPackage(it, "apk") || (name.startsWith("APKINDEX.") &&
                 (name.endsWith(".tar.gz") || name.endsWith(".adb")))
         }
 
     // Keep RPM repository-relative layout, but leave metadata/solver caches local.
     internal fun copyRpmArchives(source: File, destination: File) =
         copyCacheFiles(source, destination, 3) {
-            it.nameCount == 3 && it.getName(1).toString() == "packages" &&
-                it.fileName.toString().endsWith(".rpm")
+            NativePackageCache.isPackage(it, "dnf4")
         }
 
     private fun guestCache(runtime: RuntimeEnvironment, path: String): File? = when (runtime) {
@@ -517,6 +516,7 @@ internal object NativeToolPackages {
                     checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
                     val hostCache = guestCache(runtime, cache)
                     val store = packageCacheStore(context, runtime, "apt")
+                    val cacheOperation = if (hostCache != null && store != null) NativePackageCache.begin(hostCache, store, "apt") else null
                     if (hostCache != null && store != null) copyAptArchives(store, hostCache)
                     val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
                         "-o", "APT::Keep-Downloaded-Packages=true",
@@ -534,12 +534,14 @@ internal object NativeToolPackages {
                     }
                     val install = options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames
                     checkedResult(install, aptInstall(install))
+                    cacheOperation?.releaseDuplicates()
                 }
                 "apk" -> {
                     val cache = "/var/cache/agclio-native/apk"
                     checked(listOf("/bin/mkdir", "-p", cache))
                     val hostCache = guestCache(runtime, cache)
                     val store = packageCacheStore(context, runtime, "apk")
+                    val cacheOperation = if (hostCache != null && store != null) NativePackageCache.begin(hostCache, store, "apk") else null
                     if (hostCache != null && store != null) copyApkArchives(store, hostCache)
                     val args = listOf("/sbin/apk", "--cache-dir", cache, "--cache-packages")
                     if (!cachedOnly) checked(args + "update")
@@ -547,6 +549,7 @@ internal object NativeToolPackages {
                     val upgrade = if (refreshFirst) listOf("--upgrade") else emptyList()
                     checked(args + offline + "add" + upgrade + packageNames)
                     if (hostCache != null && store != null) copyApkArchives(hostCache, store)
+                    cacheOperation?.releaseDuplicates()
                 }
                 "dnf" -> {
                     // Detect the actual installed DNF generation rather than assuming
@@ -562,6 +565,7 @@ internal object NativeToolPackages {
                     checked(listOf("/usr/bin/mkdir", "-p", cache))
                     val hostCache = guestCache(runtime, cache)
                     val store = packageCacheStore(context, runtime, family)
+                    val cacheOperation = if (hostCache != null && store != null) NativePackageCache.begin(hostCache, store, family) else null
                     if (hostCache != null && store != null) copyRpmArchives(store, hostCache)
                     val cacheOption = if (dnf5) "system_cachedir" else "cachedir"
                     val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True",
@@ -579,6 +583,7 @@ internal object NativeToolPackages {
                     if (updateInstalled) checked(args + options + listOf("upgrade", checkNotNull(upgradePackage)))
                     else checked(args + options + "install" + packageNames)
                     if (hostCache != null && store != null) copyRpmArchives(hostCache, store)
+                    cacheOperation?.releaseDuplicates()
                 }
                 else -> error("不支持的原生包管理器：$manager")
             }
