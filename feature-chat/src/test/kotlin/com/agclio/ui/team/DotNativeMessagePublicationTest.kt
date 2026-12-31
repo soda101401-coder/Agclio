@@ -35,4 +35,18 @@ class DotNativeMessagePublicationTest {
         publisher("room", "other-member").observe(item("a", "working"), "working")
         assertEquals(6, rows.size)
     }
+    @Test fun onlyWithdrawAbandonedStreamingNativeItem() {
+        val rows = linkedMapOf<String, TeamDotThreadItem.DotBubble>()
+        val pending = TeamDotThreadItem.DotBubble("pending", "", 0)
+        val pub = DotNativeMessagePublication("room", "member", pending,
+            { bubble, _ -> rows[bubble.id] = bubble }, { rows.remove(it) })
+        val draft = DotNativeAssistantMessage("session", "1", "dsh-reply-1-2", "draft", true, false, "profile", "dsh")
+        pub.observe(draft, "draft")
+        pub.observe(draft.copy(withdrawn = true, streaming = false), "draft")
+        assertEquals(emptyMap<String, TeamDotThreadItem.DotBubble>(), rows)
+        val done = draft.copy(text = "done", streaming = false, terminalReply = true)
+        pub.observe(done, "done")
+        pub.observe(done.copy(withdrawn = true), "done")
+        assertEquals("done", rows.values.single().text)
+    }
 }

@@ -133,5 +133,53 @@ class TeamTurnObservationTest {
         assertEquals(true, settled.terminalReply)
         assertEquals(emptyList<DotNativeAssistantMessage>(), observed.changes(frame(13, old, completedA, user, tool, plan, b, final), "t", true))
     }
+    @Test fun peersUseOnlyNativeMessageBoundariesAndKeepMissingIdFallback() {
+        fun msg(id: String, turn: String?, text: String, meta: kotlinx.serialization.json.JsonObject = buildJsonObject {}, streaming: Boolean = false) =
+            SessionMessage(id = id, turnId = turn, role = "assistant", text = text, meta = meta, streaming = streaming)
+        fun frame(provider: ProviderId, revision: Long, vararg rows: SessionMessage) =
+            snapshot(provider, rows.toList()).copy(revision = revision)
+        val acp = DotNativeAssistantObservations()
+        val a = msg("native-a", "t", "progress")
+        val fallback = msg("acp-live-t", "t", "unidentified text")
+        val c = msg("native-c", "t", "answer")
+        val ap = acp.project(frame(ProviderId.ACP, 1, a, fallback), listOf(a, fallback), false, "progress\nunknown")
+        assertEquals(listOf("native-a"), ap.changes.map { it.itemId })
+        assertEquals("unidentified text", ap.fallback)
+        val done = acp.project(frame(ProviderId.ACP, 2, a, fallback, c), listOf(a, fallback, c), true, "all")
+        assertEquals("answer", done.summary)
+        assertEquals(true, done.changes.single().terminalReply)
+        assertEquals("unidentified text", done.fallback)
+        val agy = DotNativeAssistantObservations()
+        val planner = msg("step:2", "step:2", "planner text", buildJsonObject { put("stepIndex", 2) })
+        val notify = msg("step:3", "step:3", "real notice", buildJsonObject { put("stepIndex", 3); put("notifyUser", true) })
+        val gp = agy.project(frame(ProviderId.AGY, 1, planner, notify), listOf(planner, notify), true, "all")
+        assertEquals(listOf("step:3"), gp.changes.map { it.itemId })
+        assertEquals("planner text", gp.fallback)
+        assertEquals("real notice", gp.summary)
+        val opencode = DotNativeAssistantObservations()
+        val part = msg("part-id", null, "part text")
+        val native = msg("msg-id", null, "native", buildJsonObject { put("nativeMessageId", "msg-id") })
+        val op = opencode.project(frame(ProviderId.OPENCODE, 1, part, native), listOf(part, native), true, "all")
+        assertEquals(listOf("msg-id"), op.changes.map { it.itemId })
+        assertEquals("part text", op.fallback)
+        assertEquals("native", op.summary)
+    }
+
+    @Test fun dshOnlyWithdrawsAbandonedLiveAttemptAndKeepsCommittedIdentity() {
+        val obs = DotNativeAssistantObservations()
+        val attempt = SessionMessage(id = "dsh-reply-1-2", role = "assistant", turnId = "1", text = "draft", streaming = true,
+            meta = buildJsonObject { put("dshAttempt", "attempt") })
+        fun frame(rev: Long, rows: List<SessionMessage>) = snapshot(ProviderId.DSH, rows).copy(revision = rev)
+        val first = obs.project(frame(1, listOf(attempt)), listOf(attempt), false, "draft")
+        assertEquals("dsh-reply-1-2", first.changes.single().itemId)
+        val abandoned = obs.project(frame(2, emptyList()), emptyList(), false, "")
+        assertEquals(true, abandoned.changes.single().withdrawn)
+        val committed = attempt.copy(text = "done", streaming = false, meta = buildJsonObject { put("type", "assistant/message") })
+        val terminal = obs.project(frame(3, listOf(committed)), listOf(committed), true, "done")
+        assertEquals(first.changes.single().itemId, terminal.changes.single().itemId)
+        assertEquals(true, terminal.changes.single().terminalReply)
+        assertEquals("done", terminal.summary)
+        assertEquals(emptyList<DotNativeAssistantMessage>(), obs.project(frame(4, emptyList()), emptyList(), false, "").changes)
+    }
 }
 

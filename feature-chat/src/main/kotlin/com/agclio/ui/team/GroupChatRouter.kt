@@ -561,7 +561,11 @@ internal class GroupChatRouter(
             if (nativeFinal.id != streamingBubble.id) {
                 // The actual final item keeps its arrival position and identity. The
                 // earlier placeholder was only the execution/request presentation.
-                if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                if (bubbleInserted) {
+                    if (lastVisibleReply.isNotBlank()) store.upsertMessage(roomId, streamingBubble.copy(
+                        text = lastVisibleReply, groupStatus = GroupBubbleStatus.COMPLETED), persist = true)
+                    else store.removeMessage(roomId, streamingBubble.id, persist = true)
+                }
                 store.upsertMessage(roomId, nativeFinal, persist = true)
                 bubbleInserted = false
             } else if (!bubbleInserted) {
@@ -602,6 +606,12 @@ internal class GroupChatRouter(
                             val visible = TeamDotGroupProtocol.sanitizeStreamingText(
                                 stripSelfPrefix(cleanDotReplyText(text, streaming = true), member.displayName),
                             )
+                            if (visible.isBlank() && text.isEmpty()) synchronized(publicationLock) {
+                                if (nativeMessages.hasItems() && lastVisibleReply.isNotEmpty()) {
+                                    lastVisibleReply = ""
+                                    if (bubbleInserted) store.updateGroupReply(roomId, streamingBubble, persist = false)
+                                }
+                            }
                             if (visible.isNotBlank()) synchronized(publicationLock) {
                                 observeNativeReply()
                                 if (config.dotWorkProfile == DotWorkProfile.WORK && visible != lastVisibleReply) {

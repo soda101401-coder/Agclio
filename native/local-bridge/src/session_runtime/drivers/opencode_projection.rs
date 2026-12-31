@@ -84,6 +84,8 @@ fn parse_v1_message(item: &Value) -> SessionMessage {
         }
     }
 
+    let native_meta = if role == "assistant" { info["id"].as_str().filter(|s| !s.is_empty())
+        .map(|id| json!({"nativeMessageId":id})).unwrap_or(Value::Null) } else { Value::Null };
     let msg = SessionMessage {
         id,
         role,
@@ -92,7 +94,7 @@ fn parse_v1_message(item: &Value) -> SessionMessage {
         tool_calls: tools,
         turn_id: None,
         streaming: false,
-        meta: Value::Null,
+        meta: native_meta,
         updated_at_ms: info["time"]["created"].as_i64().unwrap_or_else(now_ms),
         blocks: Vec::new(),
         content_rev: 0,
@@ -150,6 +152,7 @@ fn parse_v2_message(item: &Value) -> Option<SessionMessage> {
                     }
                 }
             }
+            let native_meta = json!({"nativeMessageId":id});
             Some(SessionMessage {
                     id,
                     role: "assistant".to_owned(),
@@ -158,7 +161,7 @@ fn parse_v2_message(item: &Value) -> Option<SessionMessage> {
                     tool_calls: tools,
                     turn_id: None,
                     streaming: false,
-                    meta: Value::Null,
+                    meta: native_meta,
                     updated_at_ms,
                     blocks: Vec::new(),
                     content_rev: 0,
@@ -423,6 +426,9 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
         "session.text.started" | "session.text.delta" | "session.text.ended" | "text.delta"
         | "text.ended" => {
             let msg_id = assistant_message_id(props);
+            if let Some(id) = props["assistantMessageID"].as_str().or_else(|| props["messageID"].as_str()).filter(|s| !s.is_empty()) {
+                mark_native_text_message(store, &key, id);
+            }
             if ev_type.ends_with(".delta") {
                 if let Some(delta) = props["delta"].as_str().filter(|s| !s.is_empty()) {
                     store.apply_delta(

@@ -10,6 +10,22 @@ pub(super) fn assistant_message_id(props: &Value) -> String {
         .to_owned()
 }
 
+/// Mark a real native assistant message identity before streaming its text.
+/// A generated fallback or an individual part ID is not a message boundary.
+pub(super) fn mark_native_text_message(store: &SessionStore, key: &SessionKey, id: &str) {
+    if id.is_empty() { return; }
+    let existing = store.inspect_snapshot(key, |s| s.messages.iter().find(|m| m.id == id).cloned()).flatten();
+    if existing.as_ref().is_some_and(|m| m.role != "assistant" || m.meta["nativeMessageId"] == id) { return; }
+    let mut message = existing.unwrap_or_else(|| SessionMessage {
+        id: id.to_owned(), role: "assistant".into(), text: String::new(), thought: None,
+        tool_calls: Vec::new(), turn_id: None, streaming: true, meta: json!({}),
+        updated_at_ms: now_ms(), blocks: Vec::new(), content_rev: 0,
+    });
+    if !message.meta.is_object() { message.meta = json!({}); }
+    message.meta["nativeMessageId"] = json!(id);
+    store.apply_delta(key, SessionDelta::MessageUpsert { message });
+}
+
 pub(super) fn project_inbox_event(store: &SessionStore, key: &SessionKey, ev_type: &str, props: &Value) {
     let Some(inbox_id) = props["inboxID"]
         .as_str()
@@ -126,6 +142,8 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
         .to_owned();
     match part["type"].as_str() {
         Some("text") => {
+            let native_id = part["messageID"].as_str().filter(|s| !s.is_empty());
+            if let Some(id) = native_id { mark_native_text_message(store, key, id); }
             if let Some(delta) = props["delta"].as_str().filter(|s| !s.is_empty()) {
                 store.apply_delta(
                     key,
@@ -148,7 +166,7 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
                             tool_calls: Vec::new(),
                             turn_id: None,
                             streaming: true,
-                            meta: Value::Null,
+                            meta: native_id.map(|id| json!({"nativeMessageId":id})).unwrap_or(Value::Null),
                             updated_at_ms: now_ms(),
                             blocks: Vec::new(),
                             content_rev: 0,

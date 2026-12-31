@@ -12,6 +12,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -114,6 +115,9 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
                 val baseline = counter(initial)
                 val before = initial.messages.associate { it.id to it.text }
                 var lastText = ""
+                var lastFallback = ""
+                val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]
+                val nativeObservations = DotNativeAssistantObservations()
                 turnFeed.observe(begin = enqueue?.let { once ->
                     suspend { if (once()) null else unconfirmed }
                 }) consume@ { frame ->
@@ -125,9 +129,16 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
                     }
                     val terminal = counter(row) > baseline
                     frame.project(terminal)
-                    val text = row.messages.filter { it.role == "assistant" && before[it.id] != it.text }
-                        .joinToString("\n") { it.text }
-                    if (text.isNotBlank() && text != lastText) {
+                    val changed = row.messages.filter { it.role == "assistant" && before[it.id] != it.text }
+                    var text = changed.joinToString("\n") { it.text }
+                    if (nativeUpdates != null) {
+                        val candidates = changed.filter { it.id !in before || !reliableNativeAssistant("opencode", it) }
+                        val currentText = candidates.joinToString("\n") { it.text }
+                        val projected = nativeObservations.project(row, candidates, terminal, currentText)
+                        projected.changes.forEach { nativeUpdates.publish(it) }
+                        projected.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                        text = projected.summary
+                    } else if (text.isNotBlank() && text != lastText) {
                         lastText = text
                         onText(text)
                     }

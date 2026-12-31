@@ -23,6 +23,14 @@ internal class DotNativeMessagePublication(
 
     fun observe(item: DotNativeAssistantMessage, visible: String) {
         val id = stableId(item)
+        if (item.withdrawn) {
+            if (items[id]?.groupStatus == GroupBubbleStatus.STREAMING) {
+                items.remove(id)
+                remove(id)
+                if (finalId == id) finalId = null
+            }
+            return
+        }
         if (item.terminalReply) finalId = id
         if (visible.isBlank()) return
         val existing = items[id]
@@ -36,6 +44,8 @@ internal class DotNativeMessagePublication(
 
     fun finalize(base: TeamDotThreadItem.DotBubble): TeamDotThreadItem.DotBubble =
         finalId?.let { items[it] }?.let { base.copy(id = it.id, stableKey = it.stableKey, timestampMs = it.timestampMs) } ?: base
+
+    fun hasItems(): Boolean = items.isNotEmpty()
 
     fun discardFinal() {
         finalId?.let { id -> if (items.remove(id) != null) remove(id) }

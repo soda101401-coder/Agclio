@@ -70,6 +70,7 @@ data class DotNativeAssistantMessage(
     val terminalReply: Boolean,
     val profile: String,
     val provider: String,
+    val withdrawn: Boolean = false,
 )
 
 internal class DotNativeAssistantUpdates(val publish: suspend (DotNativeAssistantMessage) -> Unit) :
@@ -102,31 +103,72 @@ internal fun nativeAssistantItems(snapshot: SessionSnapshot, turnId: String?, te
 internal class DotNativeAssistantObservations {
     private var lastRevision = Long.MIN_VALUE
     private val published = mutableMapOf<List<String>, DotNativeAssistantMessage>()
-    fun changes(snapshot: SessionSnapshot, turnId: String?, terminal: Boolean): List<DotNativeAssistantMessage> {
+    private fun identity(item: DotNativeAssistantMessage) = listOf(item.profile,item.provider,item.sessionId,item.turnId,item.itemId)
+    private fun changes(snapshot: SessionSnapshot, items: List<DotNativeAssistantMessage>, withdrawAttempts: Boolean = false): List<DotNativeAssistantMessage> {
         if (snapshot.revision < lastRevision) return emptyList()
         lastRevision = snapshot.revision
-        return nativeAssistantItems(snapshot, turnId, terminal).filter { item ->
-            val key = listOf(item.profile,item.provider,item.sessionId,item.turnId,item.itemId)
-            published.put(key,item) != item
-        }
+        val updates = items.filter { published.put(identity(it),it) != it }
+        if (!withdrawAttempts) return updates
+        // DSH explicitly removes abandoned speculative attempts from its native snapshot.
+        // A committed message must never be removed by this mechanism.
+        val present = snapshot.messages.mapTo(hashSetOf()) { it.id }
+        val withdrawn = published.values.filter { it.streaming && it.itemId !in present }
+        withdrawn.forEach { published.remove(identity(it)) }
+        return updates + withdrawn.map { it.copy(streaming = false, withdrawn = true) }
     }
+    fun changes(snapshot: SessionSnapshot, turnId: String?, terminal: Boolean): List<DotNativeAssistantMessage> =
+        changes(snapshot, nativeAssistantItems(snapshot, turnId, terminal))
+
+    /** A provider with both stable and missing IDs retains exactly one legacy text lane. */
+    fun project(snapshot: SessionSnapshot, rows: List<SessionMessage>, terminal: Boolean,
+        legacyText: String, separator: String = "\n", turnId: String? = null): DotNativeTextProjection {
+        if (snapshot.revision < lastRevision) return DotNativeTextProjection(emptyList(), null, legacyText)
+        val candidates = rows.filter { it.role == "assistant" && it.text.isNotBlank() }
+        val reliable = candidates.filter { reliableNativeAssistant(snapshot.key.provider.wire, it) }
+        val reliableIds = reliable.mapTo(hashSetOf()) { it.id }
+        val final = if (terminal) candidates.lastOrNull() else null
+        val updates = changes(snapshot, reliable.map { item ->
+            DotNativeAssistantMessage(snapshot.key.conversationId, item.turnId ?: turnId.orEmpty(), item.id,
+                item.text, item.streaming, item.id == final?.id, snapshot.key.profile, snapshot.key.provider.wire)
+        }, withdrawAttempts = snapshot.key.provider.wire == "dsh")
+        val fallback = if (reliable.isEmpty() && published.isEmpty()) legacyText
+            else candidates.filter { it.id !in reliableIds }.joinToString(separator) { it.text }
+        val summary = if (terminal && final != null && final.id in reliableIds) final.text else fallback
+        return DotNativeTextProjection(updates, fallback, summary)
+    }
+}
+
+internal data class DotNativeTextProjection(val changes: List<DotNativeAssistantMessage>, val fallback: String?, val summary: String)
+
+internal fun reliableNativeAssistant(provider: String, message: SessionMessage): Boolean {
+    val meta = message.meta as? JsonObject
+    if (message.id.isBlank()) return false
+    return when (provider) {
+        "acp" -> message.turnId != null && message.id != "acp-live" && message.id != "acp-live-${message.turnId}"
+        "agy" -> meta?.get("notifyUser") == JsonPrimitive(true) && message.stepIndex() != null
+        "opencode" -> meta.text("nativeMessageId") == message.id
+        "dsh" -> message.turnId != null && message.id.startsWith("dsh-reply-${message.turnId}-") &&
+            (meta.text("dshAttempt") != null || meta.text("type") in setOf("assistant/message", "message/assistant"))
+        else -> false
+    }
+}
+
+private fun agyObservedRows(snapshot: SessionSnapshot, baseline: SessionSnapshot, turnId: String?, terminal: Boolean): List<SessionMessage> {
+    val messages = snapshot.messages
+    val old = baseline.messages.mapTo(hashSetOf()) { it.id }
+    val user = messages.lastOrNull { it.role == "user" &&
+        (if (turnId != null) it.clientMessageId() == turnId else it.id !in old) } ?: return emptyList()
+    val start = user.stepIndex() ?: return emptyList()
+    val end = messages.filter { it.role == "user" }.mapNotNull { it.stepIndex() }
+        .filter { it > start }.minOrNull() ?: Long.MAX_VALUE
+    return messages.filter { it.role == "assistant" && (!terminal || !it.streaming) &&
+        (it.stepIndex()?.let { index -> index > start && index < end } == true) }.sortedBy { it.stepIndex() }
 }
 
 internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapshot, turnId: String?, terminal: Boolean): String {
     val messages = snapshot.messages
     return when (snapshot.key.provider.wire) {
-        "agy" -> {
-            val old = baseline.messages.mapTo(hashSetOf()) { it.id }
-            val user = messages.lastOrNull { it.role == "user" &&
-                (if (turnId != null) it.clientMessageId() == turnId else it.id !in old) } ?: return ""
-            val start = user.stepIndex() ?: return ""
-            val end = messages.filter { it.role == "user" }.mapNotNull { it.stepIndex() }
-                .filter { it > start }.minOrNull() ?: Long.MAX_VALUE
-            messages.filter { it.role == "assistant" && (!terminal || !it.streaming) &&
-                (it.stepIndex()?.let { index -> index > start && index < end } == true) }
-                .sortedBy { it.stepIndex() }
-                .map { it.text.trim() }.filter(String::isNotEmpty).joinToString("\n\n")
-        }
+        "agy" -> agyObservedRows(snapshot, baseline, turnId, terminal).map { it.text.trim() }.filter(String::isNotEmpty).joinToString("\n\n")
         "codex" -> {
             val active = turnId ?: snapshot.runState.activeTurnId ?: return ""
             val candidates = codexVisibleItems(snapshot, active, terminal)
@@ -181,8 +223,9 @@ internal class TeamTurnObservation(
             val previous = owner.nativeTeamReceipt(baseline)?.first
             var expected: String? = null
             var lastText = ""
-            val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]?.takeIf { owner.provider == "codex" }
+            val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]?.takeIf { owner.provider in setOf("codex", "acp", "agy") }
             val nativeObservations = DotNativeAssistantObservations()
+            var lastFallback = ""
             feed.observe(begin = begin?.let { start ->
                 suspend {
                     expected = start()
@@ -200,10 +243,21 @@ internal class TeamTurnObservation(
                     val receiptTurn = receipt?.first ?: expected
                     val turn = receiptTurn ?: snapshot.runState.activeTurnId
                         ?.takeUnless { it == baseline.runState.activeTurnId }
-                    val text = if (nativeUpdates != null && turn == null) ""
+                    var text = if (nativeUpdates != null && owner.provider != "agy" && turn == null) ""
                         else teamObservedText(snapshot, baseline, receiptTurn, receipt != null)
-                    if (nativeUpdates != null) {
+                    if (nativeUpdates != null && owner.provider == "codex") {
                         nativeObservations.changes(snapshot, turn, receipt != null).forEach { nativeUpdates.publish(it) }
+                        if (text.isNotBlank()) lastText = text
+                    } else if (nativeUpdates != null) {
+                        val rows = when (owner.provider) {
+                            "agy" -> agyObservedRows(snapshot, baseline, receiptTurn, receipt != null)
+                            "acp" -> snapshot.messages.filter { turn != null && it.turnId == turn && (receipt == null || !it.streaming) }
+                            else -> emptyList()
+                        }
+                        val projection = nativeObservations.project(snapshot, rows, receipt != null, text, "\n\n", receiptTurn)
+                        projection.changes.forEach { nativeUpdates.publish(it) }
+                        projection.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                        text = projection.summary
                         if (text.isNotBlank()) lastText = text
                     } else if (text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
                         lastText = text

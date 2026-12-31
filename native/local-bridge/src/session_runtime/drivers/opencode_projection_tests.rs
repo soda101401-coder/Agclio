@@ -293,3 +293,19 @@ fn v2_replayed_terminal_and_absolute_usage_do_not_double_count() {
     assert_eq!(snap.usage.cost_usd,Some(0.015));
     assert_eq!(snap.messages[0].meta["turnUsage"]["totalTokens"],165);
 }
+
+#[test]
+fn dot_native_message_marker_distinguishes_opencode_message_and_part_ids() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-native-message-id").unwrap();
+    let notify = |event: Value| project_opencode_sse_event(&store, "default", &event);
+    notify(json!({"type":"session.text.delta","data":{"sessionID":"ses-native-message-id","assistantMessageID":"msg-a","delta":"part A"}}));
+    notify(json!({"type":"session.text.delta","data":{"sessionID":"ses-native-message-id","delta":"missing id"}}));
+    notify(json!({"type":"message.part.updated","properties":{"part":{"sessionID":"ses-native-message-id","id":"part-only","type":"text","text":"part only"}}}));
+    let snap=store.snapshot(&key).unwrap();
+    let a=snap.messages.iter().find(|m|m.id=="msg-a").unwrap();
+    assert_eq!(a.meta["nativeMessageId"],"msg-a");
+    assert_eq!(a.text,"part A");
+    assert!(snap.messages.iter().find(|m|m.id=="opencode-live").unwrap().meta["nativeMessageId"].is_null());
+    assert!(snap.messages.iter().find(|m|m.id=="part-only").unwrap().meta["nativeMessageId"].is_null());
+}

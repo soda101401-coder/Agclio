@@ -649,6 +649,12 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
                     onReplyObserved = { reply ->
                         val visible = TeamDotGroupProtocol.sanitizeStreamingText(cleanDotReplyText(reply, streaming = true))
+                        if (ownsTurn() && reply.isEmpty() && nativeMessages.hasItems() && lastVisibleReply.isNotEmpty()) {
+                            lastVisibleReply = ""
+                            convStore.updateGroupReply(threadId, TeamDotThreadItem.DotBubble(
+                                id = pendingId, text = "", timestampMs = now + 1L,
+                                groupStatus = GroupBubbleStatus.STREAMING, stableKey = pendingId), persist = false)
+                        }
                         if (ownsTurn() && visible.isNotBlank()) {
                             coordinatorTyping.value = false
                             if (config.dotWorkProfile == DotWorkProfile.WORK && voiceCall == null &&
@@ -718,7 +724,12 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                     ?.put("completedAtMs", System.currentTimeMillis())
                                     ?.apply { voiceCall?.id?.let { put("voiceCallId", it) } }?.toString(),
                             ))
-                        if (finalBubble.id != pendingId) convStore.removeMessage(threadId, pendingId, persist = true)
+                        if (finalBubble.id != pendingId) {
+                            if (lastVisibleReply.isNotBlank()) convStore.upsertMessage(threadId, TeamDotThreadItem.DotBubble(
+                                id = pendingId, text = lastVisibleReply, timestampMs = now + 1L,
+                                groupStatus = GroupBubbleStatus.COMPLETED, stableKey = pendingId), persist = true)
+                            else convStore.removeMessage(threadId, pendingId, persist = true)
+                        }
                         convStore.upsertMessage(threadId, finalBubble, persist = !awaitingScheduleConfirmation)
                         onVoiceStreamingText?.invoke(finalText, false)
                     } else {

@@ -13,6 +13,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -91,6 +92,9 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
                 val baseline = counter(initial)
                 val before = initial.messages.associate { it.id to it.text }
                 var lastText = ""
+                var lastFallback = ""
+                val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]
+                val nativeObservations = DotNativeAssistantObservations()
                 turnFeed.observe(begin = enqueue?.let { once ->
                     suspend { if (once()) null else unconfirmed }
                 }) consume@ { frame ->
@@ -106,8 +110,15 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
                     val durable = changed.filter {
                         (it.meta as? JsonObject)?.str("type") in setOf("message/assistant", "assistant/message")
                     }
-                    val text = durable.ifEmpty { changed }.joinToString("\n") { it.text }
-                    if (text.isNotBlank() && text != lastText) {
+                    var text = durable.ifEmpty { changed }.joinToString("\n") { it.text }
+                    if (nativeUpdates != null) {
+                        val candidates = changed.filter { it.id !in before || !reliableNativeAssistant("dsh", it) }
+                        val currentText = candidates.filter { (it.meta as? JsonObject)?.str("type") in setOf("assistant/message", "message/assistant") }.ifEmpty { candidates }.joinToString("\n") { it.text }
+                        val projected = nativeObservations.project(row, candidates, terminal, currentText)
+                        projected.changes.forEach { nativeUpdates.publish(it) }
+                        projected.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                        text = projected.summary
+                    } else if (text.isNotBlank() && text != lastText) {
                         lastText = text
                         onText(text)
                     }
