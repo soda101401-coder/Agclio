@@ -265,52 +265,7 @@ internal suspend fun SharedTools.installNativeGitHubCliImpl(
 ): String {
     val app = context.applicationContext
     val env = if (supported(app)) withContext(Dispatchers.IO) { installedEnvironment(app, runtime.id) } else null
-    if (env != null) {
-        val id = "cli:${runtime.id}:gh"
-        val completed = CompletableDeferred<String>()
-        var result = ""
-        val started = ComponentTasks.start(
-            id = id,
-            exclusiveGroup = "native-packages:${runtime.id}",
-            onStart = {},
-            onComplete = { failure ->
-                if (failure == null) completed.complete(result)
-                else completed.completeExceptionally(failure)
-            }
-        ) {
-            RuntimeEnvironments.withUse(runtime) {
-                val outcome = deployCli(
-                    context = app,
-                    toolId = "gh",
-                    env = env,
-                    requestedVersion = null,
-                    action = "install",
-                    targetRuntime = runtime,
-                    preserveExisting = false,
-                    verifyExecution = true,
-                    onOutput = { line ->
-                        val progress = ComponentTasks.downloadProgress(line)
-                        if (progress != null) {
-                            onTransfer(progress.downloadedBytes, progress.totalBytes, false)
-                        } else if (line.isNotBlank()) {
-                            if (line.contains("extracting", ignoreCase = true)) onTransfer(null, null, true)
-                            onLine(line)
-                        }
-                    },
-                    onImported = { onTransfer(null, null, true) },
-                )
-                check(outcome.success) { outcome.message }
-                result = outcome.message
-            }
-        }
-        check(started) { "Another native package operation is running in this environment" }
-        try {
-            return completed.await()
-        } finally {
-            if (!completed.isCompleted) ComponentTasks.cancel(id)
-        }
-    }
-    val id = "github-cli:${runtime.id}"
+    val id = if (env != null) "cli:${runtime.id}:gh" else "github-cli:${runtime.id}"
     val completed = CompletableDeferred<String>()
     var result = ""
     val started = ComponentTasks.start(
@@ -322,7 +277,7 @@ internal suspend fun SharedTools.installNativeGitHubCliImpl(
             else completed.completeExceptionally(failure)
         }
     ) {
-        result = NativeToolPackages.installGitHubCli(app, runtime) { line ->
+        fun report(line: String) {
             val progress = ComponentTasks.downloadProgress(line)
             if (progress != null) {
                 onTransfer(progress.downloadedBytes, progress.totalBytes, false)
@@ -332,6 +287,35 @@ internal suspend fun SharedTools.installNativeGitHubCliImpl(
                 }
                 onLine(line)
             }
+        }
+
+        result = reuseOrInstallGitHubCli(verify = {
+            RuntimeEnvironments.withUse(runtime) {
+                try {
+                    runtime.executeArgv(listOf("gh", "--version"), timeoutSeconds = 15)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }) {
+            if (env != null) RuntimeEnvironments.withUse(runtime) {
+                val outcome = deployCli(
+                    context = app,
+                    toolId = "gh",
+                    env = env,
+                    requestedVersion = null,
+                    action = "install",
+                    targetRuntime = runtime,
+                    preserveExisting = false,
+                    verifyExecution = true,
+                    onOutput = { report(it) },
+                    onImported = { onTransfer(null, null, true) },
+                )
+                check(outcome.success) { outcome.message }
+                outcome.message
+            } else NativeToolPackages.installGitHubCli(app, runtime) { report(it) }
         }
     }
     check(started) { "Another native package operation is running in this environment" }

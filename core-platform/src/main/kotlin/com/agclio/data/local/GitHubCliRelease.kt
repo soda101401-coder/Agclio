@@ -43,3 +43,19 @@ internal data class GitHubCliRelease(
         }
     }
 }
+
+
+/** The settings install action is missing-only, not a package version update. */
+internal suspend fun reuseOrInstallGitHubCli(
+    verify: suspend () -> LocalCommandResult?,
+    install: suspend () -> String,
+): String {
+    val receipt = verify()
+    if (receipt?.exitCode == 0) {
+        val versionLine = receipt.output.lineSequence().map { it.trim() }.firstOrNull {
+            it.matches(Regex("""^gh version v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?(?: \(.+\))?$"""))
+        }
+        if (versionLine != null) return versionLine
+    }
+    return install()
+}
