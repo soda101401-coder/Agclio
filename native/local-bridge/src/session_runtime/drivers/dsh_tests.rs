@@ -234,7 +234,13 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert!(driver.set_config(&ctx, &created.key, json!({"planMode":true})).await.is_ok());
     assert!(driver.set_config(&ctx, &created.key, json!({"planMode":"off"})).await.is_ok());
     assert_eq!(store.snapshot(&created.key).unwrap().native_ext["modelSelection"]["next"]["model"], "live");
+    assert!(driver.capabilities().supports_steer);
     driver.send_turn(&ctx, &created.key, json!("ping"), vec![], json!({}), None).await.unwrap();
+    let before_steer = store.snapshot(&created.key).unwrap().run_state;
+    let receipt = driver.send_turn(&ctx, &created.key, json!("change direction"), vec![],
+        json!({"deliveryMode":"steer", "clientTxnId":"composer-steer"}), None).await.unwrap();
+    assert_eq!(receipt["requestId"], "composer-steer");
+    assert_eq!(store.snapshot(&created.key).unwrap().run_state.phase, before_steer.phase);
     driver.cancel_turn(&ctx, &created.key).await.unwrap();
     assert_eq!(store.snapshot(&created.key).unwrap().run_state.phase, RunPhase::Running);
     let bal = driver.native_action(&ctx, &created.key, "account_balance", json!({})).await.unwrap();
@@ -295,7 +301,11 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     let plan_lines: Vec<&str> = rpcs.iter().filter(|(ep, _)| ep == "commands/execute")
         .filter_map(|(_, args)| args["line"].as_str()).collect();
     assert_eq!(plan_lines, ["/plan", "/plan off"]);
-    assert_eq!(rpcs.iter().filter(|(ep, _)| ep == "session/prompt").count(),1);
+    let prompts = rpcs.iter().filter(|(ep, _)| ep == "session/prompt").map(|(_, args)| &args["request"]).collect::<Vec<_>>();
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(prompts[0]["mode"], "queue");
+    assert_eq!(prompts[1]["mode"], "steer");
+    assert_eq!(prompts[1]["requestId"], "composer-steer");
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/cancel"));
     let edits: Vec<_> = rpcs.iter().filter(|(ep, _)| ep == "schedule/edit").map(|(_, args)| &args["request"]).collect();
     assert_eq!(edits, [

@@ -377,7 +377,9 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     content.push(json!({ "type": "file", "receiptId": receipt_id }));
                 }
             }
-            let request_id = params["requestId"].as_str().map(str::to_owned).unwrap_or_else(|| next_id("req"));
+            let request_id = params["requestId"].as_str()
+                .or_else(|| params["clientTxnId"].as_str())
+                .map(str::to_owned).unwrap_or_else(|| next_id("req"));
             let mode = interaction::prompt_mode(&params);
             let child = subagents::is_native_child(&self.store, key);
             let (method, args) = interaction::prompt(&key.conversation_id, child, &request_id, mode, content,
