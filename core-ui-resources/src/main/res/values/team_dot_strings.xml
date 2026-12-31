@@ -168,6 +168,7 @@
     <string name="team_dot_mention_all_subtitle">Notify all %1$d members</string>
     <string name="team_dot_mentioned_badge">Mentioned</string>
     <string name="team_dot_action_reply">Reply</string>
+    <string name="team_dot_reply_source_unavailable">The original message is no longer available. Choose a message to reply to again.</string>
     <string name="team_dot_action_copy">Copy</string>
     <string name="team_dot_action_select_text">Select text</string>
     <string name="team_dot_you">You</string>

@@ -21,6 +21,8 @@ internal data class TeamDotOutputFile(
     val mimeType: String = FileKinds.mimeOf(name),
 ) {
     val isImage: Boolean get() = kind == FileKind.IMAGE
+    val isVideo: Boolean get() = kind == FileKind.VIDEO
+    val isAudio: Boolean get() = kind == FileKind.AUDIO
 }
 
 private val DOT_MD_LINK_REGEX = Regex("""!?\[[^\]\n]*]\(([^)\s]+)\)""")

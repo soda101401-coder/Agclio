@@ -5,3 +5,9 @@ internal data class DotRoomTimeline(val roomId: String, val messages: List<TeamD
     fun messagesFor(expectedRoomId: String): List<TeamDotThreadItem>? =
         messages.takeIf { roomId == expectedRoomId }
 }
+
+/** A reply is tied to a real public bubble in the requested room, never an old menu or a synthetic id. */
+internal fun DotRoomTimeline.replySource(expectedRoomId: String, messageId: String): TeamDotThreadItem? =
+    messagesFor(expectedRoomId)?.firstOrNull { item ->
+        item.id == messageId && (item is TeamDotThreadItem.UserBubble || item is TeamDotThreadItem.DotBubble)
+    }

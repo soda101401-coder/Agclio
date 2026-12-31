@@ -11,7 +11,9 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
+import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.layout.height
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
@@ -26,7 +28,6 @@ import com.agclio.ui.designsystem.dsMessageSendEnter
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -126,31 +127,16 @@ internal fun resolveDotBubblePalette(style: DotBubbleStyle, isDark: Boolean): Do
     )
 }
 
+/**
+ * Symmetric continuous squircle corners on all four sides (Apple standard),
+ * preventing squared-off outer edges on adjacent bubbles in a cluster.
+ */
 private fun clusteredBubbleShape(
     baseRadiusDp: Int,
-    isUser: Boolean,
-    isFirstInCluster: Boolean,
-    isLastInCluster: Boolean,
-): RoundedCornerShape {
-    val full = baseRadiusDp.dp
-    val tight = (baseRadiusDp.coerceAtMost(18) / 3).coerceAtLeast(4).dp
-    val tail = (baseRadiusDp.coerceAtMost(18) / 4).coerceAtLeast(4).dp
-    return if (isUser) {
-        RoundedCornerShape(
-            topStart = full,
-            bottomStart = full,
-            topEnd = if (isFirstInCluster) full else tight,
-            bottomEnd = if (isLastInCluster) tail else tight,
-        )
-    } else {
-        RoundedCornerShape(
-            topStart = if (isFirstInCluster) full else tight,
-            bottomStart = if (isLastInCluster) tail else tight,
-            topEnd = full,
-            bottomEnd = full,
-        )
-    }
-}
+    @Suppress("UNUSED_PARAMETER") isUser: Boolean,
+    @Suppress("UNUSED_PARAMETER") isFirstInCluster: Boolean,
+    @Suppress("UNUSED_PARAMETER") isLastInCluster: Boolean,
+) = DsSquircleShape(baseRadiusDp.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -171,7 +157,7 @@ internal fun TeamDotUserBubble(
     val palette = resolveDotBubblePalette(bubbleStyle, isDark)
     val shape = clusteredBubbleShape(palette.cornerRadiusDp, isUser = true, isFirstInCluster, isLastInCluster)
     val borderMod = palette.userBorder?.let { borderColor ->
-        Modifier.border(0.5.dp, borderColor, shape)
+        Modifier.dsBorder(0.5.dp, borderColor, shape)
     } ?: Modifier
     Column(
         modifier = modifier
@@ -183,6 +169,12 @@ internal fun TeamDotUserBubble(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
+        item.replyTo?.let { reply ->
+            TeamDotStackedQuoteBlock(
+                replyTo = reply,
+                isUserSide = true,
+            )
+        }
         if (item.attachments.isNotEmpty()) {
             TeamDotUserAttachmentStrip(
                 attachments = item.attachments,
@@ -239,9 +231,6 @@ internal fun TeamDotUserBubble(
                 }
             }
         }
-        item.replyTo?.let { reply ->
-            TeamDotReplyLine(reply, Modifier.padding(end = AgclioDesign.spacing.sm))
-        }
     }
 }
 
@@ -263,6 +252,7 @@ internal fun TeamDotLeftBubble(
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
+    onReplyOutputFile: ((TeamDotOutputFile) -> Unit)? = null,
     activeToolIcon: ImageVector? = null,
     activeToolNotoCodepoint: String? = null,
     modifier: Modifier = Modifier,
@@ -313,6 +303,13 @@ internal fun TeamDotLeftBubble(
                 onNudgeMember = onNudgeMember,
                 onMentionMember = onMentionMember,
                 modifier = Modifier.padding(start = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xxs),
+            )
+        }
+        item.replyTo?.let { reply ->
+            TeamDotStackedQuoteBlock(
+                replyTo = reply,
+                isUserSide = false,
+                modifier = Modifier.padding(bottom = 2.dp),
             )
         }
         Box(
@@ -423,9 +420,6 @@ internal fun TeamDotLeftBubble(
                 }
             }
         }
-        item.replyTo?.let { reply ->
-            TeamDotReplyLine(reply, Modifier.padding(start = AgclioDesign.spacing.sm, top = AgclioDesign.spacing.xxs))
-        }
         val canScanOutputs = !isLiveStreaming && !isFailed && !isTypingOnly && !item.isCallSummary && displayText.isNotBlank()
         var outputFiles by remember(item.stableKey, displayText, canScanOutputs) {
             mutableStateOf<List<TeamDotOutputFile>>(emptyList())
@@ -438,12 +432,14 @@ internal fun TeamDotLeftBubble(
             }
         }
         if (outputFiles.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+            Spacer(modifier = Modifier.height(6.dp))
             TeamDotOutputFileStrip(
                 files = outputFiles,
                 onOpen = onOpenOutputFile,
                 onSave = onSaveOutputFile,
                 onShare = onShareOutputFile,
+                bubbleBackground = palette.leftBackgroundOverride ?: dsGroupedCardColor(),
+                onReplyFile = onReplyOutputFile,
             )
         }
     }

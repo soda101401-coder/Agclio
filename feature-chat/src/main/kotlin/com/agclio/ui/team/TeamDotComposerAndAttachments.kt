@@ -518,100 +518,23 @@ internal fun TeamDotUserAttachmentStrip(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TeamDotOutputFileStrip(
     files: List<TeamDotOutputFile>,
     onOpen: (TeamDotOutputFile) -> Unit,
     onSave: (TeamDotOutputFile) -> Unit,
     onShare: (TeamDotOutputFile) -> Unit,
+    bubbleBackground: Color = dsGroupedCardColor(),
+    onReplyFile: ((TeamDotOutputFile) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    val images = files.filter { it.isImage }
-    val docs = files.filterNot { it.isImage }
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-    ) {
-        if (images.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                maxItemsInEachRow = 3,
-            ) {
-                images.forEach { file ->
-                    val imgShape = RoundedCornerShape(AgclioDesign.radii.md)
-                    TeamDotOutputFileMenu(file, onOpen, onSave, onShare) { onLongPress ->
-                        AsyncImage(
-                            model = buildAgclioImageRequest(context, file.path),
-                            contentDescription = file.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .width(if (images.size == 1) 180.dp else 108.dp)
-                                .height(if (images.size == 1) 124.dp else 96.dp)
-                                .clip(imgShape)
-                                .border(
-                                    AgclioDesign.borders.hairline,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                    imgShape,
-                                )
-                                .combinedClickable(
-                                    onClick = { onOpen(file) },
-                                    onLongClick = onLongPress,
-                                ),
-                        )
-                    }
-                }
-            }
-        }
-        docs.forEach { file ->
-            val shape = RoundedCornerShape(AgclioDesign.radii.md)
-            val meta = buildList {
-                if (file.extension.isNotBlank()) add(file.extension.uppercase())
-                formatDotFileSize(file.sizeBytes).takeIf { it.isNotBlank() }?.let(::add)
-            }.joinToString(" · ")
-            TeamDotOutputFileMenu(file, onOpen, onSave, onShare) { onLongPress ->
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 264.dp)
-                        .clip(shape)
-                        .background(dsGroupedCardColor())
-                        .border(
-                            AgclioDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            shape,
-                        )
-                        .combinedClickable(
-                            onClick = { onOpen(file) },
-                            onLongClick = onLongPress,
-                        )
-                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                ) {
-                    TeamDotFileIconBadge()
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = file.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (meta.isNotBlank()) {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    TeamDotOutputFileBubbles(
+        files = files,
+        bubbleBackground = bubbleBackground,
+        onOpen = onOpen,
+        onSave = onSave,
+        onShare = onShare,
+        onReplyFile = onReplyFile,
+    )
 }
 
 @Composable

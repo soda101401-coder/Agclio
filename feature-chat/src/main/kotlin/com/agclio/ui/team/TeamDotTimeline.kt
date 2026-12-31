@@ -329,6 +329,7 @@ internal fun TeamDotTimelineHost(
                             senderName = selfSenderLabel,
                             text = text,
                             isUser = true,
+                            timestampMs = item.timestampMs,
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -366,6 +367,7 @@ internal fun TeamDotTimelineHost(
                             isUser = false,
                             groupMemberId = item.groupMemberId,
                             senderAgent = item.senderAgent ?: coordinatorAgent,
+                            timestampMs = item.timestampMs,
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -416,6 +418,11 @@ internal fun TeamDotTimelineHost(
                                     onOpenOutputFile = onOpenOutputFile,
                                     onSaveOutputFile = onSaveOutputFile,
                                     onShareOutputFile = onShareOutputFile,
+                                    onReplyOutputFile = { file ->
+                                        val sizeSuffix = formatDotFileSize(file.sizeBytes)
+                                        val label = if (sizeSuffix.isNotBlank()) "${file.name} · $sizeSuffix" else file.name
+                                        onSelectReply(target(label).copy(outputFile = file), true)
+                                    },
                                     activeToolIcon = activeToolIcon,
                                     activeToolNotoCodepoint = activeToolNotoCodepoint,
                                     modifier = itemModifier,

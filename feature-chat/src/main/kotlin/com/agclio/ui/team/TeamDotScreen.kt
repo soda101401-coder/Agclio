@@ -109,17 +109,13 @@ private fun TeamDotRoomConversation(
             draft = scheduleDraftPrefix
         }
     }
-    var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
+    var focusedReplyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotFocusedReplyTarget?>(null) }
     var replyFromSwipe by remember(state.activeThreadId) { mutableStateOf(false) }
     fun selectReply(target: TeamDotMessageMenuTarget, fromSwipe: Boolean = false) {
+        if (!ownsRoom()) return
+        val selected = controller.timelineMessagesFlow.value.focusedReplyTarget(state.activeThreadId, target) ?: return
         replyFromSwipe = fromSwipe
-        replyTarget = TeamDotReplyRef(
-            messageId = target.messageId,
-            senderName = target.senderName,
-            snippet = buildReplySnippet(target.text),
-            groupMemberId = target.groupMemberId,
-            senderAgent = target.senderAgent,
-        )
+        focusedReplyTarget = selected
     }
     var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
@@ -195,6 +191,13 @@ private fun TeamDotRoomConversation(
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
+    var focusedAttachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val focusedAttachmentMenuTrigger = rememberDsPopupTriggerState()
+    fun clearReplyState() {
+        if (focusedReplyTarget != null) showAttachPicker = false
+        focusedReplyTarget = null
+        replyFromSwipe = false
+    }
     val dotHudPull = remember { HudPull() }
     var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
@@ -205,6 +208,7 @@ private fun TeamDotRoomConversation(
             roomSwitcherClosed()
             showAttachPicker = false
             contextTarget = null
+            clearReplyState()
             receiptSheetMessageId = null
             selectTextContent = null
             previewImage = null
@@ -384,10 +388,34 @@ private fun TeamDotRoomConversation(
         }
     }
 
-    val blurModifier = if (contextTarget != null && !reducedMotion && dsMaterialHasBackdrop() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.blur(12.dp)
-    } else {
-        Modifier
+    fun sendDraft(expectedReply: TeamDotFocusedReplyTarget?) {
+        if (!ownsRoom() || !activeRoomVisible || focusedReplyTarget != expectedReply) return
+        val toSend = draft.trim()
+        controller.switchPendingAttachmentRoom(state.activeThreadId)
+        val currentAttachments = controller.pendingAttachments.value
+        val hasReadyAtt = currentAttachments.any { !it.isUploading }
+        val anyUploading = currentAttachments.any { it.isUploading }
+        val currentThread = controller.convStore.threads.value.firstOrNull { it.id == state.activeThreadId }
+        val currentSendEnabled = !inGroup || (currentThread?.mode == TeamDotMode.GROUP_CHAT &&
+            controller.prefs.config.value.forRoomProjection(currentThread).groupMembers.size >= 2)
+        if (!currentSendEnabled || anyUploading || (toSend.isEmpty() && !hasReadyAtt)) return
+        if (expectedReply != null &&
+            !expectedReply.belongsTo(state.activeThreadId, controller.timelineMessagesFlow.value)) {
+            AppToastHelper.showToast(context.getString(R.string.team_dot_reply_source_unavailable), ChatToastType.ERROR)
+            clearReplyState()
+            return
+        }
+        draft = ""
+        clearReplyState()
+        controller.sendMessage(toSend, replyTo = expectedReply?.replyRef)
+    }
+
+    val blurModifier = when {
+        focusedReplyTarget != null && !reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            Modifier.blur(18.dp)
+        contextTarget != null && !reducedMotion && dsMaterialHasBackdrop() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            Modifier.blur(12.dp)
+        else -> Modifier
     }
 
     val isHeaderScrolled by remember(listState) {
@@ -496,12 +524,9 @@ private fun TeamDotRoomConversation(
                 TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },
-                replyTo = replyTarget,
-                replyFromSwipe = replyFromSwipe,
-                onClearReply = {
-                    replyTarget = null
-                    replyFromSwipe = false
-                },
+                replyTo = null,
+                replyFromSwipe = false,
+                onClearReply = ::clearReplyState,
                 sendEnabled = sendEnabled,
                 inGroup = inGroup,
                 members = members,
@@ -515,34 +540,22 @@ private fun TeamDotRoomConversation(
                         activePage = TeamDotScreenPage.HUB
                     }
                 },
-                isAttachmentMenuOpen = showAttachPicker ||
-                    (showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER),
+                isAttachmentMenuOpen = focusedReplyTarget == null && (showAttachPicker ||
+                    (showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER)),
                 attachmentMenuTrigger = attachmentMenuTrigger,
                 onAttachmentAnchorChanged = { attachmentAnchor = it },
                 onPickAttachment = {
+                    if (focusedReplyTarget != null) return@TeamDotComposerFooter
                     if (roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER) {
                         showRoomSwitcher = false
                     } else if (roomSwitcherSource == null) {
                         showAttachPicker = !showAttachPicker
                     }
                 },
-                onRemovePendingAttachment = controller::removePendingAttachment,
-                onSend = {
-                    val toSend = draft.trim()
-                    val currentAttachments = controller.pendingAttachments.value
-                    val hasReadyAtt = currentAttachments.any { !it.isUploading }
-                    val anyUploading = currentAttachments.any { it.isUploading }
-                    val currentThread = controller.convStore.threads.value.firstOrNull { it.id == state.activeThreadId }
-                    val currentSendEnabled = !inGroup || (currentThread?.mode == TeamDotMode.GROUP_CHAT &&
-                        controller.prefs.config.value.forRoomProjection(currentThread).groupMembers.size >= 2)
-                    if (ownsRoom() && activeRoomVisible && currentSendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
-                        val activeReply = replyTarget
-                        draft = ""
-                        replyTarget = null
-                        replyFromSwipe = false
-                        controller.sendMessage(toSend, replyTo = activeReply)
-                    }
+                onRemovePendingAttachment = { id ->
+                    if (ownsRoom() && activeRoomVisible && focusedReplyTarget == null) controller.removePendingAttachment(id)
                 },
+                onSend = { sendDraft(null) },
                 onStartDictation = dictation?.let { binding ->
                     { binding.start(dictationDestination) }
                 },
@@ -598,7 +611,7 @@ private fun TeamDotRoomConversation(
                 }
             },
             onOpenGroupInfo = { activePage = TeamDotScreenPage.GROUP_INFO },
-            onSelectReply = { target, fromSwipe -> selectReply(target, fromSwipe = fromSwipe) },
+            onSelectReply = { target, fromSwipe -> if (activeRoomVisible) selectReply(target, fromSwipe = fromSwipe) },
             onOpenContext = { contextTarget = it },
             onOpenReceiptSheet = { receiptSheetMessageId = it },
             onOpenAttachment = openUserAttachment,
@@ -705,12 +718,41 @@ private fun TeamDotRoomConversation(
     )
     }
     }
+
+    TeamDotFocusedReplyOverlay(
+        target = focusedReplyTarget,
+        headerTitle = if (inGroup) {
+            focusedReplyTarget?.replyRef?.senderName?.takeIf { it.isNotBlank() } ?: state.coordinatorDisplayName
+        } else {
+            state.coordinatorDisplayName
+        },
+        avatarText = if (inGroup) state.groupAvatarEmoji else state.dotAvatarEmoji,
+        agentKind = if (inGroup) focusedReplyTarget?.replyRef?.senderAgent else state.coordinatorAgent,
+        bubbleStyle = state.dotBubbleStyle,
+        draft = draft,
+        onDraftChange = { draft = it },
+        sendEnabled = sendEnabled,
+        pendingAttachments = state.pendingAttachments,
+        onRemovePendingAttachment = { id ->
+            if (ownsRoom() && activeRoomVisible && focusedReplyTarget != null) controller.removePendingAttachment(id)
+        },
+        attachmentMenuTrigger = focusedAttachmentMenuTrigger,
+        isAttachmentMenuOpen = showAttachPicker && focusedReplyTarget != null,
+        onAttachmentAnchorChanged = { focusedAttachmentAnchor = it },
+        onPickAttachment = {
+            if (ownsRoom() && activeRoomVisible && focusedReplyTarget != null && roomSwitcherSource == null) {
+                showAttachPicker = !showAttachPicker
+            }
+        },
+        onSend = ::sendDraft,
+        onDismiss = ::clearReplyState,
+    )
     }
 
     TeamDotMessageContextOverlay(
         target = contextTarget,
         onReply = { target ->
-            if (ownsRoom()) selectReply(target)
+            if (ownsRoom() && activeRoomVisible) selectReply(target)
             contextTarget = null
         },
         onCopy = { target ->
@@ -776,7 +818,7 @@ private fun TeamDotRoomConversation(
                 runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
             },
             onPickFromFiles = {},
-            customActions = listOf(
+            customActions = if (focusedReplyTarget != null) emptyList() else listOf(
                 Triple(
                     stringResource(R.string.team_dot_quick_switch_model),
                     com.agclio.ui.designsystem.DsRoundedIcons.Model,
@@ -804,8 +846,8 @@ private fun TeamDotRoomConversation(
             onDismiss = { showAttachPicker = false },
             showCamera = true,
             showWorkspace = false,
-            anchor = attachmentAnchor,
-            trigger = attachmentMenuTrigger,
+            anchor = if (focusedReplyTarget != null) focusedAttachmentAnchor else attachmentAnchor,
+            trigger = if (focusedReplyTarget != null) focusedAttachmentMenuTrigger else attachmentMenuTrigger,
         )
     }
 

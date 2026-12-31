@@ -90,6 +90,8 @@ internal data class TeamDotMessageMenuTarget(
     val groupMemberId: String? = null,
     val senderAgent: AgentKind? = null,
     val anchor: Offset? = null,
+    val timestampMs: Long = 0L,
+    val outputFile: TeamDotOutputFile? = null,
 )
 
 internal fun buildReplySnippet(raw: String, maxChars: Int = 80): String {
@@ -255,11 +257,6 @@ internal fun TeamDotReplyPreviewBar(
     modifier: Modifier = Modifier,
 ) {
     com.agclio.ui.components.ChatReplyPreviewBar(replyTo.snippet.ifBlank { replyTo.senderName }, onClear, modifier)
-}
-
-@Composable
-internal fun TeamDotReplyLine(replyTo: TeamDotReplyRef, modifier: Modifier = Modifier) {
-    com.agclio.ui.components.ChatReplyPreviewLine(replyTo.snippet.ifBlank { replyTo.senderName }, modifier)
 }
 
 @Composable
@@ -591,12 +588,17 @@ internal fun TeamDotOutputFileMenu(
     onOpen: (TeamDotOutputFile) -> Unit,
     onSave: (TeamDotOutputFile) -> Unit,
     onShare: (TeamDotOutputFile) -> Unit,
+    onReply: ((TeamDotOutputFile) -> Unit)? = null,
     content: @Composable (onLongPress: () -> Unit) -> Unit,
 ) {
     var expanded by remember(file) { mutableStateOf(false) }
     var afterClose by remember(file) { mutableStateOf<(() -> Unit)?>(null) }
     val haptic = LocalHapticFeedback.current
     val trigger = rememberDsFluidPopupTrigger()
+    val openLabel = stringResource(R.string.team_dot_file_open_label)
+    val saveLabel = stringResource(R.string.team_dot_file_save_cd)
+    val shareLabel = stringResource(R.string.team_dot_file_share_cd)
+    val replyLabel = stringResource(R.string.team_dot_action_reply)
 
     Box(Modifier.dsFluidPopupTrigger(trigger)) {
         content {
@@ -607,23 +609,38 @@ internal fun TeamDotOutputFileMenu(
         }
         DsFloatingActionPopup(
             expanded = expanded,
-            actions = listOf(
-                DsFloatingAction(
-                    label = stringResource(R.string.team_dot_file_open_label),
-                    icon = DsRoundedIcons.File,
-                    onClick = { afterClose = { onOpen(file) } },
-                ),
-                DsFloatingAction(
-                    label = stringResource(R.string.team_dot_file_save_cd),
-                    icon = DsRoundedIcons.Download,
-                    onClick = { afterClose = { onSave(file) } },
-                ),
-                DsFloatingAction(
-                    label = stringResource(R.string.team_dot_file_share_cd),
-                    icon = DsRoundedIcons.Share,
-                    onClick = { afterClose = { onShare(file) } },
-                ),
-            ),
+            actions = buildList {
+                add(
+                    DsFloatingAction(
+                        label = openLabel,
+                        icon = DsRoundedIcons.File,
+                        onClick = { afterClose = { onOpen(file) } },
+                    ),
+                )
+                if (onReply != null) {
+                    add(
+                        DsFloatingAction(
+                            label = replyLabel,
+                            icon = DsRoundedIcons.Reply,
+                            onClick = { afterClose = { onReply(file) } },
+                        ),
+                    )
+                }
+                add(
+                    DsFloatingAction(
+                        label = saveLabel,
+                        icon = DsRoundedIcons.Download,
+                        onClick = { afterClose = { onSave(file) } },
+                    ),
+                )
+                add(
+                    DsFloatingAction(
+                        label = shareLabel,
+                        icon = DsRoundedIcons.Share,
+                        onClick = { afterClose = { onShare(file) } },
+                    ),
+                )
+            },
             onDismissRequest = { expanded = false },
             alignment = Alignment.Start,
             maxPillActions = 0,
