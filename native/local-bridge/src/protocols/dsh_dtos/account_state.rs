@@ -83,6 +83,18 @@ pub fn normalize_account_view(raw: &Value) -> Option<DshAccountView> {
     Some(DshAccountView { status, links, attempt })
 }
 
+/// account/watch yields AccountUpdate, unlike the unary account/getState.
+pub fn normalize_account_watch_view(raw: &Value) -> Option<DshAccountView> {
+    match raw.as_object()?.get("type") {
+        Some(kind) if matches!(kind.as_str(), Some("snapshot" | "credentials-changed")) => {
+            normalize_account_view(raw.get("state")?)
+        }
+        // Keep already supported bare-state watch frames, not unknown event kinds.
+        None => normalize_account_view(raw),
+        _ => None,
+    }
+}
+
 fn ready_account_object(raw: &Value) -> Option<&Map<String, Value>> {
     let obj = raw.as_object()?;
     obj_str(obj, "status").is_none_or(|status| status == "ready").then_some(obj)
@@ -130,6 +142,31 @@ mod tests {
         assert!(!normalize_account_view(&json!({"status":"credential-stored","attempt":{"id":"att","phase":"succeeded"}})).unwrap().is_signing_in());
         assert!(!normalize_account_view(&json!({"status":"credential-stored","attempt":{"id":"att","phase":"waiting-browser"}})).unwrap().is_signing_in());
         assert!(normalize_account_view(&json!({"status":"unknown"})).is_none());
+    }
+
+    #[test]
+    fn native_watch_snapshot_and_credential_changes_project_the_confirmed_state() {
+        let stored = json!({"status":"credential-stored","links":{"usageUrl":"https://example.test/usage","topUpUrl":"https://example.test/topup"},"attempt":null});
+        let signed_out = json!({"status":"signed-out","attempt":null});
+        for kind in ["snapshot", "credentials-changed"] {
+            for state in [&stored, &signed_out] {
+                let update = json!({"type":kind,"state":state});
+                assert_eq!(normalize_account_watch_view(&update), normalize_account_view(state));
+                // A stream envelope is not a valid unary account/getState result.
+                assert!(normalize_account_view(&update).is_none());
+            }
+        }
+        // Clients with bare-state watch frames keep the earlier supported contract.
+        assert_eq!(normalize_account_watch_view(&stored), normalize_account_view(&stored));
+        for invalid in [
+            json!({"type":"unknown","state":stored}),
+            json!({"type":"snapshot","state":{"status":"unknown"}}),
+            json!({"type":"credentials-changed","state":null}),
+            json!({"type":"snapshot","status":"credential-stored"}),
+            json!({"type":null,"status":"credential-stored"}),
+        ] {
+            assert!(normalize_account_watch_view(&invalid).is_none());
+        }
     }
 
     #[test]

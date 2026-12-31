@@ -175,7 +175,7 @@ impl ProviderDriver for DshDriver {
                     event=rx.recv()=>{
                         if self.check_endpoint_live(&ep).await.is_err(){break}
                         match event{
-                            Some(DshMuxFrame::Item{value,..})=>{let view=match frame_type{"connector"=>json!(dsh_dtos::normalize_connector_accounts(&value)),"mcp"=>json!(dsh_dtos::normalize_mcp_server_views(&value)),_=>match account_view_receipt(value){Ok(view)=>view,Err(e)=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":"account-state-unconfirmed","message":e.message}).to_string().into())).await;break}}};if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":view}).to_string().into())).await.is_err(){break}},
+                            Some(DshMuxFrame::Item{value,..})=>{let view=match frame_type{"connector"=>json!(dsh_dtos::normalize_connector_accounts(&value)),"mcp"=>json!(dsh_dtos::normalize_mcp_server_views(&value)),_=>match account_watch_receipt(value){Ok(view)=>view,Err(e)=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":"account-state-unconfirmed","message":e.message}).to_string().into())).await;break}}};if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":view}).to_string().into())).await.is_err(){break}},
                             Some(DshMuxFrame::Error{code,message,..})=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":code,"message":message}).to_string().into())).await;break},
                             Some(DshMuxFrame::End{..})|None=>break,
                         }
@@ -913,6 +913,11 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
 
 fn account_view_receipt(raw: Value) -> Result<Value, DriverError> {
     dsh_dtos::normalize_account_view(&raw).map(|view|json!(view))
+        .ok_or_else(||DriverError::internal("DSH native account state was not confirmed"))
+}
+
+fn account_watch_receipt(raw: Value) -> Result<Value, DriverError> {
+    dsh_dtos::normalize_account_watch_view(&raw).map(|view|json!(view))
         .ok_or_else(||DriverError::internal("DSH native account state was not confirmed"))
 }
 
