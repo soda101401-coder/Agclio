@@ -435,6 +435,7 @@ mod tests {
             mutations: Arc::new(Mutex::new(HashMap::new())),
             trends_lock: Arc::new(Mutex::new(())),
             bgm_lock: Arc::new(Mutex::new(())),
+            asset_memory_lock: Arc::new(Mutex::new(())),
             host_requests: None,
             jobs: jobs::ExportJobs::default(),
             host_work: Default::default(),

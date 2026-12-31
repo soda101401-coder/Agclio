@@ -11,6 +11,7 @@ pub(super) fn test_state(dir: &Path) -> VideoStudioState {
         mutations: Arc::new(Mutex::new(HashMap::new())),
         trends_lock: Arc::new(Mutex::new(())),
         bgm_lock: Arc::new(Mutex::new(())),
+        asset_memory_lock: Arc::new(Mutex::new(())),
         host_requests: Some(HostRequests::new("a".repeat(64)).unwrap()),
         jobs: jobs::ExportJobs::default(),
         host_work: Default::default(),
@@ -627,4 +628,117 @@ async fn voiceover_job_forwards_pitch_style_and_instructions_to_host_claim() {
     assert!((pitch - 2.0).abs() < 0.01);
 
     handle.abort();
+}
+
+#[tokio::test]
+async fn cross_project_asset_memory_auto_injects_and_omits_reviewed_images_in_brief() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_mem_src").await;
+
+    // 1. Session A records semantic understanding for `primary` (`demo_clip.mp4`).
+    let shot = ShotCard {
+        shot_id: "shot_a07".into(),
+        asset_id: PRIMARY_ASSET_ID.into(),
+        start_ms: 1_500,
+        end_ms: 4_200,
+        keyframe_ms: 2_800,
+        width: 1080,
+        height: 1920,
+        has_audio: true,
+        summary: Some("转身回眸，适合情绪收尾".into()),
+        tags: vec!["回眸".into(), "人像".into()],
+        subject_box: None,
+        face_box: None,
+        avoid_rects: None,
+        subject_samples: None,
+        shot_scale: None,
+        motion_score: Some(0.45),
+        sharpness_score: Some(0.88),
+        has_embedded_text: Some(true),
+        embedded_text_region: Some("top".into()),
+        mood: Some("优雅".into()),
+        contact_sheet_label: Some("A07".into()),
+        shot_kind: None,
+        peak_ms: Some(2_800),
+        discard_reason: None,
+        cluster_id: None,
+        static_span_ms: None,
+        keep_for_export: Some(true),
+        clip_name: Some("A07_回眸".into()),
+        transcript_snippet: None,
+        has_speech: None,
+    };
+    storyboard::upsert_shots_core(&state, "vp_mem_src", vec![shot], false)
+        .await
+        .unwrap();
+
+    // 2. Session B imports the same video from a completely different path & SAF URI.
+    let probe_b = MediaProbe {
+        duration_ms: 8000,
+        width: 1080,
+        height: 1920,
+        fps: 30.0,
+        has_audio: true,
+        is_hdr: false,
+        rotation_degrees: 0,
+        file_name: "/storage/emulated/0/Download/DEMO_CLIP.MOV".into(),
+        content_uri: Some("content://downloads/other/999".into()),
+    };
+    let plan_b = build_plan(
+        "vp_mem_dst".to_owned(),
+        1,
+        &probe_b,
+        &Transcript::default(),
+        &EditRequest::default(),
+    );
+    let record_b = SessionRecord {
+        plan_id: "vp_mem_dst".to_owned(),
+        title: None,
+        probe: probe_b,
+        assets: Vec::new(),
+        transcript: Transcript::default(),
+        asset_transcripts: BTreeMap::new(),
+        active_version: 1,
+        requests: vec![EditRequest::default()],
+        versions: vec![plan_b],
+        parent_versions: vec![None],
+        redo_versions: vec![],
+        shot_cards: Vec::new(),
+        shot_sheet: None,
+        contact_sheets: Vec::new(),
+        updated_at_ms: 1_700_000_000_500,
+    };
+    save_session(&state, record_b).await.unwrap();
+
+    // 3. Call `get_edit_brief(surveyMissing=true)` on Session B:
+    //    should auto-inject `assetMemory` AND omit image decoding/sending via `imagePolicy`.
+    let resp = mcp::handle_mcp_tool(
+        &state,
+        json!(99),
+        "video_storyboard",
+        json!({
+            "action": "get_edit_brief",
+            "planId": "vp_mem_dst",
+            "surveyMissing": true
+        }),
+    )
+    .await;
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["result"]["isError"], false);
+    let content = v["result"]["content"].as_array().unwrap();
+    // Only the text block should be returned; image was omitted by selective image policy.
+    assert_eq!(content.len(), 1);
+    let brief: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(brief["assetMemory"]["matchedAssetCount"], 1);
+    assert_eq!(brief["assetMemory"]["newAssetCount"], 0);
+    assert_eq!(brief["survey"][0]["source"], "asset_memory");
+    assert_eq!(brief["survey"][0]["imageOmitted"], true);
+    assert_eq!(brief["survey"][0]["knownShotCount"], 1);
+    assert_eq!(brief["imagePolicy"]["skipReviewedAssets"], true);
+    assert_eq!(brief["imagePolicy"]["omittedImageCount"], 1);
+    assert_eq!(brief["imagePolicy"]["sentImageCount"], 0);
 }

@@ -134,15 +134,46 @@ class CaptionBitmapOverlay(
     }
     private val captions = singleWidth?.let { singleLineCues(captions, fillPaint, it.toFloat()) } ?: captions
 
-    /** Bounds of the full caption texture, including stroke, padding and background. */
+    /** Tight visible bounds of the caption bitmap (trimming transparent alpha padding). */
     internal fun boundsAt(timeMs: Long): CropRect? {
         val bitmap = getBitmap(timeMs * 1000L)
         if (bitmap === emptyBitmap || getOverlaySettings(timeMs * 1000L).alphaScale <= 0f) return null
-        val w = bitmap.width.toFloat() / frameWidth
-        val h = bitmap.height.toFloat() / frameHeight
-        val left = (1f + anchorX - w) / 2f
-        val top = (1f - anchorY - (1f - edgeY) * h) / 2f
-        return CropRect(left, top, left + w, top + h)
+        val bw = bitmap.width
+        val bh = bitmap.height
+        val w = bw.toFloat() / frameWidth
+        val h = bh.toFloat() / frameHeight
+        val texLeft = (1f + anchorX - w) / 2f
+        val texTop = (1f - anchorY - (1f - edgeY) * h) / 2f
+        val pixels = IntArray(bw * bh)
+        bitmap.getPixels(pixels, 0, bw, 0, 0, bw, bh)
+        var minX = bw
+        var minY = bh
+        var maxX = -1
+        var maxY = -1
+        val step = if (bw * bh > 120_000) 2 else 1
+        var y = 0
+        while (y < bh) {
+            val row = y * bw
+            var x = 0
+            while (x < bw) {
+                if (Color.alpha(pixels[row + x]) > 16) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += step
+            }
+            y += step
+        }
+        if (maxX < minX || maxY < minY) {
+            return CropRect(texLeft, texTop, texLeft + w, texTop + h)
+        }
+        val left = (texLeft + minX.toFloat() / frameWidth).coerceIn(0f, 1f)
+        val top = (texTop + minY.toFloat() / frameHeight).coerceIn(0f, 1f)
+        val right = (texLeft + (maxX + step).coerceAtMost(bw).toFloat() / frameWidth).coerceIn(left, 1f)
+        val bottom = (texTop + (maxY + step).coerceAtMost(bh).toFloat() / frameHeight).coerceIn(top, 1f)
+        return CropRect(left, top, right, bottom)
     }
 
     internal fun previewFrames() = captions.map { it to renderCueBitmap(it) }

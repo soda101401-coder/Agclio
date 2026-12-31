@@ -10,10 +10,10 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 ## 核心原则
 
-1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（7 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
+1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（8 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
 2. **先确定叙事来源与素材用途**。用户文案直接拆语义和画面需求。原片口播或独立配音先读时码稿，参考片先拆结构和节奏，纯视觉创作先看动作再组织叙事。语气、疑词、环境声按需局部试听。
    - 用 `video_storyboard(action="get_edit_brief", surveyMissing=true)` 批量审片。通过 `scriptSource` 指定 auto、user_text、original、voiceover、reference 或 visual。按 ID 传 `assetRoles`，例如 `{"primary":"reference","A":"visual","B":"visual"}`。用户文案配静音画面时把所有画面源含主片标为 visual。
-   - 简报优先复用拼图，每个视频先看一张，按 `survey[].imageIndex` 对应图片，从 0 开始。按 `remainingAssetIds` 传下一批 `surveyAssetIds`，单条失败只复查该条。用原图核对主体、动作和硬字幕，必要时精看连续帧。
+   - 简报自动注入跨工程素材记忆（`assetMemory`）并启用**选择性发图**（`skipReviewedAssets` 默认开启）：当前工程 `shotCards` 或跨工程 `assetMemory` 已有语义理解的素材会自动省略图片，直接返回 `source="session_shots"|"asset_memory"`、`imageOmitted=true` 与结构化摘要/时码；仅在显式指定 `surveyAssetIds` 或 `skipReviewedAssets=false` 时强制重发原图。新审拼图会自动落盘缓存，按 `survey[].imageIndex` 对应图片（从 0 开始），按 `remainingAssetIds` 续审下一批。
    - 显式标为 speech、reference、voiceover 的有声素材需要补稿时传 `transcribeMissing=true`。简报仅临时识别，检查 `transcriptionAttempts`。需写入工程字幕或基于词 ID 剪辑时直接用 `video_session(action="transcribe_media", updateSession=true)`。已有工程稿优先复用。
    - 简报中的角色只用于本次读取。在 `compile=true` 或 `video_plan` 一并提交 scriptSource 和 assetRoles 保存到版本。visual 静音对应主轨画面、画中画及派生原声，独立声轨单独混音，auto 清除指定角色。
    - **操作合批提交**：看完拼图直接一次调用 `video_storyboard(action="upsert_shots", shots=[...], sheet={...}, compile=true)` 完成打标、编排分镜并编译新版本；或用 `set_sheet(sheet={...}, compile=true)` / `video_plan(patches=[...])` 单轮事务落盘。
@@ -22,7 +22,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - 口播/配音稿调用 `video_transcript` 读取压缩词时码（`~` 表示估计时码，VAD 仅为音频能量区间）。
    - 对任意已注册的视频素材（含抖音/相册导入的 B-roll、产品镜头），传 `video_inspect(assetId="<id>", frameTimesMs=[...])` 或 `video_inspect(assetId="<id>", sceneOverview=true)` 直接拉取该素材的真实源帧联系表，看懂画面后再决定裁切、蒙版、特效与落点，绝不盲剪或臆造时码。
 4. **先锁内容，再定版式，最后加字幕**。按语音句点选择能保住完整动作的镜头，默认原色、硬切。参考片换画面时用 `referenceAudio=true`，关闭自动删词、删停顿和推近，保持时间线与参考片等长。先保存干净粗剪版本，复核构图后再加字幕和用户指定的包装。
-5. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 增量合并并返回 `diff`（版本、成片时长、改动清单）。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
+5. **每次修改都是增量 Patch，按增量范围精准复核**：`video_plan` 增量合并并返回 `diff`（含 `observationVersion`、`visualReviewNeeded`、`audioReviewNeeded`、`recommendedInspectScope`、`changedSegmentIndices`、`recommendedTimesMs`）。当 `visualReviewNeeded=false`（如仅改音量/BGM/闪避）时**无需重新看画面**；当 `recommendedInspectScope="changed_segments"` 或 `"captions_only"` 时，直接把 `recommendedTimesMs` 传给 `video_inspect(compositePreview=true, frameTimesMs=...)` 只复核改动镜与相邻切点，成片级视觉复核严控 1 轮直达导出。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
 
 ## 字幕与标题排版
 
@@ -46,7 +46,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 - 用 `video_session(action="search_broll")` 返回的真实素材 ID 插入空镜。逐项核对 `source` 与 `license`，保留署名要求。在线素材需设备端配置对应服务。素材入库后使用新版本号。同一时间最多一路视频画中画，重叠时移动或裁剪时间段，图片可另叠。
 - 完成导出后先看 `artifact.qa.warnings`，再用 `video_inspect(planId=..., version=..., exportJobId=..., sampling="nearest")` 查看渲染后成片。可用 `frameTimesMs` 指定 1–12 个成片时间点。重点复查字幕边界、画中画、转场与警告时间点。用 `video_session(action="listen_audio", filePath=artifact.fileUri, startMs=..., endMs=...)` 抽听混音。抽样无法覆盖全部画面，发现问题后修订对应版本并重新导出复核。
 
-## 七工具标准流程
+## 八工具标准流程
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。

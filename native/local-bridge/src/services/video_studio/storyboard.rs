@@ -86,7 +86,7 @@ pub(super) async fn upsert_shots_core(
     shots: Vec<ShotCard>,
     replace_all: bool,
 ) -> Result<(PlanSnapshot, usize), EditError> {
-    transact(state, plan_id, move |loaded| {
+    let res = transact(state, plan_id, move |loaded| {
         let mut record =
             loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
         if replace_all {
@@ -189,9 +189,17 @@ pub(super) async fn upsert_shots_core(
         record.updated_at_ms = chrono::Utc::now().timestamp_millis();
         let count = record.shot_cards.len();
         let snap = snapshot(&record, record.active_version)?;
-        Ok((record, snap, count))
+        let mem_payload = (
+            record.probe.clone(),
+            record.assets.clone(),
+            record.shot_cards.clone(),
+        );
+        Ok((record, snap, (count, mem_payload)))
     })
-    .await
+    .await?;
+    let (snap, (count, (probe, assets, shot_cards))) = res;
+    asset_memory::record_from_shots(state, probe, assets, shot_cards).await;
+    Ok((snap, count))
 }
 
 pub(super) async fn list_shots_core(

@@ -106,18 +106,20 @@ fn window(subject: Option<CropRect>, avoid: &[CropRect], ratio: f32) -> Option<C
             xs.extend([b.left - w, b.right]);
             ys.extend([b.top - h, b.bottom]);
         }
-        for left in xs.into_iter().filter(|v| *v >= x0 && *v <= x1) {
+        for left in xs.into_iter().filter(|v| *v >= x0 - EPS && *v <= x1 + EPS) {
             for &top in &ys {
-                if top < y0 || top > y1 {
+                if top < y0 - EPS || top > y1 + EPS {
                     continue;
                 }
-                let right = left + w;
-                let bottom = top + h;
+                let left = left.clamp(0., 1.);
+                let top = top.clamp(0., 1.);
+                let right = (left + w).min(1.);
+                let bottom = (top + h).min(1.);
                 if avoid.iter().any(|b| {
-                    left < b.right - EPS
-                        && right > b.left + EPS
-                        && top < b.bottom - EPS
-                        && bottom > b.top + EPS
+                    left < b.right
+                        && right > b.left
+                        && top < b.bottom
+                        && bottom > b.top
                 }) {
                     continue;
                 }

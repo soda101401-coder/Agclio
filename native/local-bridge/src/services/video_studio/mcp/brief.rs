@@ -1,5 +1,6 @@
 use super::*;
 use agclio_video_plan::model::AssetRole;
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 // Only accept the two contextual fields on storyboard calls. All other editing
@@ -23,6 +24,7 @@ struct Options {
     asset_id: Option<String>,
     survey_asset_ids: Option<Vec<String>>,
     survey_missing: bool,
+    skip_reviewed_assets: Option<bool>,
     max_sheets: Option<usize>,
     include_contact_sheets: bool,
     include_transcript: Option<bool>,
@@ -60,12 +62,39 @@ pub(super) async fn read(
     }
     let mut request = record.active_request();
     request.apply_patch(patch);
+    let memory_matches = asset_memory::lookup_for_plan(state, &plan).await;
     let sheets = std::mem::take(&mut record.contact_sheets);
-    let (speech, (visual, mut images)) = tokio::join!(
+    let shot_cards_snapshot = record.shot_cards.clone();
+    let (speech, (mut visual, mut images, newly_surveyed)) = tokio::join!(
         speech_sources(state, &plan, &request, &opt, &mut record),
-        visual_sources(state, &plan, &request, &opt, &sheets)
+        visual_sources(
+            state,
+            &plan,
+            &request,
+            &opt,
+            &sheets,
+            &shot_cards_snapshot,
+            &memory_matches,
+        )
     );
     record.contact_sheets = sheets;
+
+    // Persist freshly surveyed contact sheets to disk so repeated `get_edit_brief`
+    // calls hit local cache instead of re-decoding source videos.
+    let mut auto_cached_count = 0usize;
+    if !newly_surveyed.is_empty() {
+        let count = newly_surveyed.len();
+        if let Ok((_, total_sheets)) =
+            storyboard::save_contact_sheets_core(state, plan_id, newly_surveyed, false).await
+        {
+            auto_cached_count = count;
+            visual["totalContactSheetCount"] = json!(total_sheets);
+        }
+    }
+    if let Some(policy) = visual.get_mut("imagePolicy").and_then(Value::as_object_mut) {
+        policy.insert("autoCachedSheetCount".into(), json!(auto_cached_count));
+    }
+
     let mut brief = match storyboard::summarize(
         &mut record,
         &request,
@@ -77,6 +106,33 @@ pub(super) async fn read(
         Err((_, e)) => return mcp_tool_text(id, e, true),
     };
     brief["transcriptionAttempts"] = json!(speech);
+    if !memory_matches.is_empty() {
+        let total_visual_assets = plan
+            .assets
+            .iter()
+            .filter(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image))
+            .count()
+            .max(1);
+        let matched_count = memory_matches.len();
+        let new_count = total_visual_assets.saturating_sub(matched_count);
+        let entries: Vec<Value> = memory_matches
+            .values()
+            .map(|m| {
+                json!({
+                    "assetId": m.asset_id,
+                    "fileName": m.file_name,
+                    "updatedAtMs": m.updated_at_ms,
+                    "shots": asset_memory::compact_shot_summaries(&m.shots),
+                })
+            })
+            .collect();
+        brief["assetMemory"] = json!({
+            "totalVisualAssets": total_visual_assets,
+            "matchedAssetCount": matched_count,
+            "newAssetCount": new_count,
+            "entries": entries,
+        });
+    }
     if let (Some(out), Value::Object(fields)) = (brief.as_object_mut(), visual) {
         out.extend(fields);
     }
@@ -155,16 +211,24 @@ async fn visual_sources(
     request: &EditRequest,
     opt: &Options,
     sheets: &[ContactSheetArtifact],
-) -> (Value, Vec<Value>) {
+    shot_cards: &[ShotCard],
+    memory_matches: &BTreeMap<String, asset_memory::AssetMemoryMatch>,
+) -> (Value, Vec<Value>, Vec<ContactSheetArtifact>) {
     let plan_id = plan.plan_id.as_str();
     let mut brief = json!({});
     let survey = opt.survey_missing || opt.survey_asset_ids.is_some();
+    let skip_reviewed = opt
+        .skip_reviewed_assets
+        .unwrap_or(opt.survey_asset_ids.is_none());
     let cap = opt
         .max_sheets
         .unwrap_or(if survey { 8 } else { 4 })
         .clamp(1, 8);
     let mut images = Vec::new();
     let mut manifest = Vec::new();
+    let mut newly_surveyed = Vec::new();
+    let mut omitted_count = 0usize;
+
     if survey {
         let mut ids = opt.survey_asset_ids.clone().unwrap_or_else(|| {
             plan.assets
@@ -189,6 +253,39 @@ async fn visual_sources(
         for key in ids {
             let now = Instant::now();
             let mut result = json!({"assetId":key});
+
+            // Selective image policy (inspired by agent-vscreen/ImagePolicy):
+            // when an asset already has semantic understanding in this session or
+            // cross-project asset memory and wasn't explicitly forced, omit the
+            // image payload and return its structured summary + timecodes instead.
+            if skip_reviewed {
+                let session_shots: Vec<ShotCard> = shot_cards
+                    .iter()
+                    .filter(|c| c.asset_id == key && asset_memory::has_semantic_understanding(c))
+                    .cloned()
+                    .collect();
+                if !session_shots.is_empty() {
+                    result["source"] = json!("session_shots");
+                    result["imageOmitted"] = json!(true);
+                    result["knownShotCount"] = json!(session_shots.len());
+                    result["knownSummary"] = json!(asset_memory::compact_shot_summaries(&session_shots));
+                    result["elapsedMs"] = json!(now.elapsed().as_millis());
+                    omitted_count += 1;
+                    results.push(result);
+                    continue;
+                }
+                if let Some(mem) = memory_matches.get(&key) {
+                    result["source"] = json!("asset_memory");
+                    result["imageOmitted"] = json!(true);
+                    result["knownShotCount"] = json!(mem.shots.len());
+                    result["knownSummary"] = json!(asset_memory::compact_shot_summaries(&mem.shots));
+                    result["elapsedMs"] = json!(now.elapsed().as_millis());
+                    omitted_count += 1;
+                    results.push(result);
+                    continue;
+                }
+            }
+
             let cached = sheets.iter().find(|sheet| {
                 sheet.asset_id.as_ref() == Some(&key)
                     || sheet.cells.iter().any(|c| c.asset_id == key)
@@ -209,6 +306,7 @@ async fn visual_sources(
             } else {
                 match jobs::survey_source(state, plan, &key).await {
                     Ok(receipt) => {
+                        newly_surveyed.push(receipt.to_contact_sheet_artifact(&key));
                         let (image, meta) = receipt.into_mcp_parts();
                         result["source"] = json!("scene");
                         result["imageIndex"] = json!(images.len());
@@ -222,6 +320,11 @@ async fn visual_sources(
             results.push(result);
         }
         brief["survey"] = json!(results);
+        brief["imagePolicy"] = json!({
+            "skipReviewedAssets": skip_reviewed,
+            "omittedImageCount": omitted_count,
+            "sentImageCount": images.len(),
+        });
     } else if opt.include_contact_sheets {
         let selected = sheets
             .iter()
@@ -247,7 +350,7 @@ async fn visual_sources(
     brief["totalContactSheetCount"] = json!(sheets.len());
     brief["returnedContactSheetCount"] = json!(images.len());
     brief["contactSheets"] = Value::Array(manifest);
-    (brief, images)
+    (brief, images, newly_surveyed)
 }
 
 fn append_sheet(

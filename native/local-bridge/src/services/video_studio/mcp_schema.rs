@@ -115,14 +115,35 @@ pub(super) fn tool_definitions() -> Value {
                 "mergeFraming":{"type":"array","items":{"type":"object"},"description":"Replace only the supplied framing records by assetId + source startMs/endMs. Supply complete annotations for those shots."},
                 "framingShotIds":{"type":"array","items":{"type":"string"},"description":"Refresh framing from these indexed shot IDs after upsert_shots, keeping current clip edits and timing."},
                 "canvasLayout":{"type":"string","enum":["single","repeat_vertical","repeat_horizontal","center_band"],"description":"Whole-video layout before titles and captions. Repeat the same cell vertically or horizontally, or center it at half height."},
-                "scriptSource":source, "assetRoles":roles,
                 "referenceAudio":{"type":"boolean","description":"Use the primary audio from time zero as one continuous bed, replacing detached speech and muting main video clips. Match output duration to source."},
                 "layoutPreset": { "type": "string", "enum": ["portrait", "split", "landscape"], "description": "Choose single-line typography and canvas for an unlocked plan. Read captionStyle.layout in get_edit_brief/video_inspect. When locked, update title text and timing within the saved layout." },
                 "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
                 "captionFontId": { "type": "string", "description": "Optional user-imported local font ID (e.g. font_a1b2c3d4e5f6) applied to captions and optionally titles." },
                 "clearCaptionFontId": { "type": "boolean" },
                 "applyFontToTitles": { "type": "boolean", "description": "Whether captionFontId also applies to title/callout overlays (default true)." },
-                "captionStyle": {
+                "clearCaptionStyle": { "type": "boolean" },
+                "captionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Full replacement map of 1-based caption cue index (as string key, e.g. '1') to secondary/translated subtitle text for bilingual captions and bilingual SRT export." },
+                "mergeCaptionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Incremental upsert of 1-based caption cue translations (empty string removes a cue's translation)." },
+                "clearCaptionTranslations": { "type": "boolean" },
+                "showBilingualCaptions": { "type": "boolean", "description": "Show or hide secondary/translated bilingual subtitle lines (default true when translations are present)." },
+                "removeFillers": { "type": "boolean" },
+                "removeRetakes": { "type": "boolean" },
+                "removePauses": { "type": "boolean" },
+                "punchIn": { "type": "boolean" },
+                "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect." },
+                "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
+                    "action":{"type":"string","enum":["cut","restore"]},
+                    "startMs":{"type":"integer"},"endMs":{"type":"integer"},
+                    "timeline":{"type":"string","enum":["source","output"]}
+                }}},
+                "clearRangeEdits":{"type":"boolean"}
+            }) {
+                Value::Object(m) => m,
+                _ => unreachable!(),
+            };
+            props.insert("captionStyle".into(), json!({
                     "type": "object",
                     "description": "Restrained subtitle palette & stroke config. Recommended curated palettes by scene tone: (1) Clean talking-head: textColor=#FFFFFF, outline=true, outlineColor=#0C0C0E, outlineWidth=0.35, background=null (or gradient_fade #000000 alpha=0.65 on bright scenes); (2) Warm vlog: textColor=#FFF8EC, outline=true, outlineColor=#2B1E16, outlineWidth=0.35, background={style:gradient_fade,color:#1A1410,alpha:0.62}; (3) Cool/night/tech: textColor=#FFFFFF, outline=true, outlineColor=#0F1B2D, outlineWidth=0.35, background={style:gradient_fade,color:#14243B,alpha:0.68}; (4) High-contrast emphasis: textColor=#FFD166, outline=true, outlineColor=#111215, outlineWidth=0.40, background={style:per_line,color:#14171F,alpha:0.78}; (5) Minimal light strip: textColor=#111215, outline=false, background={style:per_line,color:#FFFFFF,alpha:0.90}. Any valid #RRGGBB hex is accepted.",
                     "properties": {
@@ -146,25 +167,10 @@ pub(super) fn tool_definitions() -> Value {
                             }
                         }
                     }
-                },
-                "clearCaptionStyle": { "type": "boolean" },
-                "captionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Full replacement map of 1-based caption cue index (as string key, e.g. '1') to secondary/translated subtitle text for bilingual captions and bilingual SRT export." },
-                "mergeCaptionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Incremental upsert of 1-based caption cue translations (empty string removes a cue's translation)." },
-                "clearCaptionTranslations": { "type": "boolean" },
-                "showBilingualCaptions": { "type": "boolean", "description": "Show or hide secondary/translated bilingual subtitle lines (default true when translations are present)." },
-                "removeFillers": { "type": "boolean" },
-                "removeRetakes": { "type": "boolean" },
-                "removePauses": { "type": "boolean" },
-                "punchIn": { "type": "boolean" },
-                "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
-                "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
-                "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect." },
-                "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
-                    "action":{"type":"string","enum":["cut","restore"]},
-                    "startMs":{"type":"integer"},"endMs":{"type":"integer"},
-                    "timeline":{"type":"string","enum":["source","output"]}
-                }}},
-                "clearRangeEdits":{"type":"boolean"},
+                }));
+            if let Value::Object(extra) = json!({
+                "scriptSource": source,
+                "assetRoles": roles,
                 "mergeTokenCorrections": {"type":"object","additionalProperties":{"type":"string"},"description":"Batch text and punctuation fixes by tokenId from captionSheet.details. Empty string hides a word without cutting media. Pass expectedVersion."},
                 "tokenCorrections": {"type":"object","additionalProperties":{"type":"string"},"description":"Replace all token-level text corrections."},
                 "captionBreakBefore": {"type":"array","items":{"type":"integer"},"description":"Replace explicit breaks before these token IDs. Use [] to restore automatic segmentation."},
@@ -174,12 +180,7 @@ pub(super) fn tool_definitions() -> Value {
                 "overrideMinCutMs": { "type": "integer" },
                 "clearOverrideMinCutMs": { "type": "boolean" },
                 "overrideMaxCaptionChars": { "type": "integer" },
-                "clearOverrideMaxCaptionChars": { "type": "boolean" }
-            }) {
-                Value::Object(m) => m,
-                _ => unreachable!(),
-            };
-            if let Value::Object(extra) = json!({
+                "clearOverrideMaxCaptionChars": { "type": "boolean" },
                 "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations. set_clip_speed: segmentIndex and speed (0.25–4). set_speed_range: startMs,endMs,speed in current output time, relative to segment when segmentIndex supplied. set_speed_curve: segmentIndex, optional local startMs/endMs, preset (montage,hero_time,bullet,jump_cut,flash_in,flash_out) with optional focusMs or nodes [{offsetMs,speed}] spanning the interval from 0 to duration. Offsets are relative to interval start. intensity 0–1. Check timeline duration and warnings. set_clip_effects: segmentIndex (optional) and effects [{kind,intensity(0-1),durationMs}] with kind in zoom_punch,shake,heartbeat,micro_shake,vignette,blur_bg,glitch,chromatic,film_grain,bloom,vhs,radial_blur,flash_black,pixelate,neon_edge,retro_warm. set_clip_transition: transitionIn/transitionOut {kind,durationMs} with kind in none,fade_black,flash_white,zoom_in,zoom_out,slide_left,slide_right,slide_up,wipe_left,circle_iris,blur_dissolve,glitch_cut,spin_blur. set_clip_color: colorGrade {preset(warm,cool,cinematic,vivid,bw,film_kodak,fuji_clean,cyber_neon,matte_fade,golden_hour),brightness,contrast,saturation,lutPath,lutIntensity,temperature(-1..1),highlights(-1..1),shadows(-1..1),sharpen(0..1),skinSmooth(0..1),skinWhiten(0..1),skinRosy(0..1)}." },
                 "clearClipOps": { "type": "boolean" },
                 "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, duckUnderSpeech, and optional wordAnchor. Built-in CC0 SFX assetIds (sfx_whoosh_soft, sfx_whoosh_cinematic, sfx_swoosh_sharp, sfx_swipe_ui, sfx_pop_bubble, sfx_pop_tiny, sfx_click_wood, sfx_shutter_dslr, sfx_chime_notify, sfx_chime_success, sfx_riser_synth, sfx_braam_hit, sfx_impact_punch, sfx_scratch_stop, sfx_sting_dramatic, sfx_keyboard_type, sfx_logo_glass, sfx_logo_shimmer) and saved personal BGM assetIds (bgm_* from list_bgm) work directly without add_asset." },
@@ -221,6 +222,7 @@ pub(super) fn tool_definitions() -> Value {
                     "scriptSource":source, "assetRoles":roles,
                     "surveyMissing":{"type":"boolean","description":"Brief: survey video sources, one saved sheet or fresh scene overview each. Defaults to 8 assets per batch. imageIndex is zero-based, excluding the text block."},
                     "surveyAssetIds":{"type":"array","items":{"type":"string"},"description":"Select raw sources for the batch in order, including primary. Use remainingAssetIds for the next batch."},
+                    "skipReviewedAssets":{"type":"boolean","description":"Brief: omit images for assets already understood in session shotCards or cross-project assetMemory and return their semantic summaries instead (default true for surveyMissing, false when explicit surveyAssetIds are given)."},
                     "transcribeMissing":{"type":"boolean","description":"Brief: read missing speech for roles speech, reference and voiceover. Returns temporary transcripts. For versioned captions use video_session transcribe_media."},
                     "language":{"type":"string","description":"Language for missing speech, default zh."},
                     "pauseSplitMs": { "type": "integer", "description": "Pause split threshold in ms for get_edit_brief narrationBeats (default 450)." },

@@ -52,6 +52,7 @@ mod broll_catalog;
 mod draft_bundle;
 mod sfx_catalog;
 mod sticker_catalog;
+mod asset_memory;
 mod storyboard;
 mod transcribe;
 mod trends;
@@ -133,6 +134,7 @@ struct VideoStudioState {
     mutations: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     trends_lock: Arc<Mutex<()>>,
     bgm_lock: Arc<Mutex<()>>,
+    asset_memory_lock: Arc<Mutex<()>>,
     host_requests: Option<HostRequests>,
     jobs: jobs::ExportJobs,
     host_work: crate::session_runtime::work_admission::NativeWorkAdmission,
@@ -195,6 +197,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
         mutations: Arc::new(Mutex::new(HashMap::new())),
         trends_lock: Arc::new(Mutex::new(())),
         bgm_lock: Arc::new(Mutex::new(())),
+        asset_memory_lock: Arc::new(Mutex::new(())),
         host_requests,
         jobs: jobs::ExportJobs::default(),
         host_work,

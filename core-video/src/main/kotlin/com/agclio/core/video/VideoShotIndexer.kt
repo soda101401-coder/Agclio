@@ -122,6 +122,35 @@ object VideoShotIndexer {
         return (sum / len.toFloat()).coerceIn(0f, 1f)
     }
 
+    /**
+     * Local 4x3 cell max-delta on the 16x9 luma signature (inspired by `agent-vscreen/Change.kt`).
+     * Catches localized micro-actions (eye/head turn, hand gesture, fan opening) that whole-frame
+     * averaging would dilute below the static-hold threshold, at zero extra decode cost.
+     */
+    fun localGridDelta(a: FloatArray, b: FloatArray): Float {
+        if (a.size != SIG_W * SIG_H || b.size != SIG_W * SIG_H) return signatureDelta(a, b)
+        val cellW = SIG_W / 4 // 4 cols -> 4 px per cell
+        val cellH = SIG_H / 3 // 3 rows -> 3 px per cell
+        val cellPixels = (cellW * cellH).toFloat()
+        var maxCell = 0f
+        for (gy in 0 until 3) {
+            for (gx in 0 until 4) {
+                var sum = 0f
+                val y0 = gy * cellH
+                val x0 = gx * cellW
+                for (dy in 0 until cellH) {
+                    val rowOffset = (y0 + dy) * SIG_W + x0
+                    for (dx in 0 until cellW) {
+                        sum += abs(a[rowOffset + dx] - b[rowOffset + dx])
+                    }
+                }
+                val avg = sum / cellPixels
+                if (avg > maxCell) maxCell = avg
+            }
+        }
+        return maxCell.coerceIn(0f, 1f)
+    }
+
     /** Hamming distance between two 64-bit perceptual hashes (`0..64`). */
     fun hammingDistance64(a: Long, b: Long): Int = java.lang.Long.bitCount(a xor b)
 
@@ -142,7 +171,13 @@ object VideoShotIndexer {
         if (n == 0) return FloatArray(0)
         val raw = FloatArray(n)
         for (i in 0 until n) {
-            val pixelMotion = if (i == 0) 0f else signatureDelta(ordered[i - 1].signature, ordered[i].signature)
+            val pixelMotion = if (i == 0) {
+                0f
+            } else {
+                val globalDelta = signatureDelta(ordered[i - 1].signature, ordered[i].signature)
+                val localDelta = localGridDelta(ordered[i - 1].signature, ordered[i].signature)
+                max(globalDelta, localDelta * 0.65f)
+            }
             val handVel = ordered[i].handVelocity
             raw[i] = if (handVel != null) {
                 (0.7f * handVel.coerceIn(0f, 1f) + 0.3f * (pixelMotion * 2.5f).coerceIn(0f, 1f)).coerceIn(0f, 1f)

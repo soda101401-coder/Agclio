@@ -158,6 +158,50 @@ struct SceneInfo {
 }
 
 impl VisualReceipt {
+    /// Converts a freshly surveyed raw-source `VisualReceipt` into a cacheable
+    /// `ContactSheetArtifact` so subsequent `get_edit_brief` calls hit disk cache
+    /// instead of re-decoding the source video.
+    pub(super) fn to_contact_sheet_artifact(&self, asset_id: &str) -> ContactSheetArtifact {
+        let count = self.frames.len().max(1);
+        let cols: u32 = if count <= 3 { count as u32 } else if count > 9 { 4 } else { 3 };
+        let rows: u32 = ((count as u32) + cols - 1) / cols;
+        let cells = self
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let scene = self.scenes.iter().find(|s| s.representative_index == f.index);
+                let start_ms = scene.map(|s| s.start_ms).unwrap_or(f.requested_source_ms);
+                let end_ms = scene.map(|s| s.end_ms).unwrap_or(f.requested_source_ms);
+                agclio_video_plan::ContactSheetCell {
+                    cell_index: i,
+                    label: format!("#{}", i + 1),
+                    shot_id: format!("survey_{asset_id}_{}", i + 1),
+                    asset_id: asset_id.to_owned(),
+                    start_ms,
+                    end_ms,
+                    keyframe_ms: f.actual_source_ms.unwrap_or(f.requested_source_ms),
+                    sharpness_score: None,
+                    motion_score: None,
+                    phase: Some("rep".to_owned()),
+                }
+            })
+            .collect();
+        ContactSheetArtifact {
+            sheet_id: format!("survey_{asset_id}"),
+            asset_id: Some(asset_id.to_owned()),
+            sampling_mode: agclio_video_plan::ShotSamplingMode::Auto,
+            cols,
+            rows,
+            width: self.width,
+            height: self.height,
+            mime_type: self.mime_type.clone(),
+            jpeg_base64: self.image_data.clone(),
+            cells,
+            created_at_ms: chrono::Utc::now().timestamp_millis(),
+        }
+    }
+
     pub(super) fn into_mcp_parts(mut self)->(Value,Value){
         let data=std::mem::take(&mut self.image_data);
         let image=json!({"type":"image","mimeType":self.mime_type,"data":data});
