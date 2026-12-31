@@ -43,6 +43,8 @@
     <string name="team_dot_group_title_count">Group · %1$d</string>
     <string name="team_dot_group_members_section">Group Members (2–5)</string>
     <string name="team_dot_group_members_hint">Pick 2 to 5 models to join this room.</string>
+    <string name="team_dot_work_administrator">Administrator</string>
+    <string name="team_dot_work_administrator_auto">Automatic</string>
     <string name="team_dot_group_routing_section">Reply Rule</string>
     <string name="team_dot_routing_mention">Mentions Only</string>
     <string name="team_dot_routing_auto_relay">Auto Relay</string>

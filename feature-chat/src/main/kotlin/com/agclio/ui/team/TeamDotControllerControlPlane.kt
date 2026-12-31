@@ -384,6 +384,7 @@ private fun TeamDotController.projectUiState(
         groupMembers = config.groupMembers,
         groupModelOptions = groupOptions,
         groupRoutingPolicy = config.groupRoutingPolicy,
+        workAdministrator = config.workAdministrator.validFor(config.groupMembers),
         maxRelayRounds = config.maxRelayRounds,
         groupRunning = groupRunning,
         groupReadingMemberIds = if (groupRunning) grp.readingMemberIds else emptySet(),

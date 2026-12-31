@@ -17,6 +17,7 @@ import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsDangerRow
 import androidx.compose.animation.animateContentSize
 import com.agclio.ui.designsystem.DsOptionRow
+import com.agclio.ui.designsystem.DsSelectionSheet
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsSegmentOption
@@ -69,6 +70,43 @@ private fun TeamDotDiscussionPaceSetting() {
     DsSectionFooter(text = stringResource(R.string.team_dot_discussion_pace_hint))
 }
 
+@Composable
+private fun WorkAdministratorSetting(
+    state: TeamDotUiState,
+    onSelect: (String, GroupAdministratorRef?) -> Unit,
+) {
+    val roomId = state.activeThreadId
+    val title = stringResource(R.string.team_dot_work_administrator)
+    val automatic = stringResource(R.string.team_dot_work_administrator_auto)
+    val members = state.groupMembers
+    val refs = members.associate { GroupAdministratorRef(it.memberId, it.membershipId) to it.displayName }
+    val choices = listOf<GroupAdministratorRef?>(null) + refs.keys
+    val selected = state.workAdministrator.validFor(members)
+    var picker by remember(roomId) { mutableStateOf(false) }
+    val select: (GroupAdministratorRef?) -> Unit = { onSelect(roomId, it) }
+    DsSettingsGroup(count = 1) {
+        if (choices.size <= 5) {
+            androidx.compose.runtime.key(roomId) {
+                DsOptionRow(
+                    title = title,
+                    options = choices.map { DsSegmentOption(it, refs[it] ?: automatic) },
+                    selected = selected,
+                    onSelect = select,
+                )
+            }
+        } else {
+            DsSettingsRow(title = title, trailingText = refs[selected] ?: automatic,
+                showChevron = true, onClick = { picker = true })
+        }
+    }
+    if (picker && choices.size > 5) {
+        // ui-native: L4 selection from the group detail, reusing the existing long-list selection sheet.
+        DsSelectionSheet(title = title, items = choices, selectedItem = selected,
+            itemLabel = { refs[it] ?: automatic }, onSelect = select, onDismiss = { picker = false },
+            itemKey = { it?.memberId ?: "" })
+    }
+}
+
 /**
  * WeChat/Telegram-style Group Info sheet for Dot Group Chat:
  * - 5-column member avatar grid (Owner + AI members + "+" invite + "-" remove mode)
@@ -92,6 +130,7 @@ internal fun TeamDotGroupInfoSheet(
     onRemoveGroupFile: (String) -> Unit,
     onSummarizeGroup: (saveToAnnouncement: Boolean) -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
+    onSetWorkAdministrator: (String, GroupAdministratorRef?) -> Unit,
     onSetMaxRelayRounds: (Int) -> Unit,
     onOpenDotSettings: () -> Unit,
     onClearHistory: () -> Unit,
@@ -262,6 +301,9 @@ internal fun TeamDotGroupInfoSheet(
                         // 3. Mode & Routing
                         TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
 
+                        if (state.dotWorkProfile == DotWorkProfile.WORK) {
+                            WorkAdministratorSetting(state, onSetWorkAdministrator)
+                        } else {
                         val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY
                         Column(
                             modifier = Modifier
@@ -295,6 +337,7 @@ internal fun TeamDotGroupInfoSheet(
 
                         if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
                             TeamDotDiscussionPaceSetting()
+                        }
                         }
                         }
 

@@ -43,6 +43,8 @@
     <string name="team_dot_group_title_count">群聊 · %1$d</string>
     <string name="team_dot_group_members_section">群成员（2–5 个）</string>
     <string name="team_dot_group_members_hint">选择 2 到 5 个模型加入群聊。</string>
+    <string name="team_dot_work_administrator">管理员</string>
+    <string name="team_dot_work_administrator_auto">自动匹配</string>
     <string name="team_dot_group_routing_section">发言规则</string>
     <string name="team_dot_routing_mention">仅 @ 回复</string>
     <string name="team_dot_routing_auto_relay">自动接力</string>

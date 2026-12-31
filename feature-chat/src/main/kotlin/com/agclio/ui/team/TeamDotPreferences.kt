@@ -26,6 +26,7 @@ internal data class TeamDotRoomProfile(
     val groupFiles: List<TeamDotGroupFile> = emptyList(),
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
+    val workAdministrator: GroupAdministratorRef? = null,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
 )
 
@@ -52,6 +53,7 @@ internal data class TeamDotConfig(
     val groupFiles: List<TeamDotGroupFile> = emptyList(),
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
+    val workAdministrator: GroupAdministratorRef? = null,
     val maxRelayRounds: Int = 3,
     val autonomousChatPace: AutonomousChatPace = AutonomousChatPace.BALANCED,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
@@ -78,6 +80,7 @@ internal fun TeamDotConfig.forRoomProjection(thread: TeamDotThreadMeta?): TeamDo
         groupAnnouncement = room.groupAnnouncement, groupAnnouncementUpdatedAtMs = room.groupAnnouncementUpdatedAtMs,
         pinnedMessages = room.pinnedMessages, groupFiles = room.groupFiles, groupMembers = room.groupMembers,
         groupRoutingPolicy = room.groupRoutingPolicy, dotWorkProfile = room.dotWorkProfile,
+        workAdministrator = room.workAdministrator.validFor(room.groupMembers),
     )
 }
 
@@ -94,7 +97,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     }
 
     fun update(transform: (TeamDotConfig) -> TeamDotConfig) {
-        val raw = transform(_config.value)
+        val changed = transform(_config.value)
+        val raw = changed.copy(workAdministrator = changed.workAdministrator.validFor(changed.groupMembers))
         val next = syncActiveRoomProfile(raw)
         if (next == _config.value) return
         _config.value = next
@@ -111,6 +115,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         groupFiles = cfg.groupFiles,
         groupMembers = cfg.groupMembers,
         groupRoutingPolicy = cfg.groupRoutingPolicy,
+        workAdministrator = cfg.workAdministrator.validFor(cfg.groupMembers),
         dotWorkProfile = cfg.dotWorkProfile,
     )
 
@@ -163,6 +168,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
             groupFiles = target.groupFiles,
             groupMembers = target.groupMembers,
             groupRoutingPolicy = target.groupRoutingPolicy,
+            workAdministrator = target.workAdministrator.validFor(target.groupMembers),
             dotWorkProfile = target.dotWorkProfile,
         )
         if (next == prev) return
@@ -198,6 +204,10 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 dotReasoningChoiceId = choiceId,
             )
         }
+    }
+
+    fun setWorkAdministrator(roomId: String, selected: GroupAdministratorRef?) {
+        update { it.withWorkAdministrator(roomId, selected) }
     }
 
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) {
@@ -467,13 +477,14 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     groupAnnouncement = pObj.optString("groupAnnouncement", "").take(MAX_GROUP_ANNOUNCEMENT_CHARS),
                     groupAnnouncementUpdatedAtMs = pObj.optLong("groupAnnouncementUpdatedAtMs", 0L),
                     groupMembers = parseMembers(pObj.optJSONArray("groupMembers"), pObj.optString("groupPresetId", "").trim()),
+                    workAdministrator = decodeGroupAdministrator(pObj),
                     groupRoutingPolicy = pObj.optString("groupRoutingPolicy", "").let { raw ->
                         runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                     },
                     dotWorkProfile = pObj.optString("dotWorkProfile", "").let { raw ->
                         runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
                     },
-                )
+                ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers)) }
             }
         }
         return runCatching {
@@ -512,6 +523,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                         )
                     }
                 },
+                workAdministrator = decodeGroupAdministrator(obj),
                 groupRoutingPolicy = obj.optString("groupRoutingPolicy", "").let { raw ->
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                 },
@@ -542,7 +554,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     }
                 }.distinct(),
                 groupMembers = parseMembers(obj.optJSONArray("groupMembers"), obj.optString("groupPresetId", "").trim()),
-            )
+            ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers)) }
         }.getOrDefault(TeamDotConfig())
     }
 
@@ -580,6 +592,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                                 if (rp.groupAnnouncement.isNotBlank()) put("groupAnnouncement", rp.groupAnnouncement.take(MAX_GROUP_ANNOUNCEMENT_CHARS))
                                 if (rp.groupAnnouncementUpdatedAtMs > 0L) put("groupAnnouncementUpdatedAtMs", rp.groupAnnouncementUpdatedAtMs)
                                 put("groupRoutingPolicy", rp.groupRoutingPolicy.name)
+                                rp.workAdministrator.validFor(rp.groupMembers)?.let { put("workAdministrator", it.toJson()) }
                                 put("dotWorkProfile", rp.dotWorkProfile.name)
                                 put("groupMembers", encodeMembersArray(rp.groupMembers))
                             },
@@ -598,6 +611,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceModelId", cfg.voiceModelId)
                 if (cfg.groupPresetId.isNotBlank()) put("groupPresetId", cfg.groupPresetId)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
+                cfg.workAdministrator.validFor(cfg.groupMembers)?.let { put("workAdministrator", it.toJson()) }
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)
                 put("dotWorkProfile", cfg.dotWorkProfile.name)

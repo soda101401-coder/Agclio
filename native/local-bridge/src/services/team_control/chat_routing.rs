@@ -31,6 +31,8 @@ pub(super) enum Pace { Quiet, Balanced, Lively }
 #[serde(rename_all = "camelCase")]
 pub(super) struct Member {
     id: String,
+    #[serde(default)]
+    membership_id: String,
     display_name: String,
     handle: String,
     role_title: String,
@@ -44,6 +46,10 @@ impl Member {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkAdministrator { member_id: String, membership_id: String }
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "phase", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub(super) enum Request {
     Wave {
@@ -54,6 +60,8 @@ pub(super) enum Request {
         last_speaker: Option<String>,
         policy: Policy,
         pure_chat: bool,
+        #[serde(default)]
+        work_administrator: Option<WorkAdministrator>,
         max_relay_rounds: i32,
     },
     Relay {
@@ -355,7 +363,7 @@ fn plan_with_owner<'a>(request: &'a Request, active_work_owner: Option<&str>) ->
 
 fn response_plan<'a>(request: &'a Request, active_work_owner: Option<&str>) -> Plan<'a> {
     match request {
-        Request::Wave { members, text, has_attachments, quoted_member, last_speaker, policy, pure_chat, max_relay_rounds } => {
+        Request::Wave { members, text, has_attachments, quoted_member, last_speaker, policy, pure_chat, work_administrator, max_relay_rounds } => {
             let mentioned = mentions(text, members);
             let quoted = quoted_member.as_deref().and_then(|id| members.iter().find(|member| member.id == id));
             let active = rotate_active(members, last_speaker.as_deref());
@@ -368,6 +376,9 @@ fn response_plan<'a>(request: &'a Request, active_work_owner: Option<&str>) -> P
                 // or stable role selection. Chat pace/rotation never assign work.
                 let owner=mentioned.first().copied().or(quoted)
                     .or_else(||active_work_owner.and_then(|id|members.iter().find(|m|m.id==id)))
+                    .or_else(|| work_administrator.as_ref().and_then(|admin|
+                        members.iter().find(|m| m.id == admin.member_id && !admin.membership_id.is_empty()
+                            && m.membership_id == admin.membership_id)))
                     .or_else(||implicit_owner(members,&lower,None))
                     .or_else(||members.first());
                 let mut planned=Plan::targets(Shape::Autonomous,owner);
@@ -642,6 +653,40 @@ mod tests {
         input["text"]=json!("@mod do a separate task");
         let (_, batch)=WaveProgress::begin(serde_json::from_value(input).unwrap(),Pace::Balanced,Some("third")).unwrap();
         assert_eq!(batch["targets"],json!(["mod"]));
+    }
+
+    #[test]
+    fn work_administrator_is_only_a_default_for_the_exact_current_membership() {
+        let mut input = wave("review the Android project", "ROUND_ROBIN");
+        input["pureChat"] = json!(false);
+        input["members"][3]["membershipId"] = json!("third-current");
+        input["workAdministrator"] = json!({"memberId":"third","membershipId":"third-current"});
+        assert_eq!(choose(input.clone())["targets"], json!(["third"]));
+        let req = || serde_json::from_value(input.clone()).unwrap();
+        let (_, active) = WaveProgress::begin(req(), Pace::Balanced, Some("mod")).unwrap();
+        assert_eq!(active["targets"], json!(["mod"]));
+        let (progress, _) = WaveProgress::begin(req(), Pace::Balanced, None).unwrap();
+        let stored = serde_json::to_value(progress).unwrap();
+        let restored: WaveProgress = serde_json::from_value(stored).unwrap();
+        assert_eq!(restored.work_owner(), Some("third"));
+        let mut explicit = input.clone();
+        explicit["text"] = json!("@mod inspect the code");
+        assert_eq!(choose(explicit)["targets"], json!(["mod"]));
+        let mut quoted = input.clone();
+        quoted["quotedMember"] = json!("fourth");
+        assert_eq!(choose(quoted)["targets"], json!(["fourth"]));
+
+        let mut stale = input.clone();
+        stale["members"][3]["membershipId"] = json!("third-rejoined");
+        assert_eq!(choose(stale)["targets"], json!(["active"]));
+        let mut legacy = input.clone();
+        legacy.as_object_mut().unwrap().remove("workAdministrator");
+        assert_eq!(choose(legacy)["targets"], json!(["active"]));
+        input["pureChat"] = json!(true);
+        input["text"] = json!("hello");
+        let mut normal_chat = input.clone();
+        normal_chat.as_object_mut().unwrap().remove("workAdministrator");
+        assert_eq!(choose(input), choose(normal_chat));
     }
 
     #[tokio::test]

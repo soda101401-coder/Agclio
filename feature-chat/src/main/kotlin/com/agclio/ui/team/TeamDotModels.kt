@@ -252,6 +252,7 @@ internal data class TeamDotUiState(
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupModelOptions: List<TeamDotModelOption> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
+    val workAdministrator: GroupAdministratorRef? = null,
     val maxRelayRounds: Int = 3,
     val groupRunning: Boolean = false,
     val groupReadingMemberIds: Set<String> = emptySet(),

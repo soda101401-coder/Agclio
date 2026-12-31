@@ -696,6 +696,7 @@ private fun TeamDotRoomConversation(
         onRemoveGroupFile = controller::removeGroupFile,
         onSummarizeGroup = controller::summarizeGroupDiscussion,
         onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetWorkAdministrator = controller::setWorkAdministrator,
         onSetMaxRelayRounds = controller::setMaxRelayRounds,
         onOpenDotSettings = {
             hubReturnPage = TeamDotScreenPage.GROUP_INFO

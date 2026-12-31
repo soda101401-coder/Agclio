@@ -12,6 +12,7 @@ internal class RustGroupChatRouting(members: List<GroupMemberConfig>) {
         members.forEach { member ->
             put(JSONObject()
                 .put("id", member.memberId)
+                .put("membershipId", member.membershipId)
                 .put("displayName", member.displayName)
                 .put("handle", member.mentionHandle)
                 .put("roleTitle", member.roleTitle)
@@ -44,6 +45,7 @@ internal class RustGroupChatRouting(members: List<GroupMemberConfig>) {
         .put("lastSpeaker", lastSpeaker ?: JSONObject.NULL)
         .put("hasAttachments", hasAttachments)
         .put("policy", config.groupRoutingPolicy.name)
+        .put("workAdministrator", config.workAdministrator.validFor(memberById.values.toList())?.toJson() ?: JSONObject.NULL)
         .put("pureChat", config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
         .put("maxRelayRounds", config.maxRelayRounds), config.autonomousChatPace.name))
 

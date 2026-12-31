@@ -310,6 +310,7 @@ internal class TeamDotController(
             group.onMemberRemoved(convStore.activeThreadId.value, option.groupMemberId)
         }
     }
+    fun setWorkAdministrator(roomId: String, selected: GroupAdministratorRef?) = prefs.setWorkAdministrator(roomId, selected)
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
     fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
     fun togglePinnedModel(option: TeamDotModelOption) = prefs.togglePinnedModel(option.groupMemberId)
