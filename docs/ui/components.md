@@ -74,3 +74,5 @@
 | **3 · 表单输入区** | 多字段配置、JSON/规则编辑与高级参数 | 默认收进 `AgentSettingsDetails`、`DsTopBarExpandCard` 或 `SettingsSheet`，底部至多 1 组 `DsActionPair`（次在左、主在右） |
 | **4 · 日志与诊断区** | 服务日志、安装输出与诊断详情 | 默认折叠在 `AgentSettingsDetails` + `DsLogPanel` / `DsTextLogPanel` 内按需展开 |
 | **5 · 危险操作区** | 退出登录、卸载移除、清空数据 | 独立 `DsDangerRow` 锚定页底，点击进 `DsConfirmDialog` 二次确认 |
+
+- **Agent 账号首页**：AGY、Codex、Claude、OpenCode、DSH 和 ACP 详情统一使用 `ProviderAccountHeroCard`（原生首页由 `ProviderSettingsHeroHeader` 保持相同间距），账号状态由现有原生账号投射确定，未启动/离线与未登录分开；仅明确需要登录、重新登录或安装才允许整宽主按钮。CLI 运行、版本、连接及充值等独立操作放相应设置行，未知状态不得假设为未登录。

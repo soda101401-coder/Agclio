@@ -3,12 +3,10 @@ package com.agclio.ui.agents
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
-import com.agclio.ui.components.BrandLogoSizes
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsGroupedCard
 import com.agclio.ui.designsystem.DsStatusPill
-import com.agclio.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,35 +19,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 /**
  * Shared top-level account & runtime status hero card for provider settings screens.
- * Renders [AccountAvatar] when signed in (with explicit verified badge control) and
+ * Renders [AccountAvatar] only for a verified account and
  * falls back to [AgentBrandLogo] when signed out or checking.
  */
 @Composable
 internal fun ProviderAccountHeroCard(
-    agent: AgentKind,
-    title: String,
-    statusBadge: String? = null,
-    statusTone: DsStatusTone,
+    agent: AgentKind?,
+    brand: String,
+    state: ProviderAccountHeroState,
     cardBg: Color,
-    subtitle: String? = null,
-    signedIn: Boolean = false,
-    showVerifiedBadge: Boolean = signedIn,
+    detail: String? = null,
     avatarUrl: String? = null,
     avatarEmail: String = "",
     avatarName: String = "",
-    lifecycleDot: Boolean = false,
     errorSummary: String? = null,
-    actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
+    brandIcon: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val identity = providerHeroIdentity(brand, state.signedIn, avatarName, avatarEmail, detail)
     DsGroupedCard(
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
         containerColor = cardBg,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
@@ -59,18 +54,20 @@ internal fun ProviderAccountHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (signedIn && (avatarEmail.isNotBlank() || avatarName.isNotBlank() || !avatarUrl.isNullOrBlank())) {
+                if (state.signedIn && (avatarEmail.isNotBlank() || avatarName.isNotBlank() || !avatarUrl.isNullOrBlank())) {
                     AccountAvatar(
                         avatarUrl = avatarUrl,
                         email = avatarEmail,
-                        displayName = avatarName.ifBlank { title },
+                        displayName = avatarName.ifBlank { identity.title },
                         size = 36.dp,
-                        showVerifiedBadge = showVerifiedBadge,
+                        showVerifiedBadge = true,
                     )
-                } else {
+                } else if (brandIcon != null) {
+                    brandIcon()
+                } else if (agent != null) {
                     AgentBrandLogo(
                         agent = agent,
-                        size = BrandLogoSizes.Settings,
+                        size = 36.dp,
                     )
                 }
                 Column(
@@ -78,15 +75,15 @@ internal fun ProviderAccountHeroCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = title,
+                        text = identity.title,
                         style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!subtitle.isNullOrBlank()) {
+                    if (!identity.subtitle.isNullOrBlank()) {
                         Text(
-                            text = subtitle,
+                            text = identity.subtitle,
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -94,15 +91,11 @@ internal fun ProviderAccountHeroCard(
                         )
                     }
                 }
-                if (trailing != null) {
-                    trailing()
-                } else if (!statusBadge.isNullOrBlank()) {
-                    DsStatusPill(
-                        label = statusBadge,
-                        tone = statusTone,
-                        lifecycleDot = lifecycleDot,
-                    )
-                }
+                DsStatusPill(
+                    label = stringResource(state.labelRes),
+                    tone = state.tone,
+                    lifecycleDot = state == ProviderAccountHeroState.SIGNED_IN,
+                )
             }
             if (!errorSummary.isNullOrBlank()) {
                 Text(
@@ -113,14 +106,27 @@ internal fun ProviderAccountHeroCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!actionLabel.isNullOrBlank() && onAction != null) {
+            if (state.primaryActionRes != null && onAction != null) {
                 DsButton(
-                    text = actionLabel,
+                    text = stringResource(state.primaryActionRes),
                     onClick = onAction,
                     kind = DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
+    }
+}
+
+
+/** Compose transport/setup controls and the common account card with one shared spacing rule. */
+@Composable
+internal fun ProviderSettingsHeroHeader(
+    header: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+        header?.invoke()
+        content()
     }
 }

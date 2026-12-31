@@ -105,16 +105,26 @@ internal fun AcpProviderDetailPage(
         title = provider.name,
         onBack = onBack,
     ) {
+        ProviderAccountHeroCard(
+            agent = null,
+            brand = provider.name,
+            state = projectProviderAccountHero(
+                phase = if (!installState?.error.isNullOrBlank()) com.agclio.data.session.AuthPhase.ERROR else null,
+                pending = busy,
+            ),
+            cardBg = com.agclio.ui.designsystem.dsGroupedCardColor(),
+            detail = provider.version?.takeIf { it.isNotBlank() },
+            brandIcon = {
+                AcpAgentIcon(
+                    registryId = provider.registryId,
+                    name = provider.name,
+                    iconUrl = provider.iconUrl ?: catalogEntry?.iconUrl,
+                )
+            },
+        )
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_acp_detail_enable),
-                leading = {
-                    AcpAgentIcon(
-                        registryId = provider.registryId,
-                        name = provider.name,
-                        iconUrl = provider.iconUrl ?: catalogEntry?.iconUrl,
-                    )
-                },
                 trailing = {
                     DsSwitch(
                         checked = provider.enabled,

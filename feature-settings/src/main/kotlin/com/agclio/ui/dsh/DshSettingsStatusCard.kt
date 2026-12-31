@@ -6,11 +6,8 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.protocol.dsh.DshAccountBalance
 import com.agclio.protocol.dsh.DshAccountWallet
 import com.agclio.ui.agents.ProviderAccountHeroCard
-import com.agclio.ui.designsystem.DsButton
-import com.agclio.ui.designsystem.DsButtonKind
-import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.agents.ProviderAccountHeroState
 import com.agclio.ui.designsystem.DsLoadingRow
-import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.settings.ComponentTransferProgress
 import com.agclio.ui.settings.Hint
 import androidx.compose.foundation.layout.Column
@@ -30,45 +27,21 @@ import java.math.RoundingMode
 @Composable
 internal fun DshSettingsStatusCard(
     balanceSummary: String?,
-    phase: DshLocalRuntime.Phase,
-    statusLabel: String?,
+    state: ProviderAccountHeroState,
     cardBg: Color,
-    signedIn: Boolean = false,
     avatarEmail: String = "",
     avatarName: String = "",
-    onTopUp: (() -> Unit)? = null,
+    onAction: () -> Unit,
 ) {
-    val dshTone = when (phase) {
-        DshLocalRuntime.Phase.RUNNING -> DsStatusTone.SUCCESS
-        DshLocalRuntime.Phase.ERROR -> DsStatusTone.DANGER
-        DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> DsStatusTone.WARNING
-        DshLocalRuntime.Phase.STOPPED -> if (signedIn) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-    }
-    val heroTitle = if (signedIn) {
-        listOfNotNull("DeepSeek DSH", avatarName.ifBlank { avatarEmail }.takeIf { it.isNotBlank() }).joinToString(" · ")
-    } else "DeepSeek DSH"
     ProviderAccountHeroCard(
         agent = AgentKind.DSH,
-        title = heroTitle,
-        subtitle = balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) },
-        statusBadge = if (onTopUp != null) null else statusLabel,
-        statusTone = dshTone,
+        brand = "DeepSeek DSH",
+        state = state,
         cardBg = cardBg,
-        signedIn = signedIn,
-        showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING || signedIn,
+        detail = balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) },
         avatarEmail = avatarEmail,
-        avatarName = avatarName.ifBlank { avatarEmail },
-        lifecycleDot = onTopUp == null && phase == DshLocalRuntime.Phase.RUNNING,
-        trailing = onTopUp?.let { click ->
-            {
-                DsButton(
-                    text = stringResource(R.string.composer_panel_balance_top_up),
-                    onClick = click,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT
-                )
-            }
-        },
+        avatarName = avatarName,
+        onAction = onAction,
     )
 }
 

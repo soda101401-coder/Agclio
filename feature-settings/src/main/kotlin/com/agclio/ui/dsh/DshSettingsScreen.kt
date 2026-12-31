@@ -4,6 +4,9 @@ import com.agclio.ui.designsystem.DsSettingsSubPage
 import com.agclio.ui.settings.AgentSettingsDetails
 import com.agclio.ui.settings.AgentSettingsStatusHeader
 import com.agclio.core.resources.R
+import com.agclio.ui.agents.ProviderAccountHeroState
+import com.agclio.ui.agents.ProviderSettingsHeroHeader
+import com.agclio.ui.agents.projectDshHero
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -103,18 +106,13 @@ fun DshSettingsGroup(
         com.agclio.data.session.RustBridgeControlStore.refreshDshPricing()
     }
 
-    val accountValue: String = when (accountState.phase) {
-        DshAccountManager.Phase.SIGNED_IN -> accountState.profile?.displayName ?: stringResource(R.string.agclio_settings_dsh_signed_in)
-        DshAccountManager.Phase.SIGNING_IN -> stringResource(R.string.agclio_settings_dsh_signing_in)
-        DshAccountManager.Phase.UNSUPPORTED -> stringResource(R.string.agclio_settings_dsh_manual_api_key)
-        DshAccountManager.Phase.SIGNED_OUT -> stringResource(R.string.agclio_settings_dsh_signed_out)
-        DshAccountManager.Phase.UNKNOWN -> if (connected) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.agclio_settings_not_connected)
-    }
-    val accountColor: Color? = when (accountState.phase) {
-        DshAccountManager.Phase.SIGNED_IN -> QuotaGreen
-        DshAccountManager.Phase.SIGNING_IN -> AppColors.warning
-        else -> null
-    }
+    val heroState = projectDshHero(
+        accountState.phase,
+        needsInstall = runtimeStatus.missingExecutable,
+        runtimePending = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING || runtimeStatus.phase == DshLocalRuntime.Phase.STARTING,
+    )
+    val accountValue = stringResource(heroState.labelRes)
+    val accountColor = com.agclio.ui.designsystem.dsStatusContentColor(heroState.tone)
     val engineValue: String = when (runtimeStatus.phase) {
         DshLocalRuntime.Phase.RUNNING -> stringResource(R.string.agclio_settings_dsh_running)
         DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.agclio_settings_dsh_installing)
@@ -155,7 +153,7 @@ fun DshSettingsGroup(
                         email = contact,
                         displayName = name,
                         size = BrandLogoSizes.Settings,
-                        showVerifiedBadge = runtimeStatus.phase == DshLocalRuntime.Phase.RUNNING,
+                        showVerifiedBadge = true,
                     )
                 } else {
                     AgentBrandLogo(
@@ -175,8 +173,7 @@ fun DshSettingsGroup(
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
         header = {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                header?.invoke()
+            ProviderSettingsHeroHeader(header) {
                 val pricingLabel = dshPricing?.window?.let { win ->
                     val period = when {
                         win.isHoliday -> "Holiday"
@@ -197,21 +194,24 @@ fun DshSettingsGroup(
                 ).joinToString(" · ").takeIf { it.isNotBlank() }
                 DshSettingsStatusCard(
                     balanceSummary = combinedBalance,
-                    phase = runtimeStatus.phase,
-                    statusLabel = engineValue,
+                    state = heroState,
                     cardBg = cardBg,
-                    signedIn = accountState.signedIn,
                     avatarEmail = accountState.profile?.contact.orEmpty(),
                     avatarName = accountState.profile?.displayName.orEmpty(),
-                    onTopUp = topUpUrl?.let { url -> { openAgentSignInBrowser(context, url) } }
+                    onAction = { onOpen(if (heroState == ProviderAccountHeroState.NOT_INSTALLED) DshSettingsPage.SERVER else DshSettingsPage.ACCOUNT) }
                 )
             }
         },
         groupLabels = listOf(stringResource(R.string.agclio_settings_dsh_account_engine_group), stringResource(R.string.agclio_settings_dsh_extensions_group)),
         groups = listOf(
-            listOf(
+            listOfNotNull(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
-                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, value = if (topUpUrl != null) engineValue else null, valueColor = if (topUpUrl != null) engineColor else null),
+                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, value = engineValue, valueColor = engineColor),
+                topUpUrl?.let { url ->
+                    SettingsRowItem(DsRoundedIcons.External, AppColors.primary, stringResource(R.string.agclio_dsh_native_top_up)) {
+                        openAgentSignInBrowser(context, url)
+                    }
+                },
                 row(
                     DshSettingsPage.MODELS,
                     DsRoundedIcons.Model,

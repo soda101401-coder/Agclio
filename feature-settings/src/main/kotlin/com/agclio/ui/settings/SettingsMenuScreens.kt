@@ -16,6 +16,8 @@ import com.agclio.ui.designsystem.DsIconKind
 import android.content.Context
 import com.agclio.theme.AppColors
 import com.agclio.core.resources.R
+import com.agclio.ui.agents.ProviderAccountHeroState
+import com.agclio.ui.agents.ProviderSettingsHeroHeader
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import android.provider.Settings
@@ -525,11 +527,7 @@ internal fun AntigravitySettingsMenu(
         if (remote) authStore.refreshAuthStatuses()
         else if (profile != null) authStore.readScopedAuthStatus(com.agclio.data.session.ProviderId.AGY, runtime.id, profile)
     }
-    val (cliValue, cliColor) = when {
-        cli == null -> null to null
-        cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
-        else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
-    }
+    val cliValue = cli?.takeIf { it.installed }?.version?.takeIf { it.isNotBlank() }
     val hubEntry = agyStatus.takeUnless { nativeSettings }
     val hubAuthenticated = !nativeSettings && (hubEntry?.isReady == true ||
         (agyAuth.status == com.agclio.data.remote.AgyHubClient.AgyAuthStatus.AUTHENTICATED &&
@@ -541,7 +539,7 @@ internal fun AntigravitySettingsMenu(
         hubPending = hubEntry?.pending == true || refreshingAuth,
         needsInstall = hubEntry?.needsInstall == true,
     )
-    val agySignedIn = heroState == AgyAccountHeroState.SIGNED_IN
+    val agySignedIn = heroState == ProviderAccountHeroState.SIGNED_IN
     val accountName = if (agySignedIn) {
         agyAuth.displayName.takeIf { hubAuthenticated && it.isNotBlank() } ?: agyAuthStatus?.accountLabel.orEmpty()
     } else ""
@@ -549,41 +547,23 @@ internal fun AntigravitySettingsMenu(
         agyAuth.email.takeIf { hubAuthenticated && it.isNotBlank() } ?: agyAuthStatus?.email.orEmpty()
     } else ""
     val accountAvatar = agyAuth.profilePictureUrl.takeIf { hubAuthenticated && agySignedIn }
-    val (heroLabel, heroTone) = when (heroState) {
-        AgyAccountHeroState.SIGNED_IN -> R.string.claude_settings_screen_signed_in to com.agclio.ui.designsystem.DsStatusTone.SUCCESS
-        AgyAccountHeroState.CHECKING -> R.string.bridge_ui_checking to com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
-        AgyAccountHeroState.UNKNOWN -> R.string.agent_settings_account_status_unknown to com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
-        AgyAccountHeroState.UNAVAILABLE -> R.string.agy_cloud_ui_not_ready to com.agclio.ui.designsystem.DsStatusTone.WARNING
-        AgyAccountHeroState.SIGNED_OUT -> R.string.settings_signed_out to com.agclio.ui.designsystem.DsStatusTone.WARNING
-        AgyAccountHeroState.EXPIRED -> R.string.agent_settings_account_expired to com.agclio.ui.designsystem.DsStatusTone.WARNING
-        AgyAccountHeroState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed to com.agclio.ui.designsystem.DsStatusTone.WARNING
-    }
-    val primaryActionLabel = when (heroState) {
-        AgyAccountHeroState.SIGNED_OUT -> stringResource(R.string.claude_settings_screen_sign_in)
-        AgyAccountHeroState.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
-        AgyAccountHeroState.NOT_INSTALLED -> stringResource(R.string.agclio_setup_open_install)
-        else -> null
-    }
     val agyHeroHeader: (@Composable () -> Unit) = {
-        header?.invoke()
-        com.agclio.ui.agents.ProviderAccountHeroCard(
-            agent = com.agclio.domain.model.AgentKind.AGY,
-            title = accountName.ifBlank { accountEmail.ifBlank { "Antigravity" } },
-            subtitle = accountEmail.takeIf { it.isNotBlank() } ?: cliValue,
-            statusBadge = stringResource(heroLabel),
-            statusTone = heroTone,
-            cardBg = cardBg,
-            signedIn = agySignedIn,
-            showVerifiedBadge = agySignedIn,
-            avatarUrl = accountAvatar,
-            avatarEmail = accountEmail,
-            avatarName = accountName,
-            actionLabel = primaryActionLabel,
-            onAction = if (heroState.hasPrimaryAction) ({
-                val nativeAction = hubEntry?.takeIf { it.isSignedOut || it.needsInstall }?.action
-                if (nativeAction != null) nativeAction.onClick() else onNavigate(SettingsSection.AGY_CLI)
-            }) else null,
-        )
+        ProviderSettingsHeroHeader(header) {
+            com.agclio.ui.agents.ProviderAccountHeroCard(
+                agent = com.agclio.domain.model.AgentKind.AGY,
+                brand = "Antigravity",
+                state = heroState,
+                cardBg = cardBg,
+                detail = cliValue,
+                avatarUrl = accountAvatar,
+                avatarEmail = accountEmail,
+                avatarName = accountName,
+                onAction = if (heroState.hasPrimaryAction) ({
+                    val nativeAction = hubEntry?.takeIf { it.isSignedOut || it.needsInstall }?.action
+                    if (nativeAction != null) nativeAction.onClick() else onNavigate(SettingsSection.AGY_CLI)
+                }) else null,
+            )
+        }
     }
     SettingsRowList(
         cardBg = cardBg,
@@ -594,7 +574,8 @@ internal fun AntigravitySettingsMenu(
         groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions)),
         groups = listOf(
             listOf(
-                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor,
+                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), stringResource(heroState.labelRes),
+                    com.agclio.ui.designsystem.dsStatusContentColor(heroState.tone),
                     glyphTone = SettingsGlyphTone.CONNECTION,
                     leading = { com.agclio.ui.components.AgentBrandLogo(com.agclio.domain.model.AgentKind.AGY, size = 24.dp) }
                 ) { onNavigate(SettingsSection.AGY_CLI) }

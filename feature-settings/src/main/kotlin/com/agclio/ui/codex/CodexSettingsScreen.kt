@@ -21,6 +21,9 @@ import com.agclio.ui.designsystem.SettingsRowList
 
 
 import com.agclio.core.resources.R
+import com.agclio.ui.agents.ProviderAccountHeroState
+import com.agclio.ui.agents.ProviderSettingsHeroHeader
+import com.agclio.ui.agents.projectCodexHero
 import com.agclio.ui.settings.SettingsContentCard
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -89,6 +92,7 @@ fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Com
     val status by backend.status.collectAsStateWithLifecycle()
     val account by backend.account.collectAsStateWithLifecycle()
     val limits by backend.rateLimits.collectAsStateWithLifecycle()
+    val heroState = projectCodexHero(state, account != null)
     val routeSettled by rememberRouteMotionSettled()
     LaunchedEffect(routeSettled) {
         if (!routeSettled) return@LaunchedEffect
@@ -106,9 +110,10 @@ fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Com
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
         header = {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                header?.invoke()
-                CodexSettingsStatusCard(account, limits, status, state, cardBg)
+            ProviderSettingsHeroHeader(header) {
+                CodexSettingsStatusCard(account, status, heroState, cardBg) {
+                    onOpen(if (heroState == ProviderAccountHeroState.NOT_INSTALLED) CodexSettingsPage.SERVER else CodexSettingsPage.ACCOUNT)
+                }
             }
         },
         groupLabels = listOf(
@@ -118,11 +123,16 @@ fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Com
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
-                    if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() } ?: stringResource(R.string.agent_secondary_signed_in) else stringResource(codexStatusLabelRes(state)),
-                    agentStatusColor(state)),
+                    stringResource(heroState.labelRes),
+                    com.agclio.ui.designsystem.dsStatusContentColor(heroState.tone)),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { stringResource(R.string.codex_settings_screen_used, it.usedPercent.toInt().toString()) }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
-                    if (state == CodexState.NOT_INSTALLED) stringResource(codexStatusLabelRes(state)) else status?.version ?: stringResource(codexStatusLabelRes(state)),
+                    listOfNotNull(status?.version?.takeIf { it.isNotBlank() },
+                        when {
+                            status?.running == true -> stringResource(R.string.status_card_codex_running)
+                            status?.installed == true && state == CodexState.INACTIVE -> stringResource(R.string.status_card_codex_stopped)
+                            else -> stringResource(codexStatusLabelRes(state))
+                        }).joinToString(" · "),
                     agentStatusColor(state))
             ),
             listOf(

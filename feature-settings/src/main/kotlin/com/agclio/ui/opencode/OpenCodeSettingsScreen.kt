@@ -3,6 +3,8 @@ package com.agclio.ui.opencode
 import kotlinx.coroutines.flow.collect
 
 import com.agclio.core.resources.R
+import com.agclio.ui.agents.ProviderSettingsHeroHeader
+import com.agclio.ui.agents.projectOpenCodeHero
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
 import com.agclio.data.agent.opencode.OpenCodeCustomProvider
@@ -88,7 +90,6 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (OpenCodeSettingsPage) -> Unit) {
     val state by backend.state.collectAsStateWithLifecycle()
     val status by backend.status.collectAsStateWithLifecycle()
-    val connected by backend.connectedProviders.collectAsStateWithLifecycle()
     val models by backend.availableModels.collectAsStateWithLifecycle()
     var endpoints by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
@@ -103,42 +104,23 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
                 @Composable { com.agclio.ui.components.AgentBrandLogo(com.agclio.domain.model.AgentKind.OPENCODE, size = com.agclio.ui.components.BrandLogoSizes.Settings) }
             } else null
         ) { onOpen(page) }
-    val openCodeTone = when {
-        state == OpenCodeState.ERROR || !status?.error.isNullOrBlank() -> com.agclio.ui.designsystem.DsStatusTone.DANGER
-        status?.starting == true || state == OpenCodeState.NOT_INSTALLED -> com.agclio.ui.designsystem.DsStatusTone.WARNING
-        status?.running == true || state == OpenCodeState.READY || state == OpenCodeState.INACTIVE -> com.agclio.ui.designsystem.DsStatusTone.SUCCESS
-        else -> com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
-    }
-    val openCodeBadge = if (state == OpenCodeState.READY) {
-        status?.version ?: stringResource(openCodeStatusLabelRes(state))
-    } else stringResource(openCodeStatusLabelRes(state))
-    val openCodeConnectedCount = connected.size + (endpoints ?: 0)
-    val openCodeSubtitle = connected.size.takeIf { it > 0 }?.let {
-        stringResource(R.string.agclio_opencode_setup_connected_count, it)
-    } ?: endpoints?.takeIf { it > 0 }?.let {
-        pluralStringResource(R.plurals.agclio_opencode_setup_custom_count, it, it)
-    }
+    // The selected owner has a scoped runtime status; the shared chat inventory is not an
+    // account receipt for this settings route, so do not infer personal login from it.
+    val heroState = projectOpenCodeHero(state)
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
         header = {
-            androidx.compose.foundation.layout.Column(
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                header?.invoke()
+            ProviderSettingsHeroHeader(header) {
                 com.agclio.ui.agents.ProviderAccountHeroCard(
                     agent = com.agclio.domain.model.AgentKind.OPENCODE,
-                    title = "OpenCode",
-                    subtitle = openCodeSubtitle,
-                    statusBadge = openCodeBadge,
-                    statusTone = openCodeTone,
+                    brand = "OpenCode",
+                    state = heroState,
                     cardBg = cardBg,
-                    signedIn = openCodeConnectedCount > 0,
-                    showVerifiedBadge = (state == OpenCodeState.READY || state == OpenCodeState.INACTIVE) && openCodeConnectedCount > 0,
-                    avatarName = "OpenCode",
-                    lifecycleDot = status?.running == true,
-                    errorSummary = status?.error?.takeIf { it.isNotBlank() && state != OpenCodeState.READY },
+                    detail = status?.version,
+                    errorSummary = status?.error?.takeIf { it.isNotBlank() && state == OpenCodeState.ERROR },
+                    onAction = { onOpen(OpenCodeSettingsPage.SERVER) },
                 )
             }
         },
@@ -152,8 +134,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
                     if (state == OpenCodeState.READY) status?.version ?: stringResource(openCodeStatusLabelRes(state)) else stringResource(openCodeStatusLabelRes(state)),
                     agentStatusColor(state)),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
-                    connected.size.takeIf { it > 0 }?.let { stringResource(R.string.agclio_opencode_setup_connected_count, it) }
-                         ?: endpoints?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_opencode_setup_custom_count, it, it) }
+                    endpoints?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_opencode_setup_custom_count, it, it) }
                          ?: models.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_opencode_setup_model_count, it, it) })
             ),
             listOf(

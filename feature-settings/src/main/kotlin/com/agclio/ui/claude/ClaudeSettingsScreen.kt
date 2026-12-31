@@ -1,6 +1,8 @@
 package com.agclio.ui.claude
 
 import com.agclio.core.resources.R
+import com.agclio.ui.agents.ProviderSettingsHeroHeader
+import com.agclio.ui.agents.projectClaudeHero
 import com.agclio.data.agent.claude.ClaudeAccountManager
 import com.agclio.data.agent.claude.ClaudeSessionFacade
 import com.agclio.data.agent.claude.ClaudeConfigManager
@@ -56,12 +58,9 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
     }
     val state by deps.account.state.collectAsStateWithLifecycle()
     val auth = status?.auth
-    val accountBadge = when (state) {
-        ClaudeStatus.READY -> auth?.subscriptionType?.let { com.agclio.ui.agents.claudePlanLabel(it) } ?: "已登录"
-        ClaudeStatus.SIGNED_OUT -> "未登录"
-        else -> state.label
-    }
-    val accountColor = agentStatusColor(state)
+    val heroState = projectClaudeHero(state, auth?.loggedIn == true)
+    val accountBadge = stringResource(heroState.labelRes)
+    val accountColor = com.agclio.ui.designsystem.dsStatusContentColor(heroState.tone)
     val providers by deps.backend.providers.collectAsStateWithLifecycle()
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     @Composable
@@ -70,12 +69,12 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
             leading = if (page == ClaudeSettingsPage.ACCOUNT) {
                 @Composable {
                     val email = auth?.email?.takeIf { it.isNotBlank() }.orEmpty()
-                    if (auth?.loggedIn == true && email.isNotBlank()) {
+                    if (heroState.signedIn && email.isNotBlank()) {
                         com.agclio.ui.agents.AccountAvatar(
                             email = email,
                             displayName = email,
                             size = com.agclio.ui.components.BrandLogoSizes.Settings,
-                            showVerifiedBadge = state == ClaudeStatus.READY,
+                            showVerifiedBadge = true,
                         )
                     } else {
                         com.agclio.ui.components.AgentBrandLogo(com.agclio.domain.model.AgentKind.CLAUDE, size = com.agclio.ui.components.BrandLogoSizes.Settings)
@@ -83,37 +82,21 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
                 }
             } else null
         ) { onOpen(page) }
-    val claudeTone = when (state) {
-        ClaudeStatus.READY -> com.agclio.ui.designsystem.DsStatusTone.SUCCESS
-        ClaudeStatus.SIGNING_IN, ClaudeStatus.CHECKING, ClaudeStatus.NOT_INSTALLED -> com.agclio.ui.designsystem.DsStatusTone.WARNING
-        ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> com.agclio.ui.designsystem.DsStatusTone.DANGER
-        else -> com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
-    }
-    val claudeTitle = listOfNotNull(
-        "Claude Code",
-        auth?.email?.takeIf { it.isNotBlank() },
-        auth?.subscriptionType?.takeIf { it.isNotBlank() }?.let { com.agclio.ui.agents.claudePlanLabel(it) },
-    ).joinToString(" · ")
     SettingsRowList(
         cardBg = cardBg,
         horizontalPadding = AgclioDesign.spacing.screenHorizontal,
         groupSpacing = AgclioDesign.spacing.xl,
         header = {
-            androidx.compose.foundation.layout.Column(
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                header?.invoke()
+            ProviderSettingsHeroHeader(header) {
                 com.agclio.ui.agents.ProviderAccountHeroCard(
                     agent = com.agclio.domain.model.AgentKind.CLAUDE,
-                    title = claudeTitle,
-                    statusBadge = accountBadge,
-                    statusTone = claudeTone,
+                    brand = "Claude Code",
+                    state = heroState,
                     cardBg = cardBg,
-                    signedIn = auth?.loggedIn == true,
-                    showVerifiedBadge = state == ClaudeStatus.READY,
+                    detail = auth?.subscriptionType?.takeIf { heroState.signedIn && it.isNotBlank() }
+                        ?.let { com.agclio.ui.agents.claudePlanLabel(it) } ?: status?.version,
                     avatarEmail = auth?.email.orEmpty(),
-                    avatarName = auth?.email.orEmpty().ifBlank { "Claude" },
-                    lifecycleDot = state == ClaudeStatus.READY,
+                    onAction = { onOpen(ClaudeSettingsPage.ACCOUNT) },
                 )
             }
         },
