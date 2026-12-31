@@ -49,6 +49,7 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
         requests: vec![EditRequest::default()],
         versions: vec![plan],
         parent_versions: vec![None],
+        redo_versions: vec![],
         shot_cards: Vec::new(),
         shot_sheet: None,
         contact_sheets: Vec::new(),
@@ -163,7 +164,16 @@ async fn concurrent_incremental_edits_commit_both_and_undo_follows_actual_parent
     let (branched,_)=apply_patch_core(&state,"p",EditPatch::default()).await.unwrap();
     assert_eq!(branched.active_version,4);
     assert_eq!(branched.parent_version,Some(1));
-    assert_eq!(activate_core(&state,"p",None).await.unwrap().0.active_version,1);
+    assert!(navigate(&state,"p",Move::Undo,Some(3)).await.is_err());
+    let undone=activate_core(&state,"p",None).await.unwrap().0;
+    assert_eq!(undone.active_version,1);
+    assert_eq!(undone.redo_version,Some(4));
+    assert_eq!(load_record_blocking(&state.store_dir,"p").unwrap().unwrap().redo_versions,vec![4]);
+    assert_eq!(navigate(&state,"p",Move::Redo,Some(1)).await.unwrap().0.active_version,4);
+    activate_core(&state,"p",None).await.unwrap();
+    apply_patch_core(&state,"p",EditPatch::default()).await.unwrap();
+    assert!(navigate(&state,"p",Move::Redo,None).await.is_err());
+    assert!(activate_core(&state,"p",Some(4)).await.is_ok());
 }
 
 #[tokio::test]

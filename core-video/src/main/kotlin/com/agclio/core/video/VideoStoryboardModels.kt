@@ -79,6 +79,7 @@ data class ShotCard(
     val summary: String? = null,
     val tags: List<String> = emptyList(),
     val subjectBox: SubjectBox? = null,
+    val faceBox: CropRect? = null,
     val avoidRects: List<CropRect>? = null,
     val subjectSamples: List<SubjectSample>? = null,
     val shotScale: ShotScale? = null,
@@ -177,7 +178,9 @@ data class ShotFraming(
     val startMs: Long,
     val endMs: Long,
     val subjectBox: SubjectBox? = null,
+    val faceBox: CropRect? = null,
     val peakMs: Long? = null,
+    val faceSampleMs: Long? = null,
     val subjectSamples: List<SubjectSample> = emptyList(),
     val avoidRects: List<CropRect> = emptyList(),
 )

@@ -84,6 +84,8 @@ pub struct SessionRecord {
     pub versions: Vec<EditPlan>,
     #[serde(default)]
     pub parent_versions: Vec<Option<u32>>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub redo_versions: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shot_cards: Vec<ShotCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -228,6 +230,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
             get(get_version).post(select_version),
         )
         .route("/api/video/sessions/{plan_id}/undo", post(undo_version))
+        .route("/api/video/sessions/{plan_id}/redo", post(redo_version))
         .route("/api/video/sessions/{plan_id}/transcript", get(get_packed_transcript))
         .route("/api/video/sessions/{plan_id}/srt", get(get_srt))
         .route("/api/video/sessions/{plan_id}/storyboard", get(storyboard::get_storyboard_http))
@@ -462,6 +465,7 @@ struct PlanSnapshot {
     active_version: u32,
     version_count: usize,
     parent_version: Option<u32>,
+    redo_version: Option<u32>,
     request: EditRequest,
     plan: EditPlan,
 }
@@ -473,6 +477,7 @@ fn snapshot(record: &SessionRecord, version: u32) -> Result<PlanSnapshot, EditEr
         .ok_or_else(|| edit_error(StatusCode::INTERNAL_SERVER_ERROR, "Version request not found"))?;
     Ok(PlanSnapshot {
         success: true, plan_id: record.plan_id.clone(), active_version: version,
+        redo_version: record.redo_versions.last().copied().filter(|v| record.active_version==version && record.parent(*v)==Some(version)),
         version_count: record.versions.len(), parent_version: record.parent(version), request, plan,
     })
 }
@@ -543,18 +548,8 @@ mod assets;
 mod dubbing;
 use assets::add_asset_core;
 
-async fn activate_core(state: &VideoStudioState, id: &str, version: Option<u32>) -> Result<(PlanSnapshot, u32), EditError> {
-    transact(state, id, move |loaded| {
-        let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Session not found"))?;
-        let previous = record.active_version;
-        let target = version.or_else(|| record.parent(previous))
-            .ok_or_else(|| edit_error(StatusCode::BAD_REQUEST,"Already at initial version"))?;
-        let snap = snapshot(&record, target)?;
-        record.active_version = target;
-        record.updated_at_ms = chrono::Utc::now().timestamp_millis();
-        Ok((record, snap, previous))
-    }).await
-}
+mod history;
+use history::*;
 
 async fn rename_session_core(
     state: &VideoStudioState,
@@ -665,7 +660,7 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
         let plan = build_plan_with_assets(id.clone(), 1, &body.probe, &body.assets, &body.transcript, &body.request);
         let record = SessionRecord {
             plan_id: id, title: None, probe: body.probe, assets: body.assets, transcript: body.transcript, asset_transcripts: BTreeMap::new(), active_version: 1,
-            requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
+            requests: vec![body.request], versions: vec![plan], parent_versions: vec![None], redo_versions: vec![],
             shot_cards: Vec::new(),
             shot_sheet: None,
             contact_sheets: Vec::new(),
@@ -738,20 +733,6 @@ async fn get_version(State(state): State<VideoStudioState>, AxumPath((plan_id, v
 
 async fn apply_plan_patch(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>, Json(patch): Json<EditPatch>) -> Response {
     match apply_patch_core(&state,&plan_id,patch).await {
-        Ok((snap,_)) => Json(snap).into_response(),
-        Err(e) => edit_error_response(e),
-    }
-}
-
-async fn select_version(State(state): State<VideoStudioState>, AxumPath((plan_id,version)): AxumPath<(String,u32)>) -> Response {
-    match activate_core(&state,&plan_id,Some(version)).await {
-        Ok((snap,_)) => Json(snap).into_response(),
-        Err(e) => edit_error_response(e),
-    }
-}
-
-async fn undo_version(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>) -> Response {
-    match activate_core(&state,&plan_id,None).await {
         Ok((snap,_)) => Json(snap).into_response(),
         Err(e) => edit_error_response(e),
     }

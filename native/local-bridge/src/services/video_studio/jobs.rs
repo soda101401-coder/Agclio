@@ -133,6 +133,8 @@ struct FrameWork {
 #[serde(rename_all="camelCase")]
 struct FrameInfo {
     #[serde(default,skip_serializing_if="Option::is_none")]
+    caption_bounds:Option<agclio_video_plan::CropRect>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
     border_black_ratio:Option<std::collections::BTreeMap<String,f32>>,
     index:usize,requested_output_ms:u64,requested_source_ms:u64,actual_source_ms:Option<u64>,
     actual_output_ms:Option<u64>,x:u32,y:u32,width:u32,height:u32,

@@ -206,6 +206,7 @@ pub(super) async fn update_session_transcript_core(
                 &active_req,
             );
             record.requests.push(active_req);
+            record.redo_versions.clear();
             record.versions.push(new_plan);
             record.parent_versions.push(Some(prev_active));
             record.active_version = next_ver;

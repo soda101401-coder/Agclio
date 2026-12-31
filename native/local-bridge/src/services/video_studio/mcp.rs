@@ -1,4 +1,10 @@
 mod inspect;
+
+fn framing_qa(plan:&EditPlan, request:&EditRequest)->Value {
+    let mut report = agclio_video_plan::framing::qa::report(plan,request,0,plan.stats.output_duration_ms,32,None);
+    if let Some(next)=plan.kept_segments.get(32){ report["nextStartMs"]=json!(next.out_start_ms); }
+    report
+}
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
 pub(super) fn mcp_ok(id: Value, result: Value) -> Response {
@@ -142,7 +148,7 @@ pub(super) async fn handle_mcp_tool(
             }
             "listen_audio" | "transcribe_media" => transcribe::handle_transcribe_media_mcp(state, id, args).await,
             "synthesize_voiceover" => dubbing::synthesize(state, id, args).await,
-            "undo" | "select_version" => {
+            "undo" | "redo" | "select_version" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,
                     Err(err) => return mcp_tool_text(id, err, true),
@@ -155,7 +161,15 @@ pub(super) async fn handle_mcp_tool(
                 } else {
                     None
                 };
-                match activate_core(state, &plan_id, version).await {
+                let expected = match args.get("expectedVersion") {
+                    Some(v) => match v.as_u64().and_then(|n|u32::try_from(n).ok()) {
+                        Some(n)=>Some(n),
+                        None=>return mcp_tool_text(id,"Invalid expectedVersion".into(),true),
+                    },
+                    None=>None,
+                };
+                let op = if action=="redo" { Move::Redo } else { version.map_or(Move::Undo,Move::Select) };
+                match navigate(state, &plan_id, op, expected).await {
                     Ok((snap, previous)) => mcp_tool_json(
                         id,
                         &json!({
@@ -164,6 +178,7 @@ pub(super) async fn handle_mcp_tool(
                             "activeVersion": snap.active_version,
                             "versionCount": snap.version_count,
                             "parentVersion": snap.parent_version,
+                            "redoVersion": snap.redo_version,
                             "stats": snap.plan.stats
                         }),
                         false,
@@ -333,6 +348,9 @@ pub(super) async fn handle_mcp_tool(
                     let summary = json!({
                         "planId": plan.plan_id,
                         "version": plan.version,
+                        "parentVersion": snap.parent_version,
+                        "redoVersion": snap.redo_version,
+                        "framingQa": framing_qa(&plan,&snap.request),
                         "style": plan.style,
                         "aspectRatio": plan.aspect_ratio,
                         "canvasLayout": plan.canvas_layout,
@@ -395,6 +413,8 @@ async fn compile_and_respond(
                 "version": compiled.plan.version,
                 "shortFormPreset": compiled.plan.short_form_preset,
                 "stats": compiled.plan.stats,
+                "parentVersion":compiled.parent_version,
+                "framingQa":framing_qa(&compiled.plan,&compiled.request),
                 "diff": diff,
             });
             if let Some(count) = entry_count {
@@ -509,6 +529,8 @@ async fn handle_storyboard_tool(
                                 payload["version"] = json!(compiled.plan.version);
                                 payload["shortFormPreset"] = json!(compiled.plan.short_form_preset);
                                 payload["stats"] = json!(compiled.plan.stats);
+                                payload["parentVersion"]=json!(compiled.parent_version);
+                                payload["framingQa"]=framing_qa(&compiled.plan,&compiled.request);
                                 payload["diff"] = json!(diff);
                             }
                             Err((_, err)) => return mcp_tool_text(id, err, true),

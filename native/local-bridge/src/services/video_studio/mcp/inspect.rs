@@ -111,6 +111,8 @@ pub(super) async fn read(
     let mut summary = json!({
         "planId": snap.plan_id,
         "activeVersion": record.active_version,
+        "parentVersion": record.parent(record.active_version),
+        "redoVersion": record.redo_versions.last(),
         "version": snap.plan.version,
         "versionCount": snap.version_count,
         "probe": snap.plan.probe,
@@ -130,6 +132,16 @@ pub(super) async fn read(
         "timeline": page
     });
     summary["canvasLayout"] = json!(snap.plan.canvas_layout);
+    if !composed && req.asset_id.is_none() {
+        summary["framingQa"] = agclio_video_plan::framing::qa::report(
+            &snap.plan,
+            &snap.request,
+            req.start_ms.unwrap_or(0),
+            req.end_ms.unwrap_or(snap.plan.stats.output_duration_ms),
+            req.max_segments.unwrap_or(32).clamp(1, 256),
+            None,
+        );
+    }
     let visual = if composed {
         let times = if let Some(times) = req.frame_times_ms {
             times
@@ -221,6 +233,16 @@ pub(super) async fn read(
                 true,
             );
         }
+        if times.len() <= 12 {
+            summary["framingQa"] = agclio_video_plan::framing::qa::report(
+                &snap.plan,
+                &snap.request,
+                0,
+                0,
+                0,
+                Some(&times),
+            );
+        }
         let sampling = if req.qa_guides {
             timeline::Sampling::Guided
         } else {
@@ -261,6 +283,12 @@ pub(super) async fn read(
         match visual {
             Ok(visual) => {
                 let (image, metadata) = visual.into_mcp_parts();
+                if composed {
+                    agclio_video_plan::framing::qa::attach_captions(
+                        &mut summary["framingQa"],
+                        &metadata["frames"],
+                    );
+                }
                 summary["visual"] = metadata;
                 mcp_ok(
                     id,

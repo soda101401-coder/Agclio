@@ -134,6 +134,17 @@ class CaptionBitmapOverlay(
     }
     private val captions = singleWidth?.let { singleLineCues(captions, fillPaint, it.toFloat()) } ?: captions
 
+    /** Bounds of the full caption texture, including stroke, padding and background. */
+    internal fun boundsAt(timeMs: Long): CropRect? {
+        val bitmap = getBitmap(timeMs * 1000L)
+        if (bitmap === emptyBitmap || getOverlaySettings(timeMs * 1000L).alphaScale <= 0f) return null
+        val w = bitmap.width.toFloat() / frameWidth
+        val h = bitmap.height.toFloat() / frameHeight
+        val left = (1f + anchorX - w) / 2f
+        val top = (1f - anchorY - (1f - edgeY) * h) / 2f
+        return CropRect(left, top, left + w, top + h)
+    }
+
     internal fun previewFrames() = captions.map { it to renderCueBitmap(it) }
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {

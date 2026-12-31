@@ -21,6 +21,9 @@ pub struct Framing {
     pub peak_ms: Option<u64>,
     pub end_ms: u64,
     pub subject_box: Option<SubjectBox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_box: Option<CropRect>,
+    pub face_sample_ms: Option<u64>,
     #[serde(default)]
     pub subject_samples: Vec<SubjectSample>,
     #[serde(default)]
@@ -35,10 +38,26 @@ impl From<&ShotCard> for Framing {
             peak_ms: c.peak_ms,
             end_ms: c.end_ms,
             subject_box: c.subject_box,
+            face_box: c.face_box,
+            face_sample_ms: c.face_box.map(|_| c.keyframe_ms),
             subject_samples: c.subject_samples.clone().unwrap_or_default(),
             avoid_rects: c.avoid_rects.clone().unwrap_or_default(),
         }
     }
+}
+
+pub mod qa;
+
+fn annotation<'a>(req: &'a EditRequest, seg: &KeptSegment) -> Option<&'a Framing> {
+    req.framing
+        .iter()
+        .filter(|f| {
+            f.start_ms < f.end_ms
+                && f.asset_id == seg.asset_id
+                && f.start_ms < seg.src_end_ms
+                && f.end_ms > seg.src_start_ms
+        })
+        .max_by_key(|f| f.end_ms.min(seg.src_end_ms) - f.start_ms.max(seg.src_start_ms))
 }
 
 fn valid(r: CropRect) -> bool {
@@ -142,17 +161,7 @@ pub(crate) fn apply(
         if seg.crop_rect.is_some() {
             continue;
         }
-        let Some(f) = req
-            .framing
-            .iter()
-            .filter(|f| {
-                f.start_ms < f.end_ms
-                    && f.asset_id == seg.asset_id
-                    && f.start_ms < seg.src_end_ms
-                    && f.end_ms > seg.src_start_ms
-            })
-            .max_by_key(|f| f.end_ms.min(seg.src_end_ms) - f.start_ms.max(seg.src_start_ms))
-        else {
+        let Some(f) = annotation(req, seg) else {
             continue;
         };
         let Some(asset) = assets.get(&seg.asset_id) else {

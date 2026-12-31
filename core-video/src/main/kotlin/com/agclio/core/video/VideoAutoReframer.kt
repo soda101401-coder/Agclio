@@ -223,7 +223,7 @@ object VideoAutoReframer {
      * Detects the dominant face via Android [FaceDetector] (requiring even-width RGB_565 bitmap),
      * falling back to an edge-energy saliency centroid for product / non-human shots.
      */
-    internal fun detectPrimarySubject(bitmap: Bitmap): SubjectBox? {
+    internal fun detectPrimarySubject(bitmap: Bitmap, onFace: ((CropRect) -> Unit)? = null): SubjectBox? {
         if (bitmap.width < 16 || bitmap.height < 16) return null
         val evenW = bitmap.width and 1.inv()
         val evenH = bitmap.height and 1.inv()
@@ -271,7 +271,7 @@ object VideoAutoReframer {
                     right = (cx + halfBoxW).coerceIn(0.05f, 1f),
                     bottom = (cy + halfBoxH).coerceIn(0.05f, 1f),
                     confidence = bestFace.confidence().coerceIn(0f, 1f),
-                )
+                ).also { box -> onFace?.invoke(CropRect(box.left, box.top, box.right, box.bottom)) }
             } else {
                 detectSaliencyCentroid(rgb565)
             }

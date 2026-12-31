@@ -32,6 +32,8 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 ## 动作构图与合成快验
 
 - 看起、峰、止三帧，用原片显示方向的左上角归一化坐标标记 `subjectBox` 和 `avoidRects`。顶部 16% 硬字幕可写为 `[{"left":0,"top":0,"right":1,"bottom":0.16}]`。动态动作补充 `subjectSamples=[{timeMs,subject}]`，时间为素材绝对毫秒。重新指定主体框时旧采样自动清除，需保留运动轨迹时同时提供采样。用空数组清除禁区。用 `shotId` 编排并编译，手动指定的裁切优先。
+- 人脸可见时单独标记 `faceBox`。检查 `framingQa.rows` 中每个镜头的输出时码、源窗口、主体和人脸可见比例、禁区残留比例。坐标以画布左上为原点，重复画面按上到下或左到右排列。计划回执抽查动作峰值或中点，后续镜头按 `nextStartMs` 续读。
+- 合成预览返回字幕位图边界，以及它占各格可见主体框、人脸框的面积比例。位图含透明边距，交叠时看图复核。`suggestedCaptionCenterY` 仅适用于当前样本的字幕中心，保持锁定模板和默认字幕规范，调整后复查其他镜头。缺少标注、复杂变换或叠层时以合成图为准。
 - 单镜修正可用 `video_plan(mergeFraming=[...])`，按素材 ID 和原片起止毫秒替换该镜的完整标注。已更新镜头卡时用 `video_plan(framingShotIds=["..."])` 读取指定卡片的最新标注，保留已完成的剪辑。`framing` 用于全量替换。
 - 用 `video_plan(canvasLayout="repeat_vertical")` 上下同屏。左右同屏用 `repeat_horizontal`，中间半高留白用 `center_band`，恢复单画面用 `single`。排版未锁定时上下同屏搭配 `layoutPreset="split"`。检查 `stats.warnings` 的构图冲突，换镜或调整必保区。
 - 用 `video_inspect(version=..., compositePreview=true, samplePreset="smart_qa")` 查真实合成画面。按 `nextSamplePage` 续读，切点用 `cut_edges`，逐镜中点用 `segment_midpoints`，动作峰值用 `action_peaks`。也可传 1–12 个输出毫秒点。需要边界线时传 `qaGuides=true`。四边近黑像素比例仅作提示，预览定位时间不代表实测源帧时间。
@@ -51,7 +53,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - `action="listen_audio"`：判断语气、笑声、环境音或卡点时，按素材时间抽听，例如 `video_session(action="listen_audio", assetId="primary", startMs=12000, endMs=18000)`。单次最长 15 秒。复核混音时将导出结果中的 `fileUri` 传给 `filePath`，按成片时间取样。默认返回 WAV 音频块和文字分析。仅支持文字的客户端传 `includeAudio=false`。节拍和声音标签时码从片段起点算，情绪和事件是本地模型估计。按实际收到的音频或分析结果说明判断依据。
    - `action="transcribe_media"`：离线一键从视频/音频提取完整 16kHz 音频并转写成完整文案、逐词时码与标准 `.srt` 字幕（优先本地离线 SenseVoice，零联网不花钱；传 `filePath` 可直接处理聊天丢过来的任意本地视频/音频并直接产出 `srt` 文本与落盘 `srtFilePath`，无需先建剪辑工程；传 `planId`/`assetId` 还可自动回写字幕并生成新版本；支持 `includeSrt`/`saveSrt`/`srtOutputPath` 控制字幕返回与导出路径，默认 `saveAudio=true` 保留 `audioFilePath`）。
    - `action="synthesize_voiceover"`：直接根据文案（`script`、可选 `speaker` 如微软 `zh-CN-XiaoxiaoNeural`/`zh-CN-YunxiNeural`、`speed`）优先调用已配置的微软 Azure 官方在线配音（未配置时自动回退本地离线 Kokoro）合成配音并自动挂为主配音轨，产出精确句级时码、`narrationBeats` 与精简镜头卡摘要（`usableShots`），零手动下载导入，拿到结果后可直接进入 `set_sheet(compile=true)`。
-   - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。
+   - 用 `video_session(planId=..., action="undo", expectedVersion=...)` 撤回一步，`action="redo"` 前进一步。传入刚核对的活动版本，检查回执的 `activeVersion`、`parentVersion` 和 `redoVersion`。版本变化时重新检查工程。撤回后产生新版本会结束原前进路径，仍可用 `select_version` 按编号找回旧版本。
 2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、画中画（`pipTracks`）、贴片贴纸（`overlays`）、当前短视频预设（`shortFormPreset`）及时间轴。传 `assetId` 可直接抽取素材池中任意视频的源帧（`frameTimesMs` 1–12 点或 `sceneOverview: true`）。
 3. **`video_transcript`**：按固定 `version` 读取压缩口播/配音稿（`[#start..#end | 00.00-02.15]`，`~~删除线~~` 表示已标删词）。
 4. **`video_plan`**：提交增量 `EditPatch` 或有序 `patches` 数组，单次原生事务生成一个新版本：

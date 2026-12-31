@@ -142,6 +142,8 @@ pub struct ShotCard {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_box: Option<SubjectBox>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub face_box: Option<CropRect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avoid_rects: Option<Vec<CropRect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

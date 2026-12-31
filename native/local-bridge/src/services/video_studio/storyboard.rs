@@ -115,6 +115,7 @@ pub(super) async fn upsert_shots_core(
                 if card.keyframe_ms == 0 && existing.keyframe_ms > 0 {
                     card.keyframe_ms = existing.keyframe_ms;
                 }
+                if card.face_box.is_none() && card.subject_box.is_none() { card.face_box = existing.face_box; }
                 if card.avoid_rects.is_none() { card.avoid_rects = existing.avoid_rects.clone(); }
                 if card.subject_samples.is_none() && card.subject_box.is_none() {
                     card.subject_samples = existing.subject_samples.clone();

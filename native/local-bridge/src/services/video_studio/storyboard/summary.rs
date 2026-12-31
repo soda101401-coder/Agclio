@@ -27,6 +27,7 @@ pub(in super::super) async fn usable_shot_summaries_core(
             if let Some(b) = c.subject_box {
                 item["subjectBox"] = json!(b);
             }
+            if let Some(b) = c.face_box { item["faceBox"] = json!(b); }
             if let Some(z) = &c.avoid_rects {
                 item["avoidRects"] = json!(z);
             }

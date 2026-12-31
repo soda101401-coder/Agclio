@@ -192,7 +192,9 @@ object Media3VideoEngine {
         plan: EditPlan,
         context: Context,
         assetUris: Map<String, Uri> = emptyMap(),
+        onCaptionOverlay: ((CaptionBitmapOverlay) -> Unit)? = null,
     ): Composition = buildComposition(
+        onCaptionOverlay = onCaptionOverlay,
         sourceUri = sourceUri,
         plan = plan,
         resolution = ExportResolution.P720,
@@ -216,6 +218,7 @@ object Media3VideoEngine {
         interpolationModel: File? = null,
         interpolatedFrames: AtomicInteger = AtomicInteger(),
         previewDurations: Boolean = false,
+        onCaptionOverlay: ((CaptionBitmapOverlay) -> Unit)? = null,
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
@@ -632,7 +635,7 @@ object Media3VideoEngine {
                 captions = plan.captions,
                 customTypeface = customTypeface,
                 captionStyle = plan.spokenStyle(),
-            )
+            ).also { onCaptionOverlay?.invoke(it) }
         }
         // Leave sampler headroom for the background and HDR conversion on mobile GLES.
         overlays.chunked(7).forEach { globalVideoEffects += OverlayEffect(it) }

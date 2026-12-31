@@ -580,8 +580,9 @@ object VideoShotIndexer {
                 } else {
                     null
                 }
+                var faceBox: CropRect? = null
                 val subjectBox = if (repBmp != null) {
-                    runCatching { VideoAutoReframer.detectPrimarySubject(repBmp) }.getOrNull()
+                    runCatching { VideoAutoReframer.detectPrimarySubject(repBmp) { faceBox = it } }.getOrNull()
                 } else {
                     null
                 }
@@ -604,6 +605,7 @@ object VideoShotIndexer {
                         height = probe.height,
                         hasAudio = probe.hasAudio,
                         subjectBox = subjectBox,
+                        faceBox = faceBox,
                         subjectSamples = samples,
                         motionScore = seg.motionScore,
                         sharpnessScore = seg.sharpnessScore,

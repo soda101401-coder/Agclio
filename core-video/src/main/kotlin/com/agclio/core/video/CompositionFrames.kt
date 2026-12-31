@@ -46,7 +46,13 @@ internal object CompositionFrames {
             val multi = plan.pipTracks.any { p -> plan.assets.any { it.assetId == p.assetId && it.kind == AssetKind.VIDEO } }
             // A new surface and paused playback graph per distinct position isolate late buffers.
             for ((time, samples) in spec.samples.groupBy { it.requestedOutputMs }) {
-                val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris)
+                var captionBounds: JSONObject? = null
+                val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris) { overlay ->
+                    captionBounds = overlay.boundsAt(time)?.let { box ->
+                        JSONObject().put("left", box.left).put("top", box.top)
+                            .put("right", box.right).put("bottom", box.bottom)
+                    }
+                }
                 val frame = withContext(Dispatchers.Main.immediate) {
                     capture(context, composition, time, width, height, multi)
                 }
@@ -61,6 +67,7 @@ internal object CompositionFrames {
                         frames.put(sample.index, JSONObject().put("index", sample.index)
                             .put("requestedOutputMs", time).put("requestedSourceMs", sample.requestedSourceMs)
                             .put("actualSourceMs", JSONObject.NULL).put("actualOutputMs", JSONObject.NULL)
+                            .put("captionBounds", captionBounds)
                             .put("borderBlackRatio", edges)
                             .put("x", x).put("y", y).put("width", width).put("height", height))
                     }

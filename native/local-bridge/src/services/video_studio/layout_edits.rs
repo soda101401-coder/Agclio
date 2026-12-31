@@ -66,6 +66,7 @@ pub(super) async fn commit_patches(
         assets::validate_tracks(&plan, active)?;
         let parent = Some(record.active_version);
         record.requests.push(next_req);
+        record.redo_versions.clear();
         record.versions.push(plan);
         record
             .parent_versions

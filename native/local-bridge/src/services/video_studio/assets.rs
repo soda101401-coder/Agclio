@@ -117,6 +117,7 @@ pub(super) async fn add_asset_core(
             &next_req,
         );
         record.requests.push(next_req);
+        record.redo_versions.clear();
         record.versions.push(next_plan);
         record
             .parent_versions
