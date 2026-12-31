@@ -10,8 +10,8 @@ class AcpInstallGenerationTest {
     private val dist = AcpBinaryDist("linux-aarch64", "https://example.invalid/a.zip", "agent",
         listOf("acp"), "a".repeat(64))
     private val entry = AcpCatalogEntry("agent", "Agent", version = "1.2.3", binaries = listOf(dist))
-    private fun prefix(binary:AcpBinaryDist = dist, runtime:String = "app:linux:a", abi:String = "aarch64", libc:String = "GLIBC") =
-        AcpInstallGeneration.prefix(entry,"binary",binary,runtime,"INDEPENDENT_LINUX",abi,libc,"linux-aarch64")
+    private fun prefix(binary:AcpBinaryDist = dist, runtime:String = "app:linux:a", abi:String = "aarch64", libc:String = "GLIBC", generation:String? = "device:inode") =
+        AcpInstallGeneration.prefix(entry,"binary",binary,runtime,"INDEPENDENT_LINUX",abi,libc,"linux-aarch64",generation)
 
     @Test fun generationIdentityUsesExactSourceVersionAbiLibcAndRuntime() {
         val expected = prefix()
@@ -23,8 +23,10 @@ class AcpInstallGenerationTest {
         assertNotEquals(expected, prefix(libc = "MUSL"))
         assertNull(prefix(dist.copy(sha256 = null)))
         assertNull(prefix(abi = ""))
+        assertNull(prefix(generation = null))
+        assertNotEquals(expected,prefix(generation = "device:new-inode"))
         val npm=entry.copy(npx=AcpPackageDist("npx","@example/agent@1.2.3"))
-        fun npmPrefix(value:AcpCatalogEntry) = AcpInstallGeneration.prefix(value,"npx",null,"r","linux","aarch64","GLIBC","npx")
+        fun npmPrefix(value:AcpCatalogEntry) = AcpInstallGeneration.prefix(value,"npx",null,"r","linux","aarch64","GLIBC","npx","device:inode")
         assertNotNull(npmPrefix(npm))
         assertNull(npmPrefix(npm.copy(npx=npm.npx!!.copy(packageSpec="@example/agent@latest"))))
         assertNotEquals(npmPrefix(npm.copy(npx=npm.npx!!.copy(args=listOf("A","B")))),

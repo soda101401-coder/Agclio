@@ -161,8 +161,11 @@ object AcpAgentInstaller {
         val chosenBinary=route.index?.let(entry.binaries::getOrNull)
         val guestRootDir = AgentPersistentStorage.guestAcpToolsRoot(app, runtime).trimEnd('/')
         val guestTargetDir = "$guestRootDir/${entry.id}/${route.bucket}"
+        val generation = if (RuntimeEnvironments.independentDistro(runtime) != null)
+            runCatching { SharedTools.environmentInventoryIdentity(app,runtime) }.getOrNull()
+            else runtime.identity.toString()
         val fingerprint = AcpInstallGeneration.prefix(entry,route.kind,chosenBinary,runtime.id,
-            runtime.identity.type.name,runtime.capabilities.abi.orEmpty(),libc.name,route.bucket)
+            runtime.identity.type.name,runtime.capabilities.abi.orEmpty(),libc.name,route.bucket,generation)
         val args = when(route.kind) {
             "binary" -> checkNotNull(chosenBinary).args
             "npx" -> checkNotNull(entry.npx).args

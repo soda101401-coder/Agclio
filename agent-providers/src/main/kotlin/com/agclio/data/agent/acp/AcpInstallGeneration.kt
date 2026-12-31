@@ -19,8 +19,8 @@ internal object AcpInstallGeneration {
         spec.substringAfter("==", "").matches(Regex("[0-9]+(?:\\.[A-Za-z0-9]+)*(?:[A-Za-z0-9.+-]*)")) && spec.contains("==")
 
     fun prefix(entry: AcpCatalogEntry, kind: String, binary: AcpBinaryDist?,
-               runtimeId: String, runtimeType: String, abi: String, libc: String, bucket: String): String? {
-        if (entry.version.isBlank() || abi.isBlank()) return null
+               runtimeId: String, runtimeType: String, abi: String, libc: String, bucket: String, environmentGeneration: String?): String? {
+        if (entry.version.isBlank() || abi.isBlank() || environmentGeneration.isNullOrBlank()) return null
         val launch = { args:List<String>, env:Map<String,String> ->
             listOf(args.size.toString()) + args + listOf(env.size.toString()) +
                 env.toSortedMap().flatMap { (k,v) -> listOf(k,v) }
@@ -34,7 +34,7 @@ internal object AcpInstallGeneration {
                 ?.let { listOf(it.runner,it.packageSpec) + launch(it.args,it.env) }
             else -> null
         } ?: return null
-        val source = listOf(entry.id, entry.version, kind, runtimeId, runtimeType, abi, libc, bucket) + distribution
+        val source = listOf(entry.id, entry.version, kind, runtimeId, runtimeType, abi, libc, bucket, environmentGeneration) + distribution
         return safeVersion(entry.version) + "-" + sha256Hex(source.joinToString("") { "${it.length}:$it" }) + "-"
     }
 
