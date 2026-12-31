@@ -28,6 +28,7 @@ import com.agclio.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -312,17 +313,13 @@ internal fun ChatTimeline(
                                 val visibleIndexSnapshot = remember(listState, previewRouteVisible) {
                                     derivedStateOf {
                                         if (!previewRouteVisible) {
-                                            emptySet<Int>() to false
+                                            ChatVisibleIndexWindow.EMPTY
                                         } else {
                                             val layout = listState.layoutInfo
-                                            val visible = buildSet(layout.visibleItemsInfo.size) {
-                                                layout.visibleItemsInfo.forEach { item ->
-                                                    if (item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset) {
-                                                        add(item.index)
-                                                    }
-                                                }
-                                            }
-                                            visible to listState.isScrollInProgress
+                                            ChatVisibleIndexWindow.from(
+                                                layout.visibleItemsInfo, layout.viewportStartOffset, layout.viewportEndOffset,
+                                                listState.isScrollInProgress,
+                                            )
                                         }
                                     }
                                 }
@@ -341,13 +338,13 @@ internal fun ChatTimeline(
                                         val previewWindow = remember(visibleIndexSnapshot, index, previewRouteVisible) {
                                             derivedStateOf {
                                                 if (!previewRouteVisible) return@derivedStateOf com.agclio.ui.components.ChatPreviewWindow(false, false)
-                                                val (visible, scrolling) = visibleIndexSnapshot.value
+                                                val window = visibleIndexSnapshot.value
                                                 com.agclio.ui.components.previewWindow(
                                                     index,
-                                                    visible.minOrNull(),
-                                                    visible.maxOrNull(),
-                                                    visible,
-                                                    scrolling,
+                                                    window.minIndex,
+                                                    window.maxIndex,
+                                                    window.visible,
+                                                    window.scrolling,
                                                 )
                                             }
                                         }
@@ -793,4 +790,30 @@ internal fun ChatTimeline(
         isAgyChat = isAgyChat,
         hasMessages = messages.isNotEmpty()
     )
+}
+
+internal data class ChatVisibleIndexWindow(
+    val visible: Set<Int>,
+    val minIndex: Int?,
+    val maxIndex: Int?,
+    val scrolling: Boolean,
+) {
+    companion object {
+        val EMPTY = ChatVisibleIndexWindow(emptySet(), null, null, false)
+        fun from(items: List<LazyListItemInfo>, viewportStart: Int, viewportEnd: Int, scrolling: Boolean): ChatVisibleIndexWindow {
+            var minIndex = Int.MAX_VALUE
+            var maxIndex = Int.MIN_VALUE
+            val visible = buildSet(items.size) {
+                items.forEach { item ->
+                    if (item.offset < viewportEnd && item.offset + item.size > viewportStart) {
+                        add(item.index)
+                        if (item.index < minIndex) minIndex = item.index
+                        if (item.index > maxIndex) maxIndex = item.index
+                    }
+                }
+            }
+            return ChatVisibleIndexWindow(visible, minIndex.takeUnless { visible.isEmpty() },
+                maxIndex.takeUnless { visible.isEmpty() }, scrolling)
+        }
+    }
 }
