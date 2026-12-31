@@ -121,8 +121,25 @@ pub(super) async fn read(
             .max(1);
         let matched_count = memory_matches.len();
         let new_count = total_visual_assets.saturating_sub(matched_count);
-        let entries: Vec<Value> = memory_matches
-            .values()
+        let narration_hint = brief
+            .get("narrationBeats")
+            .and_then(Value::as_array)
+            .map(|beats| {
+                beats
+                    .iter()
+                    .filter_map(|b| b.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        let (ranked, more_ids) = asset_memory::rank_memory_matches_for_brief(
+            &memory_matches,
+            &narration_hint,
+            asset_memory::MAX_BRIEF_MEMORY_ENTRIES,
+        );
+        let truncated = !more_ids.is_empty();
+        let entries: Vec<Value> = ranked
+            .into_iter()
             .map(|m| {
                 json!({
                     "assetId": m.asset_id,
@@ -132,12 +149,17 @@ pub(super) async fn read(
                 })
             })
             .collect();
-        brief["assetMemory"] = json!({
+        let mut mem_json = json!({
             "totalVisualAssets": total_visual_assets,
             "matchedAssetCount": matched_count,
             "newAssetCount": new_count,
             "entries": entries,
         });
+        if truncated {
+            mem_json["truncated"] = json!(true);
+            mem_json["moreMatchedAssetIds"] = json!(more_ids);
+        }
+        brief["assetMemory"] = mem_json;
     }
     if let (Some(out), Value::Object(fields)) = (brief.as_object_mut(), visual) {
         out.extend(fields);

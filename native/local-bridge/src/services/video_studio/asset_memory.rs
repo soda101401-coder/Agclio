@@ -73,8 +73,8 @@ fn normalize_stem(raw: &str) -> String {
         .collect()
 }
 
-/// Computes a deterministic cross-path fingerprint from content-intrinsic `MediaProbe` fields.
-pub(super) fn asset_fingerprint(probe: &MediaProbe, label: Option<&str>) -> String {
+/// Legacy v1 metadata fingerprint (cross-path, sensitive to file renaming).
+pub(super) fn legacy_asset_fingerprint(probe: &MediaProbe, label: Option<&str>) -> String {
     let fps_tenths = if probe.fps.is_finite() && probe.fps > 0.0 {
         (probe.fps * 10.0).round() as u32
     } else {
@@ -98,6 +98,22 @@ pub(super) fn asset_fingerprint(probe: &MediaProbe, label: Option<&str>) -> Stri
         probe.rotation_degrees,
         stem,
     )
+}
+
+/// Computes the primary fingerprint for an asset.
+/// Prefers the rename-proof v2 byte fingerprint (`content_hash` + `file_size_bytes`)
+/// when probed by Android `SafMediaProber`, falling back to v1 metadata otherwise.
+pub(super) fn asset_fingerprint(probe: &MediaProbe, label: Option<&str>) -> String {
+    if let Some(hash) = probe
+        .content_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| h.len() >= 16)
+    {
+        let size = probe.file_size_bytes.unwrap_or(0);
+        return format!("v2:hash:{}:{}", hash.to_ascii_lowercase(), size);
+    }
+    legacy_asset_fingerprint(probe, label)
 }
 
 /// Returns true when a `ShotCard` carries human/model semantic understanding rather than
@@ -251,7 +267,7 @@ pub(super) async fn lookup_for_plan(
     state: &VideoStudioState,
     plan: &EditPlan,
 ) -> BTreeMap<String, AssetMemoryMatch> {
-    let mut targets: Vec<(String, String)> = Vec::new();
+    let mut targets: Vec<(String, String, String)> = Vec::new();
     let mut seen_ids = std::collections::BTreeSet::new();
     for asset in &plan.assets {
         if matches!(asset.kind, AssetKind::Video | AssetKind::Image)
@@ -260,6 +276,7 @@ pub(super) async fn lookup_for_plan(
             targets.push((
                 asset.asset_id.clone(),
                 asset_fingerprint(&asset.probe, asset.label.as_deref()),
+                legacy_asset_fingerprint(&asset.probe, asset.label.as_deref()),
             ));
         }
     }
@@ -267,6 +284,7 @@ pub(super) async fn lookup_for_plan(
         targets.push((
             PRIMARY_ASSET_ID.to_owned(),
             asset_fingerprint(&plan.probe, None),
+            legacy_asset_fingerprint(&plan.probe, None),
         ));
     }
     if targets.is_empty() {
@@ -278,8 +296,15 @@ pub(super) async fn lookup_for_plan(
     tokio::task::spawn_blocking(move || {
         let store = load_store_sync(&path);
         let mut matched = BTreeMap::new();
-        for (asset_id, fp) in targets {
-            let Some(entry) = store.entries.get(&fp) else {
+        for (asset_id, primary_fp, legacy_fp) in targets {
+            let (fp, entry) = if let Some(e) = store.entries.get(&primary_fp) {
+                (primary_fp, e)
+            } else if legacy_fp != primary_fp {
+                let Some(e) = store.entries.get(&legacy_fp) else {
+                    continue;
+                };
+                (legacy_fp, e)
+            } else {
                 continue;
             };
             if entry.shots.is_empty() {
@@ -353,6 +378,111 @@ pub(super) fn compact_shot_summaries(shots: &[ShotCard]) -> Vec<Value> {
         .collect()
 }
 
+pub(super) const MAX_BRIEF_MEMORY_ENTRIES: usize = 24;
+
+fn extract_query_terms(text: &str) -> std::collections::BTreeSet<String> {
+    let mut terms = std::collections::BTreeSet::new();
+    let mut ascii_buf = String::new();
+    let mut cjk_chars: Vec<char> = Vec::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if !cjk_chars.is_empty() {
+                for w in cjk_chars.windows(2) {
+                    terms.insert(w.iter().collect());
+                }
+                cjk_chars.clear();
+            }
+            ascii_buf.push(ch.to_ascii_lowercase());
+        } else if ('\u{4E00}'..='\u{9FFF}').contains(&ch) {
+            if ascii_buf.len() >= 2 {
+                terms.insert(std::mem::take(&mut ascii_buf));
+            } else {
+                ascii_buf.clear();
+            }
+            cjk_chars.push(ch);
+        } else {
+            if ascii_buf.len() >= 2 {
+                terms.insert(std::mem::take(&mut ascii_buf));
+            } else {
+                ascii_buf.clear();
+            }
+            if !cjk_chars.is_empty() {
+                for w in cjk_chars.windows(2) {
+                    terms.insert(w.iter().collect());
+                }
+                cjk_chars.clear();
+            }
+        }
+    }
+    if ascii_buf.len() >= 2 {
+        terms.insert(ascii_buf);
+    }
+    for w in cjk_chars.windows(2) {
+        terms.insert(w.iter().collect());
+    }
+    terms
+}
+
+/// Selects up to `max_detailed` matched assets for `get_edit_brief` context injection.
+/// When a footage pool exceeds `max_detailed` matched assets, ranks them by lexical overlap
+/// against the active narration text so large (50–200 clip) pools never bloat the prompt.
+pub(super) fn rank_memory_matches_for_brief<'a>(
+    matches: &'a BTreeMap<String, AssetMemoryMatch>,
+    narration_hint: &str,
+    max_detailed: usize,
+) -> (Vec<&'a AssetMemoryMatch>, Vec<String>) {
+    if matches.len() <= max_detailed {
+        return (matches.values().collect(), Vec::new());
+    }
+    let query_terms = extract_query_terms(narration_hint);
+    let mut scored: Vec<(usize, i64, &AssetMemoryMatch)> = matches
+        .values()
+        .map(|m| {
+            let mut score = 0usize;
+            if !query_terms.is_empty() {
+                let mut hay = String::new();
+                for s in &m.shots {
+                    if let Some(sum) = &s.summary {
+                        hay.push_str(sum);
+                        hay.push(' ');
+                    }
+                    for tag in &s.tags {
+                        hay.push_str(tag);
+                        hay.push(' ');
+                    }
+                    if let Some(mood) = &s.mood {
+                        hay.push_str(mood);
+                        hay.push(' ');
+                    }
+                    if let Some(name) = &s.clip_name {
+                        hay.push_str(name);
+                        hay.push(' ');
+                    }
+                }
+                let hay_lower = hay.to_lowercase();
+                for term in &query_terms {
+                    if hay_lower.contains(term.as_str()) {
+                        score += 1;
+                    }
+                }
+            }
+            (score, m.updated_at_ms, m)
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.asset_id.cmp(&b.2.asset_id))
+    });
+    let top: Vec<&AssetMemoryMatch> = scored.iter().take(max_detailed).map(|x| x.2).collect();
+    let more: Vec<String> = scored
+        .iter()
+        .skip(max_detailed)
+        .map(|x| x.2.asset_id.clone())
+        .collect();
+    (top, more)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +498,8 @@ mod tests {
             rotation_degrees: 0,
             file_name: file_name.to_owned(),
             content_uri: uri.map(str::to_owned),
+            file_size_bytes: None,
+            content_hash: None,
         }
     }
 
@@ -431,5 +563,77 @@ mod tests {
         let mut understood = bare;
         understood.summary = Some("转身回眸，适合情绪收尾".into());
         assert!(has_semantic_understanding(&understood));
+    }
+
+    #[test]
+    fn v2_byte_fingerprint_is_rename_proof() {
+        let mut a = sample_probe("A07_回眸.mp4", Some("content://media/1"));
+        a.file_size_bytes = Some(8_421_000);
+        a.content_hash = Some("0123456789abcdef0123456789abcdef".into());
+
+        let mut b = sample_probe("completely_renamed_clip.mov", Some("content://other/99"));
+        b.file_size_bytes = Some(8_421_000);
+        b.content_hash = Some("0123456789ABCDEF0123456789ABCDEF".into());
+
+        assert_eq!(asset_fingerprint(&a, None), asset_fingerprint(&b, None));
+        assert!(asset_fingerprint(&a, None).starts_with("v2:hash:"));
+    }
+
+    #[test]
+    fn rank_memory_matches_prioritizes_narration_overlap_on_large_pools() {
+        let mut map = BTreeMap::new();
+        for i in 0..30 {
+            let aid = format!("clip_{i:02}");
+            let summary = if i == 27 {
+                "旗袍背影行走，适合体态展示".to_owned()
+            } else {
+                "普通街景空镜".to_owned()
+            };
+            map.insert(
+                aid.clone(),
+                AssetMemoryMatch {
+                    asset_id: aid.clone(),
+                    fingerprint: format!("fp_{i}"),
+                    file_name: format!("{aid}.mp4"),
+                    updated_at_ms: i as i64,
+                    shots: vec![ShotCard {
+                        shot_id: format!("s_{i}"),
+                        asset_id: aid,
+                        start_ms: 0,
+                        end_ms: 2000,
+                        keyframe_ms: 1000,
+                        width: 1080,
+                        height: 1920,
+                        has_audio: false,
+                        summary: Some(summary),
+                        tags: vec![],
+                        subject_box: None,
+                        face_box: None,
+                        avoid_rects: None,
+                        subject_samples: None,
+                        shot_scale: None,
+                        motion_score: None,
+                        sharpness_score: None,
+                        has_embedded_text: None,
+                        embedded_text_region: None,
+                        mood: None,
+                        contact_sheet_label: None,
+                        shot_kind: None,
+                        peak_ms: None,
+                        discard_reason: None,
+                        cluster_id: None,
+                        static_span_ms: None,
+                        keep_for_export: None,
+                        clip_name: None,
+                        transcript_snippet: None,
+                        has_speech: None,
+                    }],
+                },
+            );
+        }
+        let (top, more) = rank_memory_matches_for_brief(&map, "这段文案讲旗袍体态展示", 5);
+        assert_eq!(top.len(), 5);
+        assert_eq!(more.len(), 25);
+        assert_eq!(top[0].asset_id, "clip_27");
     }
 }

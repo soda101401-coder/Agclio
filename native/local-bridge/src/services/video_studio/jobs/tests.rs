@@ -196,6 +196,8 @@ async fn multi_asset_frame_read_targets_registered_secondary_asset() {
         has_audio: false, is_hdr: false, rotation_degrees: 0,
         file_name: "broll_ad.mp4".into(),
         content_uri: Some("content://agclio/broll/1".into()),
+        file_size_bytes: None,
+        content_hash: None,
     };
     add_asset_core(&state, "p", AddAssetBody {
         dub_version: None,

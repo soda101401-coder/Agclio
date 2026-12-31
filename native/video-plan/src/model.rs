@@ -26,6 +26,10 @@ pub struct MediaProbe {
     pub file_name: String,
     #[serde(default)]
     pub content_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
 }
 
 fn default_fps() -> f32 {

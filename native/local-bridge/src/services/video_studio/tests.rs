@@ -29,6 +29,8 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
         rotation_degrees: 0,
         file_name: "demo_clip.mp4".to_owned(),
         content_uri: Some("content://demo/1".to_owned()),
+        file_size_bytes: None,
+        content_hash: None,
     };
     let transcript = Transcript {
         language: "zh".to_owned(),
@@ -274,6 +276,8 @@ async fn add_session_asset_http_returns_plan_and_voiceover_preserves_primary_tra
                 rotation_degrees: 0,
                 file_name: "vo.wav".to_owned(),
                 content_uri: Some("file:///tmp/vo.wav".to_owned()),
+                file_size_bytes: None,
+                content_hash: None,
             },
             label: Some("配音".to_owned()),
             transcript: Some(vo_transcript),
@@ -684,6 +688,8 @@ async fn cross_project_asset_memory_auto_injects_and_omits_reviewed_images_in_br
         rotation_degrees: 0,
         file_name: "/storage/emulated/0/Download/DEMO_CLIP.MOV".into(),
         content_uri: Some("content://downloads/other/999".into()),
+        file_size_bytes: None,
+        content_hash: None,
     };
     let plan_b = build_plan(
         "vp_mem_dst".to_owned(),

@@ -115,6 +115,8 @@ mod tests {
             rotation_degrees: 0,
             file_name: "loop.mp4".into(),
             content_uri: None,
+            file_size_bytes: None,
+            content_hash: None,
         };
         let mut plan = build_plan(
             "vp_diag",

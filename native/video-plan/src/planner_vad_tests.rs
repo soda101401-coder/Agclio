@@ -17,7 +17,7 @@ fn token(id: usize, start: u64, end: u64, kind: TokenKind) -> Token {
 
 fn probe(duration_ms: u64) -> MediaProbe {
     MediaProbe { duration_ms, width: 1080, height: 1920, fps: 30.0, has_audio: true,
-        is_hdr: false, rotation_degrees: 0, file_name: "vad.mp4".into(), content_uri: None }
+        is_hdr: false, rotation_degrees: 0, file_name: "vad.mp4".into(), content_uri: None , file_size_bytes: None, content_hash: None}
 }
 
 fn alternating() -> Transcript {
@@ -71,7 +71,7 @@ fn short_pause_and_all_silence_are_not_removed_automatically() {
 
 #[test]
 fn source_ranges_cut_and_restore_exact_nonverbal_media_without_padding() {
-    let probe = MediaProbe { duration_ms: 10_000, width: 1920,height:1080,fps:30.0,has_audio:false,is_hdr:false,rotation_degrees:0,file_name:"silent.mp4".into(),content_uri:None };
+    let probe = MediaProbe { duration_ms: 10_000, width: 1920,height:1080,fps:30.0,has_audio:false,is_hdr:false,rotation_degrees:0,file_name:"silent.mp4".into(),content_uri:None , file_size_bytes: None, content_hash: None};
     let t=Transcript { language:"zh".into(),tokens:vec![] };
     let mut req=EditRequest::default();
     req.apply_patch(serde_json::from_value(serde_json::json!({"rangeEdits":[
@@ -87,7 +87,7 @@ fn source_ranges_cut_and_restore_exact_nonverbal_media_without_padding() {
 
 #[test]
 fn explicit_partial_word_range_does_not_emit_a_complete_deleted_subtitle() {
-    let probe=MediaProbe{duration_ms:3000,width:1920,height:1080,fps:30.0,has_audio:true,is_hdr:false,rotation_degrees:0,file_name:"speech.mp4".into(),content_uri:None};
+    let probe=MediaProbe{duration_ms:3000,width:1920,height:1080,fps:30.0,has_audio:true,is_hdr:false,rotation_degrees:0,file_name:"speech.mp4".into(),content_uri:None, file_size_bytes: None, content_hash: None};
     let transcript=Transcript{language:"en".into(),tokens:vec![
         Token{id:1,text:"hello".into(),start_ms:100,end_ms:900,kind:TokenKind::Word,deleted:false,confidence:None,reason:None,timing_accuracy:None},
         Token{id:2,text:"world".into(),start_ms:1000,end_ms:2100,kind:TokenKind::Word,deleted:false,confidence:None,reason:None,timing_accuracy:None},
@@ -105,7 +105,7 @@ fn explicit_partial_word_range_does_not_emit_a_complete_deleted_subtitle() {
 
 #[test]
 fn entire_explicit_cut_stays_empty_instead_of_restoring_the_source() {
-    let probe=MediaProbe{duration_ms:1000,width:1920,height:1080,fps:30.0,has_audio:false,is_hdr:false,rotation_degrees:0,file_name:"silent.mp4".into(),content_uri:None};
+    let probe=MediaProbe{duration_ms:1000,width:1920,height:1080,fps:30.0,has_audio:false,is_hdr:false,rotation_degrees:0,file_name:"silent.mp4".into(),content_uri:None, file_size_bytes: None, content_hash: None};
     let t=Transcript{language:"en".into(),tokens:vec![]};
     let mut req=EditRequest::default();
     req.apply_patch(serde_json::from_value(serde_json::json!({"rangeEdits":[{"action":"cut","startMs":0,"endMs":1000}]})).unwrap());

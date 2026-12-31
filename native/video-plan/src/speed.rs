@@ -288,6 +288,8 @@ mod tests {
             rotation_degrees: 0,
             file_name: "speed.mp4".into(),
             content_uri: None,
+            file_size_bytes: None,
+            content_hash: None,
         };
         let req = EditRequest {
             clip_ops: serde_json::from_value(ops).unwrap(),

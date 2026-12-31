@@ -20,6 +20,8 @@ data class MediaProbe(
     val rotationDegrees: Int = 0,
     val fileName: String = "",
     val contentUri: String? = null,
+    val fileSizeBytes: Long? = null,
+    val contentHash: String? = null,
 )
 
 @Serializable

@@ -6,6 +6,10 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -96,6 +100,8 @@ object SafMediaProber {
         val displayWidth = if (swapped) codedHeight else codedWidth
         val displayHeight = if (swapped) codedWidth else codedHeight
 
+        val (fileSizeBytes, contentHash) = computeByteFingerprint(appContext, uri)
+
         MediaProbe(
             durationMs = durationMs,
             width = displayWidth,
@@ -106,6 +112,8 @@ object SafMediaProber {
             rotationDegrees = rotation,
             fileName = queryDisplayName(appContext, uri),
             contentUri = uri.toString(),
+            fileSizeBytes = fileSizeBytes,
+            contentHash = contentHash,
         )
     }
 
@@ -128,5 +136,51 @@ object SafMediaProber {
             }
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: "video.mp4"
+    }
+
+    /**
+     * Computes a fast rename-proof content fingerprint from file size plus head+tail 64 KiB
+     * slices (128-bit SHA-256 hex prefix). Takes ~1-3 ms with zero full-file scan.
+     */
+    private fun computeByteFingerprint(context: Context, uri: Uri): Pair<Long?, String?> {
+        val sampleBytes = 65_536
+        return runCatching {
+            val pfd = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                android.os.ParcelFileDescriptor.open(File(uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            } else {
+                context.contentResolver.openFileDescriptor(uri, "r")
+            } ?: return null to null
+
+            pfd.use { descriptor ->
+                FileInputStream(descriptor.fileDescriptor).use { fis ->
+                    val channel = fis.channel
+                    val size = channel.size().takeIf { it > 0L } ?: descriptor.statSize.takeIf { it > 0L } ?: return null to null
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val sizeBuf = ByteBuffer.allocate(8).putLong(size).array()
+                    digest.update(sizeBuf)
+
+                    val headLen = minOf(sampleBytes.toLong(), size).toInt()
+                    val buf = ByteBuffer.allocate(headLen)
+                    channel.position(0L)
+                    while (buf.hasRemaining()) {
+                        if (channel.read(buf) <= 0) break
+                    }
+                    digest.update(buf.array(), 0, buf.position())
+
+                    if (size > sampleBytes) {
+                        val tailLen = minOf(sampleBytes.toLong(), size - sampleBytes).toInt()
+                        val tailBuf = ByteBuffer.allocate(tailLen)
+                        channel.position(size - tailLen)
+                        while (tailBuf.hasRemaining()) {
+                            if (channel.read(tailBuf) <= 0) break
+                        }
+                        digest.update(tailBuf.array(), 0, tailBuf.position())
+                    }
+
+                    val hashHex = digest.digest().take(16).joinToString("") { "%02x".format(it) }
+                    size to hashHex
+                }
+            }
+        }.getOrDefault(null to null)
     }
 }

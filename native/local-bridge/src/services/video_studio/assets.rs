@@ -205,6 +205,8 @@ pub(super) fn register_catalog(
                 rotation_degrees: 0,
                 file_name: String::new(),
                 content_uri: None,
+                file_size_bytes: None,
+                content_hash: None,
             },
             kind,
         });

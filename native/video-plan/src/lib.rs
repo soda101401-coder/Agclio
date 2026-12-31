@@ -69,6 +69,8 @@ mod tests {
             rotation_degrees: 0,
             file_name: "demo.mp4".to_owned(),
             content_uri: Some("content://media/external/video/media/42".to_owned()),
+            file_size_bytes: None,
+            content_hash: None,
         }
     }
 
@@ -345,6 +347,8 @@ mod tests {
                 rotation_degrees: 0,
                 file_name: "broll.mp4".to_owned(),
                 content_uri: Some("content://media/external/video/media/99".to_owned()),
+                file_size_bytes: None,
+                content_hash: None,
             },
             label: Some("产品特写".to_owned()),
             audio_profile: None,
@@ -415,6 +419,8 @@ mod tests {
                 rotation_degrees: 0,
                 file_name: "outro.mp4".to_owned(),
                 content_uri: Some("content://media/external/video/media/43".to_owned()),
+                file_size_bytes: None,
+                content_hash: None,
             },
             label: Some("片尾".to_owned()),
             audio_profile: None,
@@ -432,6 +438,8 @@ mod tests {
                 rotation_degrees: 0,
                 file_name: "lofi.mp3".to_owned(),
                 content_uri: Some("content://media/external/audio/media/7".to_owned()),
+                file_size_bytes: None,
+                content_hash: None,
             },
             label: Some("BGM".to_owned()),
             audio_profile: None,
