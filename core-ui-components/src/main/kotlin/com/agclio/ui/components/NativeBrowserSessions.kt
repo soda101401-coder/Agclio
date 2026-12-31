@@ -37,6 +37,14 @@ object NativeBrowserSessions {
         mount = null
     }
 
+    /** Only a confirmed current owner may attach a user-requested renderer. */
+    suspend fun openInteractive(owner: BrowserSessionOwner, stillCurrent: () -> Boolean): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            if (!stillCurrent()) return@withContext false
+            val entry = registry.resolveForUser(owner) ?: return@withContext false
+            entry.session.openInteractiveHost(entry.host) { stillCurrent() && entries.value.any { it === entry } }
+        }
+
     suspend fun retireBridge(generation: String) = withContext(Dispatchers.Main.immediate) {
         registry.retireBridge(generation)
         WebPreviewMcp.retireDevelopmentBridge(generation)

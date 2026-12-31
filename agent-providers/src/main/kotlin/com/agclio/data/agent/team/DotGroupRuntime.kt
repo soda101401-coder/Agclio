@@ -7,6 +7,12 @@ import com.agclio.data.agent.claude.ClaudeTeamProvider
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.session.AgclioSessionClient
+import com.agclio.data.session.ProviderId
+import com.agclio.data.session.SessionKey
+import com.agclio.data.session.RunPhase
 import com.agclio.data.local.localTeamHosts
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.AgentKind
@@ -67,6 +73,7 @@ class DotGroupRuntime internal constructor(
         val nativeRoot: Boolean,
         val personalConversation: Boolean,
         val workSurface: TeamWorkSurface?,
+        val browserBridgeGeneration: String?,
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
@@ -89,11 +96,54 @@ class DotGroupRuntime internal constructor(
         ownsNativeSession(roomId, { it.matchesPhoneScope(owner) }) {
             team.ownsPhoneChild(it.provider, it.conversationId, owner)
         }
-    /** Display ownership for an already authenticated browser action, independent of phone focus. */
-    fun ownsBrowserSession(roomId: String, owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner): Boolean =
-        ownsNativeSession(roomId, { it.matchesBrowserScope(owner) }) {
-            team.ownsBrowserChild(it.provider, it.conversationId, owner)
+    /** The room may use only current native work bindings, including real descendants. */
+    private fun currentBrowserOwner(slot: MemberSlot, model: String?): Pair<MemberSession, BrowserSessionOwner>? {
+        if (slot.retireWhenIdle || AuthPreferences.isRemoteEndpoint()) return null
+        val session = slot.session?.takeUnless { it.pureChat } ?: return null
+        if (model != null && session.modelId != model) return null
+        val host = RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive } ?: return null
+        if (session.browserBridgeGeneration != host.generation ||
+            session.runtimeId != RuntimeEnvironments.current(app).id ||
+            session.profileId != AgentPersistentStorage.activeProfile(app)) return null
+        val native = session.child.nativeOwner ?: return null
+        val owner = native.browserOwner(host.generation) ?: return null
+        if (owner.runtimeId != session.runtimeId || owner.profile != session.profileId) return null
+        return session to owner
+    }
+
+    fun ownsBrowserSession(roomId: String, owner: BrowserSessionOwner, roomMembers: Map<String, String>? = null): Boolean =
+        members.entries.any { (key, slot) ->
+            if (key.roomId != roomId || roomMembers != null && key.memberId !in roomMembers) return@any false
+            val (session, native) = currentBrowserOwner(slot, roomMembers?.get(key.memberId)) ?: return@any false
+            members[key] === slot && (native == owner ||
+                (native.bridgeGeneration == owner.bridgeGeneration && session.nativeRoot &&
+                    session.child.nativeOwner?.let { team.ownsBrowserChild(it, owner) } == true))
         }
+
+    fun primaryBrowserOwner(roomId: String, roomMembers: Map<String, String>, preferredMember: String?): BrowserSessionOwner? =
+        chooseDotBrowserOwner(members.entries.mapNotNull { (key, slot) ->
+            if (key.roomId != roomId || key.memberId !in roomMembers) return@mapNotNull null
+            val (session, owner) = currentBrowserOwner(slot, roomMembers[key.memberId]) ?: return@mapNotNull null
+            if (members[key] !== slot) return@mapNotNull null
+            DotBrowserCandidate(key.memberId, owner, slot.active === session)
+        }, preferredMember)
+
+    /** Read the existing, pinned native receipt only on a user-requested browser open. */
+    suspend fun confirmPrimaryBrowserOwner(roomId: String, roomMembers: Map<String, String>,
+        preferredMember: String?, owner: BrowserSessionOwner): Boolean {
+        val host = RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive && it.generation == owner.bridgeGeneration } ?: return false
+        val native = TeamNativeOwner(owner.profile, owner.provider, owner.conversationId, owner.runtimeId,
+            generation = owner.generation.takeUnless { owner.provider == "acp" },
+            executionId = owner.generation.takeIf { owner.provider == "acp" })
+        val provider = ProviderId.entries.firstOrNull { it.wire == native.provider } ?: return false
+        val client = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
+        val result = client.snapshot(SessionKey(native.profile, provider, native.conversationId), native.dotHeaders(), historyWindow = true)
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        val snapshot = result.getOrNull()?.takeIf { native.dotSnapshotBelongs(it) } ?: return false
+        if (preferredMember == null && snapshot.runState.phase !in setOf(RunPhase.RUNNING, RunPhase.WAITING_APPROVAL)) return false
+        return RustPublicServices.localTeamHosts.value === host && host.isAlive &&
+            primaryBrowserOwner(roomId, roomMembers, preferredMember) == owner
+    }
 
     fun supports(kind: AgentKind): Boolean =
         !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }
@@ -462,7 +512,8 @@ class DotGroupRuntime internal constructor(
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, kind, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface)
+                    session = MemberSession(child, kind, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface,
+                        RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive }?.generation)
                     slot.session = session
                     deliveredContext = session.contextDelivery.prepare(groupHistory, roomPrompt, child.nativeOwner)
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)

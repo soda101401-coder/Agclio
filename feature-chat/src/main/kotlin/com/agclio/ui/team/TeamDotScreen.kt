@@ -236,6 +236,8 @@ private fun TeamDotRoomConversation(
         }
     }
     val uiScope = rememberCoroutineScope()
+    val isWorkMode = state.dotWorkProfile == DotWorkProfile.WORK
+    val browser = rememberDotBrowserActions(controller, state, isBrowserSurfaceVisible)
     val runtimeHomePath = remember(context) {
         runCatching { RuntimeEnvironments.current(context).homePath }.getOrNull()
     }
@@ -537,7 +539,8 @@ private fun TeamDotRoomConversation(
             Column(modifier = Modifier.fillMaxWidth()) {
                 com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
                     visible = isBrowserSurfaceVisible && activePage == TeamDotScreenPage.CHAT,
-                    ownerMatches = { owner -> controller.viewModel.teamRuntime.dotGroup.ownsBrowserSession(state.activeThreadId, owner) },
+                    ownerMatches = browser.owns,
+                    renderTakeoverSheet = false,
                 )
                 TeamDotComposerFooter(
                 draft = draft,
@@ -739,6 +742,8 @@ private fun TeamDotRoomConversation(
         onResumeMailbox = controller::resumeRootMailbox,
         onFlushWakeups = controller::flushPendingWakeups,
         onResetRoot = controller::resetRootState,
+        onOpenBrowser = browser.open.takeIf { isWorkMode },
+        hasActiveBrowser = browser.hasBrowser,
         onDismiss = { activePage = hubReturnPage },
     )
     }
@@ -874,31 +879,46 @@ private fun TeamDotRoomConversation(
                 runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
             },
             onPickFromFiles = {},
-            customActions = if (focusedReplyTarget != null) emptyList() else listOf(
-                Triple(
-                    stringResource(R.string.team_dot_quick_switch_model),
-                    com.agclio.ui.designsystem.DsRoundedIcons.Model,
-                    {
-                        hubReturnPage = TeamDotScreenPage.CHAT
-                        hubInitialPage = DotHubPage.MODEL_PROVIDERS
-                        activePage = TeamDotScreenPage.HUB
-                    },
-                ),
-                Triple(
-                    stringResource(R.string.team_dot_memory_title),
-                    com.agclio.ui.designsystem.DsRoundedIcons.Memory,
-                    {
-                        hubReturnPage = TeamDotScreenPage.CHAT
-                        hubInitialPage = DotHubPage.MEMORY
-                        activePage = TeamDotScreenPage.HUB
-                    },
-                ),
-                Triple(
-                    stringResource(R.string.team_dot_quick_switch_room),
-                    com.agclio.ui.designsystem.DsRoundedIcons.Hub,
-                    { openRoomSwitcher(TeamDotRoomSwitcherSource.COMPOSER) },
-                ),
-            ),
+            customActions = if (focusedReplyTarget != null) emptyList() else buildList {
+                if (isWorkMode) {
+                    add(
+                        Triple(
+                            stringResource(R.string.team_dot_view_browser),
+                            com.agclio.ui.designsystem.DsRoundedIcons.Globe,
+                            browser.open,
+                        ),
+                    )
+                }
+                add(
+                    Triple(
+                        stringResource(R.string.team_dot_quick_switch_model),
+                        com.agclio.ui.designsystem.DsRoundedIcons.Model,
+                        {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
+                            activePage = TeamDotScreenPage.HUB
+                        },
+                    ),
+                )
+                add(
+                    Triple(
+                        stringResource(R.string.team_dot_memory_title),
+                        com.agclio.ui.designsystem.DsRoundedIcons.Memory,
+                        {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.MEMORY
+                            activePage = TeamDotScreenPage.HUB
+                        },
+                    ),
+                )
+                add(
+                    Triple(
+                        stringResource(R.string.team_dot_quick_switch_room),
+                        com.agclio.ui.designsystem.DsRoundedIcons.Hub,
+                        { openRoomSwitcher(TeamDotRoomSwitcherSource.COMPOSER) },
+                    ),
+                )
+            },
             onDismiss = { showAttachPicker = false },
             showCamera = true,
             showWorkspace = false,
@@ -935,4 +955,11 @@ private fun TeamDotRoomConversation(
             },
         )
     }
+
+    com.agclio.ui.components.OwnedAgentBrowserTakeoverHost(
+        visible = isBrowserSurfaceVisible,
+        ownerMatches = browser.owns,
+        requestedOwner = browser.requestedOwner,
+        onRequestShown = browser.consumeRequestedOwner,
+    )
 }

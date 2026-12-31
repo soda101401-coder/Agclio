@@ -84,6 +84,8 @@ internal fun TeamDotHubSheet(
     onResumeMailbox: () -> Unit,
     onFlushWakeups: () -> Unit,
     onResetRoot: () -> Unit,
+    onOpenBrowser: (() -> Unit)? = null,
+    hasActiveBrowser: Boolean = false,
     onDismiss: () -> Unit,
     isActive: Boolean = true,
 ) {
@@ -127,6 +129,8 @@ internal fun TeamDotHubSheet(
                             route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
                         },
                         onOpenSettings = { route = DotHubRoute(DotHubPage.SETTINGS) },
+                        onOpenBrowser = onOpenBrowser,
+                        hasActiveBrowser = hasActiveBrowser,
                         onCancelNode = onCancelNode,
                         onDismissNode = onDismissNode,
                         onResolveApproval = onResolveApproval,

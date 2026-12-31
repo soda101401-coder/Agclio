@@ -23,4 +23,8 @@
     <string name="agent_browser_dismiss_preview">Hide live preview</string>
     <string name="agent_browser_close_sheet">Close</string>
     <string name="agent_browser_blank_tab">New tab</string>
+    <string name="agent_browser_address_placeholder">Search or enter URL</string>
+    <string name="agent_browser_empty_hint">Tap the address bar above to browse. Sign-ins stay available to this agent.</string>
+    <string name="agent_browser_navigation_failed">Unable to open that address.</string>
+    <string name="agent_browser_empty_shared_hint">Tap the address bar to browse. This WebView cannot isolate sign-ins by agent.</string>
 </resources>

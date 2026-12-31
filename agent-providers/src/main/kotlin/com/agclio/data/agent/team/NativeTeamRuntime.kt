@@ -312,6 +312,12 @@ class NativeTeamRuntime private constructor(internal val app: Application) : Tea
         ownsNativeChild(rootProvider, rootConversation, owner.profile) { child ->
             child.native.nativeOwner?.matchesBrowserScope(owner) == true
         }
+    /** A Dot room's native root must still own this exact descriptive child, not a replaced root. */
+    internal fun ownsBrowserChild(root: TeamNativeOwner, owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner): Boolean {
+        val rootId = scopedRootFor(root) ?: return false
+        return children.values.any { child -> child.rootId == rootId && child.workspaceBinding.isLive() &&
+            child.native.nativeOwner?.matchesBrowserScope(owner) == true }
+    }
     private val tokens = SecureRandom()
 
     init {

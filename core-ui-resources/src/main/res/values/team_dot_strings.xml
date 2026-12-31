@@ -391,4 +391,7 @@
     <string name="team_dot_delete_group_confirm">Delete group?</string>
     <string name="team_dot_delete_group_busy">Stop the group’s current work before deleting it.</string>
     <string name="team_dot_delete_group_failed">Group deletion was not confirmed. Please retry.</string>
+    <string name="team_dot_view_browser">View browser</string>
+    <string name="team_dot_browser_start_hint">No current work browser is available. Start a work session or open its live preview.</string>
+    <string name="team_dot_browser_choose_hint">More than one browser is open. Use the matching live preview.</string>
 </resources>

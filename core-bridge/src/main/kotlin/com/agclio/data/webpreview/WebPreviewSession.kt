@@ -1,6 +1,7 @@
 package com.agclio.data.webpreview
 
 import java.net.URI
+import java.net.URLEncoder
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -213,9 +214,23 @@ open class WebPreviewSession {
         waits.signal()
     }
 
+    suspend fun openInteractiveHost(host: WebPreviewHost, stillCurrent: () -> Boolean): Boolean {
+        if (!stillCurrent()) return false
+        if (ensureHost() !== host || !stillCurrent() || !isActiveHost(host)) return false
+        openTakeoverSheet(host, _state.value.activeTabId)
+        val opened = stillCurrent() && isActiveHost(host) && _state.value.takeoverSheetOpen
+        if (!opened) closeTakeoverSheet(host)
+        return opened
+    }
+
     fun closeTakeoverSheet(expectedHost: WebPreviewHost? = null): Unit = synchronized(handoffLock) {
         if (expectedHost == null || activeHost === expectedHost) {
-            _state.update { it.copy(takeoverSheetOpen = false) }
+            _state.update {
+                // Before the agent has made any browser call, an interactive user preview
+                // must not leave future agent calls permanently paused after it closes.
+                it.copy(takeoverSheetOpen = false, agentPaused = if (!it.agentDriving && it.handoff == null) false else it.agentPaused)
+            }
+            waits.signal()
         }
     }
 
@@ -472,17 +487,47 @@ open class WebPreviewSession {
             .put("note", "Preview host is not mounted yet; queued URL for when the browser host starts.")
     }
 
+    /** Address bar navigation pins the interactive renderer and never reports agent activity. */
+    suspend fun navigateByUser(rawInput: String, expectedHost: WebPreviewHost): JSONObject {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) return errorJson("Invalid or empty URL")
+        val looksLikeUrl = trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) ||
+            trimmed.startsWith("localhost", true) || (!trimmed.any(Char::isWhitespace) &&
+                (trimmed.contains('.') || trimmed.contains(':') || trimmed.matches(Regex("""\d{2,5}(/.*)?$"""))))
+        val url = if (looksLikeUrl) normalizeUrl(trimmed)
+            else "https://www.google.com/search?q=" + URLEncoder.encode(trimmed, "UTF-8")
+        val address = runCatching { URI(url) }.getOrNull()
+        if (address == null || address.host.isNullOrBlank() ||
+            !address.scheme.equals("http", true) && !address.scheme.equals("https", true) ||
+            address.rawUserInfo != null || address.port > 65535) return errorJson("Invalid URL")
+        fun current() = isActiveHost(expectedHost) && _state.value.takeoverSheetOpen
+        if (!current()) return previewOwnerChanged()
+        val target = if (!viewportExplicitlySet) defaultViewportForUrl(url) else _state.value.viewport
+        if (viewportAppliedHost !== expectedHost || target != _state.value.viewport) {
+            viewportAppliedHost = null
+            val applied = expectedHost.applyViewport(target, reload = false)
+            if (!applied.optBoolean("ok", false)) return applied
+            if (!current()) return previewOwnerChanged()
+            _state.update { it.copy(viewport = target) }
+            viewportAppliedHost = expectedHost
+        }
+        if (!current()) return previewOwnerChanged()
+        val result = expectedHost.navigate(url)
+        return if (current()) result else previewOwnerChanged()
+    }
+
     suspend fun manageTabs(
         action: String,
         url: String? = null,
         tabId: String? = null,
+        byUser: Boolean = false,
     ): JSONObject {
         val op = action.trim().lowercase()
         val host = ensureHost() ?: return notAttachedJson()
         return when (op) {
             "list" -> host.listTabs()
             "new" -> {
-                markAgentActivity()
+                if (!byUser) markAgentActivity()
                 val normalized = if (url.isNullOrBlank()) null else {
                     normalizeUrl(url).also { if (it.isBlank()) return errorJson("Invalid URL: '$url'") }
                 }
@@ -491,7 +536,7 @@ open class WebPreviewSession {
             "select" -> {
                 val target = tabId?.trim().orEmpty()
                 if (target.isBlank()) return errorJson("tab_id is required for action 'select'.")
-                markAgentActivity()
+                if (!byUser) markAgentActivity()
                 host.selectTab(target)
             }
             "close" -> {

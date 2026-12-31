@@ -34,6 +34,13 @@ class OwnedWebPreviewRegistry<H : WebPreviewHost>(
         return entry
     }
 
+    /** A passive user view cannot replace another authenticated generation. */
+    fun resolveForUser(owner: BrowserSessionOwner): Entry<H>? {
+        if (owner.generation.isBlank() || owner.bridgeGeneration.isBlank()) return null
+        val current = _entries.value.firstOrNull { it.owner.sameSession(owner) }
+        return if (current != null) current.takeIf { it.owner == owner } else resolve(owner)
+    }
+
     /** A proven private Rust host exit retires only that bridge instance, not another live host. */
     fun retireBridge(generation: String) {
         val current = _entries.value

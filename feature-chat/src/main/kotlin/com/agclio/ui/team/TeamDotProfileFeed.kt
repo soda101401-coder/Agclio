@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,6 +93,8 @@ internal fun ColumnScope.DotProfileFeedPage(
     onOpenPersona: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBrowser: (() -> Unit)? = null,
+    hasActiveBrowser: Boolean = false,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
     onResolveApproval: (String, Boolean) -> Unit,
@@ -223,6 +226,25 @@ internal fun ColumnScope.DotProfileFeedPage(
             )
         },
         actions = {
+            if (onOpenBrowser != null) {
+                Box {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Globe,
+                        contentDescription = stringResource(R.string.team_dot_view_browser),
+                        onClick = { if (active) onOpenBrowser() },
+                    )
+                    if (hasActiveBrowser) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                }
+            }
             DsTopBarIconButton(
                 icon = DsRoundedIcons.Settings,
                 contentDescription = stringResource(R.string.team_dot_profile_settings_cd),

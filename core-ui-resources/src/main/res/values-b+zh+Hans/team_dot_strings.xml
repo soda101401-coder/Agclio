@@ -391,4 +391,7 @@
     <string name="team_dot_delete_group_confirm">删除群聊？</string>
     <string name="team_dot_delete_group_busy">请先停止当前群组的任务，再删除群聊。</string>
     <string name="team_dot_delete_group_failed">群聊删除未确认，请重试。</string>
+    <string name="team_dot_view_browser">查看浏览器</string>
+    <string name="team_dot_browser_start_hint">暂无当前工作会话的浏览器，请先发消息启动工作会话或从实时预览打开。</string>
+    <string name="team_dot_browser_choose_hint">当前有多个浏览器，请从对应的实时预览打开。</string>
 </resources>

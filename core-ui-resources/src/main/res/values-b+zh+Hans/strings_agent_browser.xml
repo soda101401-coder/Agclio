@@ -23,4 +23,8 @@
     <string name="agent_browser_dismiss_preview">收起实时预览</string>
     <string name="agent_browser_close_sheet">关闭</string>
     <string name="agent_browser_blank_tab">新标签页</string>
+    <string name="agent_browser_address_placeholder">输入网址或搜索</string>
+    <string name="agent_browser_empty_hint">点击上方地址栏输入网址，登录态会自动保留给当前智能体</string>
+    <string name="agent_browser_navigation_failed">无法打开该地址。</string>
+    <string name="agent_browser_empty_shared_hint">点击上方地址栏输入网址。当前 WebView 无法按智能体隔离登录态。</string>
 </resources>

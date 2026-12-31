@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -164,6 +165,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
     visible: Boolean,
     ownerMatches: (BrowserSessionOwner) -> Boolean,
     modifier: Modifier = Modifier,
+    renderTakeoverSheet: Boolean = true,
 ): Boolean {
     val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
     val projected = entries.filter { ownerMatches(it.owner) }.map { entry ->
@@ -180,8 +182,10 @@ fun OwnedAgentBrowserInlinePreviewHost(
     val reduced = AgclioDesign.reducedMotion
     key(entry.owner) {
         if (state.takeoverSheetOpen) {
-            AgentBrowserTakeoverSheet(state, entry.host, entry.session) {
-                entry.session.closeTakeoverSheet(entry.host)
+            if (renderTakeoverSheet) {
+                AgentBrowserTakeoverSheet(state, entry.host, entry.session) {
+                    entry.session.closeTakeoverSheet(entry.host)
+                }
             }
         } else {
             AnimatedVisibility(
@@ -200,6 +204,44 @@ fun OwnedAgentBrowserInlinePreviewHost(
         }
     }
     return presenting
+}
+
+/**
+ * Top-level takeover sheet host for screens (such as Dot) that allow opening the owned browser
+ * from multiple sub-pages (Chat composer menu or Profile header) without coupling to Chat footer.
+ */
+@Composable
+fun OwnedAgentBrowserTakeoverHost(
+    visible: Boolean,
+    ownerMatches: (BrowserSessionOwner) -> Boolean,
+    requestedOwner: BrowserSessionOwner? = null,
+    onRequestShown: (BrowserSessionOwner) -> Unit = {},
+) {
+    if (!visible) return
+    val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
+    val projected = entries.filter { ownerMatches(it.owner) }.map { entry ->
+        key(entry.owner) {
+            entry to entry.session.state.collectAsStateWithLifecycle().value
+        }
+    }
+    val opened = projected.filter { (entry, state) -> state.takeoverSheetOpen && entry.session.isActiveHost(entry.host) }
+    var presentingOwner by remember { mutableStateOf<BrowserSessionOwner?>(null) }
+    val selected = opened.singleOrNull { it.first.owner == requestedOwner }
+        ?: opened.singleOrNull { it.first.owner == presentingOwner }
+        ?: opened.singleOrNull() ?: return
+    LaunchedEffect(selected.first.owner, requestedOwner) {
+        presentingOwner = selected.first.owner
+        if (selected.first.owner == requestedOwner) onRequestShown(selected.first.owner)
+    }
+    val (entry, state) = selected
+    key(entry.owner) {
+        DisposableEffect(entry) {
+            onDispose { entry.session.closeTakeoverSheet(entry.host) }
+        }
+        AgentBrowserTakeoverSheet(state, entry.host, entry.session) {
+            entry.session.closeTakeoverSheet(entry.host)
+        }
+    }
 }
 
 @Composable
@@ -288,6 +330,29 @@ private fun AgentBrowserTakeoverSheet(
     val sheetContainer = remember(context) { FrameLayout(context) }
     var showTabGrid by remember { mutableStateOf(false) }
     var showSecondaryMenu by remember { mutableStateOf(false) }
+    var editingAddress by remember { mutableStateOf(false) }
+    var addressDraft by remember { mutableStateOf("") }
+    val addressFocusRequester = remember { FocusRequester() }
+    val startAddressEdit = {
+        addressDraft = state.url
+        editingAddress = true
+    }
+    val submitAddress = {
+        val query = addressDraft.trim()
+        if (query.isNotEmpty()) {
+            showTabGrid = false
+            scope.launch {
+                val result = session.navigateByUser(query, host)
+                if (addressDraft.trim() == query) {
+                    if (result.optBoolean("ok", false)) editingAddress = false
+                    else AppToastHelper.showToast(context.getString(R.string.agent_browser_navigation_failed), ChatToastType.INFO)
+                }
+            }
+        }
+    }
+    LaunchedEffect(editingAddress) {
+        if (editingAddress) runCatching { addressFocusRequester.requestFocus() }
+    }
 
     DisposableEffect(host, sheetContainer, showTabGrid) {
         if (!showTabGrid) {
@@ -340,15 +405,8 @@ private fun AgentBrowserTakeoverSheet(
                     )
                 }
 
-                Text(
-                    text = hostLabel,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                AgentBrowserAddressField(editingAddress, addressDraft, { addressDraft = it },
+                    state.url, hostLabel, addressFocusRequester, startAddressEdit, submitAddress)
 
                 if (state.handoff == null && state.agentDriving) {
                     val paused = state.agentPaused
@@ -425,14 +483,14 @@ private fun AgentBrowserTakeoverSheet(
                         activeTabId = state.activeTabId,
                         onSelectTab = { tabId ->
                             showTabGrid = false
-                            scope.launch { session.manageTabs("select", tabId = tabId) }
+                            scope.launch { session.manageTabs("select", tabId = tabId, byUser = true) }
                         },
                         onCloseTab = { tabId ->
-                            scope.launch { session.manageTabs("close", tabId = tabId) }
+                            scope.launch { session.manageTabs("close", tabId = tabId, byUser = true) }
                         },
                         onNewTab = {
                             showTabGrid = false
-                            scope.launch { session.manageTabs("new") }
+                            scope.launch { session.manageTabs("new", byUser = true) }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -441,6 +499,7 @@ private fun AgentBrowserTakeoverSheet(
                         factory = { sheetContainer },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    AgentBrowserEmptyAddress(state.url, state.loading, host.storageIsolated == true, startAddressEdit)
                     state.agentAction?.let { action ->
                         if (!state.agentPaused && state.handoff == null) {
                             AgentBrowserActionOverlay(
@@ -571,7 +630,7 @@ private fun AgentBrowserTakeoverSheet(
                             icon = DsRoundedIcons.Refresh,
                             label = stringResource(R.string.agent_browser_refresh),
                             enabled = !showTabGrid,
-                            onClick = { scope.launch { session.act("reload", null, null, null) } },
+                            onClick = { scope.launch { if (session.isActiveHost(host)) host.reload() } },
                             iconSize = 18.dp,
                         )
                         // Tab count switcher button
