@@ -437,11 +437,25 @@ fn execute_action(
                 "savedCount": saved_count
             }))
         }
-        DotStoreAction::GroupDispatch { thread_id, command } => {
+        DotStoreAction::GroupDispatch { thread_id, mut command } => {
             let tid = validate_thread_id(&thread_id)?;
             plane.store.with_home_lock(|home| {
                 let path = thread_path(home, tid);
                 let mut document = read_document(&path, json!([]))?;
+                // The APP's ordered history outbox remains the only writer of public
+                // bubbles. A source may still be staged/syncing when native steering is
+                // requested; do not insert it ahead of older unsynced messages. If an
+                // authoritative row is already present, it must agree with the request.
+                if let Command::ReservePeer { message, active_targets, .. }=&mut command {
+                    let existing=document.value.as_array().and_then(|rows|rows.iter().find(|row|row["id"]==message["id"]));
+                    if let Some(row)=existing {
+                        if row["type"]!="dot" || row["failed"]==true ||
+                            !row["groupStatus"].as_str().is_none_or(|s|s=="COMPLETED") ||
+                            row["groupMemberId"]!=message["groupMemberId"] || row["text"]!=message["text"] {
+                            active_targets.clear();
+                        }
+                    }
+                }
                 let result = document.group_queue.apply_verified(command,|binding|{
                     let runtime=plane.session_runtime()?;
                     let provider=ProviderId::parse(&binding.provider)?;

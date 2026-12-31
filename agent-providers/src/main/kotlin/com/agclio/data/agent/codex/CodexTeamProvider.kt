@@ -445,6 +445,10 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         override suspend fun prioritizeUserMessage(
             text: String, attachments: List<ChatAttachment>, expectedTurnId: String?,
         ): Boolean = sendMessage(text, attachments, TeamDeliveryMode.STEER, expectedTurnId)
+        override val supportsExactPeerSteering: Boolean get() = (nativeCapabilities ?: this@CodexTeamProvider.capabilities).supportsSteer
+        override suspend fun steerPeerMessage(text: String, expectedTurnId: String): Boolean =
+            sendMessage(text, emptyList(), TeamDeliveryMode.STEER, expectedTurnId)
+
 
         private suspend fun sendMessage(
             text: String, attachments: List<ChatAttachment>, mode: TeamDeliveryMode, expectedTurnId: String?,

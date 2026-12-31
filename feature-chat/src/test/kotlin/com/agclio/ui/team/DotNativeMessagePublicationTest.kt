@@ -35,6 +35,21 @@ class DotNativeMessagePublicationTest {
         publisher("room", "other-member").observe(item("a", "working"), "working")
         assertEquals(6, rows.size)
     }
+    @Test fun peerDeliveryUsesOnlyNewlySealedPublicIntermediateMessage() {
+        val rows = linkedMapOf<String, TeamDotThreadItem.DotBubble>()
+        val pending = TeamDotThreadItem.DotBubble("pending", "", 0, groupMemberId = "a")
+        val pub = DotNativeMessagePublication("room", "a", pending,
+            { bubble, _ -> rows[bubble.id] = bubble }, { rows.remove(it) })
+        val draft = DotNativeAssistantMessage("session", "turn", "item", "hidden source text", true, false, "profile", "codex")
+        assertEquals(null, pub.observe(draft, "@b visible correction"))
+        val sealed = pub.observe(draft.copy(streaming = false), "@b visible correction")
+        assertEquals("@b visible correction", sealed?.text)
+        assertEquals(GroupBubbleStatus.COMPLETED, sealed?.groupStatus)
+        assertEquals(null, pub.observe(draft.copy(streaming = false), "@b visible correction"))
+        assertEquals(null, pub.observe(draft.copy(itemId = "final", streaming = false, terminalReply = true), "@b final"))
+        assertEquals(null, pub.observe(draft.copy(itemId = "empty", streaming = false), ""))
+    }
+
     @Test fun onlyWithdrawAbandonedStreamingNativeItem() {
         val rows = linkedMapOf<String, TeamDotThreadItem.DotBubble>()
         val pending = TeamDotThreadItem.DotBubble("pending", "", 0)

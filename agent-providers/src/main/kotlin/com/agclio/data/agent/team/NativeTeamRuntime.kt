@@ -113,6 +113,10 @@ internal interface NativeTeamChild {
     /** Optional cooperative user-priority support, distinct from native steering
      * and ordinary peer mailbox/queue capabilities. */
     val supportsCooperativeUserPriority: Boolean get() = false
+    /** True only when the actual native protocol can pin a peer message to the observed turn.
+     * A peer must never use the cooperative user-priority cancellation fallback. */
+    val supportsExactPeerSteering: Boolean get() = false
+    suspend fun steerPeerMessage(text: String, expectedTurnId: String): Boolean = false
     suspend fun prioritizeUserMessage(text: String, attachments: List<ChatAttachment>, expectedTurnId: String? = null): Boolean =
         messageWithAttachments(text, attachments, TeamDeliveryMode.STEER)
 

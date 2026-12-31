@@ -132,8 +132,18 @@ fn reference_key(id: &str) -> String {
 
 fn delivery_key(row: &Bubble) -> String {
     let quote = row.quote.as_ref().map(|q| (&q.sender, &q.snippet));
-    let content = json!([row.id, row.text, row.sender, row.handle, quote]);
+    let content = json!([row.id, row.text, row.sender, quote]);
     format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
+}
+
+// Same public text identity used by history projection and peer delivery receipts.
+pub(super) fn public_peer_delivery_key(message: &serde_json::Value) -> Option<String> {
+    let id = message["id"].as_str()?;
+    let text = message["text"].as_str()?;
+    let sender = message["senderName"].as_str();
+    let quote = message.get("replyTo").map(|q| Some((q["senderName"].as_str()?, q["snippet"].as_str()?))).unwrap_or(None);
+    let content = json!([id,text,sender,quote]);
+    Some(format!("{:x}",Sha256::digest(content.to_string().as_bytes())))
 }
 
 #[derive(Serialize)]
@@ -455,6 +465,14 @@ mod tests {
         input["transcript"][1]["text"] = json!("corrected");
         let req = serde_json::from_value(input).unwrap();
         assert_ne!(span.key, group_context(&req).history_spans[1].key);
+    }
+
+    #[test]
+    fn confirmed_peer_delivery_key_matches_visible_history_with_or_without_handle() {
+        let message = json!({"id":"dot-native-item","text":"@b stop","senderName":"A","replyTo":{"senderName":"Soda","snippet":"task"}});
+        let row = serde_json::from_value(json!({"id":"dot-native-item","kind":"peer","text":"@b stop",
+            "sender":"A","handle":"a","quote":{"sender":"Soda","snippet":"task"}})).unwrap();
+        assert_eq!(public_peer_delivery_key(&message),Some(delivery_key(&row)));
     }
 
     #[test]

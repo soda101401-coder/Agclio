@@ -30,7 +30,7 @@ sealed interface DotGroupTurnResult {
     val sessionId: String?
 
     data class Completed(override val sessionId: String, val text: String) : DotGroupTurnResult
-    data class SupplementAccepted(override val sessionId: String) : DotGroupTurnResult
+    data class SupplementAccepted(override val sessionId: String, val peerOwner: TeamNativeOwner? = null) : DotGroupTurnResult
     data class Aborted(override val sessionId: String?) : DotGroupTurnResult
     data class Failed(override val sessionId: String?, val reason: String) : DotGroupTurnResult
 }
@@ -215,10 +215,18 @@ class DotGroupRuntime internal constructor(
      * A null result means no send was attempted: the normal serialized turn can proceed.
      * Once a native request has been attempted, an unknown result must not be replayed.
      */
+    /** Actual active child selection only; Rust still resolves explicit mentions and reserves delivery. */
+    fun activePeerTargets(roomId: String): Set<String> = members.entries.mapNotNullTo(linkedSetOf()) { (key, slot) ->
+        if (key.roomId == roomId && !slot.retireWhenIdle &&
+            slot.active?.child?.let { it.supportsExactPeerSteering && it.nativeOwner != null } == true)
+            key.memberId else null
+    }
+
     suspend fun supplementActiveMember(
         roomId: String, memberId: String, text: String,
         attachments: List<ChatAttachment> = emptyList(),
         groupHistory: DotGroupHistory? = null,
+        peerMessage: Boolean = false,
     ): DotGroupTurnResult? = withContext(Dispatchers.IO) {
         val key = MemberKey(roomId, memberId)
         val slot = members[key] ?: return@withContext null
@@ -228,38 +236,58 @@ class DotGroupRuntime internal constructor(
             displayName = "", agentKind = active.kind, modelId = active.modelId,
             acpProviderId = active.acpProviderId,
         )) } ?: return@withContext null
-        if (!(active.child.nativeCapabilities ?: provider.capabilities).supportsSteer &&
+        if (peerMessage) {
+            if (!active.child.supportsExactPeerSteering) return@withContext null
+        } else if (!(active.child.nativeCapabilities ?: provider.capabilities).supportsSteer &&
             !active.child.supportsCooperativeUserPriority) return@withContext null
-        slot.supplementLock.withLock {
+        suspend fun dispatch(): DotGroupTurnResult? {
             if (members[key] !== slot || slot.active !== active || slot.retireWhenIdle ||
                 AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(app).id != active.runtimeId ||
-                AgentPersistentStorage.activeProfile(app) != active.profileId) return@withLock null
+                AgentPersistentStorage.activeProfile(app) != active.profileId) return null
             try {
                 // The slot can exist before its first prompt is admitted. Use the
                 // existing exact native projection to distinguish that from an active turn.
-                val owner = active.child.nativeOwner ?: return@withLock null
-                val host = com.agclio.data.local.RustPublicServices.localTeamHosts.value ?: return@withLock null
+                val owner = active.child.nativeOwner ?: return null
+                val host = com.agclio.data.local.RustPublicServices.localTeamHosts.value ?: return null
                 val providerId = com.agclio.data.session.ProviderId.entries.firstOrNull { it.wire == owner.provider }
-                    ?: return@withLock null
+                    ?: return null
                 val nativeClient = com.agclio.data.session.AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
                 val observed = nativeClient.snapshot(com.agclio.data.session.SessionKey(owner.profile, providerId, owner.conversationId), owner.dotHeaders())
                 observed.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-                val snapshot = observed.getOrNull()?.takeIf { owner.dotSnapshotBelongs(it) } ?: return@withLock null
-                if (snapshot.runState.phase !in setOf(com.agclio.data.session.RunPhase.RUNNING, com.agclio.data.session.RunPhase.WAITING_APPROVAL)) return@withLock null
+                val snapshot = observed.getOrNull()?.takeIf { owner.dotSnapshotBelongs(it) } ?: return null
+                if (snapshot.runState.phase !in setOf(com.agclio.data.session.RunPhase.RUNNING, com.agclio.data.session.RunPhase.WAITING_APPROVAL)) return null
                 val media = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
                 if (slot.active !== active || active.child.nativeOwner != owner ||
-                    com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return@withLock null
+                    com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return null
                 val prompt = active.contextDelivery.prepare(groupHistory, text, owner).prompt
-                if (active.child.prioritizeUserMessage(
+                val turn = snapshot.runState.activeTurnId?.takeIf(String::isNotBlank)
+                val accepted = if (peerMessage) {
+                    if (turn == null || snapshot.runState.phase != com.agclio.data.session.RunPhase.RUNNING) return null
+                    active.child.steerPeerMessage(prompt, turn)
+                } else active.child.prioritizeUserMessage(
                     "[Latest user instruction — address this before continuing prior work]\n$prompt", media,
-                    expectedTurnId = snapshot.runState.activeTurnId?.takeIf(String::isNotBlank),
-                ))
-                    DotGroupTurnResult.SupplementAccepted(active.child.id)
+                    expectedTurnId = turn,
+                )
+                return if (accepted)
+                    DotGroupTurnResult.SupplementAccepted(active.child.id, owner.takeIf { peerMessage })
                 else DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
+                return DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
             }
+        }
+        // A peer must not sit ahead of an already admitted user interjection.
+        if (peerMessage) {
+            if (!slot.supplementLock.tryLock()) return@withContext null
+            try { dispatch() } finally { slot.supplementLock.unlock() }
+        } else slot.supplementLock.withLock { dispatch() }
+    }
+
+    /** Only a verified Rust peer-delivery receipt advances the public history cursor. */
+    fun confirmPeerContext(roomId: String, memberId: String, owner: TeamNativeOwner, key: String) {
+        val session = members[MemberKey(roomId, memberId)]?.session ?: return
+        if (key.isNotBlank() && session.child.nativeOwner == owner) {
+            session.contextDelivery.completed(DotGroupContextDelivery.Payload("", setOf(key), owner), owner)
         }
     }
 

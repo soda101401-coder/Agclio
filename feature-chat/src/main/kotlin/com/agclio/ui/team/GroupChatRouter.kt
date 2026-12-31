@@ -633,10 +633,14 @@ internal class GroupChatRouter(
                             val visible = TeamDotGroupProtocol.sanitizeStreamingText(
                                 stripSelfPrefix(cleanDotReplyText(item.text, streaming = item.streaming), member.displayName),
                             )
-                            synchronized(publicationLock) {
+                            val sealed = synchronized(publicationLock) {
                                 if (visible.isNotBlank()) observeNativeReply()
                                 nativeMessages.observe(item, visible)
                             }
+                            if (sealed != null && '@' in sealed.text)
+                                CoroutineScope(currentCoroutineContext()).launch {
+                                    forwardDotPeerMessage(runtime, claim, attempt, sealed)
+                                }
                         } else null,
                         onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                             synchronized(publicationLock) {

@@ -141,6 +141,18 @@ internal class GroupDispatchClaim(
             ?.optBoolean("reserved") == true }
     }
 
+    data class PeerReservations(val attempts: Map<String, String>, val deliveryKey: String)
+    suspend fun reservePeer(sourceAttempt: String, bubble: TeamDotThreadItem.DotBubble, activeTargets: Set<String>): PeerReservations? {
+        val response = op("reserve_peer", JSONObject().put("source_attempt_id", sourceAttempt)
+            .put("message", encodeDotHistoryItem(bubble.copy(executionTools = emptyList())))
+            .put("active_targets", org.json.JSONArray(activeTargets.toList()))) ?: return null
+        val attempts = response.optJSONObject("peerAttempts") ?: return null
+        val targets = attempts.keys().asSequence().mapNotNull { member ->
+            attempts.optString(member).takeIf(String::isNotBlank)?.let { member to it }
+        }.toMap()
+        return PeerReservations(targets, response.optString("deliveryKey", ""))
+    }
+
     fun nativeDispatch(attemptId: String, memberId: String) =
         com.agclio.data.session.GroupNativeDispatch(roomId, messageId, worker, claimId, attemptId, memberId)
 

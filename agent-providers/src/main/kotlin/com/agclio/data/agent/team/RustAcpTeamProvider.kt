@@ -207,6 +207,19 @@ private class AcpTeamChild(
     }
 
     override val supportsCooperativeUserPriority: Boolean get() = true
+    override val supportsExactPeerSteering: Boolean get() = nativeCapabilities.supportsSteer
+    override suspend fun steerPeerMessage(text: String, expectedTurnId: String): Boolean {
+        if (!supportsExactPeerSteering || !live() || !active.get()) return false
+        return try {
+            wire.send(key, text, emptyList(), steer = true, expectedTurnId = expectedTurnId)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
 
     override suspend fun prioritizeUserMessage(text: String, attachments: List<ChatAttachment>, expectedTurnId: String?): Boolean {
         if (!live() || !active.get()) return false

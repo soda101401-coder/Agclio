@@ -113,6 +113,8 @@ pub(super) struct WaveProgress {
     pace: Pace,
     pub(super) step: u32,
     max_rounds: u32,
+    #[serde(default)]
+    peer_budget: usize,
     pub(super) speaker: Option<String>,
     #[serde(default)]
     responders: Vec<String>,
@@ -134,7 +136,7 @@ pub(super) struct WaveReply {
 
 impl WaveProgress {
     pub(super) fn begin(request: Request, pace: Pace) -> Option<(Self,Value)> {
-        let Request::Wave{members,..}=&request else{return None};
+        let Request::Wave{members,max_relay_rounds,..}=&request else{return None};
         let planned=plan(&request);
         let shape=planned.shape;
         let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
@@ -142,6 +144,7 @@ impl WaveProgress {
         // automatically continue within its existing user-configured cap.
         let may_continue=(shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
         let progress=Self{members:members.clone(),shape,pace,step:0,max_rounds,
+            peer_budget:(*max_relay_rounds).clamp(3,5) as usize,
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
             responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
@@ -164,9 +167,17 @@ impl WaveProgress {
             self.responders.iter().any(|id| id == member)
         }
     }
+    /// Live peer corrections share the room's configured relay budget; @all cannot
+    /// interrupt every active agent. Ordinary handoffs continue to use advance().
+    pub(super) fn peer_targets(&self, speaker: &str, text: &str) -> Vec<String> {
+        direct_mentions(text, &self.members, false).into_iter()
+            .filter(|member| member.id != speaker)
+            .map(|member| member.id.clone()).collect()
+    }
+    pub(super) fn peer_budget(&self) -> usize { self.peer_budget }
     /// Only native-confirmed terminal responders can request a new peer turn.
     /// The first wave already delivered the user message to the whole roster.
-    pub(super) fn advance(&mut self, replies: &[&WaveReply], interjected: bool) -> Option<Value>{
+    pub(super) fn advance(&mut self, replies: &[&WaveReply], interjected: bool, already_delivered: impl Fn(&str, &str, &str)->bool) -> Option<Value>{
         if !self.may_continue{return None}
         self.may_continue=false;
         if interjected{return None}
@@ -175,16 +186,18 @@ impl WaveProgress {
             !reply.stop && !reply.silent && !reply.text.trim().is_empty();
         let mut seen=HashSet::new();
         let mut next=Vec::new();
+        let mut had_explicit=false;
         for reply in replies.iter().copied().filter(|reply| eligible(reply)) {
             for target in mentions(&reply.text,&self.members) {
-                if target.id!=reply.member_id&&seen.insert(target.id.as_str()){next.push(target.id.clone());}
+                if target.id!=reply.member_id { had_explicit=true; }
+                if target.id!=reply.member_id&&!already_delivered(&reply.member_id,&target.id,&reply.text)&&seen.insert(target.id.as_str()){next.push(target.id.clone());}
             }
         }
-        if next.is_empty() && self.shape==Shape::Relay && self.step+1<self.max_rounds {
+        if next.is_empty() && !had_explicit && self.shape==Shape::Relay && self.step+1<self.max_rounds {
             let speaker=self.speaker.as_deref()?;
             let reply=replies.iter().copied().filter(|reply| eligible(reply)).find(|reply| reply.member_id==speaker)?;
             let request=Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()};
-            next=plan(&request).targets.into_iter().map(str::to_owned).collect();
+            next=plan(&request).targets.into_iter().filter(|target|!already_delivered(&reply.member_id,target,&reply.text)).map(str::to_owned).collect();
         }
         if next.is_empty(){return None}
         self.step+=1;
@@ -225,6 +238,10 @@ fn mention_prefix(tail: &str, alias: &str) -> Option<usize> {
 }
 
 fn mentions<'a>(text: &str, members: &'a [Member]) -> Vec<&'a Member> {
+    direct_mentions(text, members, true)
+}
+
+fn direct_mentions<'a>(text: &str, members: &'a [Member], allow_broadcast: bool) -> Vec<&'a Member> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for (at, _) in text.match_indices('@') {
@@ -245,7 +262,8 @@ fn mentions<'a>(text: &str, members: &'a [Member]) -> Vec<&'a Member> {
         matches.sort_by(|a, b| b.0.cmp(&a.0));
         let longest = matches.first().map(|(length, _)| *length);
         if all.is_some_and(|length| longest.is_none_or(|known| length >= known)) {
-            return members.iter().collect();
+            if allow_broadcast { return members.iter().collect(); }
+            continue;
         }
         if let Some((length, member)) = matches.first() {
             if matches.iter().skip(1).any(|(other_len, other)| other_len == length && other.id != member.id) {

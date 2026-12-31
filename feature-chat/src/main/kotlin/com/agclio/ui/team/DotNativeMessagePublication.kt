@@ -21,7 +21,7 @@ internal class DotNativeMessagePublication(
         return "dot-native-${UUID.nameUUIDFromBytes(scope.toByteArray(Charsets.UTF_8))}"
     }
 
-    fun observe(item: DotNativeAssistantMessage, visible: String) {
+    fun observe(item: DotNativeAssistantMessage, visible: String): TeamDotThreadItem.DotBubble? {
         val id = stableId(item)
         if (item.withdrawn) {
             if (items[id]?.groupStatus == GroupBubbleStatus.STREAMING) {
@@ -29,17 +29,18 @@ internal class DotNativeMessagePublication(
                 remove(id)
                 if (finalId == id) finalId = null
             }
-            return
+            return null
         }
         if (item.terminalReply) finalId = id
-        if (visible.isBlank()) return
+        if (visible.isBlank()) return null
         val existing = items[id]
         val bubble = prototype.copy(id = id, stableKey = id, text = visible,
             timestampMs = existing?.timestampMs ?: now(),
             groupStatus = if (item.streaming) GroupBubbleStatus.STREAMING else GroupBubbleStatus.COMPLETED)
-        if (existing == bubble) return
+        if (existing == bubble) return null
         items[id] = bubble
         put(bubble, !item.streaming)
+        return bubble.takeIf { !item.streaming && !item.terminalReply }
     }
 
     fun finalize(base: TeamDotThreadItem.DotBubble): TeamDotThreadItem.DotBubble =

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
+use sha2::{Digest,Sha256};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct GroupQueue {
@@ -39,7 +40,17 @@ struct Attempt {
     session_id: String,
     #[serde(default, skip_serializing_if="Option::is_none")]
     native: Option<GroupNativeBinding>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    peer: Option<PeerOrigin>,
 }
+
+#[derive(Serialize, Deserialize)]
+struct PeerOrigin {
+    source_member: String,
+    message_id: String,
+    text_digest: String,
+}
+fn digest(text: &str) -> String { format!("{:x}",Sha256::digest(text.trim().as_bytes())) }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GroupNativeBinding {
@@ -82,6 +93,7 @@ pub(super) enum Command {
     Claim { worker: String, claim_id: String },
     ClaimConcurrent { worker: String, claim_id: String },
     Reserve { worker: String, claim_id: String, attempt_id: String, member_id: String },
+    ReservePeer { worker: String, claim_id: String, source_attempt_id: String, message: Value, active_targets: Vec<String> },
     BeginWave { worker: String, claim_id: String, request: Request, pace: Pace },
     AdvanceWave { worker: String, claim_id: String, step: u32, replies: Vec<WaveReply> },
     Observe { worker: String, claim_id: String, attempt_id: String, session_id: String },
@@ -136,7 +148,10 @@ impl GroupQueue {
     /// Only the existing protected native dispatch can bind a reserved attempt.
     /// Reusing the same token cannot submit to the CLI twice.
     pub(super) fn bind_native(&mut self, reference: &GroupDispatchRef, binding: GroupNativeBinding) -> bool {
+        let later_user_pending=self.waves.iter().skip_while(|w|w.worker!=reference.worker||w.claim_id!=reference.claim_id)
+            .skip(1).any(|w|matches!(w.state,WaveState::Queued|WaveState::Claimed));
         let Some(wave)=self.claim_mut(&reference.worker,&reference.claim_id).filter(|w|w.message_id==reference.message_id) else{return false};
+        if later_user_pending && wave.attempts.get(&reference.attempt_id).is_some_and(|a|a.peer.is_some()) { return false; }
         let Some(attempt)=wave.attempts.get_mut(&reference.attempt_id).filter(|a|a.member_id==reference.member_id&&a.state==AttemptState::Reserved&&a.native.is_none()) else{return false};
         attempt.session_id=binding.session_id.clone();
         attempt.native=Some(binding);
@@ -237,7 +252,9 @@ impl GroupQueue {
                             let verified:Vec<_>=replies.iter().filter(|r|progress.is_responder(&r.member_id)&&
                                 r.attempt_id==progress.attempt_id(&r.member_id)&&wave.attempts.get(&r.attempt_id)
                                     .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed)).collect();
-                            batch=progress.advance(&verified,interjected);
+                            batch=progress.advance(&verified,interjected,|speaker,target,text| wave.attempts.values().any(|a|
+                                a.member_id==target && matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Unknown)
+                                && a.native.is_some() && a.peer.as_ref().is_some_and(|p|p.source_member==speaker&&p.text_digest==digest(text))));
                             if batch.is_some(){wave.reserve_batch(&progress);}
                             changed=true;
                         }
@@ -251,12 +268,46 @@ impl GroupQueue {
                 if let Some(wave) = self.claim_mut(&worker, &claim_id).filter(|w|w.progress.is_none()) {
                     // An ambiguous reservation response is never authorization to deliver twice.
                     if !wave.attempts.contains_key(&attempt_id) {
-                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None });
+                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None, peer: None });
                         reserved = true;
                         changed = true;
                     }
                 }
                 json!({"reserved": reserved})
+            }
+            Command::ReservePeer { worker, claim_id, source_attempt_id, message, active_targets } => {
+                let later_user_pending=self.waves.iter().skip_while(|w|w.worker!=worker||w.claim_id!=claim_id)
+                    .skip(1).any(|w|matches!(w.state,WaveState::Queued|WaveState::Claimed));
+                let mut targets=BTreeMap::new();
+                if !later_user_pending && message["type"]=="dot" && message["failed"]!=true
+                    && message["groupStatus"].as_str().is_none_or(|s|s=="COMPLETED") {
+                    if let (Some(sender),Some(id),Some(text))=(message["groupMemberId"].as_str(),message["id"].as_str(),message["text"].as_str()) {
+                        if id.starts_with("dot-native-")&&!text.trim().is_empty() {
+                            if let Some(wave)=self.claim_mut(&worker,&claim_id) {
+                                if let Some(progress)=wave.progress.as_ref() {
+                                    let valid_source=progress.attempt_id(sender)==source_attempt_id &&
+                                        progress.current_members.iter().any(|m|m==sender) &&
+                                        wave.attempts.get(&source_attempt_id).is_some_and(|a|a.member_id==sender&&a.peer.is_none()&&a.native.is_some()&&matches!(a.state,AttemptState::Reserved|AttemptState::Dispatched|AttemptState::Accepted));
+                                    if valid_source {
+                                        let peer_count=wave.attempts.values().filter(|a|a.peer.is_some()&&a.native.is_some()).count();
+                                        let capacity=progress.peer_budget().saturating_sub(peer_count+
+                                            wave.attempts.values().filter(|a|a.peer.is_some()&&a.state==AttemptState::Reserved&&a.native.is_none()).count());
+                                        for target in progress.peer_targets(sender,text).into_iter().filter(|t|active_targets.contains(t)) {
+                                            if targets.len()>=capacity {break}
+                                            let attempt_id=format!("peer:{}",digest(&format!("{}:{id}{}",id.len(),target)));
+                                            if wave.attempts.contains_key(&attempt_id) {continue}
+                                            wave.attempts.insert(attempt_id.clone(),Attempt{member_id:target.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,
+                                                peer:Some(PeerOrigin{source_member:sender.to_owned(),message_id:id.to_owned(),text_digest:digest(text)})});
+                                            targets.insert(target,attempt_id);
+                                            changed=true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                json!({"peerAttempts":targets,"deliveryKey":super::chat_context::public_peer_delivery_key(&message)})
             }
             // Older clients may send this based on visible text. It is never native evidence.
             Command::Observe { .. } => json!({}),
@@ -287,11 +338,11 @@ impl GroupQueue {
                         wave.attempts.clear();wave.progress=None;WaveState::Queued
                     } else if abandoned {
                         wave.interrupted_state()
-                    } else if wave.attempts.values().any(|a| a.state == AttemptState::Unknown) {
+                    } else if wave.attempts.values().any(|a| a.peer.is_none() && a.state == AttemptState::Unknown) {
                         WaveState::Unknown
-                    } else if !successful || wave.attempts.values().any(|a| a.state == AttemptState::Failed) {
+                    } else if !successful || wave.attempts.values().any(|a| a.peer.is_none() && a.state == AttemptState::Failed) {
                         WaveState::Failed
-                    } else if wave.attempts.values().any(|a| a.state == AttemptState::Cancelled) {
+                    } else if wave.attempts.values().any(|a| a.peer.is_none() && a.state == AttemptState::Cancelled) {
                         WaveState::Cancelled
                     } else { WaveState::Completed };
                     finished = wave.state != WaveState::Queued;
@@ -319,7 +370,7 @@ impl Wave {
     }
     fn reserve_batch(&mut self,progress:&WaveProgress){
         for member in &progress.current_members{
-            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None});
+            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,peer:None});
         }
     }
     fn settle_unfinished(&mut self) {
@@ -340,9 +391,9 @@ impl Wave {
     fn interrupted_state(&self) -> WaveState {
         // Preserve conservative recovery for old individual reservations.
         let Some(progress)=self.progress.as_ref() else{return WaveState::Unknown};
-        if self.attempts.values().any(|a|a.state==AttemptState::Unknown){WaveState::Unknown}
-        else if self.attempts.values().any(|a|a.state==AttemptState::Failed){WaveState::Failed}
-        else if !progress.may_continue&&self.attempts.values().all(|a|matches!(a.state,AttemptState::Completed|AttemptState::Delivered)){WaveState::Completed}
+        if self.attempts.values().any(|a|a.peer.is_none()&&a.state==AttemptState::Unknown){WaveState::Unknown}
+        else if self.attempts.values().any(|a|a.peer.is_none()&&a.state==AttemptState::Failed){WaveState::Failed}
+        else if !progress.may_continue&&self.attempts.values().filter(|a|a.peer.is_none()).all(|a|matches!(a.state,AttemptState::Completed|AttemptState::Delivered)){WaveState::Completed}
         else{WaveState::Cancelled}
     }
 }
@@ -487,6 +538,93 @@ mod tests {
         assert_eq!(second["batch"]["deliveries"],json!(["b"]));
         assert_ne!(second["batch"]["attempts"]["b"],first["batch"]["attempts"]["b"]);
         assert!(command(&mut q,advance)["batch"].is_null());
+    }
+
+    fn reserve_public_peer(q: &mut GroupQueue, source_attempt: &str, item: &str, text: &str, status: &str) -> Value {
+        command(q,json!({"operation":"reserve_peer","worker":"worker","claim_id":"claim",
+            "source_attempt_id":source_attempt,"active_targets":["b","c"],
+            "message":{"type":"dot","id":item,"groupMemberId":"a","text":text,"groupStatus":status}}))
+    }
+
+    #[test]
+    fn sealed_peer_is_pinned_once_and_confirmed_delivery_is_not_followed_by_duplicate_turn() {
+        let mut q=GroupQueue::default();q.enqueue("user".into());claim(&mut q,"worker","claim");
+        let begin=begin_for(&mut q,"worker","claim","AUTO_RELAY");
+        let a=begin["batch"]["attempts"]["a"].as_str().unwrap();
+        let b=begin["batch"]["attempts"]["b"].as_str().unwrap();
+        let c=begin["batch"]["attempts"]["c"].as_str().unwrap();
+        let item="dot-native-item"; let text="@b stop, use the original plan";
+        assert_eq!(reserve_public_peer(&mut q,a,item,text,"COMPLETED")["peerAttempts"],json!({}));
+        let ra=reference("user",a,"a");let rb=reference("user",b,"b");let rc=reference("user",c,"c");
+        let na=binding("A");let nb=binding("B");let nc=binding("C");
+        assert!(q.bind_native(&ra,na.clone()));assert!(q.bind_native(&rb,nb.clone()));assert!(q.bind_native(&rc,nc.clone()));
+        assert_eq!(reserve_public_peer(&mut q,a,item,text,"STREAMING")["peerAttempts"],json!({}));
+        assert_eq!(reserve_public_peer(&mut q,a,item,"@all stop","COMPLETED")["peerAttempts"],json!({}));
+        let reserved=reserve_public_peer(&mut q,a,item,text,"COMPLETED");
+        let peer=reserved["peerAttempts"]["b"].as_str().unwrap();
+        assert!(reserved["peerAttempts"]["c"].is_null());
+        assert_eq!(reserve_public_peer(&mut q,a,item,text,"COMPLETED")["peerAttempts"],json!({}));
+        assert!(q.bind_native(&reference("user",peer,"b"),nb.clone()));
+        assert!(q.record_native(&reference("user",peer,"b"),&nb,NativeDispatchEvidence{state:AttemptState::Delivered,expected_turn:None}));
+        for (r,n) in [(ra,na),(rb,nb),(rc,nc)] {
+            assert!(q.record_native(&r,&n,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("turn".into())}));
+        }
+        let advance=command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+            "replies":[{"memberId":"a","attemptId":a,"text":text,"stop":false,"silent":false}]}));
+        assert!(advance["batch"].is_null());
+    }
+
+    #[test]
+    fn uncertain_native_peer_is_not_replayed_but_proven_unsent_peer_uses_normal_handoff() {
+        for attempted in [false,true] {
+            let mut q=GroupQueue::default();q.enqueue("user".into());claim(&mut q,"worker","claim");
+            let begin=begin_for(&mut q,"worker","claim","AUTO_RELAY");
+            let a=begin["batch"]["attempts"]["a"].as_str().unwrap();let na=binding("A");
+            assert!(q.bind_native(&reference("user",a,"a"),na.clone()));
+            let reserved=reserve_public_peer(&mut q,a,"dot-native-item","@b stop","COMPLETED");
+            let peer=reserved["peerAttempts"]["b"].as_str().unwrap();
+            if attempted {
+                let r=reference("user",peer,"b");let b=binding("B");
+                assert!(q.bind_native(&r,b.clone()));
+                assert!(q.record_native(&r,&b,NativeDispatchEvidence{state:AttemptState::Unknown,expected_turn:None}));
+            } else { command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"claim",
+                "attempt_id":peer,"state":"cancelled"})); }
+            for member in ["a","b","c"] {
+                let id=begin["batch"]["attempts"][member].as_str().unwrap();let r=reference("user",id,member);
+                let n=if member=="a"{na.clone()}else{binding(member)};
+                if member!="a"{assert!(q.bind_native(&r,n.clone()));}
+                assert!(q.record_native(&r,&n,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("turn".into())}));
+            }
+            let advance=command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+                "replies":[{"memberId":"a","attemptId":a,"text":"@b stop","stop":false,"silent":false}]}));
+            if attempted { assert!(advance["batch"].is_null()); }
+            else { assert_eq!(advance["batch"]["targets"],json!(["b"])); }
+        }
+    }
+
+    #[test]
+    fn later_user_prevents_peer_bind_and_unbound_peer_does_not_poison_main_wave() {
+        let mut q=GroupQueue::default();q.enqueue("user".into());claim(&mut q,"worker","claim");
+        let begin=begin_for(&mut q,"worker","claim","AUTO_RELAY");
+        let a=begin["batch"]["attempts"]["a"].as_str().unwrap();
+        let ra=reference("user",a,"a");let na=binding("A");
+        assert!(q.bind_native(&ra,na.clone()));
+        let reserved=reserve_public_peer(&mut q,a,"dot-native-item","@b stop","COMPLETED");
+        let peer=reserved["peerAttempts"]["b"].as_str().unwrap();
+        q.enqueue("later-user".into());
+        assert!(!q.bind_native(&reference("user",peer,"b"),binding("B")));
+        assert_eq!(reserve_public_peer(&mut q,a,"dot-native-other","@b stop","COMPLETED")["peerAttempts"],json!({}));
+        assert_eq!(command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"claim",
+            "attempt_id":peer,"state":"cancelled"}))["attemptState"],"cancelled");
+        for member in ["a","b","c"] {
+            let attempt=begin["batch"]["attempts"][member].as_str().unwrap();
+            let r=reference("user",attempt,member);let n=if member=="a"{na.clone()}else{binding(member)};
+            if member!="a"{assert!(q.bind_native(&r,n.clone()));}
+            assert!(q.record_native(&r,&n,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("turn".into())}));
+        }
+        let finished=command(&mut q,json!({"operation":"finish","worker":"worker","claim_id":"claim","successful":true}));
+        assert_eq!(finished["finished"],true);
+        assert!(q.waves[0].state==WaveState::Completed);
     }
 
     fn begin_for(queue:&mut GroupQueue,worker:&str,claim_id:&str,policy:&str)->Value {
