@@ -636,3 +636,29 @@ fn unsupported_inline_audio_video_keep_the_existing_file_reference() {
     assert!(text.contains("/uploads/song.mp3") && text.contains("/uploads/clip.mp4"));
     assert!(!text.contains("could not be sent"));
 }
+
+#[tokio::test]
+async fn latest_claude_steer_sends_one_priority_frame_without_interrupt() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "73333333-6666-4666-8666-666666666667";
+    let (mut written_rx, _inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::new(host, store.clone());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+    project_claude_stream_event(&store, &key, &json!({"type":"system","subtype":"init","claude_code_version":"2.1.358"}));
+    store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState {
+        phase: RunPhase::Running, active_turn_id: Some("old".into()), ..RunState::default()
+    }});
+    let reply = tokio::time::timeout(Duration::from_secs(2), driver.send_turn(&ctx,&key,json!("interrupt me"),vec![],json!({"deliveryMode":"steer","uuid":"new"}),None)).await.unwrap().unwrap();
+    let frame = written_rx.recv().await.unwrap();
+    assert_eq!(frame["priority"], "now");
+    assert_eq!(frame["uuid"], "new");
+    assert!(written_rx.try_recv().is_err());
+    assert_eq!(reply["written"], true);
+    assert_eq!(reply["priorityRequested"], "now");
+    assert_eq!(reply["queued"], false);
+    assert!(!reply["steered"].as_bool().unwrap_or(false));
+    assert!(reply["interruptConfirmed"].is_null());
+}

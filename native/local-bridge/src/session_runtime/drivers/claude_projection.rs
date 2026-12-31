@@ -110,6 +110,8 @@ fn project_system_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Val
                 );
             }
             let mut ext = Map::new();
+            // This is the actual streaming CLI version, not an installed-path guess.
+            ext.insert("claudeCodeVersion".to_owned(), ev["claude_code_version"].clone());
             if let Some(m) = ev["model"].as_str().filter(|s| !s.is_empty()) {
                 ext.insert("model".to_owned(), json!(m));
             }
@@ -356,6 +358,14 @@ fn project_command_lifecycle(store: &ClaudeEventStore<'_>, key: &SessionKey, ev:
         .filter(|s| !s.is_empty());
     let ts = now_ms();
 
+    // A native started lifecycle marks which user prompt actually owns the
+    // run. In priority steering the previous prompt is cancelled before this.
+    if state == "started" && command.is_none() && ev["parent_tool_use_id"].is_null()
+        && store.inspect_snapshot(key, |s| s.native_ext["commandsByUuid"][uuid]["state"] == "queued").unwrap_or(false) {
+        store.apply_delta(key, SessionDelta::RunStateChanged { run_state: RunState {
+            phase: RunPhase::Running, active_turn_id: Some(uuid.to_owned()), ..RunState::default()
+        }});
+    }
     let entry = json!({
         "commandUuid": uuid,
         "state": state,
@@ -564,7 +574,17 @@ fn project_result(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
             },
         );
     }
-    let run_state = if is_error {
+    // A delayed result for the old, interrupted prompt cannot settle a newer
+    // native started prompt. Results without a native UUID keep legacy behavior.
+    if snap.as_ref().and_then(|s| s.run_state.active_turn_id.as_deref()).is_some_and(|active| {
+        let ids = ev["user_message_uuids"].as_array();
+        if let Some(ids) = ids.filter(|ids| !ids.is_empty()) {
+            !ids.iter().any(|id| id.as_str() == Some(active))
+        } else { ev["user_message_uuid"].as_str().is_some_and(|id| id != active) }
+    }) { return; }
+    let run_state = if is_error && ev["terminal_reason"] == "aborted_streaming" {
+        RunState::default()
+    } else if is_error {
         let errors_joined = ev["errors"]
             .as_array()
             .map(|arr| {

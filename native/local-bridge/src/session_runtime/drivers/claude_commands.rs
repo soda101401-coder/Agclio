@@ -5,6 +5,15 @@ mod config;
 #[path = "claude_host_control.rs"]
 mod host_control;
 
+// Claude Code's streaming input supports a single native priority message from
+// 2.1.286. Older/unknown native versions keep the established interrupt path.
+fn priority_input(version: &Value, awaiting_approval: bool) -> Option<&'static str> {
+    let text = version.as_str()?;
+    let mut parts = text.split('.');
+    let current = (parts.next()?.parse::<u32>().ok()?, parts.next()?.parse::<u32>().ok()?, parts.next()?.parse::<u32>().ok()?);
+    (current >= (2, 1, 286)).then_some(if awaiting_approval { "later" } else { "now" })
+}
+
 impl ClaudeDriver {
     // The native interrupt response is the acknowledgement, not merely a successful pipe write.
     // Old CLIs return an empty success body; do not invent a queue snapshot for them.
@@ -502,7 +511,7 @@ impl ProviderDriver for ClaudeDriver {
                 .as_str()
                 .filter(|s| !s.trim().is_empty());
             let queue_text = input.as_str().map(str::to_owned);
-            let frame = build_user_turn_frame(&msg_uuid, input, &attachments, &params, recalled)?;
+            let mut frame = build_user_turn_frame(&msg_uuid, input, &attachments, &params, recalled)?;
 
             if !ctx.owner_pinned() { self.ready_local_session(ctx,key,&params).await?;self.ensure_remote_prepared(&key.conversation_id, &params).await?; }
             let generation = self.confirm_runtime_owner(ctx, key, !ctx.owner_pinned()).await?;
@@ -522,14 +531,19 @@ impl ProviderDriver for ClaudeDriver {
             // Register the actual local SDK MCP server once, before writing the
             // native user prompt. Ordinary sends never depend on its availability.
             self.host().prepare_phone_for(key, generation, &self.store).await;
-            let was_running = self
-                .store
-                .snapshot(key)
-                .is_some_and(|s| s.run_state.phase == RunPhase::Running);
-            let is_steer = was_running
-                && (params["deliveryMode"].as_str() == Some("steer")
-                    || params["steer"].as_bool().unwrap_or(false));
-            let track_as_queued = was_running && !is_steer;
+            let active = self.store.inspect_snapshot(key, |s| {
+                (matches!(s.run_state.phase, RunPhase::Running | RunPhase::WaitingApproval),
+                    priority_input(&s.native_ext["claudeCodeVersion"], !s.pending_approvals.is_empty()))
+            });
+            let was_running = active.is_some_and(|(running, _)| running);
+            let team_priority = ctx.team_dispatch && params["teamDeliveryMode"].as_str()
+                .is_some_and(|mode| matches!(mode, "steer" | "interrupt"));
+            let is_steer = was_running && (team_priority
+                || params["deliveryMode"].as_str() == Some("steer")
+                || params["steer"].as_bool().unwrap_or(false));
+            let priority = if is_steer { active.and_then(|(_, priority)| priority) } else { None };
+            if let Some(priority) = priority { frame["priority"] = json!(priority); }
+            let track_as_queued = was_running && (!is_steer || priority == Some("later"));
             if track_as_queued {
                 self.store.apply_delta(
                     key,
@@ -577,9 +591,15 @@ impl ProviderDriver for ClaudeDriver {
                 }
                 return Err(map_io_err(error));
             }
-            let should_interrupt = is_steer
-                || (ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"steer"|"interrupt")));
-            let mut reply = json!({ "written": true, "uuid": msg_uuid, "queued": track_as_queued, "steered": is_steer, "interruptConfirmed": Value::Null });
+            // A modern priority input is atomic at the CLI. A second interrupt
+            // could abort the very prompt we just delivered. The pipe write is
+            // not evidence of injection; lifecycle/echo remains authoritative.
+            if let Some(priority) = priority {
+                return Ok(json!({"written":true,"uuid":msg_uuid,"queued":track_as_queued,
+                    "priorityRequested":priority,"interruptConfirmed":Value::Null}));
+            }
+            let should_interrupt = is_steer;
+            let mut reply = json!({ "written": true, "uuid": msg_uuid, "queued": track_as_queued, "steered": false, "interruptConfirmed": Value::Null });
             if should_interrupt {
                 match self.interrupt_native(key, generation).await {
                     Ok(receipt) => {
@@ -1193,16 +1213,17 @@ impl ProviderDriver for ClaudeDriver {
                         .filter(|s| !s.trim().is_empty())
                     {
                         let uuid = steered_uuid.unwrap_or_else(new_uuid_v4);
-                        self.host()
-                            .send_frame_at(&key.conversation_id, generation,
-                                json!({
-                                    "type": "user",
-                                    "uuid": uuid,
-                                    "message": { "role": "user", "content": text }
-                                }),
-                            )
-                            .await
-                            .map_err(map_io_err)?;
+                        let priority = self.store.inspect_snapshot(key, |s| {
+                            matches!(s.run_state.phase, RunPhase::Running | RunPhase::WaitingApproval)
+                                .then(|| priority_input(&s.native_ext["claudeCodeVersion"], !s.pending_approvals.is_empty())).flatten()
+                        }).flatten();
+                        let mut frame = json!({"type":"user","uuid":uuid,"message":{"role":"user","content":text}});
+                        if let Some(priority) = priority { frame["priority"] = json!(priority); }
+                        self.host().send_frame_at(&key.conversation_id,generation,frame).await.map_err(map_io_err)?;
+                        if let Some(priority) = priority {
+                            return Ok(json!({"written":true,"uuid":uuid,"priorityRequested":priority,
+                                "queued":priority=="later","interruptConfirmed":Value::Null}));
+                        }
                         steered_uuid = Some(uuid);
                         wrote_prompt = true;
                     }

@@ -408,3 +408,21 @@ fn native_session_title_change_refreshes_only_current_owner() {
     project_claude_stream_event_owned(&store,&key,&event,Some(("linux-debian",4)));
     assert_eq!(store.snapshot(&key).unwrap().revision,snap.revision);
 }
+
+#[test]
+fn native_priority_lifecycle_owns_current_running_prompt() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "priority").unwrap();
+    for (id,state) in [("old","queued"),("old","started"),("new","queued"),("old","cancelled"),("new","started")] {
+        project_claude_stream_event(&store,&key,&json!({"type":"command_lifecycle","command_uuid":id,"state":state}));
+    }
+    let run = store.snapshot(&key).unwrap().run_state;
+    assert_eq!(run.phase, RunPhase::Running);
+    assert_eq!(run.active_turn_id.as_deref(), Some("new"));
+    project_claude_stream_event(&store,&key,&json!({"type":"result","is_error":true,"terminal_reason":"aborted_streaming","user_message_uuids":["old"]}));
+    let run = store.snapshot(&key).unwrap().run_state;
+    assert_eq!(run.phase, RunPhase::Running);
+    assert_eq!(run.active_turn_id.as_deref(), Some("new"));
+    project_claude_stream_event(&store,&key,&json!({"type":"result","is_error":false,"user_message_uuids":["new"]}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
+}
