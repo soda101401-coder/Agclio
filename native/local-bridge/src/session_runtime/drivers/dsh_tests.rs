@@ -324,9 +324,10 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
         assert_ne!(peer["instanceId"].as_str(), ctx.instance_id.as_deref());
         let resumed = DriverContext { instance_id: peer["instanceId"].as_str().map(str::to_owned), ..ctx.clone() };
         assert_eq!(restarted.list_sessions(&resumed).await.unwrap()[0].key.conversation_id, "sess-1");
-        project_dsh_durable_event(&store, &created.key, &json!({"seq":46,"type":"message/user","data":{"text":"original edit"}}));
-        project_dsh_durable_event(&store, &created.key, &json!({"seq":50,"type":"message/user","data":{"text":"original retry"}}));
-        project_dsh_durable_event(&store, &created.key, &json!({"seq":51,"type":"message/assistant","data":{"text":"finished"}}));
+        let event_owner = session_owner(&store, &created.key).expect("created session has native owner");
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":46,"type":"message/user","data":{"text":"original edit"}}), &event_owner);
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":50,"type":"message/user","data":{"text":"original retry"}}), &event_owner);
+        project_dsh_durable_event(&store, &created.key, &json!({"seq":51,"type":"message/assistant","data":{"text":"finished"}}), &event_owner);
         assert!(driver.native_action(&ctx, &created.key, "fork_edit_message", json!({"messageId":"seq-51"})).await.is_err());
         let edit = driver.native_action(&ctx, &created.key, "fork_edit_message", json!({"messageId":"seq-46"})).await.unwrap();
         assert_eq!(edit, json!({"conversationId":"branch-45","text":"original edit"}));
