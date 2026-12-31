@@ -107,7 +107,7 @@ internal class TeamDotController(
     internal val schedulingDraftRoomId = MutableStateFlow<String?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val videoAttachmentMutex = kotlinx.coroutines.sync.Mutex()
-    @Volatile internal var selectedVideoProject: DotVideoProjectRef? = null
+    internal val selectedVideoProject = MutableStateFlow<DotVideoProjectRef?>(null)
     internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
     private suspend fun groupDataForRoom(roomId: String, base: TeamDotConfig): TeamDotConfig =
         groupActions.refreshGroupData(roomId, base)
@@ -270,7 +270,7 @@ internal class TeamDotController(
         if (clean.isEmpty()) return
         createAndEnterRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
         if (project != null && project.profile == AgentPersistentStorage.activeProfile(appContext)) {
-            selectedVideoProject = DotVideoProjectRef(convStore.activeThreadId.value, project.profile, project.planId)
+            selectedVideoProject.value = DotVideoProjectRef(convStore.activeThreadId.value, project.profile, project.planId)
         }
         sendMessage(clean)
     }

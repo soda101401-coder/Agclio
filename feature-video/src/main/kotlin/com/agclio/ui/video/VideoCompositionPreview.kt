@@ -111,6 +111,7 @@ internal fun VideoCompositionPreviewStage(
 
     var actualPlaying by remember(compositionPlayer) { mutableStateOf(false) }
     var preparedPlan by remember(compositionPlayer) { mutableStateOf<EditPlan?>(null) }
+    var attemptedPlan by remember(compositionPlayer) { mutableStateOf<EditPlan?>(null) }
     var liveOutMs by remember(compositionPlayer) {
         mutableLongStateOf(currentOutputMs)
     }
@@ -136,7 +137,14 @@ internal fun VideoCompositionPreviewStage(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                latestFallback(error.message ?: "同源硬件预览异常（${error.errorCodeName}）")
+                val failedPlan = attemptedPlan ?: latestPlan
+                android.util.Log.w("VideoCompositionPreview",
+                    "CompositionPlayer failed ${failedPlan.planId} v${failedPlan.version}: ${error.errorCodeName}", error)
+                if (failedPlan != latestPlan) return
+                val root = generateSequence<Throwable>(error) { it.cause?.takeUnless { cause -> cause === it } }
+                    .take(8).last()
+                val detail = root.message?.takeIf { it.isNotBlank() } ?: root.javaClass.simpleName
+                latestFallback("${error.errorCodeName}: $detail")
             }
         }
         compositionPlayer.addListener(listener)
@@ -169,6 +177,7 @@ internal fun VideoCompositionPreviewStage(
         }
         runCatching {
             preparedPlan = null
+            attemptedPlan = plan
             compositionPlayer.setComposition(comp, anchorOutMs)
             compositionPlayer.prepare()
             preparedPlan = plan

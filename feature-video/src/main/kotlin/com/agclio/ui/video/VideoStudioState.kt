@@ -161,7 +161,9 @@ class VideoStudioController(
         state = state.copy(
             voiceoverDraftScript = if (replaceSource || changedVersion) "" else previous.voiceoverDraftScript,
             sourceUri = uri, plan = snapshot.plan, request = snapshot.request,
-            previewEngine = if (replaceSource || previous.plan?.planId != snapshot.plan.planId) {
+            previewEngine = if (replaceSource || changedVersion) {
+                // Automatic fallback belongs to the failed version. A new native version may
+                // be renderable; preserve an explicitly chosen compatibility preference.
                 PreviewRenderEngine.fromPref(prefs.getString(KEY_PREVIEW_ENGINE, null))
             } else previous.previewEngine,
             activeVersion = snapshot.activeVersion, versionCount = snapshot.versionCount, parentVersion = snapshot.parentVersion,
@@ -585,7 +587,8 @@ class VideoStudioController(
         )
     }
 
-    fun fallbackPreviewToCompat(reason: String) {
+    fun fallbackPreviewToCompat(planId: String, version: Int, uri: Uri, reason: String) {
+        if (state.plan?.planId != planId || state.activeVersion != version || state.sourceUri != uri) return
         if (state.previewEngine == PreviewRenderEngine.EXOPLAYER_COMPAT) return
         // Automatic fallback is scoped to the current source/project; only explicit choices are saved.
         state = state.copy(

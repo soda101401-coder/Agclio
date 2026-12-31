@@ -1,5 +1,7 @@
 package com.agclio.core.video
 
+import android.content.Context
+import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -7,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,8 +50,12 @@ data class VideoLivePreviewState(
     val frameHeight: Int = 0,
     val frameVersion: Int = 0,
     val frameSeq: Long = 0L,
+    val previewError: String? = null,
     val updatedAtMs: Long = 0L,
 ) {
+    val hasCurrentFrame: Boolean get() =
+        version > 0 && frameVersion == version && previewJpegBytes != null
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is VideoLivePreviewState) return false
@@ -61,6 +69,8 @@ data class VideoLivePreviewState(
             frameHeight == other.frameHeight &&
             frameVersion == other.frameVersion &&
             frameSeq == other.frameSeq &&
+            (previewJpegBytes == null) == (other.previewJpegBytes == null) &&
+            previewError == other.previewError &&
             updatedAtMs == other.updatedAtMs
     }
 
@@ -75,6 +85,8 @@ data class VideoLivePreviewState(
         result = 31 * result + frameHeight
         result = 31 * result + frameVersion
         result = 31 * result + frameSeq.hashCode()
+        result = 31 * result + (previewJpegBytes != null).hashCode()
+        result = 31 * result + (previewError?.hashCode() ?: 0)
         result = 31 * result + updatedAtMs.hashCode()
         return result
     }
@@ -91,9 +103,36 @@ object VideoLivePreviewBridge {
 
     fun current(planId: String): VideoLivePreviewState? = _entries.value[planId]
 
+    /** The runtime publishes the real event/frame projection; UI can subscribe across processes. */
+    internal fun resetHostReceipts() {
+        settleJobs.values.forEach { it.cancel() }
+        settleJobs.clear()
+        _entries.value = emptyMap()
+    }
+
+    internal suspend fun publishHostReceipts(context: Context, generation: String) {
+        VideoLivePreviewReceipt.retirePreviousGenerations(context, generation)
+        val published = HashMap<String, VideoLivePreviewState>()
+        entries.collect { states ->
+            for ((id, state) in states) {
+                if (published[id] == state) continue
+                try {
+                    VideoLivePreviewReceipt.write(context, generation, state, published[id])
+                    published[id] = state
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    Log.w("VideoLivePreview", "Could not publish live preview receipt", failure)
+                }
+            }
+        }
+    }
+
+    fun observe(context: Context, generation: String, planId: String): Flow<VideoLivePreviewState?> =
+        VideoLivePreviewReceipt.observe(context.applicationContext, generation, planId)
+
     fun hasFrameForVersion(planId: String, version: Int): Boolean {
         val state = _entries.value[planId] ?: return false
-        return state.previewJpegBytes != null && state.frameVersion >= version
+        return state.previewJpegBytes != null && state.frameVersion == version
     }
 
     fun onActivityUpdated(
@@ -113,6 +152,7 @@ object VideoLivePreviewBridge {
                     phase = phase,
                     running = true,
                     version = version?.takeIf { it > 0 } ?: prev.version,
+                    previewError = prev.previewError.takeIf { version == null || version == prev.version },
                     outputDurationMs = outputDurationMs?.takeIf { it >= 0L } ?: prev.outputDurationMs,
                     updatedAtMs = tsMs,
                 )
@@ -124,6 +164,7 @@ object VideoLivePreviewBridge {
                 updateEntry(planId) { prev ->
                     prev.copy(
                         version = version?.takeIf { it > 0 } ?: prev.version,
+                        previewError = prev.previewError.takeIf { version == null || version == prev.version },
                         outputDurationMs = outputDurationMs?.takeIf { it >= 0L } ?: prev.outputDurationMs,
                         updatedAtMs = tsMs,
                     )
@@ -155,6 +196,7 @@ object VideoLivePreviewBridge {
         updateEntry(planId) { prev ->
             prev.copy(
                 version = if (version > 0) version else prev.version,
+                previewError = prev.previewError.takeIf { version == prev.version },
                 outputDurationMs = if (outputDurationMs >= 0L) outputDurationMs else prev.outputDurationMs,
                 aspectRatio = aspectRatio?.takeIf { it.isNotBlank() } ?: prev.aspectRatio,
                 updatedAtMs = tsMs,
@@ -173,15 +215,25 @@ object VideoLivePreviewBridge {
         if (planId.isBlank() || jpegBytes.isEmpty()) return
         val nextSeq = seq.incrementAndGet()
         updateEntry(planId) { prev ->
+            // The active version can move backwards on undo. Never label an old frame as new.
+            if (prev.version > 0 && prev.version != version) return@updateEntry prev
             prev.copy(
-                version = maxOf(prev.version, version),
+                version = version,
                 previewJpegBytes = jpegBytes,
                 frameWidth = width.coerceAtLeast(0),
                 frameHeight = height.coerceAtLeast(0),
-                frameVersion = maxOf(prev.frameVersion, version),
+                frameVersion = version,
                 frameSeq = nextSeq,
+                previewError = null,
                 updatedAtMs = tsMs,
             )
+        }
+    }
+
+    fun onFrameFailed(planId: String, version: Int, reason: String) {
+        updateEntry(planId) { prev ->
+            if (prev.version != version || prev.hasCurrentFrame) prev
+            else prev.copy(previewError = reason, updatedAtMs = System.currentTimeMillis())
         }
     }
 

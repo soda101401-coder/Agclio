@@ -26,6 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.localTeamHosts
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -115,10 +120,26 @@ fun VideoStudioScreen(
         }
     }
 
+    val liveHost by RustPublicServices.localTeamHosts.collectAsStateWithLifecycle()
+    val busy = state.isBusyIngesting || state.isApplyingPatch || state.isSeparatingStems
+    LaunchedEffect(isVisible, profile, state.plan?.planId, liveHost?.generation, busy) {
+        val planId = state.plan?.planId ?: return@LaunchedEffect
+        val generation = liveHost?.generation ?: return@LaunchedEffect
+        if (!isVisible || busy || controller.sessionScope?.profile != profile) return@LaunchedEffect
+        // No repeated plan fetch on frame updates. Refresh from the canonical Rust plan only
+        // when the scoped host announces a different active version (including undo).
+        com.agclio.core.video.VideoLivePreviewBridge.observe(context, generation, planId)
+            .map { it?.version }.distinctUntilChanged().collect { version ->
+                if (version != null && version > 0 && version != controller.state.activeVersion) {
+                    controller.refreshActiveSession()
+                }
+            }
+    }
+
     LaunchedEffect(state.syncBannerMessage) {
         val msg = state.syncBannerMessage
         if (!msg.isNullOrBlank()) {
-            AppToastHelper.showToast(msg, ChatToastType.SUCCESS)
+            AppToastHelper.showToast(msg, if (state.previewEngine == PreviewRenderEngine.EXOPLAYER_COMPAT) ChatToastType.INFO else ChatToastType.SUCCESS)
             controller.dismissSyncBanner()
         }
     }
@@ -293,7 +314,7 @@ fun VideoStudioScreen(
                         onComparingChanged = controller::setComparingOriginal,
                         onPlaybackTick = { sourceMs, outputMs, playing -> controller.updatePlaybackState(activePlan.planId, activePlan.version, activeUri, sourceMs, outputMs, playing) },
                         previewEngine = state.previewEngine,
-                        onFallbackToCompat = controller::fallbackPreviewToCompat,
+                        onFallbackToCompat = { reason -> controller.fallbackPreviewToCompat(activePlan.planId, activePlan.version, activeUri, reason) },
                         modifier = Modifier.weight(0.46f),
                     )
                     }

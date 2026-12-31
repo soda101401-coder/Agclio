@@ -126,6 +126,36 @@ object VideoExportHost {
         val lanes = listOf(export, frames, voiceover, transcribe)
         val appContext = context.applicationContext
         val fallbackPreviewJobs = ConcurrentHashMap<String, Job>()
+        VideoLivePreviewBridge.resetHostReceipts()
+        val previewReceipts = launch(Dispatchers.IO) {
+            VideoLivePreviewBridge.publishHostReceipts(appContext, host.generation)
+        }
+        fun schedulePreview(planId: String, version: Int) {
+            if (version <= 0 || VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return
+            fallbackPreviewJobs.remove(planId)?.cancel()
+            fallbackPreviewJobs[planId] = launch {
+                delay(500L)
+                if (VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@launch
+                try {
+                    val planJson = host.getVideoSessionPlan(planId) ?: return@launch
+                    val plan = VideoBridgeClient.json.decodeFromString<EditPlan>(planJson.toString())
+                    if (VideoLivePreviewBridge.hasFrameForVersion(planId, plan.version)) return@launch
+                    val frame = CompositionFrames.capturePreviewFrame(appContext, plan)
+                    if (frame != null) {
+                        val (jpeg, w, h) = frame
+                        VideoLivePreviewBridge.onFrameCaptured(planId, plan.version, jpeg, w, h)
+                    } else {
+                        VideoLivePreviewBridge.onFrameFailed(planId, plan.version, "No preview frame")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Live preview capture failed for $planId v$version", failure)
+                    VideoLivePreviewBridge.onFrameFailed(planId, version, failure.message ?: failure.javaClass.simpleName)
+                }
+            }
+        }
+
         val events = launch {
             try {
                 while (host.isAlive) {
@@ -160,6 +190,9 @@ object VideoExportHost {
                                             } else null,
                                             tsMs = payload.optLong("tsMs", System.currentTimeMillis()),
                                         )
+                                        if (!payload.optBoolean("running", false)) {
+                                            schedulePreview(planId, payload.optInt("version", 0))
+                                        }
                                     }
                                 }
                                 "video.plan.updated" -> {
@@ -175,25 +208,7 @@ object VideoExportHost {
                                             outputDurationMs = outputDurationMs,
                                             aspectRatio = aspectRatio,
                                         )
-                                        // 500ms debounced fallback: only render a lightweight single frame if
-                                        // no frames job already published a visual preview for this version.
-                                        fallbackPreviewJobs.remove(planId)?.cancel()
-                                        fallbackPreviewJobs[planId] = launch {
-                                            delay(500L)
-                                            if (VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@launch
-                                            try {
-                                                val planJson = host.getVideoSessionPlan(planId) ?: return@launch
-                                                val plan = VideoBridgeClient.json.decodeFromString<EditPlan>(planJson.toString())
-                                                if (VideoLivePreviewBridge.hasFrameForVersion(planId, plan.version)) return@launch
-                                                CompositionFrames.capturePreviewFrame(appContext, plan)?.let { (jpeg, w, h) ->
-                                                    VideoLivePreviewBridge.onFrameCaptured(planId, plan.version, jpeg, w, h)
-                                                }
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (failure: Exception) {
-                                                Log.d(TAG, "Fallback live preview skipped for $planId", failure)
-                                            }
-                                        }
+                                        schedulePreview(planId, version)
                                     }
                                 }
                                 "video.export.cancelled", "video.frames.cancelled", "video.voiceover.cancelled", "video.transcribe.cancelled" -> {
@@ -230,6 +245,7 @@ object VideoExportHost {
             workers.joinAll()
         } finally {
             events.cancel()
+            previewReceipts.cancel()
             lanes.forEach(Lane::close)
         }
     }
@@ -279,7 +295,10 @@ object VideoExportHost {
                             else -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
                                 val visual = VideoFrameReader.read(context, spec)
-                                publishVisualPreview(spec.planId, spec.version, visual)
+                                // Source/contact-sheet inspection is not an edited output preview.
+                                if (spec.sampling == "composition" || spec.sampling == "guided" || spec.exportUri != null) {
+                                    publishVisualPreview(spec.planId, spec.version, visual)
+                                }
                                 Outcome(visual = visual)
                             }
                         }

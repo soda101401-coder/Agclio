@@ -133,6 +133,9 @@ private fun TeamDotRoomConversation(
         )
     }
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
+    val isVideoRoom = inGroup && TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM
+    val activeVideoProject = rememberCurrentVideoProject(controller, state.activeThreadId, isVideoRoom)
+    val videoPreview = rememberVideoLivePreview(activeVideoProject)
     val selfSenderLabel = if (inGroup) {
         state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
     } else {
@@ -421,11 +424,7 @@ private fun TeamDotRoomConversation(
             val activeExec = remember(groupExecutions, state.activeThreadId) {
                 resolveActiveDotExecution(groupExecutions, state.activeThreadId, resources)
             }
-            val videoLiveEntries by com.agclio.core.video.VideoLivePreviewBridge.entries.collectAsStateWithLifecycle()
-            val isVideoRoom = inGroup && TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM
-            val activeVideoLive = if (isVideoRoom) {
-                controller.currentVideoProject(state.activeThreadId)?.let { videoLiveEntries[it.planId] }
-            } else null
+            val activeVideoLive = videoPreview.value
             val headerLiveStatusOverride: String? = when {
                 activeExec?.waitingApproval == true -> activeExec.label
                 activeVideoLive?.running == true -> stringResource(videoPhaseLabelRes(activeVideoLive.phase))
@@ -606,12 +605,12 @@ private fun TeamDotRoomConversation(
             onOpenOutputFile = openOutputFile,
             onSaveOutputFile = saveOutputFile,
             onShareOutputFile = shareOutputFile,
-            isVideoRoom = inGroup && TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM,
+            activeVideoProject = activeVideoProject,
+            videoLive = videoPreview.value,
             onTakeOverVideoStudio = onOpenVideoStudio?.let { openStudio ->
                 { project, wasRunning ->
                     if (wasRunning) {
                         state.activeNodes.forEach(controller::cancelNode)
-                        com.agclio.core.video.VideoLivePreviewBridge.markLocalIdle(project.planId)
                     }
                     com.agclio.core.video.VideoStudioProjectHandoff.open(project.planId, project.profile)
                     openStudio()

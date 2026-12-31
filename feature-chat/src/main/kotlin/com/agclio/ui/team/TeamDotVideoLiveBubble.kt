@@ -23,6 +23,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import com.agclio.data.local.AgentPersistentStorage
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.platform.LocalContext
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.localTeamHosts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,23 +62,54 @@ import com.agclio.ui.designsystem.dsGroupedCardColor
  * 100% clean live frame viewport, and a single solid pill takeover CTA.
  */
 @Composable
+internal fun rememberCurrentVideoProject(controller: TeamDotController, roomId: String, enabled: Boolean): DotVideoProjectRef? {
+    if (!enabled) return null
+    val context = LocalContext.current
+    val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val currentProfile = profile ?: return null
+    return key(roomId, currentProfile) {
+        val projects = remember(controller, roomId, currentProfile) {
+            combine(controller.selectedVideoProject, controller.pendingAttachments, controller.timelineMessagesFlow) { selected, attachments, timeline ->
+                resolveVideoProject(roomId, currentProfile, selected, attachments, timeline.messagesFor(roomId).orEmpty())
+            }.distinctUntilChanged()
+        }
+        val project by projects.collectAsStateWithLifecycle(initialValue = null)
+        project
+    }
+}
+
+@Composable
+internal fun rememberVideoLivePreview(project: DotVideoProjectRef?): State<VideoLivePreviewState?> {
+    val context = LocalContext.current
+    val host by RustPublicServices.localTeamHosts.collectAsStateWithLifecycle()
+    val generation = host?.generation
+    if (generation == null || project == null) return remember { mutableStateOf(null) }
+    return key(project, generation) {
+        val receipt = remember(project, generation) {
+            VideoLivePreviewBridge.observe(context, generation, project.planId)
+        }
+        receipt.collectAsStateWithLifecycle(initialValue = null)
+    }
+}
+
+@Composable
 internal fun TeamDotVideoLiveBubbleHost(
     project: DotVideoProjectRef,
+    liveState: VideoLivePreviewState,
     onTakeOver: (DotVideoProjectRef, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val entries by VideoLivePreviewBridge.entries.collectAsStateWithLifecycle()
-    val liveState = entries[project.planId]
     TeamDotVideoLiveBubble(
         state = liveState,
-        onTakeOver = { onTakeOver(project, liveState?.running == true) },
+        onTakeOver = { onTakeOver(project, liveState.running) },
         modifier = modifier,
     )
 }
 
 @Composable
 private fun TeamDotVideoLiveBubble(
-    state: VideoLivePreviewState?,
+    state: VideoLivePreviewState,
     onTakeOver: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,14 +118,18 @@ private fun TeamDotVideoLiveBubble(
     val isDark = isAppInDarkTheme()
     val reduced = AgclioDesign.reducedMotion
 
-    val isRunning = state?.running == true
-    val phase = if (isRunning) state?.phase ?: VideoLivePhase.PLANNING else VideoLivePhase.READY
-    val headerTitle = stringResource(videoPhaseLabelRes(phase))
+    val isRunning = state.running
+    val headerTitle = stringResource(when {
+        isRunning -> videoPhaseLabelRes(state.phase)
+        state.hasCurrentFrame -> R.string.team_dot_video_phase_ready
+        state.previewError != null -> R.string.team_dot_video_phase_unavailable
+        else -> R.string.team_dot_video_phase_preparing
+    })
     val bubbleShape = DsSquircleShape(AgclioDesign.radii.lg)
     val frameShape = DsSquircleShape(AgclioDesign.radii.md)
 
-    val previewBitmap = remember(state?.frameSeq) {
-        state?.previewJpegBytes?.let { bytes ->
+    val previewBitmap = remember(state.frameSeq, state.version, state.frameVersion) {
+        state.previewJpegBytes?.takeIf { state.hasCurrentFrame }?.let { bytes ->
             runCatching {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
             }.getOrNull()

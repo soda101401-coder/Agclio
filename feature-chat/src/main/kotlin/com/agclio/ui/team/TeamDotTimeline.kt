@@ -167,7 +167,8 @@ internal fun TeamDotTimelineHost(
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
-    isVideoRoom: Boolean = false,
+    activeVideoProject: DotVideoProjectRef? = null,
+    videoLive: com.agclio.core.video.VideoLivePreviewState? = null,
     onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
 ) {
     val scopedTimeline = remember(controller, activeThreadId) {
@@ -189,12 +190,14 @@ internal fun TeamDotTimelineHost(
     val lastUserHasLaterReply = remember(timeline, lastUserBubbleIndex) {
         lastUserBubbleIndex >= 0 && timeline.drop(lastUserBubbleIndex + 1).any { it is TeamDotThreadItem.DotBubble }
     }
-    val activeVideoProject = if (isVideoRoom && onTakeOverVideoStudio != null) {
-        controller.currentVideoProject(activeThreadId)
-    } else null
+    // An old attachment alone is not a live preview. Only the matching host receipt
+    // can announce a running edit, a confirmed frame or a real capture error.
+    val latestUserTime = timeline.getOrNull(lastUserBubbleIndex)?.timestampMs ?: 0L
+    val visibleVideoProject = activeVideoProject?.takeIf { videoLive != null &&
+        (videoLive.running || videoLive.version > 0 && videoLive.updatedAtMs >= latestUserTime) }
     val visibleItemCount = timeline.size +
         (if (hasPendingNativeRequests) 1 else 0) +
-        (if (activeVideoProject != null) 1 else 0)
+        (if (visibleVideoProject != null) 1 else 0)
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
@@ -415,10 +418,11 @@ internal fun TeamDotTimelineHost(
                     )
                 }
             }
-            if (activeVideoProject != null && onTakeOverVideoStudio != null) {
-                item(key = "dot_video_live_preview_${activeVideoProject.planId}") {
+            if (visibleVideoProject != null && videoLive != null && onTakeOverVideoStudio != null) {
+                item(key = "dot_video_live_preview_${visibleVideoProject.planId}") {
                     TeamDotVideoLiveBubbleHost(
-                        project = activeVideoProject,
+                        project = visibleVideoProject,
+                        liveState = videoLive,
                         onTakeOver = onTakeOverVideoStudio,
                         modifier = dsObjectItemMotion().padding(top = 10.dp),
                     )

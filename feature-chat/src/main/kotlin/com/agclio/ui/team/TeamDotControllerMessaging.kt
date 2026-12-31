@@ -252,7 +252,7 @@ private suspend fun TeamDotController.stageAttachmentFromUri(
             registered.warning?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
             val receipt = DotVideoAssetRef(videoRoomId, registered.profile, registered.planId, registered.assetId, registered.version)
             // Keep the exact current project in memory until the receipt is published.
-            selectedVideoProject = DotVideoProjectRef(videoRoomId, registered.profile, registered.planId)
+            selectedVideoProject.value = DotVideoProjectRef(videoRoomId, registered.profile, registered.planId)
             return listOf(StagedDotAttachment(placeholder.copy(localUri = registered.previewUri,
                 isUploading = false, progress = 1f, videoAsset = receipt), payload = null))
         }

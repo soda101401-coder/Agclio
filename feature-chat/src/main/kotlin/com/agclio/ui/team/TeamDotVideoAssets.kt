@@ -27,13 +27,24 @@ internal fun TeamDotController.currentVideoProject(
     roomId: String = convStore.activeThreadId.value,
     profile: String = AgentPersistentStorage.activeProfile(appContext),
 ): DotVideoProjectRef? {
-    selectedVideoProject?.takeIf { it.roomId == roomId && it.profile == profile }?.let { return it }
-    val attachments = pendingAttachments.value + convStore.messagesOfThread(roomId).asReversed()
-        .filterIsInstance<TeamDotThreadItem.UserBubble>().flatMap { it.attachments.asReversed() }
-    return attachments.firstNotNullOfOrNull { attachment ->
-        attachment.videoAsset?.takeIf { it.roomId == roomId && it.profile == profile }
-            ?.let { DotVideoProjectRef(roomId, profile, it.planId) }
-    }
+    return resolveVideoProject(roomId, profile, selectedVideoProject.value, pendingAttachments.value,
+        convStore.messagesOfThread(roomId))
+}
+
+internal fun resolveVideoProject(
+    roomId: String,
+    profile: String,
+    selected: DotVideoProjectRef?,
+    pending: List<TeamDotAttachment>,
+    timeline: List<TeamDotThreadItem>,
+): DotVideoProjectRef? {
+    selected?.takeIf { it.roomId == roomId && it.profile == profile }?.let { return it }
+    return (pending.asSequence() + timeline.asReversed().asSequence()
+        .filterIsInstance<TeamDotThreadItem.UserBubble>().flatMap { it.attachments.asReversed().asSequence() })
+        .firstNotNullOfOrNull { attachment ->
+            attachment.videoAsset?.takeIf { it.roomId == roomId && it.profile == profile }
+                ?.let { DotVideoProjectRef(roomId, profile, it.planId) }
+        }
 }
 
 /** Exact native references for every agent, regardless of its model's native video capability. */
