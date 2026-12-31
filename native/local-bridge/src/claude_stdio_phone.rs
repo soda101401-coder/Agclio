@@ -153,10 +153,24 @@ impl Host {
         let device = !owner.device_tools().is_empty();
         if !device && (broker.video().is_none() || instance.phone.video.get().is_some()) { return; }
         let Some(mut servers) = instance.phone.launch_servers.get().and_then(|v| v.clone()) else { return; };
-        if instance.phone.attempted.load(Ordering::Acquire) { return; }
+        if instance.phone.registered.load(Ordering::Acquire) { return; }
         let _registration = instance.phone.registration.lock().await;
-        if instance.phone.attempted.load(Ordering::Acquire) || !owner.is_current() || *instance.stop.borrow() ||
+        if instance.phone.registered.load(Ordering::Acquire) || !owner.is_current() || *instance.stop.borrow() ||
             instance.stream.lock().await.pending_turns() != 0 { return; }
+        if instance.phone.attempted.load(Ordering::Acquire) {
+            // A timed-out set_servers may have succeeded on the native side.
+            // Observe its original SDK registration on the next actual prompt;
+            // never replay the full server set over live user configuration.
+            let Some(name) = instance.phone.name.get() else { return; };
+            let status = control::session_request(&instance,json!({"subtype":"mcp_status"}),Duration::from_secs(3)).await;
+            if status.as_ref().is_ok_and(|receipt| sdk_server_connected(receipt,name)) &&
+                owner.is_current() && !*instance.stop.borrow() &&
+                instance.stream.lock().await.pending_turns() == 0 {
+                *instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()) = Some(owner);
+                instance.phone.registered.store(true, Ordering::Release);
+            }
+            return;
+        }
         let video_name = crate::services::video_transport::NAME;
         let mut adding_video = false;
         if instance.phone.video.get().is_none() {
@@ -198,12 +212,19 @@ impl Host {
             r["response"]["errors"].get(name.as_str()).is_none());
         if acknowledged {
             instance.phone.registered.store(true, Ordering::Release);
-        } else {
-            // Optional tool registration is not a send gate. Unknown native
-            // result is never retried on this generation or treated as success.
-            instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()).take();
         }
+        // Keep the verified owner for read-only schema discovery even if the
+        // native acknowledgment is late. tools/call remains blocked until a
+        // positive set_servers or exact connected SDK mcp_status receipt.
     }
+}
+
+fn sdk_server_connected(receipt: &Value, name: &str) -> bool {
+    if receipt["subtype"] != "success" { return false; }
+    let Some(rows) = receipt["response"]["mcpServers"].as_array() else { return false; };
+    let mut named = rows.iter().filter(|row| row["name"].as_str() == Some(name));
+    named.next().is_some_and(|row| row["source"] == "sdk" && row["status"] == "connected")
+        && named.next().is_none()
 }
 
 // Respect native/project-owned MCP definitions, including disabled rows.
@@ -366,6 +387,24 @@ mod tests {
         let list = catalog_tools(Some(json!([{"name":"android_get_status","description":"Status","inputSchema":{"type":"object"},"deferLoading":false},{"name":"bad"}])));
         assert_eq!(list,vec![json!({"name":"android_get_status","description":"Status","inputSchema":{"type":"object"}})]);
     }
+    #[test]
+    fn uncertain_sdk_registration_requires_exact_connected_native_sdk_receipt() {
+        let name = "agclio-phone-native";
+        let row = json!({"name":name,"source":"sdk","status":"connected"});
+        let status = |rows| json!({"subtype":"success","response":{"mcpServers":rows}});
+        assert!(sdk_server_connected(&status(json!([row.clone()])), name));
+        for bad in [
+            json!({"name":name,"source":"user","status":"connected"}),
+            json!({"name":name,"status":"connected","config":{"type":"sdk"}}),
+            json!({"name":name,"source":"sdk","status":"failed"}),
+            json!({"name":"other","source":"sdk","status":"connected"}),
+        ] {
+            assert!(!sdk_server_connected(&status(json!([bad])), name));
+        }
+        assert!(!sdk_server_connected(&status(json!([row.clone(),row])),name));
+        assert!(!sdk_server_connected(&json!({"subtype":"error","response":{"mcpServers":[]}}),name));
+    }
+
     #[test]
     fn canonical_browser_discovery_name_does_not_get_a_second_prefix() {
         let spec = crate::session_runtime::host_requests::browser_discovery_spec();
