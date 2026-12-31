@@ -86,9 +86,10 @@ object AutomationEditor {
         // Prefer the explicit/current main-display editable node, as in the
         // original phone control path. Use the IME only when the node cannot
         // represent text entry, not to repeat an attempted node write.
-        val node = explicitNode ?: target?.focusedEditor
+        val rawNode = explicitNode ?: target?.focusedEditor
             ?: AndroidUiTreeRead.root(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return false
+        val node = resolveEditableNode(rawNode) ?: return false
         if (!node.refresh() || !node.isEnabled || !node.isEditable ||
             node.isPassword || isSensitiveInputType(node.inputType)
         ) return false
@@ -98,7 +99,13 @@ object AutomationEditor {
             if (!node.refresh() || !node.isEnabled || !node.isEditable ||
                 node.isPassword || isSensitiveInputType(node.inputType)) return false
         }
-        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        val existing = normalizeEditableText(
+            raw = node.text?.toString(),
+            packageName = node.packageName?.toString(),
+            viewId = node.viewIdResourceName,
+            inputType = node.inputType,
+            isShowingHint = node.isShowingHintText,
+        )
         val selStart = minOf(node.textSelectionStart, node.textSelectionEnd)
         val selEnd = maxOf(node.textSelectionStart, node.textSelectionEnd)
         if (requireSelection) {
@@ -205,9 +212,10 @@ object AutomationEditor {
         }
 
         // 2. Focused AccessibilityNodeInfo editor
-        val node = target?.focusedEditor
+        val rawNode = target?.focusedEditor
             ?: AndroidUiTreeRead.root(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return false
+        val node = resolveEditableNode(rawNode) ?: return false
         if (!node.refresh() || !node.isEnabled || !node.isFocused ||
             !node.isEditable || node.isPassword || isSensitiveInputType(node.inputType)
         ) return false
@@ -220,7 +228,13 @@ object AutomationEditor {
         }
         val connection = ime?.takeIf { info != null && it.currentInputStarted }?.currentInputConnection
 
-        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        val existing = normalizeEditableText(
+            raw = node.text?.toString(),
+            packageName = node.packageName?.toString(),
+            viewId = node.viewIdResourceName,
+            inputType = node.inputType,
+            isShowingHint = node.isShowingHintText,
+        )
         val selStart = minOf(node.textSelectionStart, node.textSelectionEnd)
         val selEnd = maxOf(node.textSelectionStart, node.textSelectionEnd)
         if (requireSelection) {
@@ -231,7 +245,7 @@ object AutomationEditor {
             }
         }
 
-        val normalized = chord.trim()
+        val normalized = normalizeEditorChord(chord)
         if (normalized.equals("ctrl+a", ignoreCase = true)) {
             if (existing.isEmpty()) return false
             if (connection != null) {
@@ -347,6 +361,85 @@ object AutomationEditor {
     }
 }
 
+private val SAMSUNG_CLOCK_UNIT_REGEX = Regex("^([\\p{Nd}]{1,2}), ([^\\p{Nd}\\r\\n,]{1,24})$")
+
+/**
+ * Strips known OEM accessibility text quirks (e.g. Samsung Clock `numberpicker_input`
+ * appending ", minutes" outside the editable range, ported from Joyride `LegacyEditor.kt`).
+ */
+internal fun normalizeEditableText(
+    raw: String?,
+    packageName: String?,
+    viewId: String?,
+    inputType: Int,
+    isShowingHint: Boolean,
+): String {
+    if (isShowingHint || raw == null) return ""
+    val isNumber = (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER
+    if (isNumber && packageName == "com.sec.android.app.clockpackage" &&
+        viewId == "com.sec.android.app.clockpackage:id/numberpicker_input"
+    ) {
+        SAMSUNG_CLOCK_UNIT_REGEX.matchEntire(raw)?.let { return it.groupValues[1] }
+    }
+    return raw
+}
+
+/**
+ * Normalizes macOS/Skydive editor chord aliases (`cmd+a`, `select_all`, `cmd+left`,
+ * `option+right`, `cmd+y`, etc.) into Android editor chord syntax.
+ */
+internal fun normalizeEditorChord(raw: String): String {
+    val trimmed = raw.trim()
+    return when (trimmed.lowercase()) {
+        "select_all", "cmd+a", "command+a", "meta+a", "super+a" -> "ctrl+a"
+        "copy", "cmd+c", "command+c", "meta+c", "super+c" -> "ctrl+c"
+        "cut", "cmd+x", "command+x", "meta+x", "super+x" -> "ctrl+x"
+        "paste", "cmd+v", "command+v", "meta+v", "super+v" -> "ctrl+v"
+        "undo", "cmd+z", "command+z", "meta+z", "super+z" -> "ctrl+z"
+        "redo", "cmd+shift+z", "command+shift+z", "ctrl+y", "cmd+y", "command+y" -> "ctrl+shift+z"
+        "cmd+left", "command+left" -> "Home"
+        "cmd+right", "command+right" -> "End"
+        "cmd+up", "command+up" -> "ctrl+Home"
+        "cmd+down", "command+down" -> "ctrl+End"
+        "option+left" -> "ctrl+Left"
+        "option+right" -> "ctrl+Right"
+        else -> trimmed
+    }
+}
+
+/**
+ * Resolves an editable target node, falling back to a bounded child scan when `FOCUS_INPUT`
+ * lands on a non-editable host container (Joyride `SkydiveWindows.virtualEditor` parity).
+ */
+private fun resolveEditableNode(candidate: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    if (candidate.isEditable) return candidate
+    val pending = ArrayDeque<AccessibilityNodeInfo>()
+    pending.add(candidate)
+    var remaining = 24
+    var matched: AccessibilityNodeInfo? = null
+    while (pending.isNotEmpty() && remaining > 0) {
+        val node = pending.removeFirst()
+        for (i in 0 until minOf(node.childCount, remaining)) {
+            remaining--
+            val child = node.getChild(i) ?: continue
+            if (child.isEditable && child.isEnabled && child.isVisibleToUser &&
+                !child.isPassword && !AutomationEditor.isSensitiveInputType(child.inputType)
+            ) {
+                if (matched != null) return null // Ambiguous: multiple editable children.
+                matched = child
+            } else if (child.childCount > 0) {
+                pending.addLast(child)
+            }
+        }
+    }
+    return matched
+}
+
+private fun splitsSurrogatePair(text: String, index: Int): Boolean =
+    index > 0 && index < text.length &&
+        Character.isHighSurrogate(text[index - 1]) &&
+        Character.isLowSurrogate(text[index])
+
 /** Compute the node operation without changing the user's text or selection. */
 internal fun editorReplacement(
     existing: String, text: String, replaceExisting: Boolean,
@@ -354,6 +447,7 @@ internal fun editorReplacement(
 ): String? {
     if (replaceExisting) return text
     if (selStart < 0 || selEnd < selStart || selEnd > existing.length || (noNodeText && selEnd != 0)) return null
+    if (splitsSurrogatePair(existing, selStart) || splitsSurrogatePair(existing, selEnd)) return null
     return existing.replaceRange(selStart, selEnd, text)
 }
 

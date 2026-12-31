@@ -39,6 +39,7 @@ internal suspend fun phoneScreenshot(
 ): JSONObject {
     val width = args.optInt("max_width", DEFAULT_SCREENSHOT_MAX_WIDTH).coerceIn(200, 4000)
     val quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY).coerceIn(10, 100)
+    val genBefore = service.currentWindowGeneration()
     val bitmap = if (AndroidAutomation.canTakeScreenshots()) {
         val shot = service.screenshot()
         val err = shot.exceptionOrNull()
@@ -63,10 +64,17 @@ internal suspend fun phoneScreenshot(
                 check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, it)) { "JPEG encoding failed" }
             }.toByteArray()
             val (w, h) = AndroidAutomation.screenSize(context)
+            val frame = AndroidAutomation.frameGuard.recordScreenshot(
+                windowGeneration = genBefore,
+                imageWidth = scaled.width,
+                imageHeight = scaled.height,
+                screenWidth = w,
+                screenHeight = h,
+            )
             val factor = w.toFloat() / scaled.width
             val size = "${scaled.width}x${scaled.height}"
-            val note = if (factor in 0.99f..1.01f) "Screenshot $size; image pixels are screen pixels."
-                else "Screenshot $size of a ${w}x$h screen: multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for android_tap/android_swipe."
+            val note = if (factor in 0.99f..1.01f) "Frame ${frame.frameId} ($size); image pixels are screen pixels."
+                else "Frame ${frame.frameId} ($size of ${w}x$h): pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for screen pixels."
             val content = JSONArray()
             if (binary == null) {
                 content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")

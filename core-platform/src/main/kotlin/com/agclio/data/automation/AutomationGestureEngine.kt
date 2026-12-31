@@ -9,6 +9,15 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
+
+enum class GestureOutcome {
+    COMPLETED,
+    INTERRUPTED,
+    REJECTED,
+}
 
 /**
  * Unified Android gesture engine supporting both single-shot actions (tap, long-press, swipe)
@@ -25,6 +34,7 @@ class AutomationGestureEngine(
     private val main = Handler(Looper.getMainLooper())
     private var held: ActiveTouch? = null
     private var lastGestureId: Long = 0L
+    private val cancelEpoch = AtomicLong(0L)
 
     private inner class ActiveTouch(val id: Long, var x: Float, var y: Float) {
         var stroke: StrokeDescription = StrokeDescription(pointPath(x, y), 0, 16, true)
@@ -61,10 +71,17 @@ class AutomationGestureEngine(
     fun hasActiveTouch(): Boolean = held != null
 
     fun cancel(gestureId: Long? = null) {
+        if (gestureId == null) {
+            cancelEpoch.incrementAndGet()
+        }
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post { cancel(gestureId) }
+            main.post { cancelOnMain(gestureId) }
             return
         }
+        cancelOnMain(gestureId)
+    }
+
+    private fun cancelOnMain(gestureId: Long?) {
         if (gestureId != null) {
             if (gestureId < lastGestureId) return
             lastGestureId = gestureId
@@ -89,16 +106,41 @@ class AutomationGestureEngine(
     }
 
     fun tap(x: Float, y: Float, longPress: Boolean = false, done: (Boolean) -> Unit) {
+        tapWithOutcome(x, y, longPress) { outcome -> done(outcome == GestureOutcome.COMPLETED) }
+    }
+
+    private fun tapWithOutcome(
+        x: Float,
+        y: Float,
+        longPress: Boolean = false,
+        done: (GestureOutcome) -> Unit,
+    ) {
         runOnMain {
+            val epoch = cancelEpoch.get()
             val bounds = screenBounds()
             if (held != null || !bounds.contains(x.toInt(), y.toInt())) {
-                done(false)
+                done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
             overlay?.showPointer(x, y, pulse = true)
-            dispatchStroke(StrokeDescription(pointPath(x, y), 0, if (longPress) 600L else 45L), done)
+            dispatchStroke(StrokeDescription(pointPath(x, y), 0, if (longPress) 600L else 45L)) { ok ->
+                done(
+                    when {
+                        cancelEpoch.get() != epoch -> GestureOutcome.INTERRUPTED
+                        ok -> GestureOutcome.COMPLETED
+                        else -> GestureOutcome.REJECTED
+                    }
+                )
+            }
         }
     }
+
+    suspend fun tapAwait(x: Float, y: Float, longPress: Boolean = false): GestureOutcome =
+        suspendCancellableCoroutine { cont ->
+            tapWithOutcome(x, y, longPress) { outcome ->
+                if (cont.isActive) cont.resume(outcome)
+            }
+        }
 
     fun swipe(
         fromX: Float,
@@ -108,19 +150,53 @@ class AutomationGestureEngine(
         durationMs: Long = 200L,
         done: (Boolean) -> Unit,
     ) {
+        swipeWithOutcome(fromX, fromY, toX, toY, durationMs) { outcome ->
+            done(outcome == GestureOutcome.COMPLETED)
+        }
+    }
+
+    private fun swipeWithOutcome(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        durationMs: Long = 200L,
+        done: (GestureOutcome) -> Unit,
+    ) {
         runOnMain {
             val bounds = screenBounds()
             if (held != null || !bounds.contains(fromX.toInt(), fromY.toInt())) {
-                done(false)
+                done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
             val clampedToX = toX.coerceIn(0f, (bounds.width() - 1).coerceAtLeast(0).toFloat())
             val clampedToY = toY.coerceIn(0f, (bounds.height() - 1).coerceAtLeast(0).toFloat())
             val clampedDuration = durationMs.coerceIn(16L, 60_000L)
+            val epoch = cancelEpoch.get()
             overlay?.showPointer(fromX, fromY, pulse = true)
             overlay?.showPointer(clampedToX, clampedToY, pulse = false, glideMs = clampedDuration)
             val path = pointPath(fromX, fromY).apply { lineTo(clampedToX, clampedToY) }
-            dispatchStroke(StrokeDescription(path, 0, clampedDuration), done)
+            dispatchStroke(StrokeDescription(path, 0, clampedDuration)) { ok ->
+                done(
+                    when {
+                        cancelEpoch.get() != epoch -> GestureOutcome.INTERRUPTED
+                        ok -> GestureOutcome.COMPLETED
+                        else -> GestureOutcome.REJECTED
+                    }
+                )
+            }
+        }
+    }
+
+    suspend fun swipeAwait(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        durationMs: Long = 200L,
+    ): GestureOutcome = suspendCancellableCoroutine { cont ->
+        swipeWithOutcome(fromX, fromY, toX, toY, durationMs) { outcome ->
+            if (cont.isActive) cont.resume(outcome)
         }
     }
 

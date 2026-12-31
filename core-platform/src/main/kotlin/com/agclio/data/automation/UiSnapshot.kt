@@ -8,7 +8,8 @@ internal class UiSnapshot private constructor(
     val token: String,
     private val scope: String,
     private val fingerprints: Map<String, String>,
-    private val truncated: Boolean
+    private val truncated: Boolean,
+    val includeBounds: Boolean,
 ) {
     companion object {
         private const val CHURN_THRESHOLD = 0.65
@@ -19,14 +20,27 @@ internal class UiSnapshot private constructor(
         fun scope(window: Int, pkg: String, filter: String?, max: Int, bounds: Boolean): String =
             MessageDigest.getInstance("SHA-256").hash("$window:$pkg:$max:$bounds:" + filter.orEmpty())
 
-        fun capture(scope: String, rows: Map<String, String>, truncated: Boolean): UiSnapshot {
+        fun capture(
+            scope: String,
+            rows: Map<String, String>,
+            truncated: Boolean,
+            includeBounds: Boolean = false,
+        ): UiSnapshot {
             val digest = MessageDigest.getInstance("SHA-256")
-            return UiSnapshot(UUID.randomUUID().toString(), scope, rows.mapValues { digest.hash(it.value) }, truncated)
+            return UiSnapshot(
+                UUID.randomUUID().toString(),
+                scope,
+                rows.mapValues { digest.hash(it.value) },
+                truncated,
+                includeBounds,
+            )
         }
     }
 
     fun accepts(since: String, expectedScope: String): Boolean =
         !truncated && token == since && scope == expectedScope
+
+    fun hasId(id: String): Boolean = fingerprints.containsKey(id)
 
     fun matches(id: String, line: String): Boolean =
         fingerprints[id] == MessageDigest.getInstance("SHA-256").hash(line)

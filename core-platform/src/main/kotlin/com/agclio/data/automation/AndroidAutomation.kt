@@ -8,7 +8,6 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -44,7 +43,8 @@ object AndroidAutomation {
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
     private val elementSequence = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var previousSnapshot: UiSnapshot? = null
-    internal fun forgetElements() { elements.clear(); previousSnapshot = null }
+    internal val frameGuard = AutomationFrameGuard()
+    internal fun forgetElements() { elements.clear(); previousSnapshot = null; frameGuard.invalidate() }
     private fun component(context: Context) = ComponentName(context, AutomationAccessibilityService::class.java)
 
     fun isServiceRunning(): Boolean = AutomationAccessibilityService.instance != null
@@ -214,19 +214,27 @@ object AndroidAutomation {
         return when (name) {
             "android_get_status" -> status(context, svc)
             "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-            "android_tap" -> tap(svc, args)
+            "android_tap" -> tap(context, svc, args)
             "android_type_text" -> typeText(svc, args)
             "android_scroll" -> scroll(context, svc, args)
             "android_swipe" -> {
-                val x1 = args.getDouble("x1").toFloat()
-                val y1 = args.getDouble("y1").toFloat()
-                val x2 = args.getDouble("x2").toFloat()
-                val y2 = args.getDouble("y2").toFloat()
+                val (w, h) = screenSize(context)
+                val frameId = args.optString("frame_id").ifBlank { null }
+                val imgCoords = args.optBoolean("image_coordinates")
+                val winGen = svc.currentWindowGeneration()
+                val start = frameGuard.resolveCoordinates(
+                    frameId, args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat(), winGen, w, h, imgCoords,
+                )
+                if (start is CoordResolution.Refused) return error(start.message)
+                val end = frameGuard.resolveCoordinates(
+                    frameId, args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat(), winGen, w, h, imgCoords,
+                )
+                if (end is CoordResolution.Refused) return error(end.message)
+                val s = start as CoordResolution.Valid
+                val e = end as CoordResolution.Valid
                 val dur = args.optLong("duration_ms", 300)
-                svc.overlay.showPointer(x1, y1, pulse = true)
-                svc.overlay.showPointer(x2, y2, pulse = false, glideMs = dur)
-                val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
-                if (!svc.gesture(path, dur)) return error("The swipe was cancelled (the screen may be off or locked).")
+                val outcome = svc.gestureEngine.swipeAwait(s.x, s.y, e.x, e.y, dur)
+                if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Swipe")
                 svc.awaitIdle()
                 text("Swiped. ${foreground(svc)}")
             }
@@ -554,7 +562,7 @@ object AndroidAutomation {
         val result = if (shortRows != null) {
             val root = roots.single().second
             val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
-            val snapshot = UiSnapshot.capture(scope, shortRows, truncated)
+            val snapshot = UiSnapshot.capture(scope, shortRows, truncated, includeBounds = bounds)
             previousSnapshot = snapshot
             snapshot.render(shortRows, previous, args.optString("since_snapshot"))
         } else {
@@ -582,32 +590,72 @@ object AndroidAutomation {
 
     // ---------------- actions ----------------
 
-    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): Boolean {
-        svc.overlay.showPointer(x, y, pulse = true)
-        return svc.gesture(Path().apply { moveTo(x, y) }, if (long) 600 else 45)
-    }
+    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): GestureOutcome =
+        svc.gestureEngine.tapAwait(x, y, longPress = long)
 
-    private suspend fun tap(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+    private fun gestureFailure(outcome: GestureOutcome, actionLabel: String): JSONObject =
+        when (outcome) {
+            GestureOutcome.INTERRUPTED -> error(refusalMessage(
+                PhoneRefusal.HUMAN_TOUCH_INTERRUPT,
+                "$actionLabel was interrupted by user touch or pause. Read the screen before acting again.",
+            ))
+            else -> error("$actionLabel was not dispatched (screen may be off/locked or another gesture is active).")
+        }
+
+    private suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val long = args.optBoolean("long_press")
         val (id, node) = element(svc, args)
         val what: String
         if (id != null) {
             node ?: return staleElement(id)
+            previousSnapshot?.let { snap ->
+                if (snap.hasId(id)) {
+                    val label = if (canLabelFromChild(node)) buttonLabel(node, node.getChild(0, 0)) else null
+                    val line = compactRow(
+                        node,
+                        Rect().also { node.getBoundsInScreen(it) },
+                        label ?: node.text?.toString()?.trim().orEmpty(),
+                        node.contentDescription?.toString()?.trim().orEmpty(),
+                        node.hintText?.toString()?.trim().orEmpty(),
+                        node.viewIdResourceName?.substringAfter(":id/").orEmpty(),
+                        snap.includeBounds,
+                    )
+                    if (!snap.matches(id, line)) {
+                        return error(refusalMessage(
+                            PhoneRefusal.STALE_ELEMENT,
+                            "$id changed since the last snapshot. Read android_get_ui_tree(compact=true) for fresh ids.",
+                        ))
+                    }
+                }
+            }
             val r = Rect().also { node.getBoundsInScreen(it) }
-            svc.overlay.showPointer(r.exactCenterX(), r.exactCenterY(), pulse = true)
             val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
-            if (target?.performAction(action) != true) {
+            if (target?.performAction(action) == true) {
+                svc.overlay.showPointer(r.exactCenterX(), r.exactCenterY(), pulse = true)
+            } else {
                 // Not clickable through accessibility (custom views, games): touch its center instead
-                if (!tapAt(svc, r.exactCenterX(), r.exactCenterY(), long)) return error("Couldn't tap $id (the screen may be off or locked).")
+                val outcome = tapAt(svc, r.exactCenterX(), r.exactCenterY(), long)
+                if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap on $id")
             }
             what = id
         } else {
             if (!args.has("x") || !args.has("y")) return error("Give element_id, or x and y.")
-            val x = args.getDouble("x").toFloat()
-            val y = args.getDouble("y").toFloat()
-            if (!tapAt(svc, x, y, long)) return error("The tap was cancelled (the screen may be off or locked).")
-            what = "${x.toInt()},${y.toInt()}"
+            val (w, h) = screenSize(context)
+            val resolved = frameGuard.resolveCoordinates(
+                frameId = args.optString("frame_id").ifBlank { null },
+                rawX = args.getDouble("x").toFloat(),
+                rawY = args.getDouble("y").toFloat(),
+                currentWindowGeneration = svc.currentWindowGeneration(),
+                screenWidth = w,
+                screenHeight = h,
+                imageCoordinates = args.optBoolean("image_coordinates"),
+            )
+            if (resolved is CoordResolution.Refused) return error(resolved.message)
+            val pt = resolved as CoordResolution.Valid
+            val outcome = tapAt(svc, pt.x, pt.y, long)
+            if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
+            what = "${pt.x.toInt()},${pt.y.toInt()}"
         }
         svc.awaitIdle()
         return text("${if (long) "Long-pressed" else "Tapped"} $what. ${foreground(svc)}")
@@ -650,19 +698,24 @@ object AndroidAutomation {
             svc.awaitIdle()
             return if (ok) text("Scrolled $direction.") else error("It can't scroll $direction any further.")
         }
+        val frameId = args.optString("frame_id").ifBlank { null }
+        val claim = frameGuard.claimScroll(frameId, svc.currentWindowGeneration())
+        if (claim is ScrollClaim.Refused) return error(claim.message)
         val (w, h) = screenSize(context)
         val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
-        val cx = w / 2f
-        val cy = h / 2f
         // Swipe opposite to the direction of travel: to see content below, the finger moves up
         val (dx, dy) = when (direction) {
-            "down" -> 0f to -h * d / 2
-            "up" -> 0f to h * d / 2
-            "right" -> -w * d / 2 to 0f
-            else -> w * d / 2 to 0f
+            "down" -> 0f to -h * d
+            "up" -> 0f to h * d
+            "right" -> -w * d to 0f
+            else -> w * d to 0f
         }
-        val path = Path().apply { moveTo(cx - dx, cy - dy); lineTo(cx + dx, cy + dy) }
-        if (!svc.gesture(path, 350)) return error("The swipe was cancelled (the screen may be off or locked).")
+        val originX = (w / 2f) - dx / 2f
+        val originY = (h / 2f) - dy / 2f
+        val swipe = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, w, h)
+            ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
+        val outcome = svc.gestureEngine.swipeAwait(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, 350L)
+        if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")
         svc.awaitIdle()
         return text("Scrolled $direction.")
     }

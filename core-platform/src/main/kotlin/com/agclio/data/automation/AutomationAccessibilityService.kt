@@ -19,6 +19,7 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
 /**
@@ -73,6 +74,15 @@ class AutomationAccessibilityService : AccessibilityService() {
         private set
     @Volatile var editorBinding: EditorBinding? = null
         private set
+    private val windowGenerationCounter = AtomicLong(0L)
+
+    fun currentWindowGeneration(): Long = windowGenerationCounter.get()
+
+    internal fun bumpWindowGeneration(): Long {
+        val next = windowGenerationCounter.incrementAndGet()
+        AndroidAutomation.frameGuard.invalidate()
+        return next
+    }
 
     val overlay: AutomationOverlay by lazy { AutomationOverlay(this) }
     val gestureEngine: AutomationGestureEngine by lazy { AutomationGestureEngine(this, overlay) }
@@ -99,6 +109,10 @@ class AutomationAccessibilityService : AccessibilityService() {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
             val focusedWindow = windows.firstOrNull { it.isFocused }
+            // Clear stale cached accessibility subtree on fresh IME attachment (Joyride SkydiveWindows parity).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { focusedWindow?.root?.let { clearCachedSubtree(it) } }
+            }
             editorBinding = if (focusedWindow != null && focusedWindow.isActive && attribute.packageName != null) {
                 EditorBinding(focusedWindow.id, attribute.packageName)
             } else {
@@ -130,18 +144,25 @@ class AutomationAccessibilityService : AccessibilityService() {
             secondaryUiChanges.value++
         }
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
+            bumpWindowGeneration()
             gestureEngine.cancel()
             observers.forEach { it.onHumanTouchInterrupt() }
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.displayId == Display.DEFAULT_DISPLAY) {
-            com.agclio.data.automation.background.ExperimentalPhoneSession.onMainForegroundChanged(event.packageName?.toString().orEmpty())
-            event.packageName?.toString()?.let { foregroundPackage = it }
-            event.className?.toString()?.let { foregroundClass = it }
+            val nextPkg = event.packageName?.toString()
+            val nextClass = event.className?.toString()
+            val windowSwitched = (nextPkg != null && nextPkg != foregroundPackage) ||
+                (nextClass != null && nextClass != foregroundClass)
+            com.agclio.data.automation.background.ExperimentalPhoneSession.onMainForegroundChanged(nextPkg.orEmpty())
+            if (nextPkg != null) foregroundPackage = nextPkg
+            if (nextClass != null) foregroundClass = nextClass
+            if (windowSwitched) bumpWindowGeneration()
         }
         notifyWindowChanged()
     }
 
     override fun onInterrupt() {
+        bumpWindowGeneration()
         gestureEngine.cancel()
         observers.forEach { it.onServiceDisconnected() }
     }
@@ -157,6 +178,7 @@ class AutomationAccessibilityService : AccessibilityService() {
     }
 
     private fun teardown() {
+        bumpWindowGeneration()
         editorBinding = null
         gestureEngine.cancel()
         overlay.close()

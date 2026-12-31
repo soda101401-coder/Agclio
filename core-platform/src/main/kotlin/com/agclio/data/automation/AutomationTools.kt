@@ -91,8 +91,10 @@ internal object AutomationTools {
         ))
         put(tool("android_tap", "Tap or long-press an element by id or screen pixels. Returns the updated compact snapshot by default.", emptyList(),
             elementId,
-            "x" to prop("number", "Screen x in pixels for coordinate taps"),
-            "y" to prop("number", "Screen y in pixels for coordinate taps"),
+            "x" to prop("number", "Screen x in pixels (or image x when image_coordinates=true)"),
+            "y" to prop("number", "Screen y in pixels (or image y when image_coordinates=true)"),
+            "frame_id" to prop("string", "Optional frame id from android_screenshot to verify the screen has not changed"),
+            "image_coordinates" to prop("boolean", "When true with frame_id, treat x/y as screenshot image pixels and auto-scale to display pixels"),
             "long_press" to prop("boolean", "Hold for a long press")
         ))
         put(tool("android_type_text", "Type into an element or focused text field (replaces text unless append is true). Returns the updated compact snapshot by default.",
@@ -106,12 +108,15 @@ internal object AutomationTools {
             listOf("direction"),
             "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
             elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
-            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)")
+            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)"),
+            "frame_id" to prop("string", "Optional frame id from android_screenshot to guard against stale or duplicate blind scrolls")
         ))
         put(tool("android_swipe", "Swipe between two points in screen pixels (drag, pull to refresh, sliders). Returns the updated compact snapshot by default.",
             listOf("x1", "y1", "x2", "y2"),
             "x1" to prop("number", "Start x"), "y1" to prop("number", "Start y"),
             "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
+            "frame_id" to prop("string", "Optional frame id from android_screenshot to verify the screen has not changed"),
+            "image_coordinates" to prop("boolean", "When true with frame_id, treat coordinates as screenshot image pixels and auto-scale to display pixels"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
         put(tool("android_global_action", "Send back on the selected display, or run main-screen navigation (home, recents, notifications, quick_settings, power_dialog, lock_screen, split_screen). Returns the updated compact snapshot by default.",
