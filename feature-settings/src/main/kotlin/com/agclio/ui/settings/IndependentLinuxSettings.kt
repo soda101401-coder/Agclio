@@ -722,9 +722,9 @@ private fun IndependentLinuxDetail(
     }
 }
 
-/** One stable inventory order for both installed and downloadable environments. */
+/** New downloads only. Installed Alpine remains in the existing environment inventory for access and maintenance. */
 internal fun runtimeCatalogChoices(preferred: LinuxTerminalRuntime): List<LinuxTerminalRuntime> {
     val standard = listOf(LinuxTerminalRuntime.DEBIAN, LinuxTerminalRuntime.UBUNTU)
-    val others = LinuxTerminalRuntime.entries.filterNot { it in standard }
-    return if (preferred in standard) standard + others else listOf(preferred) + standard + (others - preferred)
+    val others = LinuxTerminalRuntime.entries.filterNot { it in standard || it == LinuxTerminalRuntime.ALPINE }
+    return if (preferred in others) listOf(preferred) + standard + (others - preferred) else standard + others
 }
