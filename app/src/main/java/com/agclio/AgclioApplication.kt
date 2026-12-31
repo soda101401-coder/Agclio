@@ -120,6 +120,14 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                     }
                 }
             }
+            agyPhoneMcpEndpoint = {
+                val enabled = com.agclio.data.automation.AutomationControl.accessibilityRunning.value
+                com.agclio.data.remote.AndroidLocalBridgeServer.instance.androidAutomationPreset()
+                    ?.takeIf { enabled }?.let { preset ->
+                        org.json.JSONObject().put("serverUrl", preset.url)
+                            .put("headers", org.json.JSONObject(preset.headers))
+                    }
+            }
             browserToolCatalog = com.agclio.data.webpreview.WebPreviewMcp::nativeTools
             executeBrowserTool = com.agclio.ui.components.NativeBrowserSessions::execute
             retireBrowserHost = com.agclio.ui.components.NativeBrowserSessions::retireBridge

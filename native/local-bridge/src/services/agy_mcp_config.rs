@@ -160,15 +160,17 @@ fn storage_error(error: io::Error) -> Response {
 }
 
 const BROWSER_NAME: &str = "web_preview_mcp";
-fn browser_transport(config:&Value)->bool {
+const PHONE_NAME: &str = "android_automation_mcp";
+fn app_listener_transport(config:&Value,path:&str)->bool {
     let Some(url)=config["serverUrl"].as_str().and_then(|raw|url::Url::parse(raw).ok()) else{return false};
     config.as_object().is_some_and(|o|o.len()==2)
         &&url.scheme()=="http"&&url.host_str()==Some("127.0.0.1")&&url.port().is_some()
-        &&url.path()=="/web-preview"&&url.username().is_empty()&&url.password().is_none()
+        &&url.path()==path&&url.username().is_empty()&&url.password().is_none()
         &&url.query().is_none()&&url.fragment().is_none()
         &&config["headers"].as_object().is_some_and(|h|h.len()==1
             &&h.get("X-Device-Id").and_then(Value::as_str).is_some_and(|id|id.len()>5))
 }
+fn browser_transport(config:&Value)->bool { app_listener_transport(config,"/web-preview") }
 fn prepare_browser(servers:&mut Value, wanted:&Value)->bool {
     let Some(rows)=servers.as_object_mut() else{return false};
     // The shared catalog's canonical/legacy registration remains its own owner's
@@ -182,6 +184,20 @@ fn prepare_browser(servers:&mut Value, wanted:&Value)->bool {
     rows.insert(BROWSER_NAME.into(),wanted.clone());true
 }
 
+fn prepare_phone(servers:&mut Value,wanted:&Value)->bool {
+    let Some(rows)=servers.as_object_mut() else{return false};
+    // A separately managed registration (including the older catalog-derived name)
+    // owns its transport. Do not publish a duplicate or mutate user config.
+    if rows.iter().any(|(name,row)|name!=PHONE_NAME&&(
+        name.eq_ignore_ascii_case(PHONE_NAME)||row["serverUrl"]==wanted["serverUrl"]||
+        app_listener_transport(row,"/android")&&row["headers"]==wanted["headers"])) {return false}
+    if let Some(existing)=rows.get(PHONE_NAME) {
+        if existing==wanted||!app_listener_transport(existing,"/android")||
+            existing["headers"]!=wanted["headers"] {return false}
+    }
+    rows.insert(PHONE_NAME.into(),wanted.clone());true
+}
+
 async fn mcp_config(
     State(state): State<ConfigState>,
     headers: HeaderMap,
@@ -193,16 +209,18 @@ async fn mcp_config(
     }
     // Cold Hub launch reads its MCP file before the first readiness event.
     // Resolve and lock the same real volume as the native configuration editor.
-    if method == Method::POST && body.as_ref().is_some_and(|v| v.0.get("prepareVideo").is_some()||v.0.get("prepareBrowser").is_some()) {
+    if method == Method::POST && body.as_ref().is_some_and(|v| v.0.get("prepareVideo").is_some()||v.0.get("prepareBrowser").is_some()||v.0.get("preparePhone").is_some()) {
         let request=&body.as_ref().unwrap().0;
-        if !request.as_object().is_some_and(|o|o.keys().all(|k|k=="prepareVideo"||k=="prepareBrowser"))
+        if !request.as_object().is_some_and(|o|o.keys().all(|k|k=="prepareVideo"||k=="prepareBrowser"||k=="preparePhone"))
             ||request.get("prepareVideo").is_some_and(|v|v!=true)
-            ||request.get("prepareBrowser").is_some_and(|v|!browser_transport(v)) {
+            ||request.get("prepareBrowser").is_some_and(|v|!browser_transport(v))
+            ||request.get("preparePhone").is_some_and(|v|!app_listener_transport(v,"/android")) {
             return mcp_error(StatusCode::BAD_REQUEST,"Invalid built-in MCP transport");
         }
         let browser=request.get("prepareBrowser").cloned();
+        let phone=request.get("preparePhone").cloned();
         let video=state.host.as_ref().and_then(|host| host.video()).cloned().filter(|_|request["prepareVideo"]==true);
-        if browser.is_none()&&video.is_none(){
+        if browser.is_none()&&video.is_none()&&phone.is_none(){
             return mcp_error(StatusCode::SERVICE_UNAVAILABLE,"Local Video Studio unavailable");
         }
         let access = match ConfigAccess::resolve(state, headers).await {
@@ -220,6 +238,10 @@ async fn mcp_config(
             if let Some(wanted)=browser {
                 if config.get("mcpServers").is_none(){config["mcpServers"]=json!({});}
                 changed|=prepare_browser(&mut config["mcpServers"],&wanted);
+            }
+            if let Some(wanted)=phone {
+                if config.get("mcpServers").is_none(){config["mcpServers"]=json!({});}
+                changed|=prepare_phone(&mut config["mcpServers"],&wanted);
             }
             if changed {
                 write_mcp_config(&path, &config)?;
@@ -347,6 +369,28 @@ mod mcp_config_tests {
         assert!(!prepare_browser(&mut shared,&next));assert!(shared.get(BROWSER_NAME).is_none());
     }
 
+    #[test]
+    fn phone_cold_registration_is_idempotent_and_never_overwrites_other_owners() {
+        let phone=|port|json!({"serverUrl":format!("http://127.0.0.1:{port}/android"),"headers":{"X-Device-Id":"fixture"}});
+        let first=phone(1234);let next=phone(2345);
+        assert!(app_listener_transport(&first,"/android"));
+        assert!(!app_listener_transport(&first,"/web-preview"));
+        let mut servers=json!({"native":{"command":"private"}});
+        assert!(prepare_phone(&mut servers,&first));
+        assert!(!prepare_phone(&mut servers,&first));
+        assert!(prepare_phone(&mut servers,&next));
+        assert_eq!(servers[PHONE_NAME],next);
+        assert_eq!(servers["native"]["command"],"private");
+        servers[PHONE_NAME]["disabled"]=json!(true);
+        assert!(!prepare_phone(&mut servers,&first));
+        assert_eq!(servers[PHONE_NAME]["disabled"],true);
+        let mut shared=json!({"agclio_android_auto_123456789abc":first});
+        assert!(!prepare_phone(&mut shared,&next));
+        assert!(shared.get(PHONE_NAME).is_none());
+        let mut custom=json!({(PHONE_NAME):{"command":"my-phone"}});
+        assert!(!prepare_phone(&mut custom,&next));
+        assert_eq!(custom[PHONE_NAME]["command"],"my-phone");
+    }
     #[test]
     fn legacy_content_round_trip_and_corrupt_primary_are_safe() {
         let home = tempfile::tempdir().unwrap();

@@ -378,6 +378,15 @@ internal object RustAgyHubRuntime {
             val prepare = JSONObject()
             if ("video-studio-v1" in session.capabilities) prepare.put("prepareVideo", true)
             browser?.let { prepare.put("prepareBrowser", it) }
+            // The browser hook started the shared listener above. Read its real
+            // authorized phone endpoint, not an assumed port or a later UI event.
+            try {
+                RuntimeBridgeHooks.agyPhoneMcpEndpoint?.invoke()?.let { prepare.put("preparePhone", it) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.util.Log.w("AgyHub", "Phone MCP endpoint unavailable before launch")
+            }
             if (prepare.length() > 0) {
                 try {
                     session.call("/api/mcp/config", prepare, 3, mapOf(

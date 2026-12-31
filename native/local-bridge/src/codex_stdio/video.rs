@@ -1,13 +1,14 @@
-//! Video Studio is a native thread override. Keep the current host credential
+//! Local workflow MCPs are native thread overrides. Keep the current host credential
 //! out of the user's config, launch arguments and persisted session requests.
 use super::{Codex, Duration, Instant, Value, json};
 use crate::permissions::codex::restricts_device_tools;
-use crate::services::video_transport::{VideoMcp, NAME};
+use crate::services::video_transport::{VideoMcp, NAME, NOVEL_NAME};
 
+#[cfg(test)]
 const KEY: &str = "mcp_servers.agclio-video";
 
 impl VideoMcp {
-    fn requested(method: &str, params: &Value) -> bool {
+    fn requested_for(method: &str, params: &Value, name: &str) -> bool {
         if !matches!(method, "thread/start" | "thread/resume" | "thread/fork")
             || !params.is_object() || restricts_device_tools(params)
         {
@@ -20,33 +21,37 @@ impl VideoMcp {
         let Some(config) = config.as_object() else { return false };
         // Required workflows and explicit disables take precedence, including
         // dotted overrides. Pure chat supplies its own complete server table.
-        !config.keys().any(|k| k == KEY || k.starts_with("mcp_servers.agclio-video."))
+        let key = format!("mcp_servers.{name}");
+        !config.keys().any(|k| k == &key || k.strip_prefix(&key).is_some_and(|tail| tail.starts_with('.')))
             && config.get("mcp_servers").is_none_or(|table| {
-                table.as_object().is_some_and(|servers| !servers.contains_key(NAME))
+                table.as_object().is_some_and(|servers| !servers.contains_key(name))
                     && config.get("features.shell_tool") != Some(&Value::Bool(false))
             })
     }
 
-    fn project(&self, params: &mut Value, receipt: &Value) {
+    fn project_for(&self, params: &mut Value, receipt: &Value, name: &str) {
         let config = &receipt["result"]["config"];
         if receipt["success"] != true || !config.is_object() {
-            eprintln!("[codex] Video MCP: effective config unavailable");
+            eprintln!("[codex] Workflow MCP: effective config unavailable");
             return;
         }
         let servers = &config["mcp_servers"];
         if !servers.is_null() && !servers.is_object() {
             return;
         }
-        let Some(transport) = self.transport(servers, crate::session_runtime::types::ProviderId::Codex) else {
+        let provider = crate::session_runtime::types::ProviderId::Codex;
+        let transport = if name == NOVEL_NAME { self.novel_transport(servers, provider) } else { self.transport(servers, provider) };
+        let Some(transport) = transport else {
             return;
         };
         if params["config"].is_null() {
             params["config"] = json!({});
         }
         if params["config"]["mcp_servers"].is_object() {
-            params["config"]["mcp_servers"][NAME] = transport;
+            params["config"]["mcp_servers"][name] = transport;
         } else {
-            params["config"][KEY] = transport;
+            let key = format!("mcp_servers.{name}");
+            params["config"][key.as_str()] = transport;
         }
     }
 }
@@ -57,9 +62,8 @@ impl Codex {
         if self.binding.shared_server_url.as_deref().is_some_and(|url| !url.starts_with("unix://")) {
             return;
         }
-        if !VideoMcp::requested(method, params) {
-            return;
-        }
+        let workflows = [NAME, NOVEL_NAME].into_iter().filter(|name| VideoMcp::requested_for(method, params, name)).collect::<Vec<_>>();
+        if workflows.is_empty() { return; }
         // Use the same process and workspace as the actual launch. A failed
         // optional lookup must not consume the full native launch deadline.
         let limit = (deadline.saturating_duration_since(Instant::now()) / 2).min(Duration::from_secs(2));
@@ -68,7 +72,7 @@ impl Codex {
             request["cwd"] = json!(cwd);
         }
         let receipt = self.call("config/read", request, limit).await;
-        video.project(params, &receipt);
+        for workflow in workflows { video.project_for(params, &receipt, workflow); }
     }
 }
 
@@ -92,16 +96,16 @@ mod tests {
         for method in ["thread/start", "thread/resume", "thread/fork"] {
             let mut params = json!({"config":{"mcp_servers.agclio_team":{"required":true},
                 "model_reasoning_effort":"high"}});
-            assert!(VideoMcp::requested(method, &params));
-            endpoint().project(&mut params, &effective(json!({})));
+            assert!(VideoMcp::requested_for(method, &params, NAME));
+            endpoint().project_for(&mut params, &effective(json!({})), NAME);
             assert_eq!(params["config"][KEY]["url"], endpoint().url);
             assert_eq!(params["config"][KEY]["http_headers"]["x-ag000000000000_9qx"], "1");
             assert_eq!(params["config"]["mcp_servers.agclio_team"]["required"], true);
             assert_eq!(params["config"]["model_reasoning_effort"], "high");
-            assert!(!VideoMcp::requested(method, &params));
+            assert!(!VideoMcp::requested_for(method, &params, NAME));
         }
         let mut implicit = json!({"threadId":"cold", "excludeTurns":true});
-        endpoint().project(&mut implicit, &effective(json!({})));
+        endpoint().project_for(&mut implicit, &effective(json!({})), NAME);
         assert_eq!(implicit["config"][KEY]["url"], endpoint().url);
     }
 
@@ -115,10 +119,10 @@ mod tests {
             json!({"sandbox":"read-only"}),
             json!({"permissions":":read-only"}),
         ] {
-            assert!(!VideoMcp::requested("thread/start", &params));
+            assert!(!VideoMcp::requested_for("thread/start", &params, NAME));
         }
         for method in ["thread/read", "turn/start", "thread/archive", "config/read"] {
-            assert!(!VideoMcp::requested(method, &json!({})));
+            assert!(!VideoMcp::requested_for(method, &json!({}), NAME));
         }
         for result in [
             json!({"success":false}),
@@ -128,7 +132,7 @@ mod tests {
                 "http_headers":{"x-ag111111111111_9qx":"1"}}})),
         ] {
             let mut params = json!({});
-            endpoint().project(&mut params, &result);
+            endpoint().project_for(&mut params, &result, NAME);
             assert_eq!(params, json!({}));
         }
     }
@@ -138,7 +142,7 @@ mod tests {
         let before = effective(json!({(NAME):{"url":"http://127.0.0.1:4321/api/mcp/video",
             "http_headers":{"x-ag111111111111_9qx":"1"}, "disabled_tools":["video_export"]}}));
         let mut params = json!({"config":{"mcp_servers":{"custom":{"command":"other"}}}});
-        endpoint().project(&mut params, &before);
+        endpoint().project_for(&mut params, &before, NAME);
         let servers = &params["config"]["mcp_servers"];
         assert_eq!(servers["custom"]["command"], "other");
         assert_eq!(servers[NAME]["url"], endpoint().url);
@@ -146,4 +150,26 @@ mod tests {
         assert_eq!(servers[NAME]["http_headers"], json!({"x-ag000000000000_9qx":"1"}));
         assert_eq!(before["result"]["config"]["mcp_servers"][NAME]["url"], "http://127.0.0.1:4321/api/mcp/video");
     }
+    #[test]
+    fn novel_and_video_have_independent_native_overrides_and_preserve_role() {
+        // Ordinary cold/resumed Codex sessions no longer need a settings UI event.
+        let mut params=json!({"config":{"mcp_servers.agclio-video.enabled":false}});
+        assert!(!VideoMcp::requested_for("thread/start",&params,NAME));
+        assert!(VideoMcp::requested_for("thread/start",&params,NOVEL_NAME));
+        endpoint().project_for(&mut params,&effective(json!({})),NOVEL_NAME);
+        let key="mcp_servers.agclio-novel-memory";
+        assert_eq!(params["config"][key]["url"],"http://127.0.0.1:1234/api/mcp/novel-memory");
+        assert_eq!(params["config"]["mcp_servers.agclio-video.enabled"],false);
+        let scoped=effective(json!({(NOVEL_NAME):{"url":"http://127.0.0.1:4321/api/mcp/novel-memory",
+            "http_headers":{"x-ag000000000000_9qx":"1","X-Agclio-Novel-Role":"reader"}}}));
+        let mut native=json!({});
+        endpoint().project_for(&mut native,&scoped,NOVEL_NAME);
+        assert_eq!(native,json!({}));
+        let stale=effective(json!({(NOVEL_NAME):{"url":"http://127.0.0.1:4321/api/mcp/novel-memory",
+            "http_headers":{"x-ag111111111111_9qx":"1"},"disabled_tools":["novel_memory_write"]}}));
+        endpoint().project_for(&mut native,&stale,NOVEL_NAME);
+        assert_eq!(native["config"][key]["url"],"http://127.0.0.1:1234/api/mcp/novel-memory");
+        assert_eq!(native["config"][key]["disabled_tools"],json!(["novel_memory_write"]));
+    }
+
 }

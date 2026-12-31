@@ -39,13 +39,16 @@ pub(crate) fn merge_acp_servers(mut existing:Vec<Value>,definitions:&[Value],cap
  let strings=|v:&Value|->Vec<Value>{v.as_object().into_iter().flatten().map(|(k,x)|json!({"name":k,"value":x})).collect()};
  for def in definitions{
   let Some(name)=def["name"].as_str()else{continue};if names.contains(name){continue;}
+  let workflow=builtin::workflow_identity(def);
   let wire=if let Some(url)=def["url"].as_str().filter(|u|!u.trim().is_empty()){
+   // Built-in workflows are Streamable HTTP endpoints, not SSE.
+   if workflow && caps&2==0 {continue;}
    let phone=url::Url::parse(url).is_ok_and(|u|u.scheme()=="http"&&u.host_str()==Some("127.0.0.1")&&u.path()=="/android"&&u.port().is_some())&&def["headers"].as_object().is_some_and(|h|h.len()==1&&h.iter().any(|(k,v)|k.eq_ignore_ascii_case("X-Device-Id")&&v.as_str().is_some_and(|s|s.len()>5)));
    let prefers_sse=url.split('?').next().unwrap_or_default().trim_end_matches('/').to_ascii_lowercase().ends_with("/sse");
    let transport=if prefers_sse&&caps&4!=0&&!phone{"sse"}else if caps&2!=0{"http"}else if caps&4!=0&&!phone{"sse"}else{continue};
    json!({"type":transport,"name":name,"url":url,"headers":strings(&def["headers"])})
   }else{if caps&1==0{continue;}let Some(command)=def["command"].as_array().filter(|a|!a.is_empty())else{continue};json!({"name":name,"command":command[0],"args":&command[1..],"env":strings(&def["env"])})};
-  if builtin::workflow_identity(def)&&existing.iter().any(|native|explicit_acp_workflow(native,&wire)){continue;}
+  if workflow&&existing.iter().any(|native|explicit_acp_workflow(native,&wire)){continue;}
   names.insert(name.to_owned());existing.push(wire);
  }
  existing
@@ -350,6 +353,28 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
     match run_manage(&state,&headers,request).await{Ok(v)=>response(StatusCode::OK,v),Err((status,msg))=>failure(status,msg)}
 }
 #[cfg(test)]mod tests{use super::*;
+ #[test]
+ fn acp_builtin_workflows_do_not_fabricate_sse_connections(){
+    use crate::session_runtime::shared_mcp_native::{VIDEO_BUILTIN_ID,NOVEL_BUILTIN_ID};
+    let definitions=vec![
+        json!({"id":VIDEO_BUILTIN_ID,"name":"agclio-video","url":"http://127.0.0.1:1234/api/mcp/video","headers":{"x-ag000000000000_9qx":"1"}}),
+        json!({"id":NOVEL_BUILTIN_ID,"name":"agclio-novel-memory","url":"http://127.0.0.1:1234/api/mcp/novel-memory","headers":{"x-ag000000000000_9qx":"1"}}),
+        json!({"id":"1234567890abcdef1234567890abcdea","name":"sse","url":"https://example.invalid/sse"}),
+    ];
+    assert!(builtin::workflow_identity(&definitions[0]));
+    assert!(builtin::workflow_identity(&definitions[1]));
+    let sse=merge_acp_servers(Vec::new(),&definitions,4);
+    assert_eq!(sse,vec![json!({"type":"sse","name":"sse","url":"https://example.invalid/sse","headers":[]})]);
+    let both=merge_acp_servers(Vec::new(),&definitions,6);
+    assert_eq!(both[0]["type"],"http");
+    assert_eq!(both[1]["type"],"http");
+    assert_eq!(both[2]["type"],"sse");
+    let explicit=vec![json!({"type":"http","name":"locked","url":definitions[1]["url"],"headers":[{"name":"X-Agclio-Novel-Role","value":"writer"}]})];
+    let merged=merge_acp_servers(explicit.clone(),&definitions,6);
+    assert_eq!(merged[0],explicit[0]);
+    assert_eq!(merged.len(),3);
+ }
+
  #[tokio::test]async fn inspect_batch_is_revision_bound_and_does_not_commit(){
     let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("shared-mcp.json");
     let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:None,runtime:None,builtin_receipts:Default::default()};

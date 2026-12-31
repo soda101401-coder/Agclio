@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 
 pub(crate) const NAME: &str = "agclio-video";
+pub(crate) const NOVEL_NAME: &str = "agclio-novel-memory";
 const PATH: &str = "/api/mcp/video";
+const NOVEL_PATH: &str = "/api/mcp/novel-memory";
 
 #[derive(Clone)]
 pub(crate) struct VideoMcp {
@@ -33,39 +35,51 @@ impl VideoMcp {
     // Only refresh our own previous loopback transport. User and project
     // definitions, explicit disables and native tool filters take precedence.
     pub(crate) fn transport(&self, servers: &Value, provider: ProviderId) -> Option<Value> {
+        self.transport_at(servers, provider, NAME, PATH, &self.url)
+    }
+
+    // Novel is served by the same authenticated Rust listener. A role-locked
+    // native workflow has an additional header and is never rotated/replaced
+    // by this public global endpoint.
+    pub(crate) fn novel_transport(&self, servers: &Value, provider: ProviderId) -> Option<Value> {
+        let url = format!("{}{}", self.url.strip_suffix(PATH)?, NOVEL_PATH);
+        self.transport_at(servers, provider, NOVEL_NAME, NOVEL_PATH, &url)
+    }
+
+    fn transport_at(&self, servers: &Value, provider: ProviderId, name: &str, path: &str, url: &str) -> Option<Value> {
         let url_field = if provider == ProviderId::Agy { "serverUrl" } else { "url" };
         let header_field = if provider == ProviderId::Codex { "http_headers" } else { "headers" };
         if !servers.is_null() && !servers.is_object() { return None; }
-        if servers.as_object().is_some_and(|rows| rows.iter().any(|(name, row)| {
-            name != NAME && (name.eq_ignore_ascii_case(NAME) || row[url_field] == self.url)
+        if servers.as_object().is_some_and(|rows| rows.iter().any(|(other, row)| {
+            other != name && (other.eq_ignore_ascii_case(name) || row[url_field] == url)
         })) { return None; }
-        if let Some(existing) = servers.get(NAME) {
+        if let Some(existing) = servers.get(name) {
             if existing["enabled"] == false || existing["disabled"] == true
                 || !existing["command"].is_null()
-                || !owned_transport(&existing[url_field], &existing[header_field])
+                || !owned_transport(path, &existing[url_field], &existing[header_field])
             {
                 return None;
             }
-            if existing[url_field] == self.url && existing[header_field][self.header.as_str()] == "1" {
+            if existing[url_field] == url && existing[header_field][self.header.as_str()] == "1" {
                 return None;
             }
             let mut updated = existing.clone();
-            updated[url_field] = json!(self.url);
+            updated[url_field] = json!(url);
             updated[header_field] = json!({ (self.header.as_str()): "1" });
             return Some(updated);
         }
         let mut headers = serde_json::Map::new();
         headers.insert(self.header.clone(), json!("1"));
-        http_server(provider, &self.url, &headers)
+        http_server(provider, url, &headers)
     }
 }
 
-fn owned_transport(raw: &Value, headers: &Value) -> bool {
+fn owned_transport(path: &str, raw: &Value, headers: &Value) -> bool {
     let Some(raw) = raw.as_str() else { return false };
     let Ok(url) = url::Url::parse(raw) else { return false };
     let Some(headers) = headers.as_object() else { return false };
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
-        && url.path() == PATH && url.query().is_none() && url.fragment().is_none()
+        && url.path() == path && url.query().is_none() && url.fragment().is_none()
         && url.username().is_empty() && url.password().is_none()
         && headers.len() == 1 && headers.iter().any(|(name, value)| {
             let name = name.to_ascii_lowercase();
