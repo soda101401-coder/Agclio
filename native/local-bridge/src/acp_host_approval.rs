@@ -57,6 +57,18 @@ impl Host {
         // Inbound approval publication, cancel and terminal state all use this
         // execution's ordering lock; unrelated CLI processes remain independent.
         let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+        // An explicit stop supersedes an uncommitted user-priority continuation.
+        if let Some(batch) = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner()).get(&key.conversation_id) {
+            batch.cancel_priority();
+        }
+        self.cancel_session_turn_locked(&channel, key, store)
+    }
+
+    // Reused by cooperative priority cancellation while the same execution's
+    // approval-flow lock is already held.
+    pub(super) fn cancel_session_turn_locked(
+        &self, channel: &LiveChannel, key: &SessionKey, store: &SessionStore,
+    ) -> io::Result<()> {
         channel.cancel_phone_turn(&key.conversation_id);
         send(&channel, encode_notification("session/cancel", json!({"sessionId": key.conversation_id})))?;
         if let Some(run_state) = store.inspect_snapshot(key, |snapshot| snapshot.run_state.clone())

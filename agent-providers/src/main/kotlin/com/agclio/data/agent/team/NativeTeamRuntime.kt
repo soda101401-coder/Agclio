@@ -110,6 +110,12 @@ internal interface NativeTeamChild {
         mode: TeamDeliveryMode,
     ): Boolean = message(formatTeamPromptWithAttachments(text, attachments), mode)
 
+    /** Optional cooperative user-priority support, distinct from native steering
+     * and ordinary peer mailbox/queue capabilities. */
+    val supportsCooperativeUserPriority: Boolean get() = false
+    suspend fun prioritizeUserMessage(text: String, attachments: List<ChatAttachment>): Boolean =
+        messageWithAttachments(text, attachments, TeamDeliveryMode.STEER)
+
     suspend fun queueAndObserveTurnWithAttachments(
         text: String,
         attachments: List<ChatAttachment>,

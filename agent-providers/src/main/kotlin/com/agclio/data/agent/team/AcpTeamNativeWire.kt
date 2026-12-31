@@ -120,13 +120,21 @@ internal class AcpTeamNativeWire(
         isCurrent() && snapshot.key == key && key.profile == profile && key.provider == ProviderId.ACP &&
             (snapshot.nativeExt as? JsonObject)?.matchesExecution() == true
 
-    suspend fun send(key: SessionKey, prompt: String, attachments: List<SessionAttachment>, steer: Boolean, resourceKeys: List<String> = emptyList()) =
+    suspend fun send(key: SessionKey, prompt: String, attachments: List<SessionAttachment>, steer: Boolean,
+        resourceKeys: List<String> = emptyList(), userPriority: Boolean = false) =
         dispatch.dispatchSend(
             key = key.also(::requireCurrent),
             executionId = headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER),
             input = JsonPrimitive(prompt),
             attachments = attachments,
-            params = buildJsonObject { if (steer) put("steer", true); if (resourceKeys.isNotEmpty()) put("hostResourceKeys", JsonArray(resourceKeys.map(::JsonPrimitive))) },
+            params = buildJsonObject {
+                if (steer) put("steer", true)
+                if (userPriority) {
+                    put("dotUserPriority", true)
+                    put("clientTxnId", java.util.UUID.randomUUID().toString())
+                }
+                if (resourceKeys.isNotEmpty()) put("hostResourceKeys", JsonArray(resourceKeys.map(::JsonPrimitive)))
+            },
         ).getOrThrow().also { requireCurrent(key) }
 
     suspend fun cancel(key: SessionKey): Boolean {

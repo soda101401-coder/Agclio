@@ -307,7 +307,7 @@ impl Host {
     pub(crate) fn native_steering(&self, profile: &str, execution_id: &str) -> Option<bool> {
         let channel = self.resolve_channel(profile, None, Some(execution_id)).ok()?;
         let owner = channel.native.as_ref()?;
-        owner.ready.load(Ordering::Acquire)
+        (owner.ready.load(Ordering::Acquire) && !*owner.stop.borrow())
             .then(|| owner.steering_supported.load(Ordering::Relaxed))
     }
 

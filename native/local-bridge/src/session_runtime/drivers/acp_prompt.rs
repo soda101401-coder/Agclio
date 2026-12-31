@@ -21,7 +21,8 @@ impl AcpDriver {
         let exec = params["executionId"].as_str().or(ctx.instance_id.as_deref());
         let prompt_steering = steering && self.require_host()?.native_prompt_steering(
             &ctx.profile, &key.conversation_id, exec);
-        if steering && !prompt_steering {
+        let priority = steering && !prompt_steering && self.cooperative_priority(ctx, &params, exec)?;
+        if steering && !prompt_steering && !priority {
             return self.run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None).await;
         }
         let driver = self.clone();
@@ -38,7 +39,7 @@ impl AcpDriver {
                 let _ = published.send(());
             }
         });
-        let turn_id = if prompt_steering {
+        let turn_id = if prompt_steering || priority {
             self.active_steer_turn(&key, &params)?
         } else {
             params["clientTxnId"].as_str().filter(|id| !id.is_empty())
@@ -61,7 +62,8 @@ impl AcpDriver {
         });
         tokio::select! {
             biased;
-            Ok(()) = &mut receipt => Ok(if prompt_steering { json!({"written": true,"turnId":turn_id,"steering":true}) }
+            Ok(()) = &mut receipt => Ok(if priority { json!({"written":true,"turnId":turn_id,"steering":true,"priorityContinuation":true}) }
+                else if prompt_steering { json!({"written": true,"turnId":turn_id,"steering":true}) }
                 else { json!({"written": true,"turnId":turn_id}) }),
             result = &mut turn => {
                 let mut result = result.map_err(|err| DriverError::internal(err.to_string()))??;
@@ -74,6 +76,14 @@ impl AcpDriver {
                 Ok(result)
             },
         }
+    }
+
+    fn cooperative_priority(&self, ctx: &DriverContext, params: &Value, execution: Option<&str>) -> Result<bool, DriverError> {
+        // Only a real DOT user-priority request, never ordinary peer mail or
+        // the development queue. Native steering always remains the first choice.
+        if !ctx.team_dispatch || params["dotUserPriority"]!=true { return Ok(false) }
+        let host = self.require_host()?;
+        Ok(execution.is_some_and(|execution|host.native_steering(&ctx.profile,execution)==Some(false)))
     }
 
     fn active_steer_turn(&self, key: &SessionKey, params: &Value) -> Result<String, DriverError> {
@@ -129,7 +139,7 @@ impl AcpDriver {
     ) -> Result<Value, DriverError> {
         let host = self.require_host()?;
         self.require_adopted_draft_before_prompt(ctx, key, params["executionId"].as_str())?;
-        let blocks = build_prompt_blocks(&input, &attachments)?;
+        let mut blocks = build_prompt_blocks(&input, &attachments)?;
         let dur = timeout_ms
             .map(Duration::from_millis)
             .unwrap_or(DEFAULT_PROMPT_TIMEOUT);
@@ -137,16 +147,27 @@ impl AcpDriver {
             .as_str()
             .or(ctx.instance_id.as_deref());
         if params["steer"] == true || params["deliveryMode"].as_str() == Some("steer") {
-            if host.native_prompt_steering(&ctx.profile, &key.conversation_id, exec_hint) {
+            let native_prompt = host.native_prompt_steering(&ctx.profile, &key.conversation_id, exec_hint);
+            let priority = !native_prompt && self.cooperative_priority(ctx, &params, exec_hint)?;
+            if native_prompt || priority {
                 let active = self.active_steer_turn(key, &params)?;
                 if admitted_id.as_ref().is_some_and(|parent| parent != &active) {
                     return Err(DriverError::conflict("ACP steering target turn changed before dispatch"));
                 }
                 // Same logical turn and native session: a second ordinary prompt.
                 // The host keeps original usage, approvals and device lease alive.
+                // Preserve the existing conversation history and user intent.
+                // Native cancel pauses prior work; it does not authorize replaying tools.
+                if priority {
+                    blocks.insert(0,json!({"type":"text","text":"[Previous work was paused to prioritize this message. Answer the user first, then continue prior work only if appropriate; do not repeat completed actions.]"}));
+                }
                 let body = json!({"sessionId": key.conversation_id, "prompt": blocks});
-                return match host.rpc_steer_prompt(&ctx.profile, &key.conversation_id, exec_hint, body,
-                    dur, written, &active).await {
+                let native = if priority {
+                    host.rpc_priority_prompt(key,exec_hint,body,dur,written,&active).await
+                } else {
+                    host.rpc_steer_prompt(&ctx.profile,&key.conversation_id,exec_hint,body,dur,written,&active).await
+                };
+                return match native {
                     Ok((execution, result)) => {
                         // The write acknowledgement is not delivery completion. Record the
                         // *actual* independent prompt response against its caller's transaction.

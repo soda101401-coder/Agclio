@@ -1161,6 +1161,94 @@ async fn agy_standard_prompt_steering_writes_immediately_and_preserves_primary_u
 }
 
 #[tokio::test]
+async fn dot_priority_without_native_steer_waits_for_real_cancel_then_prompts_same_session() {
+    let store=SessionStore::new();
+    let (_tx,rx)=watch::channel(false);
+    let host=acp_host::Host::new(PathBuf::from("runtime-core"),rx);
+    host.attach_session_store(store.clone());
+    let owner="generic-acp";
+    let mut wire=host.attach_test_native_channel(owner,"work",Some("session"),crate::session_runtime::provider_capabilities::acp());
+    let driver=AcpDriver::with_host(host.clone(),store.clone());
+    let ctx=DriverContext{profile:"work".into(),instance_id:Some(owner.into()),team_dispatch:true,..Default::default()};
+    let key=SessionKey::validated("work",ProviderId::Acp,"session").unwrap();
+    store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"executionId":owner,"runtimeId":"runtime"})});
+    let (initial,first)=tokio::join!(driver.submit_turn(&ctx,&key,json!("original work"),vec![],
+        json!({"clientTxnId":"main"}),Some(5000)),wire.recv());
+    let first:Value=serde_json::from_str(&first.unwrap()).unwrap();
+    let initial=initial.unwrap();
+    let turn=initial["turnId"].as_str().unwrap();
+    let (priority,next)=tokio::join!(
+        driver.submit_turn(&ctx,&key,json!("answer my latest question"),vec![],
+            json!({"deliveryMode":"steer","dotUserPriority":true,"clientTxnId":"priority","expectedTurnId":turn}),Some(5000)),
+        async {
+            let cancel:Value=serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+            assert_eq!(cancel["method"],"session/cancel");
+            assert_eq!(cancel["params"]["sessionId"],"session");
+            assert!(wire.try_recv().is_err(),"replacement cannot be written before the native terminal");
+            assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Cancelling);
+            assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","id":first["id"],"result":{"stopReason":"cancelled"}}).to_string()));
+            serde_json::from_str::<Value>(&wire.recv().await.unwrap()).unwrap()
+        });
+    assert_eq!(next["method"],"session/prompt");
+    assert_eq!(next["params"]["sessionId"],"session");
+    assert_eq!(next["params"]["prompt"][1]["text"],"answer my latest question");
+    assert_eq!(priority.unwrap(),json!({"written":true,"turnId":turn,"steering":true,"priorityContinuation":true}));
+    let active=store.snapshot(&key).unwrap();
+    assert_eq!(active.run_state.phase,RunPhase::Running);
+    assert_eq!(active.run_state.active_turn_id.as_deref(),Some(turn));
+    assert!(active.native_ext["teamTurnReceipt"].is_null(),"original cancel must not close the logical DOT turn");
+    assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","method":"session/update",
+        "params":{"sessionId":"session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here is your answer."}}}}).to_string()));
+    assert!(store.snapshot(&key).unwrap().messages.iter().any(|m|m.role=="assistant"&&m.text=="Here is your answer."));
+    assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","id":next["id"],"result":{"stopReason":"end_turn"}}).to_string()));
+    tokio::time::timeout(Duration::from_secs(2),async{
+        while store.snapshot(&key).unwrap().run_state.phase!=RunPhase::Idle {tokio::task::yield_now().await;}
+    }).await.unwrap();
+    let final_state=store.snapshot(&key).unwrap();
+    assert_eq!(final_state.native_ext["teamTurnReceipt"]["turnId"],turn);
+    assert_eq!(final_state.native_ext["teamTurnReceipt"]["status"],"COMPLETED");
+    assert!(wire.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn dot_priority_cancel_timeout_or_explicit_stop_never_writes_late_replacement() {
+    for explicit_stop in [false,true] {
+        let store=SessionStore::new();
+        let (_tx,rx)=watch::channel(false);
+        let host=acp_host::Host::new(PathBuf::from("runtime-core"),rx);
+        host.attach_session_store(store.clone());
+        let owner="generic-acp";
+        let mut wire=host.attach_test_native_channel(owner,"work",Some("session"),crate::session_runtime::provider_capabilities::acp());
+        let driver=AcpDriver::with_host(host.clone(),store.clone());
+        let ctx=DriverContext{profile:"work".into(),instance_id:Some(owner.into()),team_dispatch:true,..Default::default()};
+        let key=SessionKey::validated("work",ProviderId::Acp,"session").unwrap();
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"executionId":owner,"runtimeId":"runtime"})});
+        let (initial,first)=tokio::join!(driver.submit_turn(&ctx,&key,json!("old"),vec![],json!({}),Some(5000)),wire.recv());
+        let first:Value=serde_json::from_str(&first.unwrap()).unwrap();
+        let initial=initial.unwrap();
+        let turn=initial["turnId"].as_str().unwrap();
+        let (priority,())=tokio::join!(
+            driver.submit_turn(&ctx,&key,json!("latest"),vec![],json!({"deliveryMode":"steer","dotUserPriority":true,"expectedTurnId":turn}),Some(if explicit_stop{5000}else{60})),
+            async {
+                let cancel:Value=serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+                assert_eq!(cancel["method"],"session/cancel");
+                if explicit_stop {
+                    driver.cancel_turn(&ctx,&key).await.unwrap();
+                    let stop:Value=serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+                    assert_eq!(stop["method"],"session/cancel");
+                }
+            });
+        assert!(priority.is_err(),"no actual replacement write occurred");
+        assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","id":first["id"],"result":{"stopReason":"cancelled"}}).to_string()));
+        tokio::time::timeout(Duration::from_secs(2),async {
+            while store.snapshot(&key).unwrap().run_state.phase!=RunPhase::Idle{tokio::task::yield_now().await;}
+        }).await.unwrap();
+        assert!(wire.try_recv().is_err(),"a withdrawn priority must not be replayed");
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["teamTurnReceipt"]["status"],"CANCELLED");
+    }
+}
+
+#[tokio::test]
 async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still_running() {
     let (_shutdown, receiver) = tokio::sync::watch::channel(false);
     let host = acp_host::Host::new("/unused".into(), receiver);

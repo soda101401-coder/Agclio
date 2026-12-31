@@ -1,6 +1,6 @@
 use super::{AsyncWriteExt, Host, LiveChannel, RpcId, Value, io, oneshot, timeout};
 use crate::protocols::acp::encode_request;
-use std::{sync::{Arc, Mutex, atomic::Ordering}, time::Duration};
+use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering}}, time::Duration};
 use tokio::io::AsyncWrite;
 
 pub(super) struct StdinFrame {
@@ -68,10 +68,11 @@ pub(super) struct PromptBatch {
     turn_id: String,
     state: Mutex<(bool, usize)>, // primary response seen, outstanding steers
     settled: tokio::sync::Notify,
+    priority: Mutex<Option<PriorityPrompt>>,
 }
 impl PromptBatch {
     fn new(turn_id: &str) -> Self {
-        Self { turn_id: turn_id.to_owned(), state: Mutex::new((false, 0)), settled: Default::default() }
+        Self { turn_id: turn_id.to_owned(), state: Mutex::new((false, 0)), settled: Default::default(), priority: Default::default() }
     }
     fn admit(self: &Arc<Self>, turn_id: &str) -> io::Result<SteerPrompt> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -80,6 +81,32 @@ impl PromptBatch {
         }
         state.1 += 1;
         Ok(SteerPrompt(self.clone()))
+    }
+    fn reserve_priority(&self, turn_id: &str, priority: PriorityPrompt) -> io::Result<()> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queued = self.priority.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 || self.turn_id != turn_id || queued.is_some() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active priority prompt changed"));
+        }
+        *queued = Some(priority);
+        Ok(())
+    }
+    fn has_priority(&self) -> bool {
+        self.priority.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+    fn take_priority(&self) -> Option<PriorityPrompt> {
+        let request = self.priority.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        // Claim under approval-flow before writing. A timed out caller cannot
+        // authorize a late replacement that has not already been admitted.
+        request.admission.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).ok()?;
+        request.admitted.notify_one();
+        Some(request)
+    }
+    pub(super) fn cancel_priority(&self) {
+        self.priority.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+    fn reopen_priority(&self) {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).0 = false;
     }
     async fn close_and_wait(&self) {
         {
@@ -90,6 +117,19 @@ impl PromptBatch {
         // Only the primary request waits; notify_one retains a permit when the
         // final steer settles before the waiter registers.
         self.settled.notified().await;
+    }
+}
+struct PriorityPrompt {
+    params: Value,
+    written: Option<oneshot::Sender<()>>,
+    response: oneshot::Sender<(String, Value)>,
+    admission: Arc<AtomicU8>, // 0 pending, 1 admitted, 2 abandoned before dispatch
+    admitted: Arc<tokio::sync::Notify>,
+}
+struct PriorityWait(Arc<AtomicU8>);
+impl Drop for PriorityWait {
+    fn drop(&mut self) {
+        let _ = self.0.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 struct SteerPrompt(Arc<PromptBatch>);
@@ -149,7 +189,7 @@ impl Host {
         turn_id: Option<&str>,
     ) -> io::Result<(String, Value)> {
         self.rpc_request_inner(profile, session_id, execution_id, method, params, timeout_dur,
-            written, turn_id, None).await
+            written, turn_id, None, None).await
     }
 
     pub(crate) async fn rpc_steer_prompt(
@@ -157,21 +197,74 @@ impl Host {
         params: Value, timeout_dur: Duration, written: Option<oneshot::Sender<()>>, parent_turn: &str,
     ) -> io::Result<(String, Value)> {
         self.rpc_request_inner(profile, Some(session_id), execution_id, "session/prompt", params,
-            timeout_dur, written, None, Some(parent_turn)).await
+            timeout_dur, written, None, Some(parent_turn), None).await
+    }
+
+    /// DOT user priority for a native ACP owner that cannot steer. Queue one
+    /// exact request inside the existing active prompt batch, cooperatively
+    /// cancel the same session, then wait for a real replacement write/result.
+    pub(crate) async fn rpc_priority_prompt(
+        &self, key: &super::SessionKey, execution_id: Option<&str>, params: Value,
+        timeout_dur: Duration, written: Option<oneshot::Sender<()>>, parent_turn: &str,
+    ) -> io::Result<(String, Value)> {
+        let channel = self.resolve_channel(&key.profile, Some(&key.conversation_id), execution_id)?;
+        if self.native_steering(&key.profile, &channel.execution_id) != Some(false) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP native priority mode changed"));
+        }
+        let store = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP session owner unavailable"))?;
+        let (response, mut receiver) = oneshot::channel();
+        let admission = Arc::new(AtomicU8::new(0));
+        let admitted = Arc::new(tokio::sync::Notify::new());
+        let _wait = PriorityWait(admission.clone());
+        {
+            let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+            let owns = store.inspect_snapshot(key, |s| {
+                s.native_ext["executionId"].as_str()==Some(channel.execution_id.as_str()) &&
+                    s.run_state.active_turn_id.as_deref()==Some(parent_turn) &&
+                    matches!(s.run_state.phase, crate::session_runtime::types::RunPhase::Running |
+                        crate::session_runtime::types::RunPhase::WaitingApproval)
+            }).unwrap_or(false);
+            if !owns { return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active prompt changed")); }
+            let batch = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner()).get(&key.conversation_id).cloned()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP active primary prompt unavailable"))?;
+            batch.reserve_priority(parent_turn, PriorityPrompt { params, written, response,
+                admission:admission.clone(), admitted:admitted.clone() })?;
+            if let Err(error) = self.cancel_session_turn_locked(&channel, key, &store) {
+                batch.cancel_priority();
+                return Err(io::Error::other(error.to_string()));
+            }
+        }
+        // Cancellation should complete promptly. If the native agent does not
+        // acknowledge it, abandon only the still-unwritten replacement before
+        // the outer HTTP caller's timeout; do not later replay a hidden prompt.
+        // Once admitted, use the normal full native prompt timeout/receipt.
+        let cancelled_wait = timeout_dur.min(Duration::from_secs(30));
+        tokio::select! {
+            result = &mut receiver => return result.map_err(|_|io::Error::other("ACP priority continuation did not produce a confirmed native result")),
+            _ = admitted.notified() => {},
+            _ = tokio::time::sleep(cancelled_wait) => {
+                if admission.compare_exchange(0,2,Ordering::AcqRel,Ordering::Acquire).is_ok() {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut,"ACP priority cancellation is unconfirmed"));
+                }
+            }
+        }
+        timeout(timeout_dur, receiver).await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ACP priority continuation is unconfirmed"))?
+            .map_err(|_| io::Error::other("ACP priority continuation did not produce a confirmed native result"))
     }
 
     async fn rpc_request_inner(
         &self, profile: &str, session_id: Option<&str>, execution_id: Option<&str>, method: &str,
-        params: Value, timeout_dur: Duration, written: Option<oneshot::Sender<()>>,
-        turn_id: Option<&str>, steer_parent: Option<&str>,
+        mut params: Value, timeout_dur: Duration, mut written: Option<oneshot::Sender<()>>,
+        turn_id: Option<&str>, steer_parent: Option<&str>, continuation: Option<&Arc<PromptBatch>>,
     ) -> io::Result<(String, Value)> {
         let channel = self.resolve_channel(profile, session_id, execution_id)?;
         let native_prompt_steering = session_id.is_some_and(|session|
             self.native_prompt_steering(profile, session, Some(&channel.execution_id)));
+        let native_owner = self.native_steering(profile, &channel.execution_id);
         let id_num = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
         let rpc_id = RpcId::Number(id_num);
-        let line = serde_json::to_string(&encode_request(id_num, method, params))
-            .map_err(io::Error::other)?;
         let (tx, rx) = oneshot::channel();
         channel
             .pending
@@ -184,7 +277,7 @@ impl Host {
         };
         // Scope admission to the actual session/prompt write, not queueing or
         // an optimistic UI state. Drop revokes even when the RPC times out.
-        let (_phone_turn, primary, _steer) = {
+        let (_phone_turn, primary, _steer, continuation_reply) = {
             let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
             let active = |session: &str, turn: &str| {
                 super::SessionKey::validated(profile, super::ProviderId::Acp, session).ok()
@@ -196,7 +289,38 @@ impl Host {
             };
             let mut primary = None;
             let mut steer = None;
-            if let Some(parent) = steer_parent {
+            let mut continuation_reply = None;
+            if let Some(batch) = continuation {
+                let session = session_id.ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"))?;
+                let turn_id = turn_id.ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"))?;
+                let key = super::SessionKey::validated(profile, super::ProviderId::Acp, session)
+                    .map_err(|_|io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"))?;
+                let store = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone()
+                    .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"))?;
+                let owns = |s: &crate::session_runtime::types::SessionSnapshot| {
+                    s.native_ext["executionId"].as_str()==Some(channel.execution_id.as_str()) &&
+                        s.run_state.active_turn_id.as_deref()==Some(turn_id) &&
+                        matches!(s.run_state.phase, crate::session_runtime::types::RunPhase::Cancelling |
+                            crate::session_runtime::types::RunPhase::Running | crate::session_runtime::types::RunPhase::WaitingApproval)
+                };
+                if native_owner != Some(false) || !channel.prompt_batches.lock().unwrap_or_else(|e|e.into_inner())
+                    .get(session).is_some_and(|current| Arc::ptr_eq(current, batch)) ||
+                    !store.inspect_snapshot(&key, owns).unwrap_or(false) {
+                    return Err(io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"));
+                }
+                let priority = batch.take_priority().ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"ACP priority was withdrawn before dispatch"))?;
+                if store.apply_delta_if(&key, crate::session_runtime::types::SessionDelta::RunStateChanged {
+                    run_state: crate::session_runtime::types::RunState {
+                        phase: crate::session_runtime::types::RunPhase::Running, active_turn_id: Some(turn_id.to_owned()), ..Default::default()
+                    }
+                }, |snap|snap.is_some_and(owns)).is_none() {
+                    return Err(io::Error::new(io::ErrorKind::NotFound,"ACP priority owner changed"));
+                }
+                batch.reopen_priority();
+                params = priority.params;
+                written = priority.written;
+                continuation_reply=Some(priority.response);
+            } else if let Some(parent) = steer_parent {
                 let session = session_id.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP steer requires session"))?;
                 if !native_prompt_steering || !active(session, parent) {
                     return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active prompt changed"));
@@ -204,7 +328,7 @@ impl Host {
                 let batch = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner()).get(session).cloned()
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP primary prompt not written"))?;
                 steer = Some(batch.admit(parent)?);
-            } else if native_prompt_steering && method == "session/prompt" {
+            } else if native_owner.is_some() && method == "session/prompt" {
                 if let Some((session, turn_id)) = session_id.zip(turn_id).filter(|(session, turn)| active(session, turn)) {
                     let batch = Arc::new(PromptBatch::new(turn_id));
                     let mut batches = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner());
@@ -226,15 +350,15 @@ impl Host {
                 })
             } else { None };
             let phone = turn.as_ref().map(|scope| scope.start());
+            let line = serde_json::to_string(&encode_request(id_num, method, params)).map_err(io::Error::other)?;
             channel.queue_stdin(StdinFrame { line, written, phone })?;
-            (turn, primary, steer)
+            (turn, primary, steer, continuation_reply)
         };
         let native_outcome = timeout(timeout_dur, rx).await;
         // Keep the original turn's usage/phone/approval lifetime until all
         // ordinary steering prompt RPCs actually settle, regardless of reply order.
-        if let Some(primary) = &primary {
-            primary.batch.close_and_wait().await;
-        }
+        let batch = primary.as_ref().map(|primary| &primary.batch).or(continuation);
+        if let Some(batch) = batch { batch.close_and_wait().await; }
         let outcome = match native_outcome {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => {
@@ -259,6 +383,24 @@ impl Host {
                             "ACP session id is already owned by another execution",
                         ));
                     }
+                }
+                if let Some(reply) = continuation_reply {
+                    let _=reply.send((channel.execution_id.clone(), result.clone()));
+                }
+                if let Some(batch) = batch {
+                    if native_owner==Some(false) && batch.has_priority() &&
+                        matches!(result["stopReason"].as_str(),Some("cancelled"|"end_turn")) {
+                        // Same conversation/turn, new actual native prompt only after
+                        // a confirmed native terminal. Drop the old phone scope first.
+                        drop(_phone_turn);
+                        drop(_pending);
+                        return match Box::pin(self.rpc_request_inner(profile,session_id,Some(&channel.execution_id),
+                            "session/prompt",Value::Null,timeout_dur,None,turn_id,None,Some(batch))).await {
+                            Err(error) if error.kind()==io::ErrorKind::NotFound => Ok((channel.execution_id.clone(),result)),
+                            next => next,
+                        };
+                    }
+                    batch.cancel_priority();
                 }
                 Ok((channel.execution_id.clone(), result))
             }

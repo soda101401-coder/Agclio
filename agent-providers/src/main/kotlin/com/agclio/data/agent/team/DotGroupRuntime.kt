@@ -226,7 +226,8 @@ class DotGroupRuntime internal constructor(
             displayName = "", agentKind = active.kind, modelId = active.modelId,
             acpProviderId = active.acpProviderId,
         )) } ?: return@withContext null
-        if (!(active.child.nativeCapabilities ?: provider.capabilities).supportsSteer) return@withContext null
+        if (!(active.child.nativeCapabilities ?: provider.capabilities).supportsSteer &&
+            !active.child.supportsCooperativeUserPriority) return@withContext null
         slot.supplementLock.withLock {
             if (members[key] !== slot || slot.active !== active || slot.retireWhenIdle ||
                 AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(app).id != active.runtimeId ||
@@ -246,7 +247,7 @@ class DotGroupRuntime internal constructor(
                 val media = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
                 if (slot.active !== active || active.child.nativeOwner != owner ||
                     com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return@withLock null
-                if (active.child.messageWithAttachments("[Latest user instruction — address this before continuing prior work]\n$text", media, TeamDeliveryMode.STEER))
+                if (active.child.prioritizeUserMessage("[Latest user instruction — address this before continuing prior work]\n$text", media))
                     DotGroupTurnResult.SupplementAccepted(active.child.id)
                 else DotGroupTurnResult.Failed(active.child.id, "Supplement delivery was not confirmed; not automatically replayed.")
             } catch (cancelled: CancellationException) { throw cancelled }
