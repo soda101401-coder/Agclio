@@ -75,6 +75,8 @@ object AutomationControl {
     private fun clear(context: Context, next: Status) {
         generation++
         AutomationAccessibilityService.instance?.gestureEngine?.cancel()
+        com.agclio.data.automation.background.ExperimentalPhoneAutomation.cancelSecondaryGesture()
+        com.agclio.data.automation.background.ExperimentalPhoneAutomation.invalidateFrames()
         AndroidAutomation.forgetElements()
         expire?.cancel()
         mutable.value = next

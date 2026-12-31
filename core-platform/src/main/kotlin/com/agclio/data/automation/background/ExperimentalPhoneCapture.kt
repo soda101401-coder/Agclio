@@ -22,6 +22,7 @@ internal object ExperimentalPhoneCapture {
         args: JSONObject, binary: ((ByteArray) -> Unit)?, checkActive: () -> Unit,
     ): JSONObject {
         checkActive()
+        val genBefore = service.currentSecondaryWindowGeneration()
         val start = System.nanoTime()
         val captured = suspendCancellableCoroutine<Result<AccessibilityService.ScreenshotResult>> { continuation ->
             service.takeScreenshot(scope.displayId, service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
@@ -72,9 +73,20 @@ internal object ExperimentalPhoneCapture {
                         android.util.Log.d("AndroidPhoneHost", "display=${scope.displayId} captureMs=${(received - start) / 1_000_000} " +
                             "prepareMs=${(prepared - received) / 1_000_000} jpegMs=${(encoded - prepared) / 1_000_000} " +
                             "packMs=${(System.nanoTime() - encoded) / 1_000_000} bytes=${jpeg.size}")
-                        content.put(JSONObject().put("type", "text").put("text",
-                            "Secondary display #${scope.displayId}, screenshot ${scaled.width}x${scaled.height}; " +
-                                "display ${scope.width}x${scope.height}. Scale coordinates to the display dimensions."))
+                        val frame = ExperimentalPhoneAutomation.frameGuard.recordScreenshot(
+                            windowGeneration = genBefore,
+                            imageWidth = scaled.width,
+                            imageHeight = scaled.height,
+                            screenWidth = scope.width,
+                            screenHeight = scope.height,
+                        )
+                        val note = if (scaled.width == scope.width && scaled.height == scope.height) {
+                            "Frame ${frame.frameId} (Secondary display #${scope.displayId}, ${scaled.width}x${scaled.height}); image pixels are display pixels."
+                        } else {
+                            "Frame ${frame.frameId} (Secondary display #${scope.displayId}, ${scaled.width}x${scaled.height} of ${scope.width}x${scope.height}): " +
+                                "pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or scale coordinates to display dimensions."
+                        }
+                        content.put(JSONObject().put("type", "text").put("text", note))
                         JSONObject().put("content", content)
                     } finally { if (scaled !== bitmap) scaled.recycle() }
                 } finally { bitmap.recycle(); wrapped.recycle() }

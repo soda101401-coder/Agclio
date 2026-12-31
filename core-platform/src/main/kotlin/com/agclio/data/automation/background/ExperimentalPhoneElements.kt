@@ -8,7 +8,9 @@ import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.GuiBatchStop
+import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.UiSnapshot
+import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.buttonLabel
 import com.agclio.data.automation.canLabelFromChild
 import com.agclio.data.automation.compactRow
@@ -20,6 +22,7 @@ internal class ExperimentalPhoneElements(
 ) {
     private var elements = linkedMapOf<String, AccessibilityNodeInfo>()
     private var previous: UiSnapshot? = null
+    private var previousCompact: Boolean = false
     private companion object {
         val sequence = java.util.concurrent.atomic.AtomicLong()
     }
@@ -30,6 +33,7 @@ internal class ExperimentalPhoneElements(
     fun clear() {
         elements.clear()
         previous = null
+        previousCompact = false
     }
 
     fun setText(
@@ -116,10 +120,13 @@ internal class ExperimentalPhoneElements(
         val snapshot = UiSnapshot.capture(
             snapshotScope(rootScopes, compact, args.optBoolean("all_windows")),
             rows, truncated,
+            includeBounds = bounds || !compact,
+            foldLabels = compact && filter == null && !bounds,
         )
         check(roots.all { ExperimentalPhoneWindows.owns(it, scope.displayId) }) { "Target window moved. Read again." }
         elements = next
         previous = snapshot
+        previousCompact = compact
         return "Secondary display #${scope.displayId}: ${root.packageName}\n" +
             snapshot.render(rows, old, args.optString("since_snapshot")).also { timing.report(rows.size, truncated, scope.displayId) }
     }
@@ -128,4 +135,23 @@ internal class ExperimentalPhoneElements(
         elements[id]?.takeIf {
             it.refresh() && it.isVisibleToUser && it.windowId == root.windowId
         }
+
+    fun verifyElement(id: String, node: AccessibilityNodeInfo): String? {
+        val snap = previous ?: return null
+        if (!previousCompact || !snap.hasId(id)) return null
+        val sensitive = node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType)
+        val rawText = if (sensitive) "" else node.text?.toString()?.trim().orEmpty()
+        val desc = if (sensitive) "" else node.contentDescription?.toString()?.trim().orEmpty()
+        val hint = if (sensitive) "" else node.hintText?.toString()?.trim().orEmpty()
+        val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
+        val folded = if (snap.foldLabels && canLabelFromChild(node)) buttonLabel(node, node.getChild(0, 0)) else null
+        val line = compactRow(node, Rect().also(node::getBoundsInScreen), folded ?: rawText, desc, hint, resId, snap.includeBounds)
+        if (!snap.matches(id, line)) {
+            return refusalMessage(
+                PhoneRefusal.STALE_ELEMENT,
+                "$id changed since the last snapshot. Read android_get_ui_tree(compact=true) for fresh ids.",
+            )
+        }
+        return null
+    }
 }

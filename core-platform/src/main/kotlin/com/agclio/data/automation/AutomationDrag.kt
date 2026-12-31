@@ -1,16 +1,20 @@
 package com.agclio.data.automation
 
-import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Resolve pixels and submit the continuation on the main thread against the same window. */
+/** One guarded continuation path for both display modes. Resolve and dispatch on the main thread. */
 internal suspend fun runAutomationDrag(
-    context: Context,
-    service: AutomationAccessibilityService,
     args: JSONObject,
+    engine: () -> AutomationGestureEngine,
+    frameGuard: AutomationFrameGuard,
+    screenSize: () -> Pair<Int, Int>,
+    windowGeneration: () -> Long,
     checkActive: () -> Unit,
+    readReady: () -> Boolean = { true },
+    awaitIdle: suspend () -> Unit = {},
+    displaySuffix: String = "",
 ): JSONObject {
     fun unsupported(message: String) = AndroidAutomation.error(refusalMessage(PhoneRefusal.UNSUPPORTED_ACTION, message))
     val phase = args.optString("phase").trim().lowercase()
@@ -24,41 +28,41 @@ internal suspend fun runAutomationDrag(
     val cancel = phase == "cancel"
     val result = withContext(Dispatchers.Main.immediate) {
         checkActive()
-        val engine = service.gestureEngine
+        val selected = engine()
         if (cancel) {
-            val outcome = engine.dragPhaseAwait(requestedId, phase, 0f, 0f)
+            val outcome = selected.dragPhaseAwait(requestedId, phase, 0f, 0f)
             return@withContext when (outcome) {
-                GestureOutcome.COMPLETED -> AndroidAutomation.text("Ended active drag $requestedId. Verify the result on screen.")
+                GestureOutcome.COMPLETED -> AndroidAutomation.text("Ended active drag $requestedId$displaySuffix. Verify the result on screen.")
                 GestureOutcome.REJECTED -> unsupported("No matching active drag could be ended.")
                 GestureOutcome.INTERRUPTED -> AndroidAutomation.gestureFailure(outcome, "Drag cancel")
             }
         }
-        if (AutomationControl.foregroundReadGeneration(service) == null) {
+        if (!readReady()) {
             return@withContext AndroidAutomation.error(refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED,
                 "Main display is off or locked. No drag input was sent."))
         }
-        val (width, height) = AndroidAutomation.screenSize(context)
-        val point = AndroidAutomation.frameGuard.resolveCoordinates(
+        val (width, height) = screenSize()
+        val point = frameGuard.resolveCoordinates(
             frameId = args.optString("frame_id").ifBlank { null },
             rawX = args.optDouble("x").toFloat(),
             rawY = args.optDouble("y").toFloat(),
-            currentWindowGeneration = service.currentWindowGeneration(),
+            currentWindowGeneration = windowGeneration(),
             screenWidth = width,
             screenHeight = height,
             imageCoordinates = args.optBoolean("image_coordinates"),
         )
         if (point is CoordResolution.Refused) return@withContext AndroidAutomation.error(point.message)
         point as CoordResolution.Valid
-        val gestureId = if (phase == "down" && requestedId <= 0L) engine.allocateGestureId() else requestedId
-        val outcome = engine.dragPhaseAwait(gestureId, phase, point.x, point.y)
+        val gestureId = if (phase == "down" && requestedId <= 0L) selected.allocateGestureId() else requestedId
+        val outcome = selected.dragPhaseAwait(gestureId, phase, point.x, point.y)
         if (outcome == GestureOutcome.INTERRUPTED) return@withContext AndroidAutomation.gestureFailure(outcome, "Drag $phase")
         if (outcome != GestureOutcome.COMPLETED) {
             return@withContext AndroidAutomation.error("Drag $phase did not complete (gesture may no longer be active). Check the screen before retrying.")
         }
-        AndroidAutomation.text("Drag $phase at ${point.x.toInt()},${point.y.toInt()} (gesture_id=$gestureId).")
+        AndroidAutomation.text("Drag $phase at ${point.x.toInt()},${point.y.toInt()} (gesture_id=$gestureId)$displaySuffix.")
     }
     if (!result.optBoolean("isError")) {
-        if (phase == "up" || cancel) service.awaitIdle()
+        if (phase == "up" || cancel) awaitIdle()
         checkActive()
     }
     return result

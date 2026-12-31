@@ -75,12 +75,23 @@ class AutomationAccessibilityService : AccessibilityService() {
     @Volatile var editorBinding: EditorBinding? = null
         private set
     private val windowGenerationCounter = AtomicLong(0L)
+    private val secondaryWindowGenerationCounter = AtomicLong(0L)
+    @Volatile private var secondaryForegroundPackage: String? = null
+    @Volatile private var secondaryForegroundClass: String? = null
 
     fun currentWindowGeneration(): Long = windowGenerationCounter.get()
 
     internal fun bumpWindowGeneration(): Long {
         val next = windowGenerationCounter.incrementAndGet()
         AndroidAutomation.frameGuard.invalidate()
+        return next
+    }
+
+    fun currentSecondaryWindowGeneration(): Long = secondaryWindowGenerationCounter.get()
+
+    internal fun bumpSecondaryWindowGeneration(): Long {
+        val next = secondaryWindowGenerationCounter.incrementAndGet()
+        com.agclio.data.automation.background.ExperimentalPhoneAutomation.invalidateFrames()
         return next
     }
 
@@ -137,6 +148,15 @@ class AutomationAccessibilityService : AccessibilityService() {
             if (event.displayId == secondaryId) {
                 secondaryDisplayChanges.value++
                 secondaryUiChanges.value++
+                if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    val nextPkg = event.packageName?.toString()
+                    val nextClass = event.className?.toString()
+                    val switched = (nextPkg != null && nextPkg != secondaryForegroundPackage) ||
+                        (nextClass != null && nextClass != secondaryForegroundClass)
+                    if (nextPkg != null) secondaryForegroundPackage = nextPkg
+                    if (nextClass != null) secondaryForegroundClass = nextClass
+                    if (switched) bumpSecondaryWindowGeneration()
+                }
             } else if (event.displayId == Display.INVALID_DISPLAY) {
                 secondaryUiChanges.value++
             }
@@ -144,8 +164,14 @@ class AutomationAccessibilityService : AccessibilityService() {
             secondaryUiChanges.value++
         }
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
-            bumpWindowGeneration()
-            gestureEngine.cancel()
+            if (secondaryId != Display.INVALID_DISPLAY && secondaryId != Display.DEFAULT_DISPLAY &&
+                event.displayId == secondaryId) {
+                bumpSecondaryWindowGeneration()
+                com.agclio.data.automation.background.ExperimentalPhoneAutomation.cancelSecondaryGesture()
+            } else {
+                bumpWindowGeneration()
+                gestureEngine.cancel()
+            }
             observers.forEach { it.onHumanTouchInterrupt() }
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.displayId == Display.DEFAULT_DISPLAY) {
@@ -163,7 +189,9 @@ class AutomationAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         bumpWindowGeneration()
+        bumpSecondaryWindowGeneration()
         gestureEngine.cancel()
+        com.agclio.data.automation.background.ExperimentalPhoneAutomation.cancelSecondaryGesture()
         observers.forEach { it.onServiceDisconnected() }
     }
 
@@ -179,8 +207,12 @@ class AutomationAccessibilityService : AccessibilityService() {
 
     private fun teardown() {
         bumpWindowGeneration()
+        bumpSecondaryWindowGeneration()
+        secondaryForegroundPackage = null
+        secondaryForegroundClass = null
         editorBinding = null
         gestureEngine.cancel()
+        com.agclio.data.automation.background.ExperimentalPhoneAutomation.cancelSecondaryGesture()
         overlay.close()
         observers.forEach { it.onServiceDisconnected() }
         if (instance === this) {

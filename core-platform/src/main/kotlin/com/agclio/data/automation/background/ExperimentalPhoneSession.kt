@@ -402,6 +402,14 @@ object ExperimentalPhoneSession {
     private fun detach(next: State): Run? = synchronized(publication) {
         val run = active
         active = null
+        // A display selection/lifecycle change invalidates both previous observations and held pointers.
+        ExperimentalPhoneAutomation.releaseDisplayState()
+        com.agclio.data.automation.AndroidAutomation.forgetElements()
+        com.agclio.data.automation.AutomationAccessibilityService.instance?.let { service ->
+            service.bumpWindowGeneration()
+            service.bumpSecondaryWindowGeneration()
+            service.gestureEngine.cancel()
+        }
         run?.captureScope = null
         mutablePreview.value = null
         mutableState.value = next

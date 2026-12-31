@@ -69,7 +69,6 @@ class AutomationFrameGuard(
     }
 
     private val lock = Any()
-    private val sequence = AtomicLong(0L)
     private val frames = LinkedHashMap<String, FrameObservation>(maxCachedFrames, 0.75f, false)
     private val spentScrollFrames = HashSet<String>()
 
@@ -210,11 +209,17 @@ class AutomationFrameGuard(
     /**
      * Prevents duplicate blind scrolls against the same screenshot frame (Joyride `spentScrollStamps`).
      */
-    fun claimScroll(frameId: String?, currentWindowGeneration: Long): ScrollClaim {
+    fun claimScroll(
+        frameId: String?, currentWindowGeneration: Long,
+        screenWidth: Int? = null, screenHeight: Int? = null,
+    ): ScrollClaim {
         val trimmed = frameId?.trim()?.ifBlank { null } ?: return ScrollClaim.Allowed
         synchronized(lock) {
             val obs = frames[trimmed]
-            if (obs == null || obs.windowGeneration != currentWindowGeneration) {
+            if (obs == null || obs.windowGeneration != currentWindowGeneration ||
+                (screenWidth != null && obs.screenWidth != screenWidth) ||
+                (screenHeight != null && obs.screenHeight != screenHeight)
+            ) {
                 return ScrollClaim.Refused(
                     PhoneRefusal.SCREEN_CHANGED_LOOK_AGAIN,
                     refusalMessage(
@@ -237,6 +242,8 @@ class AutomationFrameGuard(
     }
 
     companion object {
+        // Frame tokens from different display guards never alias (e.g. both first frames f1).
+        private val sequence = AtomicLong(0L)
         const val DEFAULT_MAX_CACHED_FRAMES = 64
 
         /**

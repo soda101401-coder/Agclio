@@ -33,9 +33,9 @@ object AndroidAutomation {
 
     const val INSTRUCTIONS = "Phone control workflow:\n" +
         "- Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n" +
-        "- Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll), android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
-        "- Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags on the main display, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
-        "- Continue: reuse the latest compact snapshot and fresh element ids for the next step or batch. For a continuous drag, pass the gesture_id from down to move, up or cancel.\n" +
+        "- Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll; pass include_final_screenshot=true on supported actions for one-turn visual feedback), android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
+        "- Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
+        "- Continue: reuse the latest compact snapshot and fresh element ids for the next step or batch. For continuous drag on the selected display, pass the gesture_id from down to move, up or cancel.\n" +
         "- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n" +
         "- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On [screen_changed_look_again], [stale_element], [duplicate_scroll_on_frame] or [human_touch_interrupt], re-read the screen before retrying; on pause or stop, report progress to the user."
 
@@ -169,8 +169,13 @@ object AndroidAutomation {
                     if (args.optBoolean("all_windows")) return@execute error("Compact snapshots require the active window only.")
                     AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
                 } else null
-                val observe = name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot", true)
-                val observeEpoch = if (observe) AutomationControl.foregroundReadGeneration(svc) else null
+                val observeScreenshot = name in AutomationTools.verifiable && args.optBoolean("include_final_screenshot", false)
+                val observe = name in AutomationTools.verifiable && if (args.has("include_final_snapshot")) {
+                    args.optBoolean("include_final_snapshot", true)
+                } else {
+                    !observeScreenshot
+                }
+                val observeEpoch = if (observe || observeScreenshot) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))
                 } else if (name == "android_wait_for") {
@@ -178,7 +183,12 @@ object AndroidAutomation {
                 } else if (name == "android_screenshot") {
                     phoneScreenshot(context, svc, args, binaryImage)
                 } else if (name == "android_drag") {
-                    runAutomationDrag(context, svc, args, checkActive)
+                    runAutomationDrag(
+                        args, { svc.gestureEngine }, frameGuard, { screenSize(context) },
+                        svc::currentWindowGeneration, checkActive,
+                        readReady = { AutomationControl.foregroundReadGeneration(svc) != null },
+                        awaitIdle = { svc.awaitIdle() },
+                    )
                 } else dispatch(context, svc, name, args)
                 if (!foregroundAdmitted() || currentAutomaticRead?.invoke() == false || (epoch != null &&
                     (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
@@ -194,15 +204,34 @@ object AndroidAutomation {
                     }
                     result.getJSONArray("content").put(verification.getJSONArray("content").get(0))
                 }
-                if (observe) {
+                if (observe || observeScreenshot) {
                     fun valid() = observeEpoch != null && AutomationControl.foregroundReadGeneration(svc) == observeEpoch &&
                         AutomationAccessibilityService.instance === svc && foregroundAdmitted()
-                    val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
-                    val feedback = if (tree != null && valid()) tree else {
-                        forgetElements()
-                        "Action dispatched. Foreground snapshot unavailable. Do not replay."
+                    if (observe) {
+                        val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
+                        val feedback = if (tree != null && valid()) tree else {
+                            forgetElements()
+                            "Action dispatched. Foreground snapshot unavailable. Do not replay."
+                        }
+                        result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", feedback))
                     }
-                    result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", feedback))
+                    if (observeScreenshot && valid()) {
+                        val shot = try {
+                            phoneScreenshot(context, svc, JSONObject(), binaryImage)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val shotItems = shot?.optJSONArray("content")
+                        val target = result.getJSONArray("content")
+                        if (shotItems != null && valid()) {
+                            for (i in 0 until shotItems.length()) target.put(shotItems.get(i))
+                        } else if (valid()) {
+                            target.put(JSONObject().put("type", "text")
+                                .put("text", "Screenshot unavailable after action; call android_screenshot to inspect."))
+                        }
+                    }
                 }
                 result
             }
@@ -714,9 +743,6 @@ object AndroidAutomation {
             svc.awaitIdle()
             return if (ok) text("Scrolled $direction.") else error("It can't scroll $direction any further.")
         }
-        val frameId = args.optString("frame_id").ifBlank { null }
-        val claim = frameGuard.claimScroll(frameId, svc.currentWindowGeneration())
-        if (claim is ScrollClaim.Refused) return error(claim.message)
         val (w, h) = screenSize(context)
         val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
         // Swipe opposite to the direction of travel: to see content below, the finger moves up
@@ -724,8 +750,12 @@ object AndroidAutomation {
             "down" -> 0f to -h * d
             "up" -> 0f to h * d
             "right" -> -w * d to 0f
-            else -> w * d to 0f
+            "left" -> w * d to 0f
+            else -> return error(refusalMessage(PhoneRefusal.UNSUPPORTED_ACTION, "Unknown scroll direction \"$direction\"."))
         }
+        val frameId = args.optString("frame_id").ifBlank { null }
+        val claim = frameGuard.claimScroll(frameId, svc.currentWindowGeneration(), w, h)
+        if (claim is ScrollClaim.Refused) return error(claim.message)
         val originX = (w / 2f) - dx / 2f
         val originY = (h / 2f) - dy / 2f
         val swipe = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, w, h)

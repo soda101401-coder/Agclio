@@ -23,7 +23,9 @@ internal object AutomationTools {
                     put("expected_text", prop("string",
                         "Wait up to five seconds for this text after the action."))
                     put("include_final_snapshot", prop("boolean",
-                        "Default true. Use false with expected_text for final verification only. Keep true to continue with fresh IDs."))
+                        "Default true (or false when include_final_screenshot=true unless explicitly set). Use false with expected_text for final verification only."))
+                    put("include_final_screenshot", prop("boolean",
+                        "Default false. When true, return a fresh screenshot + frame_id in the same turn after the action (skips UI tree unless include_final_snapshot=true)."))
                 }
             })
             if (required.isNotEmpty()) put("required", JSONArray(required))
@@ -119,7 +121,7 @@ internal object AutomationTools {
             "image_coordinates" to prop("boolean", "When true with frame_id, treat coordinates as screenshot image pixels and auto-scale to display pixels"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
-        put(tool("android_drag", "Continuous multi-step pointer drag (down -> move -> up, or cancel) keeping one finger held across calls for drag-and-drop, map panning, or fine sliders (main display mode).",
+        put(tool("android_drag", "Continuous multi-step pointer drag (down -> move -> up, or cancel) keeping one finger held across calls for drag-and-drop, map panning, or fine sliders.",
             listOf("phase"),
             "phase" to prop("string", "Drag phase", listOf("down", "move", "up", "cancel")),
             "gesture_id" to prop("integer", "Gesture id returned by down; required for move/up/cancel. Omit on down to auto-allocate."),

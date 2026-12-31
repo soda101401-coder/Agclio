@@ -1,11 +1,8 @@
 package com.agclio.data.automation.background
 
-import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.content.ComponentName
-import android.graphics.Path
 import android.graphics.Rect
 import android.view.Display
 import android.view.KeyEvent
@@ -14,16 +11,22 @@ import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.AutomationFrameGuard
+import com.agclio.data.automation.AutomationGestureEngine
+import com.agclio.data.automation.CoordResolution
+import com.agclio.data.automation.GestureOutcome
 import com.agclio.data.automation.PhoneAppMemory
+import com.agclio.data.automation.PhoneRefusal
+import com.agclio.data.automation.ScrollClaim
 import com.agclio.data.automation.awaitGuiCondition
 import com.agclio.data.automation.awaitUiIdle
+import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.resolveDisplayPage
+import com.agclio.data.automation.runAutomationDrag
 import com.agclio.data.automation.scrollNode
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.coroutines.resume
 
 /**
  * Only the authenticated existing phone socket supplies an owner. Experimental actions never
@@ -39,6 +42,51 @@ internal object ExperimentalPhoneAutomation {
     }
 
     private var cache: ExperimentalPhoneElements? = null
+    internal val frameGuard = AutomationFrameGuard()
+    @Volatile private var secondaryEngine: Pair<Triple<AutomationAccessibilityService, Int, Long>, AutomationGestureEngine>? = null
+
+    internal fun invalidateFrames() {
+        frameGuard.invalidate()
+    }
+
+    internal fun cancelSecondaryGesture() {
+        secondaryEngine?.second?.cancel()
+    }
+
+    @Synchronized
+    internal fun releaseDisplayState() {
+        secondaryEngine?.second?.cancel()
+        secondaryEngine = null
+        frameGuard.invalidate()
+    }
+
+    @Synchronized
+    private fun gestureEngineFor(
+        service: AutomationAccessibilityService,
+        scope: ExperimentalPhoneSession.Scope,
+    ): AutomationGestureEngine {
+        val key = Triple(service, scope.displayId, scope.generation)
+        val existing = secondaryEngine
+        if (existing != null && existing.first == key) return existing.second
+        existing?.second?.cancel()
+        val created = AutomationGestureEngine(
+            svc = service,
+            overlay = null,
+            displayId = scope.displayId,
+            boundsProvider = { Rect(0, 0, scope.width, scope.height) },
+        )
+        secondaryEngine = key to created
+        return created
+    }
+
+    private fun gestureFailure(outcome: GestureOutcome, actionLabel: String): JSONObject =
+        when (outcome) {
+            GestureOutcome.INTERRUPTED -> error(refusalMessage(
+                PhoneRefusal.HUMAN_TOUCH_INTERRUPT,
+                "$actionLabel on secondary display was interrupted or paused. Read the display before acting again.",
+            ))
+            else -> error("$actionLabel on secondary display was not dispatched (display unavailable or another gesture is active).")
+        }
 
     fun unavailable(): JSONObject {
         val reason = (ExperimentalPhoneSession.state.value as? ExperimentalPhoneSession.State.Failed)?.message
@@ -63,17 +111,23 @@ internal object ExperimentalPhoneAutomation {
             AutomationControl.execute(service, name, ::selected) { control, epoch ->
                 fun checkActive() {
                     control()
-                    check(validDisplay()) { "Independent display scope changed or phone locked; do not replay." }
+                    check(validDisplay()) {
+                        refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "Independent display scope changed or phone locked; do not replay.")
+                    }
                 }
                 control()
                 check(scope.independent && scope.displayId != Display.DEFAULT_DISPLAY &&
                     ExperimentalPhoneSession.isCurrent(scope) &&
                     AutomationControl.automaticUiReadGeneration(service) == epoch) {
-                    "Independent display scope changed or phone locked; do not replay."
+                    refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "Independent display scope changed or phone locked; do not replay.")
                 }
                 if (name == "android_get_status") return@execute text(JSONObject()
                     .put("mode", "secondary_display").put("display_id", scope.displayId)
                     .put("width", scope.width).put("height", scope.height)
+                    .put("window_generation", service.currentSecondaryWindowGeneration())
+                    .put("active_drag", secondaryEngine?.takeIf {
+                        it.first == Triple(service, scope.displayId, scope.generation)
+                    }?.second?.hasActiveTouch() == true)
                     .put("foreground_package", if (scope.targetPackage.isBlank()) JSONObject.NULL else
                         ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)?.packageName?.toString()
                             ?: JSONObject.NULL).toString())
@@ -88,17 +142,47 @@ internal object ExperimentalPhoneAutomation {
                         ?: ExperimentalPhoneElements(owner, scope, epoch).also { cache = it }
                 suspend fun finish(result: JSONObject, settleFrom: Long? = null): JSONObject {
                     checkActive()
+                    val wantScreenshot = args.optBoolean("include_final_screenshot", false)
+                    val wantSnapshot = if (args.has("include_final_snapshot")) {
+                        args.optBoolean("include_final_snapshot", true)
+                    } else {
+                        !wantScreenshot
+                    }
                     val expected = args.optString("expected_text")
                     if (expected.isNotBlank()) {
                         val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
                         if (verified.optBoolean("isError")) return error("Action dispatched. Inspect the display to verify the result.")
                         result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", "Expected text observed."))
-                    } else if (settleFrom != null && args.optBoolean("include_final_snapshot", true)) {
-                        // Brief event-driven settle so readback captures page transitions instead of stale pre-action UI.
+                    } else if (settleFrom != null && (wantSnapshot || wantScreenshot)) {
+                        // Brief event-driven settle so readback/screenshot captures page transitions instead of stale pre-action UI.
                         awaitUiIdle(service.secondaryDisplayChanges, quietMs = 80L, initialWaitMs = 120L, maxMs = 450L, baseline = settleFrom)
                         checkActive()
                     }
-                    if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, currentElements(), result)
+                    if (wantSnapshot) appendReadback(service, currentElements(), result)
+                    if (wantScreenshot) {
+                        val focused = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
+                            ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                        if (focused != null && sensitive(focused)) {
+                            result.getJSONArray("content").put(JSONObject().put("type", "text")
+                                .put("text", "Protected editor; manual takeover required."))
+                        } else {
+                            val shot = try {
+                                ExperimentalPhoneCapture.screenshot(service, scope, JSONObject(), binary, ::checkActive)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                            val shotItems = shot?.optJSONArray("content")
+                            val target = result.getJSONArray("content")
+                            if (shotItems != null) {
+                                for (i in 0 until shotItems.length()) target.put(shotItems.get(i))
+                            } else {
+                                target.put(JSONObject().put("type", "text")
+                                    .put("text", "Screenshot unavailable after action; call android_screenshot to inspect."))
+                            }
+                        }
+                    }
                     checkActive()
                     return result
                 }
@@ -114,6 +198,8 @@ internal object ExperimentalPhoneAutomation {
                     }
                     checkActive()
                     cache = null
+                    cancelSecondaryGesture()
+                    frameGuard.invalidate()
                     val launched = ExperimentalPhoneSession.launch(scope, component, page).getOrThrow()
                     check(launched.displayId == scope.displayId && launched.generation == scope.generation &&
                         launched.independent) { "Independent display changed during launch; do not replay." }
@@ -151,11 +237,12 @@ internal object ExperimentalPhoneAutomation {
                         ExperimentalPhoneCapture.screenshot(service, scope, args, binary, ::checkActive)
                     }
                     "android_tap" -> tap(service, scope, ::activeRoot, elements, args, ::checkActive)
-                    "android_swipe" -> {
-                        swipe(service, scope, args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat(),
-                            args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat(),
-                            args.optLong("duration_ms", 300), ::checkActive)
-                    }
+                    "android_swipe" -> swipe(service, scope, args, ::checkActive)
+                    "android_drag" -> runAutomationDrag(
+                        args, { gestureEngineFor(service, scope) }, frameGuard, { scope.width to scope.height },
+                        service::currentSecondaryWindowGeneration, ::checkActive,
+                        displaySuffix = " on independent display",
+                    )
                     "android_scroll" -> scroll(service, scope, ::activeRoot, elements, args, ::checkActive)
                     "android_type_text" -> {
                         val root = activeRoot()
@@ -227,33 +314,80 @@ internal object ExperimentalPhoneAutomation {
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val long = args.optBoolean("long_press")
-        val id = args.optString("element_id")
+        val id = args.optString("element_id").trim()
         val node = if (id.isNotBlank()) {
             val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
-            elements.find(root, id) ?: return error("Stale independent-display element. Read the target again.")
+            val found = elements.find(root, id) ?: return error(refusalMessage(
+                PhoneRefusal.STALE_ELEMENT,
+                "Stale independent-display element $id. Read android_get_ui_tree(compact=true) again.",
+            ))
+            elements.verifyElement(id, found)?.let { return error(it) }
+            found
         } else null
         val target = node?.let { generateSequence(it) { n -> n.parent }.firstOrNull { n -> if (long) n.isLongClickable else n.isClickable } }
         if (target != null) {
             checkActive()
             check(ExperimentalPhoneWindows.owns(target, scope.displayId)) { "The target moved out of the independent display." }
             val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-            return if (target.performAction(action)) text("Target node tapped.") else error("The target node refused the action.")
+            if (target.performAction(action)) return text("Target node tapped.")
         }
-        val bounds = node?.let { Rect().also(it::getBoundsInScreen) }
-        val x = bounds?.exactCenterX() ?: args.getDouble("x").toFloat()
-        val y = bounds?.exactCenterY() ?: args.getDouble("y").toFloat()
-        if (!inside(scope, x, y)) return error("Point is outside the independent display.")
-        return if (gesture(service, scope, Path().apply { moveTo(x,y) }, if (long) 600L else 45L, checkActive))
-            text("Tapped independent display.") else error("Android cancelled the independent-display tap.")
+        val (x, y) = if (node != null) {
+            val bounds = Rect().also(node::getBoundsInScreen)
+            val resolved = frameGuard.resolveCoordinates(
+                frameId = null,
+                rawX = bounds.exactCenterX(),
+                rawY = bounds.exactCenterY(),
+                currentWindowGeneration = service.currentSecondaryWindowGeneration(),
+                screenWidth = scope.width,
+                screenHeight = scope.height,
+                imageCoordinates = false,
+            )
+            if (resolved is CoordResolution.Refused) return error(resolved.message)
+            val pt = resolved as CoordResolution.Valid
+            pt.x to pt.y
+        } else {
+            if (!args.has("x") || !args.has("y")) return error("Give element_id, or x and y.")
+            val resolved = frameGuard.resolveCoordinates(
+                frameId = args.optString("frame_id").ifBlank { null },
+                rawX = args.getDouble("x").toFloat(),
+                rawY = args.getDouble("y").toFloat(),
+                currentWindowGeneration = service.currentSecondaryWindowGeneration(),
+                screenWidth = scope.width,
+                screenHeight = scope.height,
+                imageCoordinates = args.optBoolean("image_coordinates"),
+            )
+            if (resolved is CoordResolution.Refused) return error(resolved.message)
+            val pt = resolved as CoordResolution.Valid
+            pt.x to pt.y
+        }
+        checkActive()
+        val outcome = gestureEngineFor(service, scope).tapAwait(x, y, longPress = long)
+        if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
+        return text("Tapped independent display at ${x.toInt()},${y.toInt()}.")
     }
 
     private suspend fun swipe(
         service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope,
-        x1: Float, y1: Float, x2: Float, y2: Float, duration: Long, checkActive: () -> Unit,
+        args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
-        if (!inside(scope, x1, y1) || !inside(scope, x2, y2)) return error("Swipe is outside the independent display.")
-        return if (gesture(service, scope, Path().apply { moveTo(x1,y1); lineTo(x2,y2) }, duration, checkActive))
-            text("Swiped independent display.") else error("Android cancelled the independent-display swipe.")
+        val frameId = args.optString("frame_id").ifBlank { null }
+        val imgCoords = args.optBoolean("image_coordinates")
+        val winGen = service.currentSecondaryWindowGeneration()
+        val start = frameGuard.resolveCoordinates(
+            frameId, args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat(), winGen, scope.width, scope.height, imgCoords,
+        )
+        if (start is CoordResolution.Refused) return error(start.message)
+        val end = frameGuard.resolveCoordinates(
+            frameId, args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat(), winGen, scope.width, scope.height, imgCoords,
+        )
+        if (end is CoordResolution.Refused) return error(end.message)
+        val s = start as CoordResolution.Valid
+        val e = end as CoordResolution.Valid
+        val duration = args.optLong("duration_ms", 300)
+        checkActive()
+        val outcome = gestureEngineFor(service, scope).swipeAwait(s.x, s.y, e.x, e.y, duration)
+        if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Swipe")
+        return text("Swiped independent display.")
     }
 
     private suspend fun scroll(
@@ -261,10 +395,14 @@ internal object ExperimentalPhoneAutomation {
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val direction = args.getString("direction").lowercase()
-        val id = args.optString("element_id")
+        val id = args.optString("element_id").trim()
         if (id.isNotBlank()) {
             val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
-            val node = elements.find(root, id) ?: return error("Stale independent-display element.")
+            val node = elements.find(root, id) ?: return error(refusalMessage(
+                PhoneRefusal.STALE_ELEMENT,
+                "Stale independent-display element $id. Read android_get_ui_tree(compact=true) again.",
+            ))
+            elements.verifyElement(id, node)?.let { return error(it) }
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
                 ?: return error("The target element is not scrollable.")
             checkActive()
@@ -276,24 +414,40 @@ internal object ExperimentalPhoneAutomation {
             return if (ok) text("Target scrolled.") else error("The target refused scrolling.")
         }
         val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
-        val cx = scope.width / 2f
-        val cy = scope.height / 2f
         val (dx, dy) = when (direction) {
-            "down" -> 0f to -cy * d
-            "up" -> 0f to cy * d
-            "right" -> -cx * d to 0f
-            "left" -> cx * d to 0f
-            else -> return error("Unknown scroll direction.")
+            "down" -> 0f to -scope.height * d
+            "up" -> 0f to scope.height * d
+            "right" -> -scope.width * d to 0f
+            "left" -> scope.width * d to 0f
+            else -> return error(refusalMessage(PhoneRefusal.UNSUPPORTED_ACTION, "Unknown scroll direction \"$direction\"."))
         }
-        return swipe(service, scope, cx - dx, cy - dy, cx + dx, cy + dy, 350, checkActive)
+        val frameId = args.optString("frame_id").ifBlank { null }
+        val claim = frameGuard.claimScroll(frameId, service.currentSecondaryWindowGeneration(), scope.width, scope.height)
+        if (claim is ScrollClaim.Refused) return error(claim.message)
+        val originX = (scope.width / 2f) - dx / 2f
+        val originY = (scope.height / 2f) - dy / 2f
+        val swipePts = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, scope.width, scope.height)
+            ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
+        checkActive()
+        val outcome = gestureEngineFor(service, scope).swipeAwait(swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, 350L)
+        if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")
+        return text("Scrolled independent display $direction.")
     }
 
     private fun type(
         root: AccessibilityNodeInfo, elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
-        val id = args.optString("element_id")
-        val node = (if (id.isNotBlank()) elements.find(root, id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
-            ?: return error("No current editable target node.")
+        val id = args.optString("element_id").trim()
+        val node = if (id.isNotBlank()) {
+            val found = elements.find(root, id) ?: return error(refusalMessage(
+                PhoneRefusal.STALE_ELEMENT,
+                "Stale independent-display element $id. Read android_get_ui_tree(compact=true) again.",
+            ))
+            elements.verifyElement(id, found)?.let { return error(it) }
+            found
+        } else {
+            root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return error("No current editable target node.")
+        }
         // elements.find already refreshed the explicit node and validated its window.
         if ((id.isBlank() && !node.refresh()) || !node.isEditable || !node.isEnabled || sensitive(node))
             return error("The target editor is unavailable or protected.")
@@ -323,27 +477,6 @@ internal object ExperimentalPhoneAutomation {
         return if (observed) text("Expected target text condition observed.") else error("Target text condition timed out.")
     }
 
-    private suspend fun gesture(
-        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, path: Path,
-        duration: Long, checkActive: () -> Unit,
-    ): Boolean = suspendCancellableCoroutine { continuation ->
-        checkActive()
-        val description = GestureDescription.Builder().setDisplayId(scope.displayId)
-            .addStroke(GestureDescription.StrokeDescription(path, 0, duration.coerceIn(1, GestureDescription.getMaxGestureDuration())))
-            .build()
-        val dispatched = service.dispatchGesture(description, object : AccessibilityService.GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                if (continuation.isActive) continuation.resume(true)
-            }
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (continuation.isActive) continuation.resume(false)
-            }
-        }, null)
-        if (!dispatched && continuation.isActive) continuation.resume(false)
-    }
-
-    private fun inside(scope: ExperimentalPhoneSession.Scope, x: Float, y: Float): Boolean =
-        x.isFinite() && y.isFinite() && x >= 0 && y >= 0 && x < scope.width && y < scope.height
     private fun sensitive(node: AccessibilityNodeInfo) = node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType)
 
     private fun launchable(context: Context) = context.packageManager

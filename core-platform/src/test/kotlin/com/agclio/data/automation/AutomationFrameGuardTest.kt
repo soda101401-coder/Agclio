@@ -51,6 +51,28 @@ class AutomationFrameGuardTest {
         assertNull(guard.get(frame.frameId))
     }
 
+    @Test fun dualDisplayFrameTokensNeverAliasAcrossGuards() {
+        val main = AutomationFrameGuard()
+        val secondary = AutomationFrameGuard()
+        val a = main.recordScreenshot(3L, 540, 1200, 1080, 2400)
+        val b = secondary.recordScreenshot(3L, 540, 1200, 1080, 2400)
+        assertTrue(a.frameId != b.frameId)
+        assertEquals(
+            PhoneRefusal.SCREEN_CHANGED_LOOK_AGAIN,
+            (secondary.resolveCoordinates(a.frameId, 100f, 100f, 3L, 1080, 2400, true) as CoordResolution.Refused).refusal,
+        )
+        assertEquals(PhoneRefusal.SCREEN_CHANGED_LOOK_AGAIN, (main.claimScroll(b.frameId, 3L, 1080, 2400) as ScrollClaim.Refused).refusal)
+        assertEquals(PhoneRefusal.SCREEN_CHANGED_LOOK_AGAIN, (main.claimScroll(a.frameId, 3L, 2400, 1080) as ScrollClaim.Refused).refusal)
+        assertEquals(ScrollClaim.Allowed, main.claimScroll(a.frameId, 3L, 1080, 2400))
+        assertEquals(ScrollClaim.Allowed, secondary.claimScroll(b.frameId, 3L, 1080, 2400))
+    }
+
+    @Test fun compactSnapshotRemembersWhetherLabelsWereFolded() {
+        val filtered = UiSnapshot.capture("scope", mapOf("e1" to "Button"), false, includeBounds = false, foldLabels = false)
+        assertFalse(filtered.foldLabels)
+        assertTrue(UiSnapshot.capture("scope", mapOf("e1" to "Button"), false, includeBounds = false, foldLabels = true).foldLabels)
+    }
+
     @Test fun outOfBoundsAndMissingFrameIdAreRefused() {
         val guard = AutomationFrameGuard()
         val frame = guard.recordScreenshot(1L, 540, 1200, 1080, 2400)
@@ -176,6 +198,10 @@ class AutomationFrameGuardTest {
         assertTrue(byName.getValue("android_get_ui_tree").getString("description").contains("android_drag"))
         val compatibilityTools = AndroidAutomation.tools()
         assertTrue((0 until compatibilityTools.length()).any { compatibilityTools.getJSONObject(it).getString("name") == "android_drag" })
+        val tapProps = byName.getValue("android_tap").getJSONObject("inputSchema").getJSONObject("properties")
+        assertEquals("boolean", tapProps.getJSONObject("include_final_screenshot").getString("type"))
+        assertTrue(AndroidAutomation.INSTRUCTIONS.contains("include_final_screenshot=true"))
+        assertTrue(AndroidAutomation.INSTRUCTIONS.contains("android_drag"))
         assertEquals(
             "[screen_control_paused] paused",
             refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "paused"),

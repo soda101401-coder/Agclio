@@ -30,13 +30,17 @@ class AutomationGestureEngine(
     private val svc: AccessibilityService,
     private val overlay: AutomationOverlay? = null,
     private val holdLimitMs: Long = DEFAULT_HOLD_LIMIT_MS,
+    private val displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    private val boundsProvider: (() -> Rect)? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var held: ActiveTouch? = null
-    private var lastGestureId: Long = 0L
+    @Volatile private var lastGestureId: Long = 0L
     private val cancelEpoch = AtomicLong(0L)
 
-    internal fun allocateGestureId(): Long = lastGestureId + 1L
+    internal fun allocateGestureId(): Long = nextGestureIdCounter.updateAndGet { prev ->
+        maxOf(prev, lastGestureId) + 1L
+    }
 
     private inner class ActiveTouch(val id: Long, var x: Float, var y: Float) {
         var stroke: StrokeDescription = StrokeDescription(pointPath(x, y), 0, 16, true)
@@ -72,7 +76,8 @@ class AutomationGestureEngine(
     }
 
     fun screenBounds(): Rect =
-        svc.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+        boundsProvider?.invoke()
+            ?: svc.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
             ?: Rect(0, 0, 1080, 2400)
 
     fun hasActiveTouch(): Boolean = held != null
@@ -249,6 +254,7 @@ class AutomationGestureEngine(
             when (phase) {
                 "down" -> {
                     lastGestureId = gestureId
+                    nextGestureIdCounter.updateAndGet { prev -> maxOf(prev, gestureId) }
                     overlay?.showPointer(x, y, pulse = true)
                     val next = ActiveTouch(gestureId, x, y)
                     held = next
@@ -300,7 +306,7 @@ class AutomationGestureEngine(
     }
 
     private fun dispatchStroke(stroke: StrokeDescription, done: (Boolean) -> Unit) {
-        val gesture = GestureDescription.Builder().setDisplayId(android.view.Display.DEFAULT_DISPLAY).addStroke(stroke).build()
+        val gesture = GestureDescription.Builder().setDisplayId(displayId).addStroke(stroke).build()
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(description: GestureDescription?) = done(true)
             override fun onCancelled(description: GestureDescription?) = done(false)
@@ -323,6 +329,8 @@ class AutomationGestureEngine(
     companion object {
         private const val TAG = "AutomationGestureEngine"
         private const val MAX_GESTURE_ID = 9_007_199_254_740_991L
+        // Auto ids cannot alias an earlier gesture after switching displays or recreating the engine.
+        private val nextGestureIdCounter = AtomicLong(0L)
         const val DEFAULT_HOLD_LIMIT_MS = 12_000L
     }
 }
