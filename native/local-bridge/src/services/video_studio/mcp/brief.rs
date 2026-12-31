@@ -40,7 +40,7 @@ pub(super) async fn read(
     plan_id: &str,
     args: &Value,
     patch: EditPatch,
-) -> Response {
+) -> McpReply {
     let started = Instant::now();
     let opt: Options = match serde_json::from_value(args.clone()) {
         Ok(o) => o,

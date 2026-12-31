@@ -45,10 +45,10 @@ impl AcpDriver {
         runtime: Option<&str>,
         session: Option<&str>,
         execution: Option<&str>,
-    ) -> Result<Vec<Value>, DriverError> {
+    ) -> Result<(Vec<Value>, Option<crate::acp_host::PreparedHostMcp>), DriverError> {
         let existing = self.configured_mcp_servers(params, provider, runtime)?;
         let (Some(runtime), Some(_)) = (runtime, provider) else {
-            return append_scoped_team(existing, params);
+            return Ok((append_scoped_team(existing, params)?, None));
         };
         let local = ctx.host_requests.as_ref().and_then(|host| host.video());
         let assigned = || {
@@ -64,12 +64,23 @@ impl AcpDriver {
         let defs = assigned()?;
         let negotiated = self.host.as_ref()
             .and_then(|host| host.channel_mcp_transports(&ctx.profile, session, execution));
+        let mut prepared = None;
         let existing = match local {
-            Some(video) => video.merge_acp(existing, negotiated.unwrap_or_default()),
+            Some(video) => {
+                let caps = negotiated.unwrap_or_default();
+                let len = existing.len();
+                let mut merged = video.merge_acp(existing, if caps & 8 != 0 { caps | 2 } else { caps });
+                if caps & 8 != 0 && merged.len() > len {
+                    prepared = self.host.as_ref().and_then(|host|
+                        host.prepare_video_mcp(&ctx.profile,session,execution,&mut merged[len]));
+                    if prepared.is_none() && caps & 2 == 0 { merged.pop(); }
+                }
+                merged
+            }
             None => existing,
         };
         if defs.is_empty() {
-            return append_scoped_team(existing, params);
+            return Ok((append_scoped_team(existing, params)?, prepared));
         }
         let caps = negotiated.ok_or_else(|| {
             DriverError::unavailable("ACP native MCP capabilities not negotiated")
@@ -98,10 +109,10 @@ impl AcpDriver {
                 "Shared MCP assignment changed; retry before opening session",
             ));
         }
-        append_scoped_team(
+        Ok((append_scoped_team(
             crate::services::shared_mcp::merge_acp_servers(existing, &revealed, caps),
             params,
-        )
+        )?, prepared))
     }
 }
 

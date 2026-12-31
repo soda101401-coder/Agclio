@@ -12,6 +12,9 @@ mod usage;
 use rpc::StdinFrame;
 #[path = "acp_host_phone.rs"]
 mod phone;
+#[path = "acp_host_mcp.rs"]
+mod host_mcp;
+pub(crate) use host_mcp::Prepared as PreparedHostMcp;
 pub(crate) use phone::PreparedPhone;
 #[cfg(test)]
 pub(crate) use rpc::FixtureStdin;
@@ -76,6 +79,7 @@ pub(crate) struct Host {
     released: Arc<Notify>,
     session_store: Arc<std::sync::RwLock<Option<crate::session_runtime::store::SessionStore>>>,
     auth_catalog: Arc<std::sync::RwLock<Option<crate::session_runtime::auth_catalog::AuthCatalog>>>,
+    video_state: Arc<std::sync::RwLock<Option<crate::services::video_studio::VideoStudioState>>>,
     usage_capture: Arc<std::sync::Mutex<usage::Capture>>,
 }
 
@@ -90,11 +94,12 @@ struct LiveChannel {
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
     // A route can arrive before a setup RPC succeeds. Only acknowledged setup is reusable.
     setup_receipts: std::sync::Mutex<HashSet<String>>,
+    host_mcp: host_mcp::Servers,
 }
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), prompt_batches: Default::default(), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default() }
+        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), prompt_batches: Default::default(), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default(), host_mcp: Default::default() }
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
@@ -194,6 +199,7 @@ impl Host {
             session_store: Arc::new(std::sync::RwLock::new(None)),
             auth_catalog: Arc::new(std::sync::RwLock::new(None)),
             usage_capture: Arc::default(),
+            video_state: Arc::default(),
         }
     }
 
@@ -259,6 +265,7 @@ impl Host {
         };
         if let Some(channel) = channel {
             channel.replace_phone(session_id, None);
+            channel.host_mcp.remove_session(session_id);
             if last_route {
                 if let Some(owner) = channel.native.as_ref() { owner.request_stop(); }
             }
@@ -455,12 +462,18 @@ impl Host {
                 }
                 return true;
             }
+            AcpInboundFrame::Request { id, method, raw } if method == "mcp/message" => {
+                return self.project_host_mcp(execution_id,profile,id,&raw);
+            }
             AcpInboundFrame::Request { id, method, raw }
                 if method == "session/request_permission" || method.contains("elicitation") =>
             {
                 return self.project_approval_request(execution_id, profile, id, &method, &raw);
             }
             AcpInboundFrame::CancelRequest { request_id } => {
+                if self.resolve_channel(profile,None,Some(execution_id)).is_ok_and(|channel|channel.host_mcp.cancel(&request_id)) {
+                    return true;
+                }
                 self.project_approval_cancelled(execution_id, request_id);
             }
             _ => {}

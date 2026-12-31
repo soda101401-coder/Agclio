@@ -37,7 +37,7 @@ impl ListenRange {
         Ok(range)
     }
 
-    fn respond(self, id: Value, receipt: TranscribeReceipt) -> Response {
+    fn respond(self, id: Value, receipt: TranscribeReceipt) -> mcp::McpReply {
         let Some(listen) = receipt.listen else {
             return mcp::mcp_tool_text(id, "Android did not return an audio preview".into(), true);
         };
@@ -221,7 +221,7 @@ pub(super) async fn update_session_transcript_core(
 
 // The fileRef is a capability from the native send, not a self-asserted
 // session ID or a raw filesystem pathname.
-pub(super) async fn handle_media_listen(state:&VideoStudioState,id:Value,args:Value)->Response{
+pub(super) async fn handle_media_listen(state:&VideoStudioState,id:Value,args:Value)->mcp::McpReply{
     let range=match ListenRange::parse(&args){Ok(v)=>v,Err(e)=>return mcp::mcp_tool_text(id,e.into(),true)};
     let Some(token)=args["fileRef"].as_str() else{return mcp::mcp_tool_text(id,"Use the fileRef supplied with the attachment".into(),true)};
     let Some(source)=crate::services::attachment_resources::media::resolve(&state.home_dir,&state.workspace_root,token) else{
@@ -232,7 +232,7 @@ pub(super) async fn handle_media_listen(state:&VideoStudioState,id:Value,args:Va
     perform_listen(state,id,None,req,range).await
 }
 
-async fn perform_listen(state:&VideoStudioState,id:Value,plan:Option<EditPlan>,req:TranscribeRequest,range:ListenRange)->Response{
+async fn perform_listen(state:&VideoStudioState,id:Value,plan:Option<EditPlan>,req:TranscribeRequest,range:ListenRange)->mcp::McpReply{
     match jobs::transcribe_media(state,plan,req).await{
         Ok(receipt)=>range.respond(id,receipt),
         Err((_,err))=>mcp::mcp_tool_text(id,err,true),
@@ -243,7 +243,7 @@ pub(super) async fn handle_transcribe_media_mcp(
     state: &VideoStudioState,
     id: Value,
     args: Value,
-) -> Response {
+) -> mcp::McpReply {
     let listen = if args["action"] == "listen_audio" {
         match ListenRange::parse(&args) {
             Ok(range) => Some(range),

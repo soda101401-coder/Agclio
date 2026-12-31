@@ -5,7 +5,7 @@ pub(super) async fn read(
     id: Value,
     plan_id: &str,
     args: Value,
-) -> Response {
+) -> McpReply {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Inspect {

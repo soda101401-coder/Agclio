@@ -40,6 +40,7 @@ use super::mcp_protocol::negotiate_mcp_protocol_version;
 use crate::session_runtime::host_requests::HostRequests;
 mod activity;
 mod mcp;
+pub(crate) use mcp::acp_mcp_message;
 mod mcp_schema;
 mod layout_edits;
 use layout_edits::apply_patches_core;
@@ -61,6 +62,8 @@ mod transcribe;
 mod trends;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::test_state as mcp_test_state;
 use mcp::video_mcp;
 use super::ws_hub::WsHub;
 
@@ -128,7 +131,7 @@ impl SessionRecord {
 }
 
 #[derive(Clone)]
-struct VideoStudioState {
+pub(crate) struct VideoStudioState {
     home_dir: PathBuf,
     workspace_root: PathBuf,
     store_dir: PathBuf,
@@ -184,7 +187,7 @@ pub(super) struct AddAssetBody {
     pub(super) audio_profile: Option<AudioProfile>,
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, workspace_root: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: crate::session_runtime::work_admission::NativeWorkAdmission) -> Router<S> {
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, workspace_root: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: crate::session_runtime::work_admission::NativeWorkAdmission) -> (Router<S>, VideoStudioState) {
     let store_dir = home_dir.join(".agclio").join("video-studio");
     let skill_home = home_dir.clone();
     // Provision the built-in `video-edit` skill asynchronously off the Tokio worker thread.
@@ -208,7 +211,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
         host_work,
     };
 
-    Router::new()
+    (Router::new()
         .route(
             "/api/video/sessions",
             get(list_sessions).post(create_session).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
@@ -282,7 +285,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
             "/api/mcp/video",
             post(video_mcp).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
         )
-        .with_state(state)
+        .with_state(state.clone()), state)
 }
 
 fn valid_plan_id(id: &str) -> bool {

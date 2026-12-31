@@ -1,7 +1,7 @@
 use super::mcp::{mcp_tool_json, mcp_tool_text};
 use super::*;
 
-pub(super) async fn synthesize(state: &VideoStudioState, id: Value, args: Value) -> Response {
+pub(super) async fn synthesize(state: &VideoStudioState, id: Value, args: Value) -> mcp::McpReply {
     let plan_id = match resolve_target_plan_id(state, &args).await {
         Ok(pid) => pid,
         Err(err) => return mcp_tool_text(id, err, true),

@@ -605,7 +605,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 host.attach_phone_host(broker.clone(), session_builder.store());
             }
         }
-        protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
+        let (service_routes, video_state) = services.routes(managed_profiles, session_builder.store());
+        protected = protected.merge(service_routes);
         capabilities.push("video-studio-v1");
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
@@ -680,6 +681,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             dsh_cleanup = Some(dsh.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             acp.attach_session_store(session_builder.store());
+            if host_requests_for_providers.as_ref().is_some_and(|host| host.video().is_some()) {
+                acp.attach_video_state(video_state);
+            }
             acp.attach_auth_catalog(session_builder.auth_catalog());
             let acp_driver = session_runtime::drivers::acp::AcpDriver::with_host(
                 acp.clone(), session_builder.store(),

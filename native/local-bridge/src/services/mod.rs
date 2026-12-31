@@ -80,7 +80,7 @@ impl PublicServices {
         (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state.clone()), state)
     }
 
-    pub fn routes<S>(self, managed_profiles: bool, session_store: crate::session_runtime::store::SessionStore) -> Router<S>
+    pub fn routes<S>(self, managed_profiles: bool, session_store: crate::session_runtime::store::SessionStore) -> (Router<S>, video_studio::VideoStudioState)
     where
         S: Clone + Send + Sync + 'static,
     {
@@ -232,13 +232,13 @@ impl PublicServices {
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
 
-        let video_router = video_studio::routes(self.home_dir.clone(), self.projects_dir.clone(), self.ws_hub.clone(), self.host_requests.clone(), self.native_work.clone());
+        let (video_router, video_state) = video_studio::routes(self.home_dir.clone(), self.projects_dir.clone(), self.ws_hub.clone(), self.host_requests.clone(), self.native_work.clone());
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
             .with_state(self.ws_hub);
 
-        Router::new()
+        (Router::new()
             .merge(projects_router)
             .merge(fs_router)
             .merge(lsp_host::routes(self.projects_dir.clone(), self.host_requests.clone(), self.native_work.clone()))
@@ -263,6 +263,6 @@ impl PublicServices {
             .merge(novel_memory::routes_with_home(self.projects_dir.clone(), self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(video_router)
-            .merge(ws_router)
+            .merge(ws_router), video_state)
     }
 }

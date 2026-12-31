@@ -412,7 +412,7 @@ impl AcpDriver {
                 }
             }
             if !options_supported && params.get("agclioAcpInitialControls").is_some() { initial_config.clear(); }
-            let mut mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
+            let (mut mcp_servers, host_mcp) = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
             let phone = self.prepare_phone_setup(ctx, runtime_id, None, process, &mut mcp_servers);
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
@@ -456,6 +456,7 @@ impl AcpDriver {
             host.finish_phone_setup(&key, &exec_id, phone);
             self.apply_session_setup_response(&key, &result);
             host.confirm_session_setup(&ctx.profile, &key.conversation_id, &exec_id);
+            host.finish_host_mcp_setup(&key, &exec_id, host_mcp);
             if let Some(draft) = draft.as_ref() {
                 self.record_native_draft(draft, &key, &exec_id);
                 if draft.preview { let mut snapshot=self.store.snapshot_or_empty(&key); snapshot.config_options=acp_catalog(&snapshot).config_options; return Ok(snapshot); }
@@ -758,7 +759,7 @@ impl ProviderDriver for AcpDriver {
             let mut resumed_live = false;
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
                 let exec_hint = requested_exec;
-                let mut mcp_servers=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
+                let (mut mcp_servers, host_mcp)=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
                 let phone = self.prepare_phone_setup(ctx, saved_runtime, Some(&key.conversation_id), exec_hint, &mut mcp_servers);
                 let (can_load, can_resume) = host.channel_restore_modes(&ctx.profile, Some(&key.conversation_id), exec_hint);
                 // ACP v1 resume is explicitly advertised and never replays history.
@@ -784,6 +785,7 @@ impl ProviderDriver for AcpDriver {
                         host.finish_phone_setup(key, &exec_id, phone);
                         self.apply_session_setup_response(key, &result);
                         host.confirm_session_setup(&ctx.profile, &key.conversation_id, &exec_id);
+                        host.finish_host_mcp_setup(key, &exec_id, host_mcp);
                         self.flush_pending_config(ctx, key, Some(&exec_id)).await;
                         resumed_live = true;
                     }
@@ -1125,7 +1127,7 @@ impl ProviderDriver for AcpDriver {
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).or_else(|| ext.as_ref().and_then(|e|e["cwd"].as_str()).filter(|s| !s.is_empty())).unwrap_or("/");
             let provider_id=ext.as_ref().and_then(|e|e["acpProvider"].as_str());
             let runtime_id=ext.as_ref().and_then(|e|e["runtimeId"].as_str());
-            let mut mcp_servers=self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,Some(&key.conversation_id),ctx.instance_id.as_deref()).await?;
+            let (mut mcp_servers, host_mcp)=self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,Some(&key.conversation_id),ctx.instance_id.as_deref()).await?;
             let phone = self.prepare_phone_setup(ctx, runtime_id, Some(&key.conversation_id), ctx.instance_id.as_deref(), &mut mcp_servers);
             let metadata = match params["agyForkStep"].as_str().filter(|s| !s.is_empty()) {
                 Some(step) => Some(agy_fork_metadata(step).map_err(|e| DriverError::bad_request(e.to_string()))?),
@@ -1158,6 +1160,7 @@ impl ProviderDriver for AcpDriver {
             host.finish_phone_setup(&new_key, &exec_id, phone);
             self.apply_session_setup_response(&new_key, &res);
             host.confirm_session_setup(&ctx.profile, &new_key.conversation_id, &exec_id);
+            host.finish_host_mcp_setup(&new_key, &exec_id, host_mcp);
             Ok(self.store.snapshot_or_empty(&new_key))
         })
     }

@@ -1,5 +1,7 @@
 mod inspect;
 mod brief;
+mod inband;
+pub(crate) use inband::acp_mcp_message;
 
 tokio::task_local! { static CALL_START: std::time::Instant; }
 
@@ -10,11 +12,18 @@ fn framing_qa(plan:&EditPlan, request:&EditRequest)->Value {
 }
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
-pub(super) fn mcp_ok(id: Value, mut result: Value) -> Response {
+pub(super) struct McpReply { id:Value, result:Value }
+impl IntoResponse for McpReply {
+    fn into_response(self)->Response {
+        Json(json!({"jsonrpc":"2.0","id":self.id,"result":self.result})).into_response()
+    }
+}
+
+pub(super) fn mcp_ok(id: Value, mut result: Value) -> McpReply {
     if let Ok(ms) = CALL_START.try_with(|start| start.elapsed().as_millis()) {
         result["_meta"]["agclio/toolElapsedMs"] = json!(ms);
     }
-    Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
+    McpReply { id, result }
 }
 fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
     Json(json!({
@@ -24,7 +33,7 @@ fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
     }))
     .into_response()
 }
-pub(super) fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
+pub(super) fn mcp_tool_text(id: Value, text: String, is_error: bool) -> McpReply {
     mcp_ok(
         id,
         json!({
@@ -34,7 +43,7 @@ pub(super) fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response
     )
 }
 
-pub(super) fn mcp_tool_json(id: Value, payload: &Value, is_error: bool) -> Response {
+pub(super) fn mcp_tool_json(id: Value, payload: &Value, is_error: bool) -> McpReply {
     mcp_tool_text(id, serde_json::to_string(payload).unwrap_or_default(), is_error)
 }
 
@@ -57,16 +66,16 @@ pub(super) async fn video_mcp(
                     "serverInfo": { "name": "agclio-video", "version": "1.0.0" },
                     "instructions": VIDEO_MCP_INSTRUCTIONS
                 }),
-            )
+            ).into_response()
         }
         "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
-        "ping" => mcp_ok(id, json!({})),
-        "tools/list" => mcp_ok(id, json!({ "tools": tool_definitions() })),
+        "ping" => mcp_ok(id, json!({})).into_response(),
+        "tools/list" => mcp_ok(id, json!({ "tools": tool_definitions() })).into_response(),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            CALL_START.scope(std::time::Instant::now(), handle_mcp_tool(&state, id, tool_name, args)).await
+            CALL_START.scope(std::time::Instant::now(), dispatch_tool(&state, id, tool_name, args)).await.into_response()
         }
         _ => mcp_err(id, -32601, format!("Method not found: {method}")),
     }
@@ -107,12 +116,17 @@ fn classify_mcp_activity(tool_name: &str, args: &Value) -> Option<&'static str> 
     }
 }
 
-pub(super) async fn handle_mcp_tool(
+#[cfg(test)]
+pub(super) async fn handle_mcp_tool(state:&VideoStudioState,id:Value,tool_name:&str,args:Value)->Response {
+    dispatch_tool(state,id,tool_name,args).await.into_response()
+}
+
+async fn dispatch_tool(
     state: &VideoStudioState,
     id: Value,
     tool_name: &str,
     args: Value,
-) -> Response {
+) -> McpReply {
     let activity_phase = classify_mcp_activity(tool_name, &args);
     let activity_plan_id = if activity_phase.is_some() {
         resolve_target_plan_id(state, &args).await.ok()
@@ -140,7 +154,7 @@ async fn handle_mcp_tool_inner(
     id: Value,
     tool_name: &str,
     args: Value,
-) -> Response {
+) -> McpReply {
     if tool_name == "media_listen" { return transcribe::handle_media_listen(state,id,args).await; }
     if tool_name == "video_trends" {
         return match trends::handle_mcp_trends(state, args).await {
@@ -487,7 +501,7 @@ async fn compile_and_respond(
     plan_id: &str,
     entry_count: Option<usize>,
     context: EditPatch,
-) -> Response {
+) -> McpReply {
     match storyboard::compile_with_context(state, plan_id, context).await {
         Ok((compiled, prev)) => {
             let diff = compute_plan_diff(prev.as_ref(), &compiled.plan);
@@ -517,7 +531,7 @@ async fn handle_storyboard_tool(
     id: Value,
     plan_id: &str,
     args: Value,
-) -> Response {
+) -> McpReply {
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
     let context = match brief::context(&args) {
         Ok(value) => value,

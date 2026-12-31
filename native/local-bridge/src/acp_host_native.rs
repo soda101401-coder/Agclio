@@ -229,7 +229,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
     let mut capabilities = caps.to_provider_capabilities();
     capabilities.supports_steer = supports_steering;
     *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) = Some(capabilities);
-    owner.mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2),Ordering::Relaxed);
+    owner.mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2)|((caps.supports_acp_mcp() as u8)<<3),Ordering::Relaxed);
     *owner.auth_negotiation.lock().unwrap_or_else(|e| e.into_inner()) =
         NativeAuthNegotiation::from_initialize(&initialized, &caps);
     owner.restore_modes.store((caps.can_load_session() as u8) | ((caps.can_resume_session() as u8) << 1), Ordering::Relaxed);
@@ -564,6 +564,11 @@ async fn serve_native(
 
 #[cfg(test)]
 impl Host {
+    pub(crate) fn seed_fixture_mcp_caps(&self, execution:&str, profile:&str, initialization:Value) {
+        let channel=self.resolve_channel(profile,None,Some(execution)).unwrap();
+        let caps=crate::protocols::acp::AcpCapabilities{initialization:initialization.as_object().unwrap().clone()};
+        channel.native.as_ref().unwrap().mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2)|((caps.supports_acp_mcp() as u8)<<3),Ordering::Relaxed);
+    }
     pub(crate) fn seed_fixture_restore_modes(&self, execution: &str, profile: &str, initialization: Value) {
         let channel = self.resolve_channel(profile, None, Some(execution)).unwrap();
         let caps = crate::protocols::acp::AcpCapabilities { initialization: initialization.as_object().unwrap().clone() };

@@ -273,6 +273,14 @@ impl AcpCapabilities {
             .unwrap_or(false)
     }
 
+    pub fn supports_acp_mcp(&self) -> bool {
+        if let Some(mcp) = self.v2_session_caps().and_then(|s| s.get("mcp")).and_then(Value::as_object) {
+            return Self::mcp_transport_enabled(mcp, "acp");
+        }
+        self.agent_caps().and_then(|c| c.get("mcpCapabilities")).and_then(Value::as_object)
+            .and_then(|m| obj_bool(m, "acp")).unwrap_or(false)
+    }
+
     pub fn supports_sse_mcp(&self) -> bool {
         if self.protocol_version() == 2 { return false; }
         self.agent_caps()
@@ -594,6 +602,20 @@ pub fn rpc_error_code(error: &Value) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inband_mcp_requires_real_v1_or_v2_capability() {
+        for (value,expected) in [
+            (json!({"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}), false),
+            (json!({"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"acp":false}}}), false),
+            (json!({"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"acp":true}}}), true),
+            (json!({"protocolVersion":2,"capabilities":{"session":{"mcp":{"http":{}}}}}), false),
+            (json!({"protocolVersion":2,"capabilities":{"session":{"mcp":{"acp":{}}}}}), true),
+        ] {
+            let caps=AcpCapabilities{initialization:value.as_object().unwrap().clone()};
+            assert_eq!(caps.supports_acp_mcp(),expected);
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -1,7 +1,7 @@
 use super::*;
 use agclio_video_plan::{build_plan, Token, TokenKind};
 
-pub(super) fn test_state(dir: &Path) -> VideoStudioState {
+pub(crate) fn test_state(dir: &Path) -> VideoStudioState {
     VideoStudioState {
         home_dir: dir.to_path_buf(),
         workspace_root: dir.to_path_buf(),
@@ -808,4 +808,24 @@ async fn workflow_recipes_persist_and_auto_inject_into_edit_brief() {
         serde_json::from_str(brief_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(brief_payload["savedRecipes"][0]["recipeId"], recipe_id);
     assert_eq!(brief_payload["savedRecipes"][0]["stepCount"], 3);
+}
+
+
+#[tokio::test]
+async fn inband_mcp_dispatch_uses_the_same_catalog_and_live_video_record_as_http() {
+    let dir=tempfile::tempdir().unwrap();
+    let state=test_state(dir.path());
+    seed(&state,"fixture-plan").await;
+    let request=json!({"name":"video_session","arguments":{"action":"list"}});
+    let http=mcp::handle_mcp_tool(&state,json!(7),"video_session",request["arguments"].clone()).await;
+    let body=axum::body::to_bytes(http.into_body(),usize::MAX).await.unwrap();
+    let legacy:Value=serde_json::from_slice(&body).unwrap();
+    let direct=mcp::acp_mcp_message(&state,"tools/call",request).await.unwrap();
+    assert_eq!(direct["resultType"],"complete");
+    assert_eq!(direct["content"],legacy["result"]["content"]);
+    assert_eq!(direct["isError"],legacy["result"]["isError"]);
+    let direct_catalog=mcp::acp_mcp_message(&state,"tools/list",json!({})).await.unwrap();
+    assert_eq!(direct_catalog["tools"],json!(mcp_schema::tool_definitions()));
+    let invalid=mcp::acp_mcp_message(&state,"tools/call",json!({"name":"not-existing"})).await.unwrap();
+    assert_eq!(invalid["isError"],true);
 }
