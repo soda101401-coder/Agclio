@@ -49,6 +49,8 @@ import com.agclio.ui.chat.toApprovalItem
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.components.SecretMasking
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
@@ -269,55 +271,85 @@ private fun TeamDotApprovalBubble(
                     )
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (isSubmitting) 0.55f else 1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary)
-                        .clickable(
-                            enabled = !isSubmitting,
-                            role = Role.Button,
-                            onClickLabel = item.primary.label,
-                            onClick = item.primary.onClick,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = item.primary.label,
-                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            // The common mapper already projects native choices. Preserve every
+            // offered decision (including scoped grants) instead of silently forcing once.
+            val nativeActions = item.nativeActions
+            if (nativeActions != null) {
+                nativeActions.forEach { (choice, kind) ->
+                    DsButton(
+                        text = choice.label,
+                        onClick = choice.onClick,
+                        kind = kind,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    choice.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = AgclioDesign.typography.rowSubtitle, color = scheme.onSurfaceVariant)
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest)
-                        .clickable(
-                            enabled = !isSubmitting,
-                            role = Role.Button,
-                            onClickLabel = denyLabel,
-                            onClick = { item.onDeny(null) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = denyLabel,
-                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            } else {
+                (listOfNotNull(item.sessionChoice) + item.always + item.secondary).forEach { choice ->
+                    DsButton(
+                        text = choice.label,
+                        onClick = choice.onClick,
+                        kind = DsButtonKind.SECONDARY,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    choice.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = AgclioDesign.typography.rowSubtitle, color = scheme.onSurfaceVariant)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isSubmitting) 0.55f else 1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primary)
+                            .clickable(
+                                enabled = !isSubmitting,
+                                role = Role.Button,
+                                onClickLabel = item.primary.label,
+                                onClick = item.primary.onClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.primary.label,
+                            style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surfaceContainerHighest)
+                            .clickable(
+                                enabled = !isSubmitting,
+                                role = Role.Button,
+                                onClickLabel = denyLabel,
+                                onClick = { item.onDeny(null) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = denyLabel,
+                            style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
