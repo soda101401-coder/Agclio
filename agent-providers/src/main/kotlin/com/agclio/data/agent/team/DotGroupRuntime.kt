@@ -321,6 +321,7 @@ class DotGroupRuntime internal constructor(
         onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
         onReplyObserved: suspend (String) -> Unit = {},
         onNativeAssistant: (suspend (DotNativeAssistantMessage) -> Unit)? = null,
+        nativeAssistantObservationOnly: Boolean = false,
         allowSupplement: Boolean = false,
         groupHistory: DotGroupHistory? = null,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
@@ -364,8 +365,10 @@ class DotGroupRuntime internal constructor(
                 if (ownsSlot()) onReplyObserved(text)
             }
             suspend fun <T> withNativeAssistant(run: suspend () -> T): T =
-                if (pureChat || onNativeAssistant == null) run()
-                else withContext(DotNativeAssistantUpdates { item -> if (ownsSlot()) onNativeAssistant(item) }) { run() }
+                if ((pureChat && !nativeAssistantObservationOnly) || onNativeAssistant == null) run()
+                else withContext(DotNativeAssistantUpdates(nativeAssistantObservationOnly) { item ->
+                    if (ownsSlot()) onNativeAssistant(item)
+                }) { run() }
             if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
             var sessionId: String? = null
             LocalAgentLifecycleSignal.commitModelSelection()

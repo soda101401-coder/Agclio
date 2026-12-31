@@ -4,6 +4,7 @@ import com.agclio.core.voice.CascadedCallSummarySnapshot
 import com.agclio.core.voice.VoiceSettings
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.team.DotGroupTurnResult
+import com.agclio.data.agent.team.DotNativeAssistantMessage
 import com.agclio.data.agent.team.TeamSessionNode
 import com.agclio.data.agent.team.DotPersonalMemoryInput
 import com.agclio.data.agent.team.TeamSessionStatus
@@ -597,6 +598,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             mentionHandle = "",
         )
         var lastVisibleReply = ""
+        val voiceReplies = voiceCall?.let { DotVoiceReplyProjection(it.profile) }
         val existingPublicIds = completedDotMessageIds(convStore.messagesOfThread(threadId))
         val nativeMessages = DotNativeMessagePublication(threadId, member.memberId,
             TeamDotThreadItem.DotBubble(id = pendingId, text = "", timestampMs = now + 1L),
@@ -649,6 +651,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         ?.memoryDomain(config.dotWorkProfile)?.let { DotPersonalMemoryInput(userBubbleId, text, threadId, it) },
                     attachments = payloadAttachments,
                     onSession = { sessionId ->
+                        if (ownsTurn()) voiceReplies?.bindSession(sessionId)
                         com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
                         convStore.bindBackendConversation(threadId, sessionId)
                     },
@@ -682,15 +685,29 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             }
                         }
                     },
-                    onNativeAssistant = if (config.dotWorkProfile == DotWorkProfile.WORK && voiceCall == null) { item ->
-                        if (ownsTurn()) {
-                            val visible = TeamDotGroupProtocol.sanitizeStreamingText(cleanDotReplyText(item.text, streaming = item.streaming))
-                            if (visible.isNotBlank()) coordinatorTyping.value = false
-                            nativeMessages.observe(item, visible.takeUnless {
-                                scheduling != null && isDotScheduleReply(item.text, streaming = item.streaming)
-                            }.orEmpty())
+                    nativeAssistantObservationOnly = voiceReplies != null,
+                    onNativeAssistant = when {
+                        voiceReplies != null -> { item: DotNativeAssistantMessage ->
+                            if (ownsTurn()) {
+                                val visible = TeamDotGroupProtocol.sanitizeStreamingText(
+                                    cleanDotReplyText(item.text, streaming = item.streaming))
+                                voiceReplies.observe(item, visible)?.let { text ->
+                                    coordinatorTyping.value = false
+                                    onVoiceStreamingText?.invoke(text, true)
+                                }
+                            }
                         }
-                    } else null,
+                        config.dotWorkProfile == DotWorkProfile.WORK -> { item: DotNativeAssistantMessage ->
+                            if (ownsTurn()) {
+                                val visible = TeamDotGroupProtocol.sanitizeStreamingText(cleanDotReplyText(item.text, streaming = item.streaming))
+                                if (visible.isNotBlank()) coordinatorTyping.value = false
+                                nativeMessages.observe(item, visible.takeUnless {
+                                    scheduling != null && isDotScheduleReply(item.text, streaming = item.streaming)
+                                }.orEmpty())
+                            }
+                        }
+                        else -> null
+                    },
                     onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                         if (ownsTurn()) {
                             group.publishExecution(pendingId, GroupExecutionPublication(threadId, member, state))
@@ -742,7 +759,10 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             DotMessageNotifications.publish(appContext, convStore.threads.value.firstOrNull { it.id == threadId }, finalBubble,
                                 alreadyPublished = finalBubble.id in existingPublicIds)
                         }
-                        onVoiceStreamingText?.invoke(finalText, false)
+                        onVoiceStreamingText?.invoke(
+                            voiceReplies?.complete(TeamDotGroupProtocol.sanitizeStreamingText(finalText)) ?: finalText,
+                            false,
+                        )
                     } else {
                         convStore.upsertMessage(
                             threadId,

@@ -222,18 +222,13 @@ internal fun rememberChatVoiceBinding(
                         trimmed,
                         directive,
                         { text, isStreaming ->
-                            scope.launch(Dispatchers.Default) {
-                                if (activeDotVoiceCall === call) {
-                                    activeController?.onAgentStreamingText(text, isStreaming)
-                                }
+                            if (activeDotVoiceCall === call) {
+                                // The DOT voice projection emits only sealed public native items.
+                                activeController?.onAgentStreamingText(text, isStreaming, confirmedTail = true)
                             }
                         },
                         {
-                            scope.launch(Dispatchers.Main.immediate) {
-                                if (activeDotVoiceCall === call) {
-                                    activeController?.onAgentTurnEndedWithoutReply()
-                                }
-                            }
+                            if (activeDotVoiceCall === call) activeController?.onAgentTurnEndedWithoutReply()
                         },
                     )
                 } else if (workerRequest != null) {

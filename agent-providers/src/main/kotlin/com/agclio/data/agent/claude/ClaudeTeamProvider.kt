@@ -386,9 +386,12 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                         val rows = claudePublicAssistantRows(snapshot, before)
                         val projected = nativeObservations.project(snapshot, rows, terminal, rows.joinToString("\n") { it.text })
                         projected.changes.forEach { nativeUpdates.publish(it) }
-                        projected.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
-                        if (projected.summary.isNotBlank()) lastAssistantText = projected.summary
-                    } else {
+                        if (!nativeUpdates.observationOnly) {
+                            projected.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                            if (projected.summary.isNotBlank()) lastAssistantText = projected.summary
+                        }
+                    }
+                    if (nativeUpdates == null || nativeUpdates.observationOnly) {
                         val changedText = snapshot.messages
                             .filter { it.role == "assistant" && before[it.id] != it.text }
                             .joinToString("\n") { it.text }
@@ -412,7 +415,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     if (terminal) {
                         lastObserved = snapshot
                         val receiptStatus = (receipt["status"] as? JsonPrimitive)?.contentOrNull
-                        val summary = lastAssistantText.takeIf { nativeUpdates != null && it.isNotBlank() }
+                        val summary = lastAssistantText.takeIf { nativeUpdates != null && !nativeUpdates.observationOnly && it.isNotBlank() }
                             ?: (receipt["summary"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                             ?: lastAssistantText.ifBlank { snapshot.runState.error.orEmpty() }
                         val status = when {

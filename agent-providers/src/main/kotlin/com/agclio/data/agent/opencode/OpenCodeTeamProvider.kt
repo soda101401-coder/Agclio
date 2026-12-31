@@ -116,7 +116,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
                 val before = initial.messages.associate { it.id to it.text }
                 var lastText = ""
                 var lastFallback = ""
-                val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]
+                val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]?.takeUnless { it.observationOnly }
                 val nativeObservations = DotNativeAssistantObservations()
                 turnFeed.observe(begin = enqueue?.let { once ->
                     suspend { if (once()) null else unconfirmed }

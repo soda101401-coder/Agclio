@@ -2,6 +2,8 @@ package com.agclio.core.voice
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CompletableDeferred
@@ -415,57 +417,54 @@ class VoiceModeSessionController(
         }
     }
 
-    fun onAgentStreamingText(fullText: String, isStreaming: Boolean) {
+    fun onAgentStreamingText(fullText: String, isStreaming: Boolean, confirmedTail: Boolean = false) {
         if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
         val expectedTurnGen = ttsTurnGeneration.get()
         val skipCode = activeSettings.speakableCodeFilterEnabled
-        scope.launch(Dispatchers.Default) {
+        // Acquire/queue the same mutex in callback order before jumping to Default.
+        // In particular a terminal receipt must not overtake a public audio item.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             streamingTextMutex.withLock {
-                if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED ||
-                    expectedTurnGen != ttsTurnGeneration.get()
-                ) return@withLock
+                withContext(Dispatchers.Default) {
+                    if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED ||
+                        expectedTurnGen != ttsTurnGeneration.get()
+                    ) return@withContext
 
-                val filtered = SpeakableTextFilter.toSpeakableText(
-                    raw = fullText,
-                    skipCodeBlocks = skipCode
-                )
-                _state.update { it.copy(assistantTranscript = filtered) }
-
-                val sentences = SpeakableTextFilter.splitStreamingChunks(filtered, aggressiveFirstClause = true)
-                val readyCount = if (isStreaming) (sentences.size - 1).coerceAtLeast(0) else sentences.size
-                val turnGen = ttsTurnGeneration.get()
-                if (turnGen != expectedTurnGen || !sessionActive || !awaitingAnswer) return@withLock
-
-                if (readyCount > spokenSentenceCount) {
-                    val channel = sentenceChannel
-                    for (index in spokenSentenceCount until readyCount) {
-                        channel?.trySend(CascadedSentence(turnGen, sentences[index]))
+                    val filtered = SpeakableTextFilter.toSpeakableText(raw = fullText, skipCodeBlocks = skipCode)
+                    val ready = SpeakableTextFilter.readyStreamingChunks(filtered, isStreaming, confirmedTail)
+                    val turnGen = ttsTurnGeneration.get()
+                    if (turnGen != expectedTurnGen || !sessionActive || !awaitingAnswer) return@withContext
+                    _state.update { it.copy(assistantTranscript = filtered) }
+                    if (ready.size > spokenSentenceCount) {
+                        val channel = sentenceChannel
+                        for (index in spokenSentenceCount until ready.size) {
+                            channel?.trySend(CascadedSentence(turnGen, ready[index]))
+                        }
+                        spokenSentenceCount = ready.size
                     }
-                    spokenSentenceCount = readyCount
-                }
-
-                if (!isStreaming) {
-                    awaitingAnswer = false
-                    // Queue an end-of-turn marker behind the last utterance, including an empty reply.
-                    sentenceChannel?.trySend(CascadedSentence(turnGen, ""))
+                    if (!isStreaming) {
+                        awaitingAnswer = false
+                        // A turn receipt ends the turn, not each completed public message.
+                        sentenceChannel?.trySend(CascadedSentence(turnGen, ""))
+                    }
                 }
             }
         }
     }
 
-    /**
-     * Recovers cleanly from THINKING back to LISTENING when the underlying agent turn errors,
-     * cancels, or ends without producing any assistant message.
-     */
+    /** On an actual failure/empty terminal receipt drain already admitted public speech first. */
     fun onAgentTurnEndedWithoutReply() {
         if (!sessionActive || !awaitingAnswer || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
-        awaitingAnswer = false
-        spokenSentenceCount = 0
-        val channel = sentenceChannel
-        if (channel != null) {
-            channel.trySend(CascadedSentence(ttsTurnGeneration.get(), ""))
-        } else {
-            beginCascadedListening(activeSettings)
+        val expectedTurnGen = ttsTurnGeneration.get()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            streamingTextMutex.withLock {
+                if (!sessionActive || !awaitingAnswer || expectedTurnGen != ttsTurnGeneration.get()) return@withLock
+                awaitingAnswer = false
+                spokenSentenceCount = 0
+                val channel = sentenceChannel
+                if (channel != null) channel.trySend(CascadedSentence(expectedTurnGen, ""))
+                else withContext(Dispatchers.Main.immediate) { beginCascadedListening(activeSettings) }
+            }
         }
     }
 
@@ -536,6 +535,7 @@ class VoiceModeSessionController(
             return
         }
         pendingTranscript = null
+        ttsTurnGeneration.incrementAndGet()
         spokenSentenceCount = 0
         awaitingAnswer = true
         _state.update {

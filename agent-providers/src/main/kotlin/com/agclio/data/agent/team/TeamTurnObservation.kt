@@ -73,9 +73,14 @@ data class DotNativeAssistantMessage(
     val withdrawn: Boolean = false,
     // Only a native explicit public-progress marker permits an alert before the final turn receipt.
     val publicIntermediate: Boolean = false,
+    // Explicit native final-answer phase; not inferred from the absence of progress.
+    val publicAnswer: Boolean = false,
 )
 
-internal class DotNativeAssistantUpdates(val publish: suspend (DotNativeAssistantMessage) -> Unit) :
+internal class DotNativeAssistantUpdates(
+    val observationOnly: Boolean = false,
+    val publish: suspend (DotNativeAssistantMessage) -> Unit,
+) :
     AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<DotNativeAssistantUpdates>
 }
@@ -99,7 +104,8 @@ internal fun nativeAssistantItems(snapshot: SessionSnapshot, turnId: String?, te
     val final = if (terminal) codexFinalItem(candidates)?.id else null
     return candidates.map { DotNativeAssistantMessage(snapshot.key.conversationId, turnId, it.id,
         it.text, it.streaming, it.id == final, snapshot.key.profile, snapshot.key.provider.wire,
-        publicIntermediate = (it.meta as? JsonObject).text("phase") == "commentary") }
+        publicIntermediate = (it.meta as? JsonObject).text("phase") == "commentary",
+        publicAnswer = (it.meta as? JsonObject).text("phase") == "final_answer") }
 }
 
 /** Identity/revision based publication, including replay after reconnect. */
@@ -267,11 +273,11 @@ internal class TeamTurnObservation(
                     val receiptTurn = receipt?.first ?: expected
                     val turn = receiptTurn ?: snapshot.runState.activeTurnId
                         ?.takeUnless { it == baseline.runState.activeTurnId }
-                    var text = if (nativeUpdates != null && owner.provider != "agy" && turn == null) ""
+                    var text = if (nativeUpdates != null && !nativeUpdates.observationOnly && owner.provider != "agy" && turn == null) ""
                         else teamObservedText(snapshot, baseline, receiptTurn, receipt != null)
                     if (nativeUpdates != null && owner.provider == "codex") {
                         nativeObservations.changes(snapshot, turn, receipt != null).forEach { nativeUpdates.publish(it) }
-                        if (text.isNotBlank()) lastText = text
+                        if (!nativeUpdates.observationOnly && text.isNotBlank()) lastText = text
                     } else if (nativeUpdates != null) {
                         val rows = when (owner.provider) {
                             "agy" -> agyObservedRows(snapshot, baseline, receiptTurn, receipt != null)
@@ -280,10 +286,14 @@ internal class TeamTurnObservation(
                         }
                         val projection = nativeObservations.project(snapshot, rows, receipt != null, text, "\n\n", receiptTurn)
                         projection.changes.forEach { nativeUpdates.publish(it) }
-                        projection.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
-                        text = projection.summary
-                        if (text.isNotBlank()) lastText = text
-                    } else if (text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
+                        if (!nativeUpdates.observationOnly) {
+                            projection.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                            text = projection.summary
+                            if (text.isNotBlank()) lastText = text
+                        }
+                    }
+                    if ((nativeUpdates == null || nativeUpdates.observationOnly) &&
+                        text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
                         lastText = text
                         onText(text)
                     }

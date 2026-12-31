@@ -82,6 +82,12 @@ object SpeakableTextFilter {
     fun splitSentences(text: String): List<String> =
         splitStreamingChunks(text, aggressiveFirstClause = false)
 
+    /** A sealed native item has a real boundary even when the model's turn continues. */
+    internal fun readyStreamingChunks(text: String, isStreaming: Boolean, confirmedTail: Boolean): List<String> {
+        val chunks = splitStreamingChunks(text, aggressiveFirstClause = true)
+        return if (isStreaming && !confirmedTail) chunks.dropLast(1) else chunks
+    }
+
     /**
      * Splits speakable text into chunks for streaming TTS playback.
      * When [aggressiveFirstClause] is enabled, the first chunk can flush early at soft clause
