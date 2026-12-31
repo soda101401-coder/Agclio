@@ -275,6 +275,8 @@ fn multi_hop_cross_chapter_recall_and_budget_suppression() {
             char_budget: 2000,
             allowed_epistemic_layers: None,
             observer_character_id: Some("ent_linshen".to_owned()),
+            story_package_id: None,
+            manifest_id: None,
         },
     )
     .unwrap();
@@ -297,6 +299,8 @@ fn multi_hop_cross_chapter_recall_and_budget_suppression() {
             char_budget: 75,
             allowed_epistemic_layers: None,
             observer_character_id: Some("ent_linshen".to_owned()),
+            story_package_id: None,
+            manifest_id: None,
         },
     )
     .unwrap();
@@ -640,6 +644,8 @@ fn write_origin_gate_blocks_drafts_requires_prose_and_allows_author_explicit() {
             scene_goal: "曲率引擎冷却与副舰长".to_owned(),
             char_budget: 8000,
             observer_character_id: None,
+            story_package_id: None,
+            manifest_id: None,
             allowed_epistemic_layers: None,
         },
     )
@@ -1133,4 +1139,426 @@ async fn memory_keeper_hybrid_curation_acl_and_three_pillar_workspace_lineage() 
         anchor["narrative_summary"],
         "林深发现气闸门二次撬动痕迹，观测站内鬼悬念正式建立。"
     );
+}
+
+#[tokio::test]
+async fn full_memory_chain_curated_handoff_prose_sync_inbox_evidence_and_isolation() {
+    let dir = TempDir::new().unwrap();
+    let project_root = dir.path().join("book_chain");
+    std::fs::create_dir_all(project_root.join("chapters")).unwrap();
+    let ch1_path = project_root.join("chapters").join("ch01.md");
+    std::fs::write(&ch1_path, "Chapter 1: Lin signed the black-box pact in the rain.").unwrap();
+
+    let state = NovelMemoryState::new(dir.path().to_path_buf());
+    let proj_str = project_root.to_string_lossy().to_string();
+
+    let call = |role: Option<&str>, name: &str, mut args: Value| {
+        let state = state.clone();
+        let proj = proj_str.clone();
+        let role = role.map(str::to_owned);
+        let name = name.to_owned();
+        async move {
+            args.as_object_mut()
+                .unwrap()
+                .insert("project_path".to_owned(), json!(proj));
+            let mut headers = HeaderMap::new();
+            if let Some(r) = role {
+                headers.insert("x-agclio-novel-role", r.parse().unwrap());
+            }
+            let resp = novel_memory_mcp(
+                State(state),
+                headers,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": args }
+                })),
+            )
+            .await;
+            let body = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
+                .await
+                .unwrap();
+            let v: Value = serde_json::from_slice(&body).unwrap();
+            let is_err = v
+                .pointer("/result/isError")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let text = v
+                .pointer("/result/content/0/text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            (is_err, text)
+        }
+    };
+
+    // 1. Sync finalized ch01.md via novel-memory-keeper -> needs_extraction = true
+    let (err, sync1_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_sync_prose_file",
+        json!({ "file_path": "chapters/ch01.md", "story_seq": 1, "chapter_label": "Ch1" }),
+    )
+    .await;
+    assert!(!err, "sync1 failed: {sync1_raw}");
+    let sync1: ProseSyncReport = serde_json::from_str(&sync1_raw).unwrap();
+    assert!(sync1.needs_extraction);
+    assert!(sync1.stale_node_ids.is_empty());
+
+    // 2. Propose + commit Ch1 decision, Ch12 consequence, Ch12 author_exemption, and a future Ch20 canary
+    let (err, prop_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_propose_delta",
+        json!({
+            "title": "Ch1 pact + Ch12 consequence + Ch20 future secret",
+            "proposer_role": "novel-memory-keeper",
+            "story_seq": 12,
+            "write_origin": "finalized_prose",
+            "nodes_to_add": [
+                {
+                    "id": "n_ch1_pact",
+                    "kind": "event",
+                    "title": "Lin signed black-box pact",
+                    "summary": "Lin agreed to the black-box pact in the rain.",
+                    "story_seq": 1,
+                    "epistemic_layer": "world_fact",
+                    "source_refs": [{
+                        "file_path": "chapters/ch01.md",
+                        "chapter": "Ch1",
+                        "content_sha256": sync1.content_sha256,
+                        "excerpt": "Lin signed the black-box pact"
+                    }]
+                },
+                {
+                    "id": "n_ch12_fallout",
+                    "kind": "belief",
+                    "title": "Lin believes pact was a trap",
+                    "summary": "Lin now suspects the black-box pact was rigged by HQ.",
+                    "story_seq": 12,
+                    "epistemic_layer": "char_belief:lin",
+                    "source_refs": [{ "file_path": "chapters/ch12.md", "chapter": "Ch12", "excerpt": "rigged" }]
+                },
+                {
+                    "id": "n_ch12_exemption",
+                    "kind": "author_exemption",
+                    "title": "Intentional timeline ellipsis",
+                    "summary": "Author intentionally skipped the 3-day transit.",
+                    "story_seq": 12,
+                    "epistemic_layer": "world_fact",
+                    "source_refs": [{ "file_path": "chapters/ch12.md", "chapter": "Ch12", "excerpt": "three days later" }]
+                },
+                {
+                    "id": "n_ch20_canary",
+                    "kind": "event",
+                    "title": "CANARY_SECRET_BETRAYAL",
+                    "summary": "Future twist: CANARY_SECRET_BETRAYAL in Ch20.",
+                    "story_seq": 20,
+                    "epistemic_layer": "author_plan",
+                    "source_refs": [{ "file_path": "outline.md", "chapter": "Ch20", "excerpt": "canary" }]
+                }
+            ],
+            "edges_to_add": [
+                {
+                    "id": "e_pact_fallout",
+                    "kind": "causes",
+                    "from_id": "n_ch1_pact",
+                    "to_id": "n_ch12_fallout",
+                    "story_seq": 12,
+                    "epistemic_layer": "world_fact",
+                    "confirmation": "canon_confirmed",
+                    "rationale": "Ch1 pact triggered Ch12 suspicion"
+                }
+            ]
+        }),
+    )
+    .await;
+    assert!(!err, "propose failed: {prop_raw}");
+    let cand: StateDeltaCandidate = serde_json::from_str(&prop_raw).unwrap();
+    let (err, commit_raw) = call(
+        Some("author"),
+        "novel_memory_commit",
+        json!({ "candidate_id": cand.id }),
+    )
+    .await;
+    assert!(!err, "commit failed: {commit_raw}");
+
+    // 3. Approve StoryPackage, prepare pool, finalize curated packet for writer (POV=lin)
+    let (err, pkg_raw) = call(
+        Some("novel-upstream-lead"),
+        "novel_memory_record_artifact",
+        json!({
+            "kind": "story_package",
+            "title": "Ch12 Story Package",
+            "producer_role": "novel-upstream-lead",
+            "story_seq": 12,
+            "content": "Lin confronts HQ over the pact."
+        }),
+    )
+    .await;
+    assert!(!err, "record pkg failed: {pkg_raw}");
+    let pkg: WorkspaceArtifact = serde_json::from_str(&pkg_raw).unwrap();
+
+    let (err, _) = call(
+        Some("author"),
+        "novel_memory_approve_artifact",
+        json!({ "artifact_id": pkg.id }),
+    )
+    .await;
+    assert!(!err);
+
+    let (err, pool_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_prepare_candidates",
+        json!({
+            "role": "writer",
+            "story_seq": 12,
+            "focus_entities": ["Lin"],
+            "scene_goal": "Lin confronts HQ over the black-box pact",
+            "observer_character_id": "lin",
+            "story_package_id": pkg.id
+        }),
+    )
+    .await;
+    assert!(!err, "prepare pool failed: {pool_raw}");
+    let pool: CandidatePool = serde_json::from_str(&pool_raw).unwrap();
+
+    let (err, fin_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_finalize_packet",
+        json!({
+            "pool_id": pool.pool_id,
+            "curator_role": "novel-memory-keeper",
+            "selections": [
+                {
+                    "node_id": "n_ch1_pact",
+                    "tier": "PRIMARY",
+                    "reason": "core causal origin",
+                    "condensed_summary": "CURATED: Lin signed the black-box pact in Ch1."
+                },
+                {
+                    "node_id": "n_ch12_fallout",
+                    "tier": "PRIMARY",
+                    "reason": "active POV belief"
+                }
+            ]
+        }),
+    )
+    .await;
+    assert!(!err, "finalize failed: {fin_raw}");
+    let finalized: CompileResult = serde_json::from_str(&fin_raw).unwrap();
+    assert_eq!(finalized.packet.delivery_mode, PacketDeliveryMode::CuratedHandoff);
+
+    // 4. novel-downstream-lead calls novel_memory_compile -> automatically receives curated handoff!
+    let (err, delivered_raw) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 12,
+            "observer_character_id": "lin",
+            "story_package_id": pkg.id
+        }),
+    )
+    .await;
+    assert!(!err, "compile handoff failed: {delivered_raw}");
+    let delivered: CompileResult = serde_json::from_str(&delivered_raw).unwrap();
+    assert_eq!(delivered.packet.delivery_mode, PacketDeliveryMode::CuratedHandoff);
+    assert_eq!(delivered.packet.manifest_id, finalized.packet.manifest_id);
+    assert!(delivered
+        .packet
+        .items
+        .iter()
+        .any(|i| i.summary.starts_with("CURATED:")));
+
+    // Cross-role ACL: blind_reader trying to fetch writer's curated manifest_id must be rejected!
+    let (cross_err, cross_msg) = call(
+        Some("blind_reader"),
+        "novel_memory_compile",
+        json!({
+            "role": "blind_reader",
+            "story_seq": 12,
+            "manifest_id": finalized.packet.manifest_id
+        }),
+    )
+    .await;
+    assert!(cross_err, "blind_reader must not load writer curated packet: {cross_msg}");
+
+    // Cross-POV & Cross-Time isolation on curated packets (both auto-lookup and explicit manifest_id)
+    let (pov_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 12,
+            "observer_character_id": "chen",
+            "manifest_id": finalized.packet.manifest_id
+        }),
+    )
+    .await;
+    assert!(pov_err, "different POV must not load Lin's curated manifest_id");
+
+    let (time_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 5,
+            "observer_character_id": "lin",
+            "manifest_id": finalized.packet.manifest_id
+        }),
+    )
+    .await;
+    assert!(time_err, "earlier story_seq must not load Ch12 curated manifest_id");
+
+    let (err, no_pov_raw) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 12,
+            "story_package_id": pkg.id
+        }),
+    )
+    .await;
+    assert!(!err, "no-POV compile failed: {no_pov_raw}");
+    let no_pov: CompileResult = serde_json::from_str(&no_pov_raw).unwrap();
+    assert_eq!(
+        no_pov.packet.delivery_mode,
+        PacketDeliveryMode::DeterministicFallback,
+        "no-POV compile must not silently receive Lin's POV curated packet"
+    );
+
+    // 5. Future-leak & canary isolation verification passes on clean curated packet
+    let (err, audit_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_verify_isolation",
+        json!({
+            "manifest_id": finalized.packet.manifest_id,
+            "canary_substrings": ["CANARY_SECRET_BETRAYAL"]
+        }),
+    )
+    .await;
+    assert!(!err, "verify isolation failed: {audit_raw}");
+    let audit: IsolationAuditReport = serde_json::from_str(&audit_raw).unwrap();
+    assert!(audit.passed, "expected clean isolation audit, got {:?}", audit.violations);
+    assert_eq!(audit.checked_items, 2);
+
+    // 6. Cross-chapter multi-hop evidence query (Ch1 -> Ch12 + exemption)
+    let (err, ev_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_query_evidence",
+        json!({
+            "entities": ["n_ch1_pact"],
+            "query_text": "ellipsis",
+            "up_to_story_seq": 12,
+            "max_hops": 2
+        }),
+    )
+    .await;
+    assert!(!err, "query_evidence failed: {ev_raw}");
+    let ev: EvidenceQueryReport = serde_json::from_str(&ev_raw).unwrap();
+    assert!(ev.nodes.iter().any(|n| n.id == "n_ch1_pact"));
+    assert!(ev.nodes.iter().any(|n| n.id == "n_ch12_fallout"));
+    assert!(ev.exemption_ids.contains(&"n_ch12_exemption".to_owned()));
+    assert!(!ev.nodes.iter().any(|n| n.id == "n_ch20_canary"));
+
+    // Restricted roles cannot call query_evidence
+    let (down_ev_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_query_evidence",
+        json!({ "entities": ["Lin"] }),
+    )
+    .await;
+    assert!(down_ev_err, "novel-downstream-lead must be blocked from query_evidence");
+
+    // 7. Edit ch01.md on disk -> sync_prose_file auto-marks drifted node stale -> inbox surfaces it + anchor_recommended
+    std::fs::write(&ch1_path, "Chapter 1 REVISED: Lin tore up the black-box pact.").unwrap();
+    let (err, sync2_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_sync_prose_file",
+        json!({ "file_path": "chapters/ch01.md", "story_seq": 1 }),
+    )
+    .await;
+    assert!(!err, "sync2 failed: {sync2_raw}");
+    let sync2: ProseSyncReport = serde_json::from_str(&sync2_raw).unwrap();
+    assert!(sync2.needs_extraction);
+    assert_eq!(sync2.stale_node_ids, vec!["n_ch1_pact".to_owned()]);
+
+    let (err, inbox_raw) = call(Some("novel-memory-keeper"), "novel_memory_inbox", json!({})).await;
+    assert!(!err, "inbox failed: {inbox_raw}");
+    let inbox: MemoryInbox = serde_json::from_str(&inbox_raw).unwrap();
+    assert!(inbox.stale_nodes.iter().any(|n| n.node_id == "n_ch1_pact"));
+    assert!(inbox.anchor_recommended, "latest_story_seq=20 >= last_anchor(0)+10 should recommend anchor");
+
+    // 8. Close completed StoryPackage artifact
+    let (err, closed_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_close_artifact",
+        json!({ "artifact_id": pkg.id, "status": "archived", "note": "Ch12 completed" }),
+    )
+    .await;
+    assert!(!err, "close artifact failed: {closed_raw}");
+    let closed: WorkspaceArtifact = serde_json::from_str(&closed_raw).unwrap();
+    assert_eq!(closed.status, WorkspaceArtifactStatus::Archived);
+
+    // 9. Post-drift guard: stale curated packet is neither auto-delivered nor accepted by manifest_id,
+    //    and verify_isolation detects live-store drift; downstream-lead cannot close artifacts or probe manifests.
+    let (stale_mid_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 12,
+            "observer_character_id": "lin",
+            "manifest_id": finalized.packet.manifest_id
+        }),
+    )
+    .await;
+    assert!(stale_mid_err, "stale curated packet must be rejected when loaded by manifest_id");
+
+    let (err, post_drift_raw) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_compile",
+        json!({
+            "role": "novel-downstream-lead",
+            "story_seq": 12,
+            "observer_character_id": "lin",
+            "story_package_id": pkg.id
+        }),
+    )
+    .await;
+    assert!(!err, "post-drift compile failed: {post_drift_raw}");
+    let post_drift: CompileResult = serde_json::from_str(&post_drift_raw).unwrap();
+    assert_eq!(
+        post_drift.packet.delivery_mode,
+        PacketDeliveryMode::DeterministicFallback,
+        "stale curated packet must be skipped in favor of fresh fallback"
+    );
+    assert!(!post_drift.packet.items.iter().any(|i| i.node_id == "n_ch1_pact"));
+
+    let (err, drift_audit_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_verify_isolation",
+        json!({ "manifest_id": finalized.packet.manifest_id }),
+    )
+    .await;
+    assert!(!err, "post-drift verify failed: {drift_audit_raw}");
+    let drift_audit: IsolationAuditReport = serde_json::from_str(&drift_audit_raw).unwrap();
+    assert!(!drift_audit.passed, "verify_isolation must flag live-store stale drift");
+
+    let (down_close_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_close_artifact",
+        json!({ "artifact_id": pkg.id, "status": "archived" }),
+    )
+    .await;
+    assert!(down_close_err, "novel-downstream-lead must not close workspace artifacts");
+
+    let (down_verify_err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_verify_isolation",
+        json!({ "manifest_id": finalized.packet.manifest_id }),
+    )
+    .await;
+    assert!(down_verify_err, "novel-downstream-lead must not probe arbitrary manifests via verify_isolation");
 }

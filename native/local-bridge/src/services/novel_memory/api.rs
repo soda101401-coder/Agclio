@@ -1,4 +1,4 @@
-use super::compiler::{compile_working_memory, finalize_curated_packet, prepare_candidate_pool, role_allows_author_memory};
+use super::compiler::{deliver_working_memory, finalize_curated_packet, prepare_candidate_pool, role_allows_author_memory, verify_packet_isolation};
 use super::model::*;
 use super::store::{JsonlGraphStore, MemoryStore};
 use crate::services::mcp_protocol::negotiate_mcp_protocol_version;
@@ -265,7 +265,11 @@ fn dispatch_http(
         }
         (&Method::POST, "compile") => {
             let cue: CompileCue = parse_cue(body)?;
-            let res = compile_working_memory(store.as_ref(), cue).map_err(internal_err)?;
+            let project_root = state
+                .resolve_project_root(project_path, project)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+            let author_mem = state.recall_author_memory(&project_root, &cue);
+            let res = deliver_working_memory(store.as_ref(), cue, author_mem).map_err(bad_req)?;
             Ok(serde_json::to_value(res).map_err(ser_err)?)
         }
         (&Method::POST, "propose-delta") => {
@@ -374,6 +378,50 @@ fn dispatch_http(
                 .approve_workspace_artifact(aid, note)
                 .map_err(|e| (StatusCode::CONFLICT, e))?;
             Ok(serde_json::to_value(art).map_err(ser_err)?)
+        }
+        (&Method::POST, "close-artifact") => {
+            let aid = req_str(body, "artifact_id")?;
+            let target_status = parse_close_status(body.get("status").and_then(Value::as_str))?;
+            let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
+            let art = store
+                .close_workspace_artifact(aid, target_status, note)
+                .map_err(not_found_or_bad)?;
+            Ok(serde_json::to_value(art).map_err(ser_err)?)
+        }
+        (&Method::POST, "sync-prose") => {
+            let file_path = req_str(body, "file_path")?;
+            let story_seq = body
+                .get("story_seq")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| (StatusCode::BAD_REQUEST, "story_seq is required".to_owned()))?;
+            let chapter_label = body.get("chapter_label").and_then(Value::as_str);
+            let producer_role = body
+                .get("producer_role")
+                .and_then(Value::as_str)
+                .unwrap_or("novel-memory-keeper");
+            let project_root = state
+                .resolve_project_root(project_path, project)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+            let report = store
+                .sync_prose_file(&project_root, file_path, story_seq, chapter_label, producer_role)
+                .map_err(bad_req)?;
+            Ok(serde_json::to_value(report).map_err(ser_err)?)
+        }
+        (&Method::GET, "inbox") => {
+            let inbox = store.memory_inbox().map_err(internal_err)?;
+            Ok(serde_json::to_value(inbox).map_err(ser_err)?)
+        }
+        (&Method::POST, "query-evidence") => {
+            let req = parse_evidence_query(body)?;
+            let report = store.query_evidence(req).map_err(bad_req)?;
+            Ok(serde_json::to_value(report).map_err(ser_err)?)
+        }
+        (&Method::POST, "verify-isolation") => {
+            let manifest_id = req_str(body, "manifest_id")?;
+            let canaries = parse_canary_list(body);
+            let report = verify_packet_isolation(store.as_ref(), manifest_id, &canaries)
+                .map_err(not_found_or_bad)?;
+            Ok(serde_json::to_value(report).map_err(ser_err)?)
         }
         _ => Err((
             StatusCode::NOT_FOUND,
@@ -501,15 +549,30 @@ fn authorize_mcp_tool(tool_name: &str, locked_role: Option<&str>) -> Result<(), 
                     | "novel_memory_stage_anchor"
                     | "novel_memory_record_artifact"
                     | "novel_memory_list_artifacts"
+                    | "novel_memory_close_artifact"
+                    | "novel_memory_sync_prose_file"
+                    | "novel_memory_inbox"
+                    | "novel_memory_query_evidence"
+                    | "novel_memory_verify_isolation"
             )
         }
-        "novel-upstream-lead"
-        | "upstream"
-        | "planner"
-        | "architect"
-        | "director"
-        | "novel-downstream-lead"
-        | "downstream" => {
+        "novel-upstream-lead" | "upstream" | "planner" | "architect" | "director" => {
+            matches!(
+                tool_name,
+                "novel_memory_compile"
+                    | "novel_memory_propose_delta"
+                    | "novel_memory_propose_opportunity"
+                    | "novel_memory_trace"
+                    | "novel_memory_inspect_manifest"
+                    | "novel_memory_record_artifact"
+                    | "novel_memory_list_artifacts"
+                    | "novel_memory_close_artifact"
+                    | "novel_memory_inbox"
+                    | "novel_memory_query_evidence"
+                    | "novel_memory_verify_isolation"
+            )
+        }
+        "novel-downstream-lead" | "downstream" => {
             matches!(
                 tool_name,
                 "novel_memory_compile"
@@ -555,8 +618,7 @@ fn execute_mcp_tool(
             }
             let project_root = state.resolve_project_root(project_path, project)?;
             let author_mem = state.recall_author_memory(&project_root, &cue);
-            let mut res = compile_working_memory(store.as_ref(), cue)?;
-            res.packet.author_memory_context = author_mem;
+            let res = deliver_working_memory(store.as_ref(), cue, author_mem)?;
             serde_json::to_value(res).map_err(|e| e.to_string())
         }
         "novel_memory_propose_delta" => {
@@ -673,6 +735,49 @@ fn execute_mcp_tool(
                 .map_err(|(_, m)| m)?;
             let list = store.list_workspace_artifacts(kind_filter)?;
             serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+        "novel_memory_close_artifact" => {
+            let aid = req_str(args, "artifact_id").map_err(|(_, m)| m)?;
+            let target_status = parse_close_status(args.get("status").and_then(Value::as_str))
+                .map_err(|(_, m)| m)?;
+            let note = args.get("note").and_then(Value::as_str).map(str::to_owned);
+            let art = store.close_workspace_artifact(aid, target_status, note)?;
+            serde_json::to_value(art).map_err(|e| e.to_string())
+        }
+        "novel_memory_sync_prose_file" => {
+            let file_path = req_str(args, "file_path").map_err(|(_, m)| m)?;
+            let story_seq = args
+                .get("story_seq")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "story_seq is required".to_owned())?;
+            let chapter_label = args.get("chapter_label").and_then(Value::as_str);
+            let producer_role = locked_role
+                .or_else(|| args.get("producer_role").and_then(Value::as_str))
+                .unwrap_or("novel-memory-keeper");
+            let project_root = state.resolve_project_root(project_path, project)?;
+            let report = store.sync_prose_file(
+                &project_root,
+                file_path,
+                story_seq,
+                chapter_label,
+                producer_role,
+            )?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "novel_memory_inbox" => {
+            let inbox = store.memory_inbox()?;
+            serde_json::to_value(inbox).map_err(|e| e.to_string())
+        }
+        "novel_memory_query_evidence" => {
+            let req = parse_evidence_query(args).map_err(|(_, m)| m)?;
+            let report = store.query_evidence(req)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "novel_memory_verify_isolation" => {
+            let manifest_id = req_str(args, "manifest_id").map_err(|(_, m)| m)?;
+            let canaries = parse_canary_list(args);
+            let report = verify_packet_isolation(store.as_ref(), manifest_id, &canaries)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown tool: {tool_name}")),
     }
@@ -873,7 +978,7 @@ fn mcp_tools_schema() -> Value {
                     "properties": {
                         "project": { "type": "string" },
                         "project_path": { "type": "string" },
-                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "review_verdict", "memory_handoff"] },
+                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "finalized_prose", "review_verdict", "memory_handoff"] },
                         "title": { "type": "string" },
                         "producer_role": { "type": "string" },
                         "story_seq": { "type": "integer" },
@@ -907,8 +1012,79 @@ fn mcp_tools_schema() -> Value {
                     "properties": {
                         "project": { "type": "string" },
                         "project_path": { "type": "string" },
-                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "review_verdict", "memory_handoff"] }
+                        "kind": { "type": "string", "enum": ["story_package", "chapter_draft", "finalized_prose", "review_verdict", "memory_handoff"] }
                     }
+                }
+            },
+            {
+                "name": "novel_memory_close_artifact",
+                "description": "Close a completed or replaced A-Workspace artifact by transitioning it to superseded or archived.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "artifact_id": { "type": "string" },
+                        "status": { "type": "string", "enum": ["superseded", "archived"] },
+                        "note": { "type": "string" }
+                    },
+                    "required": ["artifact_id"]
+                }
+            },
+            {
+                "name": "novel_memory_sync_prose_file",
+                "description": "Hash a finalized chapter file on disk, automatically mark any drifted memory nodes stale, record a finalized_prose artifact, and report whether incremental extraction is required.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "file_path": { "type": "string" },
+                        "story_seq": { "type": "integer", "minimum": 0 },
+                        "chapter_label": { "type": "string" }
+                    },
+                    "required": ["file_path", "story_seq"]
+                }
+            },
+            {
+                "name": "novel_memory_inbox",
+                "description": "Return actionable memory maintenance queue: stale nodes, pending delta candidates, draft workspace artifacts, opportunity count, and StageAnchor cadence recommendation.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" }
+                    }
+                }
+            },
+            {
+                "name": "novel_memory_query_evidence",
+                "description": "Multi-hop cross-chapter evidence retrieval grouped by epistemic layer (WorldFact, CharBelief, ReaderKnown, AuthorPlan, AuthorExemption) with exact prose source coordinates. Restricted to memory-keeper, upstream lead, and author.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "entities": { "type": "array", "items": { "type": "string" } },
+                        "query_text": { "type": "string" },
+                        "up_to_story_seq": { "type": "integer", "minimum": 0 },
+                        "max_hops": { "type": "integer", "minimum": 1, "maximum": 3 },
+                        "include_archived": { "type": "boolean" }
+                    }
+                }
+            },
+            {
+                "name": "novel_memory_verify_isolation",
+                "description": "Verify payload_sha256 integrity, zero future-seq leaks, zero illegal epistemic layer leaks, and zero canary substring leaks on a persisted WorkingSetPacket and ContextManifest.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "manifest_id": { "type": "string" },
+                        "canary_substrings": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["manifest_id"]
                 }
             }
         ]
@@ -952,6 +1128,7 @@ fn parse_artifact_kind(
         None | Some("") => Ok(None),
         Some("story_package") => Ok(Some(WorkspaceArtifactKind::StoryPackage)),
         Some("chapter_draft") => Ok(Some(WorkspaceArtifactKind::ChapterDraft)),
+        Some("finalized_prose") => Ok(Some(WorkspaceArtifactKind::FinalizedProse)),
         Some("review_verdict") => Ok(Some(WorkspaceArtifactKind::ReviewVerdict)),
         Some("memory_handoff") => Ok(Some(WorkspaceArtifactKind::MemoryHandoff)),
         Some(other) => Err((
@@ -959,6 +1136,37 @@ fn parse_artifact_kind(
             format!("invalid workspace artifact kind: '{other}'"),
         )),
     }
+}
+
+fn parse_close_status(
+    raw: Option<&str>,
+) -> Result<WorkspaceArtifactStatus, (StatusCode, String)> {
+    match raw.map(str::trim) {
+        None | Some("") | Some("archived") => Ok(WorkspaceArtifactStatus::Archived),
+        Some("superseded") => Ok(WorkspaceArtifactStatus::Superseded),
+        Some(other) => Err((
+            StatusCode::BAD_REQUEST,
+            format!("invalid close status '{other}'; expected 'superseded' or 'archived'"),
+        )),
+    }
+}
+
+fn parse_evidence_query(v: &Value) -> Result<EvidenceQueryRequest, (StatusCode, String)> {
+    let target = v.get("query").unwrap_or(v);
+    serde_json::from_value::<EvidenceQueryRequest>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid evidence query: {e}")))
+}
+
+fn parse_canary_list(v: &Value) -> Vec<String> {
+    v.get("canary_substrings")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn req_str<'a>(v: &'a Value, key: &str) -> Result<&'a str, (StatusCode, String)> {

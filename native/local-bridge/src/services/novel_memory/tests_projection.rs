@@ -104,6 +104,8 @@ fn immutable_history_supersedes_and_trace_lineage() {
                 char_budget: 4000,
                 allowed_epistemic_layers: None,
                 observer_character_id: None,
+                story_package_id: None,
+                manifest_id: None,
             },
         )
         .unwrap();
@@ -212,6 +214,8 @@ fn future_leak_canary_and_epistemic_isolation() {
             char_budget: 4000,
             allowed_epistemic_layers: None,
             observer_character_id: Some("ent_linshen".to_owned()),
+            story_package_id: None,
+            manifest_id: None,
         },
     )
     .unwrap();
@@ -236,6 +240,8 @@ fn future_leak_canary_and_epistemic_isolation() {
             char_budget: 4000,
             allowed_epistemic_layers: None,
             observer_character_id: None,
+            story_package_id: None,
+            manifest_id: None,
         },
     )
     .unwrap();
@@ -262,6 +268,8 @@ fn future_leak_canary_and_epistemic_isolation() {
                 EpistemicLayer::ReaderKnown,
             ]),
             observer_character_id: Some("ent_linshen".to_owned()),
+            story_package_id: None,
+            manifest_id: None,
         },
     )
     .unwrap();

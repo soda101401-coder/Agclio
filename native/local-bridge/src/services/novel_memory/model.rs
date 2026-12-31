@@ -14,6 +14,7 @@ pub enum NodeKind {
     WorldChange,
     OpenThread,
     ProceduralLesson,
+    AuthorExemption,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -317,6 +318,10 @@ pub struct CompileCue {
     pub allowed_epistemic_layers: Option<Vec<EpistemicLayer>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observer_character_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_package_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_id: Option<String>,
 }
 
 fn default_char_budget() -> usize {
@@ -396,6 +401,28 @@ pub struct WorkingSetEdge {
     pub rationale: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PacketDeliveryMode {
+    CuratedHandoff,
+    #[default]
+    DeterministicFallback,
+}
+
+pub fn normalize_consumer_role(role: &str) -> String {
+    match role.trim().to_lowercase().as_str() {
+        "novel-downstream-lead" | "downstream" | "drafter" | "scene_writer" | "writer" => {
+            "writer".to_owned()
+        }
+        "reader" | "blind_reader" | "beta_reader" => "blind_reader".to_owned(),
+        "novel-memory-keeper" | "memory-keeper" | "memory_keeper" => {
+            "novel-memory-keeper".to_owned()
+        }
+        "novel-upstream-lead" | "upstream" => "novel-upstream-lead".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkingSetPacket {
     pub manifest_id: String,
@@ -413,6 +440,8 @@ pub struct WorkingSetPacket {
     pub story_package_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curator_role: Option<String>,
+    #[serde(default)]
+    pub delivery_mode: PacketDeliveryMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -611,6 +640,7 @@ pub struct FinalizePacketRequest {
 pub enum WorkspaceArtifactKind {
     StoryPackage,
     ChapterDraft,
+    FinalizedProse,
     ReviewVerdict,
     MemoryHandoff,
 }
@@ -660,4 +690,102 @@ pub struct WorkspaceArtifact {
     pub approved_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_note: Option<String>,
+}
+
+
+// ============================================================================
+// End-to-End Memory Chain: Prose Sync, Actionable Inbox, Evidence Query & Audit
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProseSyncReport {
+    pub file_path: String,
+    pub content_sha256: String,
+    pub story_seq: u64,
+    pub stale_node_ids: Vec<String>,
+    pub existing_node_ids: Vec<String>,
+    pub needs_extraction: bool,
+    pub artifact_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxNodeSummary {
+    pub node_id: String,
+    pub kind: NodeKind,
+    pub title: String,
+    pub story_seq: u64,
+    pub validity: Validity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxCandidateSummary {
+    pub candidate_id: String,
+    pub title: String,
+    pub proposer_role: String,
+    pub story_seq: u64,
+    pub conflict_count: usize,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxArtifactSummary {
+    pub artifact_id: String,
+    pub kind: WorkspaceArtifactKind,
+    pub title: String,
+    pub producer_role: String,
+    pub story_seq: u64,
+    pub status: WorkspaceArtifactStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryInbox {
+    pub stale_nodes: Vec<InboxNodeSummary>,
+    pub pending_candidates: Vec<InboxCandidateSummary>,
+    pub pending_artifacts: Vec<InboxArtifactSummary>,
+    pub open_opportunities_count: usize,
+    pub latest_story_seq: u64,
+    pub last_anchor_story_seq: u64,
+    pub anchor_recommended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceQueryRequest {
+    #[serde(default)]
+    pub entities: Vec<String>,
+    #[serde(default)]
+    pub query_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_to_story_seq: Option<u64>,
+    #[serde(default = "default_max_hops")]
+    pub max_hops: usize,
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+fn default_max_hops() -> usize {
+    2
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EvidenceQueryReport {
+    pub anchor_node_ids: Vec<String>,
+    pub nodes: Vec<MemoryNode>,
+    pub edges: Vec<MemoryEdge>,
+    pub world_fact_ids: Vec<String>,
+    pub char_belief_ids: Vec<String>,
+    pub reader_known_ids: Vec<String>,
+    pub author_plan_ids: Vec<String>,
+    pub exemption_ids: Vec<String>,
+    pub stale_node_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IsolationAuditReport {
+    pub manifest_id: String,
+    pub role: String,
+    pub story_seq: u64,
+    pub delivery_mode: PacketDeliveryMode,
+    pub passed: bool,
+    pub checked_items: usize,
+    pub violations: Vec<String>,
 }

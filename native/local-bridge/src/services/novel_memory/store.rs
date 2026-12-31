@@ -3,7 +3,7 @@ use super::projection::project_story_snapshot;
 pub use super::projection::apply_event;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -65,6 +65,31 @@ pub trait MemoryStore: Send + Sync {
         &self,
         kind_filter: Option<WorkspaceArtifactKind>,
     ) -> Result<Vec<WorkspaceArtifact>, String>;
+    fn close_workspace_artifact(
+        &self,
+        artifact_id: &str,
+        target_status: WorkspaceArtifactStatus,
+        note: Option<String>,
+    ) -> Result<WorkspaceArtifact, String>;
+    fn save_packet(&self, packet: &WorkingSetPacket) -> Result<(), String>;
+    fn load_packet(&self, manifest_id: &str) -> Result<WorkingSetPacket, String>;
+    fn find_curated_packet(
+        &self,
+        role: &str,
+        story_seq: u64,
+        story_package_id: Option<&str>,
+        observer_character_id: Option<&str>,
+    ) -> Result<Option<WorkingSetPacket>, String>;
+    fn sync_prose_file(
+        &self,
+        project_root: &Path,
+        file_path: &str,
+        story_seq: u64,
+        chapter_label: Option<&str>,
+        producer_role: &str,
+    ) -> Result<ProseSyncReport, String>;
+    fn memory_inbox(&self) -> Result<MemoryInbox, String>;
+    fn query_evidence(&self, req: EvidenceQueryRequest) -> Result<EvidenceQueryReport, String>;
 }
 
 pub struct JsonlGraphStore {
@@ -87,6 +112,8 @@ impl JsonlGraphStore {
             .map_err(|e| format!("failed to create pools dir: {e}"))?;
         fs::create_dir_all(root.join("workspace"))
             .map_err(|e| format!("failed to create workspace dir: {e}"))?;
+        fs::create_dir_all(root.join("packets"))
+            .map_err(|e| format!("failed to create packets dir: {e}"))?;
 
         let snapshot = Self::load_or_rebuild_snapshot(&root)?;
         Ok(Self {
@@ -126,6 +153,11 @@ impl JsonlGraphStore {
     fn workspace_artifact_path(&self, id: &str) -> Result<PathBuf, String> {
         validate_safe_id(id)?;
         Ok(self.root.join("workspace").join(format!("{id}.json")))
+    }
+
+    fn packet_path(&self, manifest_id: &str) -> Result<PathBuf, String> {
+        validate_safe_id(manifest_id)?;
+        Ok(self.root.join("packets").join(format!("{manifest_id}.json")))
     }
 
     fn load_or_rebuild_snapshot(root: &Path) -> Result<MemorySnapshot, String> {
@@ -1061,6 +1093,440 @@ impl MemoryStore for JsonlGraphStore {
         }
         out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
         Ok(out)
+    }
+
+    fn close_workspace_artifact(
+        &self,
+        artifact_id: &str,
+        target_status: WorkspaceArtifactStatus,
+        note: Option<String>,
+    ) -> Result<WorkspaceArtifact, String> {
+        if !matches!(
+            target_status,
+            WorkspaceArtifactStatus::Superseded | WorkspaceArtifactStatus::Archived
+        ) {
+            return Err(format!(
+                "close_workspace_artifact only accepts 'superseded' or 'archived', got {target_status:?}"
+            ));
+        }
+        let path = self.workspace_artifact_path(artifact_id)?;
+        let _guard = self
+            .cache
+            .write()
+            .map_err(|_| "memory snapshot lock poisoned".to_owned())?;
+        if !path.is_file() {
+            return Err(format!("workspace artifact '{artifact_id}' not found"));
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read workspace artifact '{artifact_id}': {e}"))?;
+        let mut artifact: WorkspaceArtifact = serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse workspace artifact '{artifact_id}': {e}"))?;
+        artifact.status = target_status;
+        if let Some(n) = note.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+            artifact.approval_note = Some(n);
+        }
+        let bytes = serde_json::to_vec_pretty(&artifact)
+            .map_err(|e| format!("failed to serialize closed workspace artifact: {e}"))?;
+        atomic_write(&path, &bytes)?;
+        Ok(artifact)
+    }
+
+    fn save_packet(&self, packet: &WorkingSetPacket) -> Result<(), String> {
+        let path = self.packet_path(&packet.manifest_id)?;
+        let bytes = serde_json::to_vec_pretty(packet)
+            .map_err(|e| format!("failed to serialize working set packet: {e}"))?;
+        atomic_write(&path, &bytes)
+    }
+
+    fn load_packet(&self, manifest_id: &str) -> Result<WorkingSetPacket, String> {
+        let path = self.packet_path(manifest_id)?;
+        if !path.is_file() {
+            return Err(format!("working set packet '{manifest_id}' not found"));
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read working set packet '{manifest_id}': {e}"))?;
+        serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse working set packet '{manifest_id}': {e}"))
+    }
+
+    fn find_curated_packet(
+        &self,
+        role: &str,
+        story_seq: u64,
+        story_package_id: Option<&str>,
+        observer_character_id: Option<&str>,
+    ) -> Result<Option<WorkingSetPacket>, String> {
+        let dir = self.root.join("packets");
+        if !dir.is_dir() {
+            return Ok(None);
+        }
+        let target_role = normalize_consumer_role(role);
+        let target_pkg = story_package_id.map(str::trim).filter(|s| !s.is_empty());
+        let target_obs = observer_character_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase());
+        let live_snap = self.snapshot_at(story_seq)?;
+
+        let mut best: Option<(String, WorkingSetPacket)> = None;
+        for entry in fs::read_dir(&dir).map_err(|e| format!("failed to read packets dir: {e}"))? {
+            let entry = entry.map_err(|e| format!("failed to read packet dir entry: {e}"))?;
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(packet) = serde_json::from_str::<WorkingSetPacket>(&raw) else {
+                continue;
+            };
+            if packet.delivery_mode != PacketDeliveryMode::CuratedHandoff {
+                continue;
+            }
+            if packet.story_seq != story_seq {
+                continue;
+            }
+            if normalize_consumer_role(&packet.role) != target_role {
+                continue;
+            }
+            if let Some(pkg) = target_pkg {
+                if packet.story_package_id.as_deref() != Some(pkg) {
+                    continue;
+                }
+            }
+            let Ok(manifest) = self.load_manifest(&packet.manifest_id) else {
+                continue;
+            };
+            let mfst_obs = manifest
+                .cue
+                .observer_character_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_lowercase());
+            if mfst_obs != target_obs {
+                continue;
+            }
+            // Skip curated packets whose nodes became stale/superseded/archived after curation
+            let all_live_active = packet.items.iter().all(|item| {
+                live_snap
+                    .nodes
+                    .get(&item.node_id)
+                    .is_some_and(|n| n.validity == Validity::Active)
+            });
+            if !all_live_active {
+                continue;
+            }
+            let created_at = manifest.created_at;
+            let replace = match &best {
+                None => true,
+                Some((prev_ts, prev_pkt)) => {
+                    created_at > *prev_ts
+                        || (created_at == *prev_ts && packet.manifest_id > prev_pkt.manifest_id)
+                }
+            };
+            if replace {
+                best = Some((created_at, packet));
+            }
+        }
+        Ok(best.map(|(_, p)| p))
+    }
+
+    fn sync_prose_file(
+        &self,
+        project_root: &Path,
+        file_path: &str,
+        story_seq: u64,
+        chapter_label: Option<&str>,
+        producer_role: &str,
+    ) -> Result<ProseSyncReport, String> {
+        let rel = file_path.trim();
+        if rel.is_empty() {
+            return Err("file_path cannot be empty".to_owned());
+        }
+        if Path::new(rel).is_absolute() || rel.split(['/', '\\']).any(|seg| seg == "..") {
+            return Err(format!("unsafe prose file_path '{rel}': must be relative to project root"));
+        }
+        let canon_root = project_root
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve project root: {e}"))?;
+        let candidate_path = project_root.join(rel);
+        if !candidate_path.is_file() {
+            return Err(format!("prose file '{rel}' not found in project"));
+        }
+        let canon_file = candidate_path
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve prose file '{rel}': {e}"))?;
+        if !canon_file.starts_with(&canon_root) {
+            return Err(format!("prose file '{rel}' escapes project root"));
+        }
+
+        let bytes = fs::read(&canon_file)
+            .map_err(|e| format!("failed to read prose file '{rel}': {e}"))?;
+        let content_sha256 = sha256_hex(&bytes);
+        let norm_rel = normalize_path(rel);
+
+        let existing_node_ids: Vec<String> = {
+            let snap = self.snapshot()?;
+            let mut ids: Vec<String> = snap
+                .nodes
+                .values()
+                .filter(|n| {
+                    n.validity == Validity::Active
+                        && n.source_refs
+                            .iter()
+                            .any(|r| normalize_path(&r.file_path) == norm_rel)
+                })
+                .map(|n| n.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        };
+
+        let stale_res = self.mark_stale(&norm_rel, Some(&content_sha256), "prose_file_hash_changed")?;
+        let stale_node_ids = stale_res.affected_node_ids;
+        let needs_extraction = existing_node_ids.is_empty() || !stale_node_ids.is_empty();
+
+        let chapter = chapter_label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("ch{story_seq}"));
+        let excerpt: String = String::from_utf8_lossy(&bytes).chars().take(240).collect();
+
+        let artifact = self.record_workspace_artifact(WorkspaceArtifactProposal {
+            kind: WorkspaceArtifactKind::FinalizedProse,
+            title: format!("Finalized prose sync: {chapter} ({norm_rel})"),
+            producer_role: producer_role.to_owned(),
+            story_seq,
+            content: format!(
+                "Synced finalized prose file '{norm_rel}' (story_seq={story_seq}, sha256={content_sha256}, needs_extraction={needs_extraction}, stale_count={}).",
+                stale_node_ids.len()
+            ),
+            derived_from: Vec::new(),
+            manifest_id: None,
+            source_refs: vec![SourceRef {
+                file_path: norm_rel.clone(),
+                chapter,
+                section: String::new(),
+                line_start: None,
+                line_end: None,
+                content_sha256: content_sha256.clone(),
+                excerpt,
+            }],
+        })?;
+
+        Ok(ProseSyncReport {
+            file_path: norm_rel,
+            content_sha256,
+            story_seq,
+            stale_node_ids,
+            existing_node_ids,
+            needs_extraction,
+            artifact_id: artifact.id,
+        })
+    }
+
+    fn memory_inbox(&self) -> Result<MemoryInbox, String> {
+        let snap = self.snapshot()?;
+        let mut stale_nodes: Vec<InboxNodeSummary> = snap
+            .nodes
+            .values()
+            .filter(|n| n.validity == Validity::Stale)
+            .map(|n| InboxNodeSummary {
+                node_id: n.id.clone(),
+                kind: n.kind.clone(),
+                title: n.title.clone(),
+                story_seq: n.story_seq,
+                validity: n.validity.clone(),
+            })
+            .collect();
+        stale_nodes.sort_by(|a, b| a.story_seq.cmp(&b.story_seq).then_with(|| a.node_id.cmp(&b.node_id)));
+
+        let pending_candidates: Vec<InboxCandidateSummary> = self
+            .list_candidates(Some(CandidateStatus::Pending))?
+            .into_iter()
+            .map(|c| InboxCandidateSummary {
+                candidate_id: c.id,
+                title: c.title,
+                proposer_role: c.proposer_role,
+                story_seq: c.story_seq,
+                conflict_count: c.precheck_conflicts.len(),
+                created_at: c.created_at,
+            })
+            .collect();
+
+        let pending_artifacts: Vec<InboxArtifactSummary> = self
+            .list_workspace_artifacts(None)?
+            .into_iter()
+            .filter(|a| a.status == WorkspaceArtifactStatus::Draft)
+            .map(|a| InboxArtifactSummary {
+                artifact_id: a.id,
+                kind: a.kind,
+                title: a.title,
+                producer_role: a.producer_role,
+                story_seq: a.story_seq,
+                status: a.status,
+            })
+            .collect();
+
+        let open_opportunities_count = self.list_opportunities()?.len();
+        let latest_story_seq = snap
+            .nodes
+            .values()
+            .map(|n| n.story_seq)
+            .max()
+            .unwrap_or(0);
+        let last_anchor_story_seq = snap
+            .anchors
+            .iter()
+            .map(|a| a.up_to_story_seq)
+            .max()
+            .unwrap_or(0);
+        let anchor_recommended = latest_story_seq >= last_anchor_story_seq.saturating_add(10);
+
+        Ok(MemoryInbox {
+            stale_nodes,
+            pending_candidates,
+            pending_artifacts,
+            open_opportunities_count,
+            latest_story_seq,
+            last_anchor_story_seq,
+            anchor_recommended,
+        })
+    }
+
+    fn query_evidence(&self, req: EvidenceQueryRequest) -> Result<EvidenceQueryReport, String> {
+        let snap = match req.up_to_story_seq {
+            Some(seq) => self.snapshot_at(seq)?,
+            None => self.snapshot()?,
+        };
+        let entities_lower: Vec<String> = req
+            .entities
+            .iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
+        let query_tokens = super::compiler::tokenize_mixed(&req.query_text);
+        let max_hops = req.max_hops.clamp(1, 3);
+
+        let is_eligible = |node: &MemoryNode| -> bool {
+            if let Some(limit) = req.up_to_story_seq {
+                if node.story_seq > limit {
+                    return false;
+                }
+            }
+            if !req.include_archived && matches!(node.validity, Validity::Archived) {
+                return false;
+            }
+            true
+        };
+
+        let mut anchor_ids: Vec<String> = Vec::new();
+        for node in snap.nodes.values() {
+            if !is_eligible(node) {
+                continue;
+            }
+            let id_l = node.id.to_lowercase();
+            let title_l = node.title.to_lowercase();
+            let summary_l = node.summary.to_lowercase();
+            let entity_hit = entities_lower.iter().any(|e| {
+                id_l == *e
+                    || title_l.contains(e)
+                    || summary_l.contains(e)
+                    || node.tags.iter().any(|t| t.to_lowercase().contains(e))
+            });
+            let query_hit = !query_tokens.is_empty()
+                && super::compiler::tokenize_mixed(&format!("{} {}", node.title, node.summary))
+                    .intersection(&query_tokens)
+                    .next()
+                    .is_some();
+            if entity_hit || query_hit {
+                anchor_ids.push(node.id.clone());
+            }
+        }
+        anchor_ids.sort();
+
+        // Undirected adjacency across eligible nodes for multi-hop cross-chapter traversal
+        let mut adj: HashMap<String, Vec<MemoryEdge>> = HashMap::new();
+        for edge in snap.edges.values() {
+            adj.entry(edge.from_id.clone()).or_default().push(edge.clone());
+            adj.entry(edge.to_id.clone()).or_default().push(edge.clone());
+        }
+
+        let mut visited: HashSet<String> = anchor_ids.iter().cloned().collect();
+        let mut frontier: Vec<String> = anchor_ids.clone();
+        let mut collected_edges: BTreeMap<String, MemoryEdge> = BTreeMap::new();
+
+        for _ in 0..max_hops {
+            let mut next_frontier = Vec::new();
+            for current_id in &frontier {
+                if let Some(edges) = adj.get(current_id) {
+                    for edge in edges {
+                        let neighbor_id = if edge.from_id == *current_id {
+                            &edge.to_id
+                        } else {
+                            &edge.from_id
+                        };
+                        let Some(neighbor) = snap.nodes.get(neighbor_id) else {
+                            continue;
+                        };
+                        if !is_eligible(neighbor) {
+                            continue;
+                        }
+                        collected_edges.insert(edge.id.clone(), edge.clone());
+                        if visited.insert(neighbor_id.clone()) {
+                            next_frontier.push(neighbor_id.clone());
+                        }
+                    }
+                }
+            }
+            if next_frontier.is_empty() {
+                break;
+            }
+            frontier = next_frontier;
+        }
+
+        let mut nodes: Vec<MemoryNode> = visited
+            .iter()
+            .filter_map(|id| snap.nodes.get(id).cloned())
+            .collect();
+        nodes.sort_by(|a, b| a.story_seq.cmp(&b.story_seq).then_with(|| a.id.cmp(&b.id)));
+
+        let mut world_fact_ids = Vec::new();
+        let mut char_belief_ids = Vec::new();
+        let mut reader_known_ids = Vec::new();
+        let mut author_plan_ids = Vec::new();
+        let mut exemption_ids = Vec::new();
+        let mut stale_node_ids = Vec::new();
+
+        for n in &nodes {
+            if n.kind == NodeKind::AuthorExemption {
+                exemption_ids.push(n.id.clone());
+            }
+            if n.validity == Validity::Stale {
+                stale_node_ids.push(n.id.clone());
+            }
+            match &n.epistemic_layer {
+                EpistemicLayer::WorldFact => world_fact_ids.push(n.id.clone()),
+                EpistemicLayer::CharBelief(_) => char_belief_ids.push(n.id.clone()),
+                EpistemicLayer::ReaderKnown => reader_known_ids.push(n.id.clone()),
+                EpistemicLayer::AuthorPlan => author_plan_ids.push(n.id.clone()),
+            }
+        }
+
+        Ok(EvidenceQueryReport {
+            anchor_node_ids: anchor_ids,
+            nodes,
+            edges: collected_edges.into_values().collect(),
+            world_fact_ids,
+            char_belief_ids,
+            reader_known_ids,
+            author_plan_ids,
+            exemption_ids,
+            stale_node_ids,
+        })
     }
 }
 

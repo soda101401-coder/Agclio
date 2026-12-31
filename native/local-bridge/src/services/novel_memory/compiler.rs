@@ -3,9 +3,28 @@ use super::store::{next_id, sha256_hex, MemoryStore};
 use chrono::Utc;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+pub fn compute_packet_sha256(
+    items: &[WorkingSetItem],
+    edges: &[WorkingSetEdge],
+    author_memory_context: &str,
+) -> Result<String, String> {
+    let payload_bytes = serde_json::to_vec(&(items, edges, author_memory_context))
+        .map_err(|e| format!("failed to hash working set payload: {e}"))?;
+    Ok(sha256_hex(&payload_bytes))
+}
+
+#[allow(dead_code)]
 pub fn compile_working_memory(
     store: &dyn MemoryStore,
     cue: CompileCue,
+) -> Result<CompileResult, String> {
+    compile_working_memory_with_author(store, cue, String::new())
+}
+
+pub fn compile_working_memory_with_author(
+    store: &dyn MemoryStore,
+    cue: CompileCue,
+    raw_author_memory: String,
 ) -> Result<CompileResult, String> {
     let snap = store.snapshot_at(cue.story_seq)?;
     let budget = if cue.char_budget == 0 {
@@ -64,7 +83,10 @@ pub fn compile_working_memory(
             continue;
         }
 
-        if !is_epistemic_allowed(&node.epistemic_layer, &cue) {
+        if (normalize_consumer_role(&cue.role) == "blind_reader"
+            && node.kind == NodeKind::AuthorExemption)
+            || !is_epistemic_allowed(&node.epistemic_layer, &cue)
+        {
             manifest_entries.push(ManifestEntry {
                 node_id: node.id.clone(),
                 title: node.title.clone(),
@@ -322,31 +344,38 @@ pub fn compile_working_memory(
         .filter(|e| e.tier == AttentionTier::Forbidden)
         .count();
 
-    let payload_bytes = serde_json::to_vec(&(&included_items, &included_edges))
-        .map_err(|e| format!("failed to hash working set payload: {e}"))?;
-    let payload_sha256 = sha256_hex(&payload_bytes);
-    let estimated_tokens = if used_chars == 0 {
+    let author_memory_context = if role_allows_author_memory(&cue.role) {
+        raw_author_memory.trim().chars().take(1200).collect::<String>()
+    } else {
+        String::new()
+    };
+    let payload_sha256 =
+        compute_packet_sha256(&included_items, &included_edges, &author_memory_context)?;
+    let total_with_author = used_chars + author_memory_context.chars().count();
+    let estimated_tokens = if total_with_author == 0 {
         0
     } else {
-        (used_chars / 2).max(1)
+        (total_with_author / 2).max(1)
     };
 
     let manifest_id = next_id("mfst");
     let created_at = Utc::now().to_rfc3339();
+    let story_package_id = cue.story_package_id.clone();
 
     let packet = WorkingSetPacket {
         manifest_id: manifest_id.clone(),
         role: cue.role.clone(),
         story_seq: cue.story_seq,
         scene_goal: cue.scene_goal.clone(),
-        author_memory_context: String::new(),
+        author_memory_context,
         items: included_items,
         edges: included_edges,
         total_chars: used_chars,
         estimated_tokens,
         payload_sha256: payload_sha256.clone(),
-        story_package_id: None,
+        story_package_id: story_package_id.clone(),
         curator_role: None,
+        delivery_mode: PacketDeliveryMode::DeterministicFallback,
     };
 
     let manifest = ContextManifest {
@@ -360,11 +389,12 @@ pub fn compile_working_memory(
         total_chars: used_chars,
         estimated_tokens,
         payload_sha256,
-        story_package_id: None,
+        story_package_id,
         curator_role: None,
     };
 
     store.save_manifest(&manifest)?;
+    store.save_packet(&packet)?;
 
     Ok(CompileResult { packet, manifest: manifest.model_view() })
 }
@@ -383,7 +413,7 @@ fn is_epistemic_allowed(layer: &EpistemicLayer, cue: &CompileCue) -> bool {
         | "memory-keeper"
         | "memory_keeper" => true,
         "reader" | "blind_reader" | "beta_reader" => matches!(layer, EpistemicLayer::ReaderKnown),
-        "writer" | "drafter" | "scene_writer" => match layer {
+        "writer" | "drafter" | "scene_writer" | "novel-downstream-lead" | "downstream" => match layer {
             EpistemicLayer::WorldFact | EpistemicLayer::ReaderKnown => true,
             EpistemicLayer::CharBelief(char_id) => cue
                 .observer_character_id
@@ -410,9 +440,13 @@ fn is_visibility_allowed(visibility: &[String], role: &str) -> bool {
         return true;
     }
     let role_trim = role.trim();
-    visibility
-        .iter()
-        .any(|v| v.trim() == "*" || v.trim().eq_ignore_ascii_case(role_trim))
+    let role_norm = normalize_consumer_role(role_trim);
+    visibility.iter().any(|v| {
+        let vt = v.trim();
+        vt == "*"
+            || vt.eq_ignore_ascii_case(role_trim)
+            || normalize_consumer_role(vt) == role_norm
+    })
 }
 
 fn matches_focus(node: &MemoryNode, focus_lower: &[String]) -> bool {
@@ -605,7 +639,10 @@ pub fn prepare_candidate_pool(
             continue;
         }
 
-        if !is_epistemic_allowed(&node.epistemic_layer, &cue) {
+        if (normalize_consumer_role(&cue.role) == "blind_reader"
+            && node.kind == NodeKind::AuthorExemption)
+            || !is_epistemic_allowed(&node.epistemic_layer, &cue)
+        {
             forbidden_entries.push(ManifestEntry {
                 node_id: node.id.clone(),
                 title: node.title.clone(),
@@ -1020,9 +1057,8 @@ pub fn finalize_curated_packet(
         .filter(|e| e.tier == AttentionTier::Forbidden)
         .count();
 
-    let payload_bytes = serde_json::to_vec(&(&included_items, &included_edges, &author_memory_context))
-        .map_err(|e| format!("failed to hash curated working set payload: {e}"))?;
-    let payload_sha256 = sha256_hex(&payload_bytes);
+    let payload_sha256 =
+        compute_packet_sha256(&included_items, &included_edges, &author_memory_context)?;
     let total_with_author = used_chars + author_memory_context.chars().count();
     let estimated_tokens = if total_with_author == 0 {
         0
@@ -1047,6 +1083,7 @@ pub fn finalize_curated_packet(
         payload_sha256: payload_sha256.clone(),
         story_package_id: pool.story_package_id.clone(),
         curator_role: curator.clone(),
+        delivery_mode: PacketDeliveryMode::CuratedHandoff,
     };
 
     let manifest = ContextManifest {
@@ -1065,8 +1102,241 @@ pub fn finalize_curated_packet(
     };
 
     store.save_manifest(&manifest)?;
+    store.save_packet(&packet)?;
     Ok(CompileResult {
         packet,
         manifest: manifest.model_view(),
+    })
+}
+
+/// Unified working-memory delivery entrypoint for consumers (`writer`, `novel-downstream-lead`,
+/// `blind_reader`, etc.):
+/// 1. If `cue.manifest_id` is explicitly specified, loads that exact curated packet after
+///    enforcing consumer role-lock equality and `payload_sha256` integrity.
+/// 2. Otherwise checks if `novel-memory-keeper` already finalized a curated packet for
+///    `(normalized_role, story_seq, story_package_id, observer_character_id)` and delivers it.
+/// 3. Falls back to deterministic `compile_working_memory_with_author` if no curated packet exists.
+fn norm_opt(val: Option<&str>) -> Option<String> {
+    val.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase())
+}
+
+pub fn deliver_working_memory(
+    store: &dyn MemoryStore,
+    cue: CompileCue,
+    author_memory_context: String,
+) -> Result<CompileResult, String> {
+    let caller_norm = normalize_consumer_role(&cue.role);
+
+    if let Some(mid) = cue
+        .manifest_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let packet = store.load_packet(mid)?;
+        let manifest = store.load_manifest(mid)?;
+        if normalize_consumer_role(&packet.role) != caller_norm {
+            return Err(format!(
+                "role '{}' is not authorized to load packet '{}' curated for role '{}'",
+                cue.role, mid, packet.role
+            ));
+        }
+        if packet.story_seq > cue.story_seq {
+            return Err(format!(
+                "packet '{mid}' (story_seq={}) cannot be loaded at earlier story_seq={}",
+                packet.story_seq, cue.story_seq
+            ));
+        }
+        if norm_opt(manifest.cue.observer_character_id.as_deref())
+            != norm_opt(cue.observer_character_id.as_deref())
+        {
+            return Err(format!(
+                "packet '{mid}' POV mismatch: curated for {:?}, requested for {:?}",
+                manifest.cue.observer_character_id, cue.observer_character_id
+            ));
+        }
+        let recomputed =
+            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+        if recomputed != packet.payload_sha256 {
+            return Err(format!(
+                "working set packet '{mid}' failed payload_sha256 integrity check"
+            ));
+        }
+        let live_snap = store.snapshot_at(cue.story_seq)?;
+        for item in &packet.items {
+            match live_snap.nodes.get(&item.node_id) {
+                Some(live_node) if live_node.validity == Validity::Active => {}
+                Some(live_node) => {
+                    return Err(format!(
+                        "curated packet '{mid}' is stale: node '{}' is now {:?}",
+                        item.node_id, live_node.validity
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "curated packet '{mid}' references missing node '{}'",
+                        item.node_id
+                    ));
+                }
+            }
+        }
+        return Ok(CompileResult {
+            packet,
+            manifest: manifest.model_view(),
+        });
+    }
+
+    if let Some(packet) = store.find_curated_packet(
+        &cue.role,
+        cue.story_seq,
+        cue.story_package_id.as_deref(),
+        cue.observer_character_id.as_deref(),
+    )? {
+        let manifest = store.load_manifest(&packet.manifest_id)?;
+        let recomputed =
+            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+        if recomputed != packet.payload_sha256 {
+            return Err(format!(
+                "curated packet '{}' failed payload_sha256 integrity check",
+                packet.manifest_id
+            ));
+        }
+        return Ok(CompileResult {
+            packet,
+            manifest: manifest.model_view(),
+        });
+    }
+
+    compile_working_memory_with_author(store, cue, author_memory_context)
+}
+
+/// Deterministic Future-Leak & Isolation Canary verifier for any persisted `WorkingSetPacket`.
+pub fn verify_packet_isolation(
+    store: &dyn MemoryStore,
+    manifest_id: &str,
+    canary_substrings: &[String],
+) -> Result<IsolationAuditReport, String> {
+    let manifest = store.load_manifest(manifest_id)?;
+    let packet = store.load_packet(manifest_id)?;
+    let mut violations = Vec::new();
+
+    let recomputed =
+        compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+    if recomputed != packet.payload_sha256 || recomputed != manifest.payload_sha256 {
+        violations.push(format!(
+            "payload_sha256 mismatch: recomputed={recomputed}, packet={}, manifest={}",
+            packet.payload_sha256, manifest.payload_sha256
+        ));
+    }
+
+    if !role_allows_author_memory(&manifest.cue.role) && !packet.author_memory_context.trim().is_empty()
+    {
+        violations.push(format!(
+            "author_memory_context leaked into restricted role '{}'",
+            manifest.cue.role
+        ));
+    }
+
+    let canaries: Vec<String> = canary_substrings
+        .iter()
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty())
+        .collect();
+
+    for canary in &canaries {
+        if packet.author_memory_context.contains(canary.as_str()) {
+            violations.push(format!("canary '{canary}' leaked in author_memory_context"));
+        }
+    }
+
+    for item in &packet.items {
+        if item.story_seq > manifest.cue.story_seq {
+            violations.push(format!(
+                "future leak: node '{}' has story_seq={} > cue.story_seq={}",
+                item.node_id, item.story_seq, manifest.cue.story_seq
+            ));
+        }
+        if item.validity != Validity::Active {
+            violations.push(format!(
+                "inactive node leak: node '{}' has validity={:?}",
+                item.node_id, item.validity
+            ));
+        }
+        if !is_epistemic_allowed(&item.epistemic_layer, &manifest.cue) {
+            violations.push(format!(
+                "epistemic leak: node '{}' has layer '{}' forbidden for role '{}'",
+                item.node_id,
+                item.epistemic_layer.as_wire_str(),
+                manifest.cue.role
+            ));
+        }
+        if normalize_consumer_role(&manifest.cue.role) == "blind_reader"
+            && item.kind == NodeKind::AuthorExemption
+        {
+            violations.push(format!(
+                "meta-exemption leak: author_exemption node '{}' exposed to blind_reader",
+                item.node_id
+            ));
+        }
+        for canary in &canaries {
+            if item.title.contains(canary.as_str()) || item.summary.contains(canary.as_str()) {
+                violations.push(format!(
+                    "canary '{canary}' leaked in node '{}'",
+                    item.node_id
+                ));
+            }
+        }
+    }
+
+    // Cross-check live store validity for drift/staleness & audit edges
+    if let Ok(live_snap) = store.snapshot_at(manifest.cue.story_seq) {
+        for item in &packet.items {
+            if let Some(live_node) = live_snap.nodes.get(&item.node_id) {
+                if live_node.validity != Validity::Active {
+                    violations.push(format!(
+                        "live-store drift: node '{}' is now {:?} after packet curation",
+                        item.node_id, live_node.validity
+                    ));
+                }
+            }
+        }
+        for edge in &packet.edges {
+            if let Some(live_edge) = live_snap.edges.get(&edge.edge_id) {
+                if live_edge.story_seq > manifest.cue.story_seq {
+                    violations.push(format!(
+                        "future edge leak: edge '{}' has story_seq={} > cue.story_seq={}",
+                        edge.edge_id, live_edge.story_seq, manifest.cue.story_seq
+                    ));
+                }
+                if !is_epistemic_allowed(&live_edge.epistemic_layer, &manifest.cue) {
+                    violations.push(format!(
+                        "epistemic edge leak: edge '{}' has layer '{}' forbidden for role '{}'",
+                        edge.edge_id,
+                        live_edge.epistemic_layer.as_wire_str(),
+                        manifest.cue.role
+                    ));
+                }
+            }
+            for canary in &canaries {
+                if edge.rationale.contains(canary.as_str()) {
+                    violations.push(format!(
+                        "canary '{canary}' leaked in edge '{}'",
+                        edge.edge_id
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(IsolationAuditReport {
+        manifest_id: manifest.manifest_id,
+        role: manifest.cue.role,
+        story_seq: manifest.cue.story_seq,
+        delivery_mode: packet.delivery_mode,
+        passed: violations.is_empty(),
+        checked_items: packet.items.len(),
+        violations,
     })
 }
