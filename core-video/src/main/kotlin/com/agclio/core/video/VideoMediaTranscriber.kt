@@ -10,6 +10,7 @@ import com.agclio.data.local.KeystoreSecretPrefs
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -100,50 +101,57 @@ internal object VideoMediaTranscriber {
         val probe = if (spec.scopedMedia == null) runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull() else null
         val language = spec.transcribeLanguage.ifBlank { "zh" }
 
-        // Pre-warm the cached batch SenseVoice recognizer while probing / decoding audio.
-        if (spec.transcribePreferOffline || spec.listen != null) {
+        val cacheDir = VideoTranscriptCache.cacheDir(appContext)
+        val fingerprint = if (spec.listen == null && spec.transcribePreferOffline) {
+            VideoTranscriptCache.resolveFingerprint(appContext, sourceUri, probe?.durationMs, language)
+        } else null
+
+        fun savedAudio(entry: CachedMediaTranscript): File? =
+            entry.savedAudioPath?.let(::File)?.takeIf { it.isFile && it.canRead() }
+        VideoTranscriptCache.shareLocalResult(
+            dir = cacheDir,
+            fingerprint = fingerprint,
+            accept = { entry -> entry.engine == "local_sensevoice" &&
+                (!spec.transcribeSaveAudio || savedAudio(entry) != null) },
+            fromCache = { entry ->
+                val audio = savedAudio(entry).takeIf { spec.transcribeSaveAudio }
+                TranscribeExecution(
+                    buildReceipt(appContext, spec, entry.transcript, entry.durationMs, entry.engine,
+                        audio, entry.peakDbfs, entry.audioProfile, "命中本地转写缓存，已跳过重复推理。"),
+                    savedAudioFile = audio,
+                )
+            },
+            stillCurrent = { VideoTranscriptCache.resolveFingerprint(appContext, sourceUri, probe?.durationMs, language) == fingerprint },
+        ) { cached ->
+            extractAndTranscribe(appContext, sourceUri, probe, spec, language, fingerprint,
+                cached?.takeIf { it.engine == "local_sensevoice" })
+        }
+    }
+
+    private suspend fun extractAndTranscribe(
+        appContext: Context,
+        sourceUri: Uri,
+        probe: MediaProbe?,
+        spec: ClaimedTranscribeJob,
+        language: String,
+        fingerprint: String?,
+        cachedHit: CachedMediaTranscript?,
+    ): Pair<TranscribeExecution, CachedMediaTranscript?> {
+        // Prewarm only the owner that really needs new inference, not a cache hit or waiter.
+        if (cachedHit == null && (spec.transcribePreferOffline || spec.listen != null)) {
             AndroidVoiceInference.prewarmBatchStt(appContext, language)
         }
-
-        val cacheDir = VideoTranscriptCache.cacheDir(appContext)
-        val fingerprint = if (spec.listen == null) {
-            VideoTranscriptCache.resolveFingerprint(appContext, sourceUri, probe?.durationMs, language)
-        } else {
-            null
-        }
-        val cachedHit = fingerprint?.let { VideoTranscriptCache.read(cacheDir, it) }
-        if (cachedHit != null) {
-            val cachedAudio = cachedHit.savedAudioPath?.let(::File)?.takeIf { it.isFile && it.canRead() }
-            if (!spec.transcribeSaveAudio || cachedAudio != null) {
-                val receipt = buildReceipt(
-                    context = appContext,
-                    spec = spec,
-                    transcript = cachedHit.transcript,
-                    durationMs = cachedHit.durationMs,
-                    engine = cachedHit.engine,
-                    savedAudioFile = if (spec.transcribeSaveAudio) cachedAudio else null,
-                    peakDbfs = cachedHit.peakDbfs,
-                    audioProfile = cachedHit.audioProfile,
-                    note = "命中本地转写缓存，已跳过重复推理。",
-                )
-                return@withContext TranscribeExecution(
-                    receipt = receipt,
-                    savedAudioFile = if (spec.transcribeSaveAudio) cachedAudio else null,
-                )
-            }
-        }
-
         val targetWav = if (spec.listen == null && spec.transcribeSaveAudio) {
             val dir = File(appContext.filesDir, "video_audio_extracts").apply { mkdirs() }
             val stem = sanitizeStem(spec.planId)
-            File(dir, "audio_${stem}_${System.currentTimeMillis()}.wav")
+            File.createTempFile("audio_${stem}_", ".wav", dir)
         } else {
             File.createTempFile("agclio_mcp_asr_", ".wav", appContext.cacheDir)
         }
 
         var keepOutput = false
         var scopedFd: java.io.FileDescriptor? = null
-        try {
+        return try {
             scopedFd = spec.scopedMedia?.open()
             when (
                 val extracted = AudioTrackExtractor.extractTo16kMonoWav(
@@ -172,14 +180,13 @@ internal object VideoMediaTranscriber {
                         audioProfile = null,
                         note = "音频峰值为 %.1f dBFS，判定为静音，无语音文案。".format(extracted.peakDbfs),
                     )
-                    TranscribeExecution(receipt = receipt, savedAudioFile = null)
+                    TranscribeExecution(receipt = receipt, savedAudioFile = null) to null
                 }
                 is AudioTrackExtractor.Result.Extracted -> {
                     spec.listen?.let { range ->
-                        return@withContext listen(appContext, spec, range, extracted, language)
+                        return listen(appContext, spec, range, extracted, language) to null
                     }
                     val persistedAudio = if (spec.transcribeSaveAudio && extracted.wavFile.isFile) {
-                        keepOutput = true
                         extracted.wavFile
                     } else {
                         null
@@ -208,21 +215,21 @@ internal object VideoMediaTranscriber {
                             Quad(resolvedTranscript, resolvedEngine, resolvedNote, beatJob.await())
                         }
                     }
-                    if (fingerprint != null && (engine == "local_sensevoice" || engine == "cloud_asr")) {
-                        VideoTranscriptCache.write(
-                            cacheDir,
-                            CachedMediaTranscript(
-                                fingerprint = fingerprint,
-                                language = language,
-                                durationMs = extracted.durationMs,
-                                peakDbfs = extracted.peakDbfs,
-                                engine = engine,
-                                transcript = transcript,
-                                audioProfile = audioProfile,
-                                savedAudioPath = persistedAudio?.absolutePath ?: cachedHit?.savedAudioPath,
-                            ),
+                    // Never publish a cloud/fallback result as the local decoder identity. The
+                    // source/installed model may also have changed while extraction was in flight.
+                    val cacheEntry = if (fingerprint != null && engine == "local_sensevoice" &&
+                        VideoTranscriptCache.resolveFingerprint(appContext, sourceUri, probe?.durationMs, language) == fingerprint) {
+                        CachedMediaTranscript(
+                            fingerprint = fingerprint,
+                            language = language,
+                            durationMs = extracted.durationMs,
+                            peakDbfs = extracted.peakDbfs,
+                            engine = engine,
+                            transcript = transcript,
+                            audioProfile = audioProfile,
+                            savedAudioPath = persistedAudio?.absolutePath ?: cachedHit?.savedAudioPath,
                         )
-                    }
+                    } else null
                     val receipt = buildReceipt(
                         context = appContext,
                         spec = spec,
@@ -234,7 +241,9 @@ internal object VideoMediaTranscriber {
                         audioProfile = audioProfile,
                         note = note,
                     )
-                    TranscribeExecution(receipt = receipt, savedAudioFile = persistedAudio)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    keepOutput = persistedAudio != null
+                    TranscribeExecution(receipt = receipt, savedAudioFile = persistedAudio) to cacheEntry
                 }
             }
         } finally {

@@ -3,6 +3,10 @@ package com.agclio.core.video
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -112,4 +116,41 @@ private fun writeLeInt(buf: ByteArray, offset: Int, value: Int) {
 private fun writeLeShort(buf: ByteArray, offset: Int, value: Int) {
     buf[offset] = (value and 0xFF).toByte()
     buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+}
+
+
+/** Uses the same PCM header and random-access sink as recording, streaming synthesized chunks
+ * to a sibling temporary file. The requested output becomes visible only after a complete WAV. */
+internal suspend fun <T> writeSynthesizedVoiceoverWav(
+    outputFile: File,
+    sampleRate: Int,
+    produce: suspend (append: (ByteArray) -> Unit) -> T,
+): Pair<T, Long> {
+    val parent = checkNotNull(outputFile.absoluteFile.parentFile)
+    check(parent.isDirectory || parent.mkdirs()) { "无法创建配音目录" }
+    val partial = File.createTempFile(".voiceover-", ".wav", parent)
+    var total = 0L
+    try {
+        val result = RandomAccessFile(partial, "rw").use { raf ->
+            val sink = RandomAccessVoiceoverSink(raf)
+            sink.reset(buildWavHeader(sampleRate, 0L))
+            val produced = produce { chunk ->
+                check(chunk.size % 2 == 0 && total + chunk.size <= Int.MAX_VALUE - 36L) {
+                    "配音 PCM 数据超出 WAV 容量或不完整"
+                }
+                if (chunk.isNotEmpty()) sink.append(chunk, chunk.size)
+                total += chunk.size
+            }
+            currentCoroutineContext().ensureActive()
+            check(total > 0L) { "本地离线配音未生成有效音频数据" }
+            sink.finish(buildWavHeader(sampleRate, total), total)
+            produced
+        }
+        currentCoroutineContext().ensureActive()
+        Files.move(partial.toPath(), outputFile.toPath(),
+            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        return result to total
+    } finally {
+        if (partial.exists()) partial.delete()
+    }
 }

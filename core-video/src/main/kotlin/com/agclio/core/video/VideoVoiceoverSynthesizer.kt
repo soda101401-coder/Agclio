@@ -432,55 +432,48 @@ object VideoVoiceoverSynthesizer {
         val sentences = splitScriptSentences(script)
         require(sentences.isNotEmpty()) { "配音文案不能为空" }
 
-        val pcmBuffer = ByteArrayOutputStream()
-        val tokens = mutableListOf<Token>()
         val pauseBytes = ByteArray(
             ((pauseBetweenSentencesMs.coerceIn(0L, 1_500L) * SAMPLE_RATE_HZ / 1000L) * BYTES_PER_SAMPLE).toInt(),
         )
 
-        var cursorBytes = 0L
-        sentences.forEachIndexed { idx, sentence ->
-            val startMs = pcmBytesToDurationMs(cursorBytes)
-            var sentenceBytes = 0L
-            AndroidVoiceInference.synthesize(
-                context = context.applicationContext,
-                text = sentence,
-                voice = voice,
-                speed = speed.coerceIn(0.6f, 1.8f),
-            ).collect { chunk ->
-                if (chunk.isNotEmpty()) {
-                    pcmBuffer.write(chunk)
-                    sentenceBytes += chunk.size.toLong()
+        val (tokens, totalPcmBytes) = writeSynthesizedVoiceoverWav(outputFile, SAMPLE_RATE_HZ) { append ->
+            val tokens = mutableListOf<Token>()
+            var cursorBytes = 0L
+            sentences.forEachIndexed { idx, sentence ->
+                val startMs = pcmBytesToDurationMs(cursorBytes)
+                var sentenceBytes = 0L
+                AndroidVoiceInference.synthesize(
+                    context = context.applicationContext,
+                    text = sentence,
+                    voice = voice,
+                    speed = speed.coerceIn(0.6f, 1.8f),
+                ).collect { chunk ->
+                    if (chunk.isNotEmpty()) {
+                        append(chunk)
+                        sentenceBytes += chunk.size.toLong()
+                    }
+                }
+                cursorBytes += sentenceBytes
+                val endMs = pcmBytesToDurationMs(cursorBytes).coerceAtLeast(startMs + 100L)
+                tokens += Token(
+                    id = idx,
+                    text = sentence,
+                    startMs = startMs,
+                    endMs = endMs,
+                    kind = TokenKind.WORD,
+                    deleted = false,
+                    confidence = 1.0f,
+                    timingAccuracy = "tts_exact",
+                )
+                if (idx < sentences.lastIndex && pauseBytes.isNotEmpty()) {
+                    append(pauseBytes)
+                    cursorBytes += pauseBytes.size.toLong()
                 }
             }
-            cursorBytes += sentenceBytes
-            val endMs = pcmBytesToDurationMs(cursorBytes).coerceAtLeast(startMs + 100L)
-            tokens += Token(
-                id = idx,
-                text = sentence,
-                startMs = startMs,
-                endMs = endMs,
-                kind = TokenKind.WORD,
-                deleted = false,
-                confidence = 1.0f,
-                timingAccuracy = "tts_exact",
-            )
-            if (idx < sentences.lastIndex && pauseBytes.isNotEmpty()) {
-                pcmBuffer.write(pauseBytes)
-                cursorBytes += pauseBytes.size.toLong()
-            }
+            tokens
         }
 
-        val pcmBytes = pcmBuffer.toByteArray()
-        check(pcmBytes.isNotEmpty()) { "本地离线配音未生成有效音频数据" }
-
-        outputFile.parentFile?.mkdirs()
-        FileOutputStream(outputFile).use { fos ->
-            fos.write(buildWavHeader(pcmBytes.size))
-            fos.write(pcmBytes)
-        }
-
-        val durationMs = pcmBytesToDurationMs(pcmBytes.size.toLong()).coerceAtLeast(1L)
+        val durationMs = pcmBytesToDurationMs(totalPcmBytes).coerceAtLeast(1L)
         val uriString = Uri.fromFile(outputFile).toString()
         val probe = MediaProbe(
             durationMs = durationMs,

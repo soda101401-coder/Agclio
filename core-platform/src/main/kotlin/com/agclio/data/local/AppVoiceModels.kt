@@ -237,6 +237,17 @@ object AppVoiceModels {
         return File(dir, READY).isFile && assets(target).all { File(dir, it.name).length() == it.bytes }
     }
 
+    /** Identity of the verified local model and the actually installed VAD used for batch ASR.
+     * No model hashing/download is performed on the video hot path. */
+    fun installedBatchAsrIdentity(context: Context): String? {
+        if (!isInstalled(context, LocalVoiceInstallTarget.STT)) return null
+        return buildString {
+            append(MODEL_ID)
+            for (asset in sense) append('|').append(asset.sha)
+            append("|vad=").append(if (vadModelFile(context) != null) sileroVad.sha else "energy")
+        }
+    }
+
     internal fun vadModelFile(context: Context): File? {
         val dir = vadDirectory(context)
         val model = File(dir, sileroVad.name)

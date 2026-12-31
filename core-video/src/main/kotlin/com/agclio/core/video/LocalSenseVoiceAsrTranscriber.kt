@@ -18,6 +18,8 @@ class LocalSenseVoiceAsrTranscriber(
 
     fun isAvailable(): Boolean = AppVoiceModels.observe(appContext).hasModel
 
+    internal val usesDefaultCacheContract: Boolean get() = onSound == null
+
     override suspend fun transcribe(wavFile: File, language: String): Transcript {
         val timed = AndroidVoiceInference.transcribeTimed(
             context = appContext,
