@@ -218,7 +218,7 @@ fn recovered_acp_child_receipts_are_not_confirmed_live_work() {
         serde_json::from_value(json!({"subagentId":"done","childSessionId":"done","status":"completed","acpActivity":{"executionId":"dead","state":"idle"}})).unwrap(),
     ];
     assert!(SessionStore::snapshot_has_active_work(&snap));
-    normalize_recovered_snapshot(&mut snap);
+    crate::session_runtime::store::normalize_recovered_snapshot(&mut snap);
     assert!(!SessionStore::snapshot_has_active_work(&snap));
     assert_eq!(snap.subagents[0].status,"unknown");
     assert!(!snap.subagents[0].can_cancel);
