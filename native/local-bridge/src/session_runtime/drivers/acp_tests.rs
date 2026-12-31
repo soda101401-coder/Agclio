@@ -59,7 +59,7 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
             seen.push(frame.clone());
             if let Some(id) = frame.get("id").filter(|v| !v.is_null()) {
                 let result = match method.as_str() {
-                    "session/new" => json!({ "sessionId": "11111111-1111-1111-1111-111111111111", "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": true }], "availableCommands": [{ "name": "review", "description": "Review changes", "input": { "hint": "[branch]" } }] }),
+                    "session/new" => json!({ "sessionId": "11111111-1111-1111-1111-111111111111", "configOptions": [{ "id": "thinking", "category": "reasoning", "name": "Thinking", "currentValue": true }], "availableCommands": [{ "name": "review", "description": "Review changes", "input": { "hint": "[branch]" } }], "modes": {"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"architect","name":"Architect"}] } }),
                     "session/list" => json!({ "sessions": [{ "sessionId": "11111111-1111-1111-1111-111111111111", "title": "Work Chat", "cwd": "/repo" }] }),
                     "session/prompt" => {
                         // Emit a session/update notification under real profile "work"
@@ -94,6 +94,9 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     assert_eq!(snap.key.profile, "work");
     assert_eq!(snap.key.conversation_id, "11111111-1111-1111-1111-111111111111");
     assert_eq!(snap.config_options[0].value, json!(true));
+    let legacy_mode = acp_catalog(&snap).config_options.into_iter().find(|option| option.id=="session/set_mode").unwrap();
+    assert_eq!(legacy_mode.value, "default");
+    assert_eq!(legacy_mode.choices[1]["value"], "architect");
     assert_eq!(snap.slash_commands.len(), 1);
     assert_eq!(snap.slash_commands[0].name, "review");
     assert_eq!(snap.slash_commands[0].argument_hint.as_deref(), Some("[branch]"));
@@ -147,6 +150,9 @@ async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     assert!(seen.iter().any(|f| f["id"] == "perm-7" && f["result"]["outcome"]["optionId"] == "allow_once"));
     assert!(seen.iter().any(|f| f["method"] == "session/cancel"));
     assert!(seen.iter().any(|f| f["method"] == "session/close"));
+    assert!(seen.iter().any(|f| f["method"] == "session/set_mode"
+        && f["params"]["modeId"] == "architect"
+        && f["params"]["sessionId"] == "11111111-1111-1111-1111-111111111111"));
     assert!(seen.iter().any(|f| f["method"] == "session/set_model"
         && f["params"]["modelId"] == "vendor/model"
         && f["params"]["sessionId"] == "11111111-1111-1111-1111-111111111111"));

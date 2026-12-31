@@ -14,7 +14,14 @@ pub(crate) fn acp_catalog_options(snapshot: &SessionSnapshot) -> Vec<ConfigOptio
         if options.iter().any(|option| option.category == category || option.id == method) { continue; }
         let state = &snapshot.native_ext[catalog];
         let choices: Vec<_> = state[rows].as_array().into_iter().flatten().filter_map(|item| {
-            let id = item[id_field].as_str().filter(|id| !id.is_empty())?;
+            // SessionMode.id is the native catalogue field; modeId is the
+            // session/set_mode request field and older stored projection alias.
+            let id = if category == "mode" {
+                item["id"].as_str().filter(|id| !id.is_empty())
+                    .or_else(|| item[id_field].as_str().filter(|id| !id.is_empty()))
+            } else {
+                item[id_field].as_str().filter(|id| !id.is_empty())
+            }?;
             Some(json!({"value":id,"name":item["name"].as_str().unwrap_or(id),"description":item["description"]}))
         }).collect();
         if choices.is_empty() { continue; }
@@ -161,6 +168,30 @@ mod tests {
         let projected=acp_catalog_options(&modern);
         assert_eq!(projected.iter().filter(|o|o.category=="model").count(),1);
         assert!(projected.iter().any(|o|o.id=="native-model"));
+    }
+
+    #[test]
+    fn standard_legacy_mode_catalog_reads_id_and_preserves_modern_priority() {
+        let mut snapshot = SessionSnapshot::empty(key("legacy-mode"));
+        snapshot.native_ext = json!({"modes":{
+            "currentModeId":"default","availableModes":[
+                {"id":"default","name":"Default"},
+                {"id":"bypassPermissions","name":"Full access"},
+                {"modeId":"plan","name":"Plan"}
+            ]
+        }});
+        let projected = acp_catalog_options(&snapshot);
+        assert_eq!(projected.len(), 1);
+        assert_eq!(projected[0].id, "session/set_mode");
+        assert_eq!(projected[0].value, "default");
+        assert_eq!(projected[0].choices.iter().map(|row| row["value"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["default", "bypassPermissions", "plan"]);
+        snapshot.config_options.push(ConfigOption{id:"native-mode".into(),category:"mode".into(),label:"Mode".into(),
+            description:None,control_type:Some("select".into()),value:json!("default"),choices:vec![json!({"value":"default","name":"Default"})]});
+        let modern = acp_catalog_options(&snapshot);
+        assert_eq!(modern.len(), 1);
+        assert_eq!(modern[0].id,"native-mode");
+        assert_eq!(modern[0].choices.len(),1);
     }
     #[test]
     fn readonly_options_preview_scope_is_exact_and_matches_future_draft_scope() {

@@ -98,7 +98,10 @@ internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = build
         val state = ext[catalog] as? JsonObject ?: return
         val choices = (state[options] as? JsonArray).orEmpty().mapNotNull { item ->
             val row = item as? JsonObject ?: return@mapNotNull null
-            val id = row.text(field) ?: return@mapNotNull null
+            // ACP SessionMode descriptors use "id"; only the set_mode request
+            // calls the field "modeId". Keep compatibility with older projections.
+            val id = (if (semantic == AgentControlCategory.MODE) row.text("id") ?: row.text(field)
+                else row.text(field)) ?: return@mapNotNull null
             AgentControlChoice(id, row.text("name") ?: id, row.text("description").orEmpty())
         }
         if (choices.isEmpty()) return

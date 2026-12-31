@@ -191,4 +191,27 @@ class AcpSessionControlWireTest {
             snapshot(emptyList(), ext).acpModeChange("bypassPermissions"))
     }
 
+
+    @Test fun standardLegacyModeCatalogUsesIdButWritesModeId() {
+        val ext = buildJsonObject { put("modes", buildJsonObject {
+            put("currentModeId", "default")
+            put("availableModes", buildJsonArray {
+                add(buildJsonObject { put("id", "default"); put("name", "Default") })
+                add(buildJsonObject { put("id", "bypassPermissions"); put("name", "Full access") })
+                add(buildJsonObject { put("modeId", "plan"); put("name", "Plan") })
+            })
+        }) }
+        val legacy = snapshot(emptyList(), ext)
+        val control = legacy.acpSessionOptions().single().control
+        assertEquals(listOf("default", "bypassPermissions", "plan"), control.choices.map { it.id })
+        assertEquals(buildJsonObject { put("modeId", "bypassPermissions") }, legacy.acpModeChange("bypassPermissions"))
+        assertEquals(null, legacy.acpModeChange("default"))
+        assertEquals(null, legacy.acpModeChange("unadvertised"))
+
+        val modern = ConfigOption("native-mode", "mode", "Mode",
+            value = JsonPrimitive("default"), choices = listOf(choice("default", "Default")))
+        val modernSnapshot = snapshot(listOf(modern), ext)
+        assertEquals(listOf("native-mode"), modernSnapshot.acpSessionOptions().map { it.control.id })
+        assertEquals(null, modernSnapshot.acpModeChange("bypassPermissions"))
+    }
 }
