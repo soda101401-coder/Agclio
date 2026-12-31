@@ -76,7 +76,7 @@ object AcpAgentInstaller {
                 is CancellationException->AcpInstallState(retryInstall=true,revision=prev.revision+1)
                 else->AcpInstallState(error=failure.message?:"安装失败",retryInstall=true,revision=prev.revision+1)
             }}}){performInstall(app,entry,selection,key,force)}
-        if(!started)updateState(key){if(it.running)it else it.copy(error="已有目标环境的软件安装操作正在进行",retryInstall=true)}
+        if(!started)updateState(key){if(it.running)it else it.copy(error="当前安装任务未启动，请稍后重试。",retryInstall=true)}
     }
 
     @Volatile private var activeContext:Context?=null
@@ -228,7 +228,7 @@ object AcpAgentInstaller {
         } catch (failure: Exception) {
             // A lost publication response may already have registered the
             // generation, and a cancelled native command may still be retiring.
-            if (!publicationStarted && failure !is CancellationException &&
+            if (!publicationStarted && generationKey != null && failure !is CancellationException &&
                 failure !is UnconfirmedInstallExecution) {
                 runCatching { deleteManagedDirectory(files,relative,generationKey) }
             }

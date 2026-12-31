@@ -67,7 +67,7 @@ internal object AcpInstallGeneration {
 
     /** Reserve exactly one new app-owned physical generation, retaining its
      * file identity so failure cleanup cannot delete a replaced directory. */
-    fun reserve(anchor: Path, relative: Path): Any {
+    fun reserve(anchor: Path, relative: Path): Any? {
         require(!relative.isAbsolute && relative.nameCount > 0 &&
             relative.none { it.toString().isBlank() || it.toString() in setOf(".", "..") })
         check(Files.isDirectory(anchor, NOFOLLOW_LINKS) && anchor.toRealPath() == anchor)
@@ -80,6 +80,6 @@ internal object AcpInstallGeneration {
                 "ACP installation directory redirected"
             }
         }
-        return checkNotNull(Files.readAttributes(current, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey())
+        return Files.readAttributes(current, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
     }
 }
