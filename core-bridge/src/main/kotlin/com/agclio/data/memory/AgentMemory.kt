@@ -222,7 +222,9 @@ object AgentMemory {
     fun isMcpReadOnly(agent: AgentKind): Boolean = !canWrite(agent)
 
     /** Same app output contract for all local models, independent of MCP and retrieval. */
-    fun writePrompt(agent: AgentKind?): String? {
+    fun writePrompt(agent: AgentKind?): String? = writePrompt(agent, allowProjectScope = true)
+
+    fun writePrompt(agent: AgentKind?, allowProjectScope: Boolean): String? {
         if (!_enabled.value || agent == null || !canWrite(agent)) return null
         return """
             ## Memory
@@ -234,7 +236,7 @@ object AgentMemory {
             ---
             Concise durable fact
             ```
-            Reuse the file for updates. Use scope: project for project rules.
+            Reuse the file for updates. ${if (allowProjectScope) "Use scope: project for project rules." else "Only use scope: global in this conversation."}
         """.trimIndent()
     }
 

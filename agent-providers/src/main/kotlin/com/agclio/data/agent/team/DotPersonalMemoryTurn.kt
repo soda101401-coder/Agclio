@@ -46,15 +46,17 @@ internal class DotPersonalMemoryTurn(
         if (pinned.profile != binding.profile || pinned.runtimeId != binding.runtime.id ||
             pinned.conversationId != child.id || !ownsContext()) return send()
 
-        // Only policy and the real private user text cross this existing dispatch.
+        // Only policy and the genuine user's text cross this existing dispatch.
         // Rust retrieves and deduplicates the content at the native admission point.
         val recall = AgentMemory.nativeRecallIntent(kind, storage, input.domain.namespace,
             project = null, message = input.userText, append = false)
-        val config = extraction?.let { MemoryAutoExtractor.rustIntent(it, input.domain.namespace, kind) }
+        val config = MemoryAutoExtractor.rustTurnIntent(binding.runtime.id, input.domain.namespace, kind, extraction)
+        val writePrompt = config?.let { AgentMemory.writePrompt(kind, allowProjectScope = false) }
         if (recall == null && config == null) return send()
         val key = SessionKey(pinned.profile, provider, pinned.conversationId)
         val intent = buildJsonObject {
             config?.let { put("config", it) }
+            writePrompt?.let { put("writePrompt", it) }
             recall?.let { put("recall", it) }
             put("runtimeId", binding.runtime.id)
             pinned.executionId?.let { put("executionId", it) }
@@ -66,8 +68,7 @@ internal class DotPersonalMemoryTurn(
         val context = TeamDotMemoryDispatch(key, intent) {
             ownsContext() &&
                 (recall == null || AgentMemory.canRecall(kind)) &&
-                (config == null || AgentMemory.canWrite(kind) &&
-                    runCatching { extraction?.requireCurrent(); extraction != null }.getOrDefault(false))
+                (config == null || AgentMemory.canWrite(kind))
         }
         return withContext(context) { send() }
     }

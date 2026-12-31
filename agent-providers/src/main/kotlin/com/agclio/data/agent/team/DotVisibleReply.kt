@@ -13,12 +13,13 @@ private val dotToolMarker = Regex("""^[ \t]*<!--[ \t]*tool_call:[\w-]+[ \t]*-->"
 private val dotThoughtPartialSuffix = Regex("""(?::(?:(?:streaming:)?[0-9]*|streaming)?)?[ \t]*-{0,2}""")
 private val dotReplyFence = Regex("^ {0,3}(`{3,}|~{3,})")
 
-/** Removes internal thought and tool markup outside fenced examples. */
+/** Removes internal thought, tool markup and private memory writes from public replies. */
 fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
     // Only a streaming reply can hide an unfinished comment opener.
-    if ('<' !in raw) return raw
+    if ('<' !in raw && '`' !in raw && '~' !in raw) return raw
     var internalClose: Regex? = null
     var fence: String? = null
+    var memoryFence = false
     var offset = 0
     return buildString(raw.length) {
         while (offset < raw.length) {
@@ -30,9 +31,14 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
             val openFence = fence
             if (openFence != null) {
                 val marker = dotReplyFence.find(line)?.groupValues?.get(1)
+                val hide = memoryFence
                 if (marker != null && marker.first() == openFence.first() &&
                     marker.length >= openFence.length && line.trimStart().drop(marker.length).isBlank()
-                ) fence = null
+                ) {
+                    fence = null
+                    memoryFence = false
+                }
+                if (hide) continue
             } else {
                 while (true) {
                     val closing = internalClose
@@ -46,7 +52,19 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
                     val marker = dotReplyFence.find(line)
                     if (marker != null) {
                         val run = marker.groupValues[1]
-                        if (run.first() == '~' || '`' !in line.substring(marker.range.last + 1)) fence = run
+                        val language = line.substring(marker.range.last + 1).trim().lowercase()
+                        if (run.first() == '~' || '`' !in language) {
+                            fence = run
+                            memoryFence = language == "agclio-memory" || language == "antigem-memory"
+                            // A cumulative stream may stop midway through the
+                            // language name. Hold the partial opener until it
+                            // can be classified, just like tool markup.
+                            if (memoryFence || (streaming && newline < 0 &&
+                                listOf("agclio-memory", "antigem-memory").any { it.startsWith(language) })) {
+                                removedMarkup = true
+                                line = ""
+                            }
+                        }
                         break
                     }
                     val toolMarker = dotToolMarker.find(line)
@@ -61,6 +79,7 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
                     line = line.substring(open.range.last + 1)
                 }
                 if (internalClose != null || (removedMarkup && line.isBlank())) continue
+                if (streaming && newline < 0 && fence == null && line.trimStart().let { it.isNotEmpty() && it.length <= 2 && it.all { ch -> ch == '`' || ch == '~' } }) continue
                 if (newline < 0 && fence == null && (isDotThoughtPrefix(line, streaming) ||
                     (streaming && isDotToolPrefix(line)))) continue
             }

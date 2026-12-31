@@ -56,6 +56,23 @@ class DotVisibleReplyTest {
     }
 
     @Test
+    fun privateMemoryBlocksNeverEnterCumulativePublicReplies() {
+        for (language in listOf("agclio-memory", "antigem-memory")) {
+            val input = "正文\n```$language\nfile: MEMORY_SECRET.md\nscope: global\n---\nPRIVATE_MEMORY\n```\n结束"
+            for (end in 1..input.length) {
+                val shown = dotVisibleReply(input.take(end), streaming = true)
+                assertFalse("Memory payload at prefix $end", "PRIVATE_MEMORY" in shown)
+                assertFalse("Memory file at prefix $end", "MEMORY_SECRET" in shown)
+                assertFalse("Memory marker at prefix $end", "```agclio" in shown || "```antigem" in shown)
+            }
+            assertEquals("正文\n结束", dotVisibleReply(input))
+            assertEquals("正文\n", dotVisibleReply("正文\n```$language\nPRIVATE_MEMORY"))
+        }
+        val ordinary = "正文\n```text\n```agclio-memory example\n```\n结束"
+        assertEquals(ordinary, dotVisibleReply(ordinary))
+    }
+
+    @Test
     fun keepsAnUnfinishedThoughtOutOfSavedReplies() {
         assertEquals("好的\n", dotVisibleReply("好的\n<!-- thought:1 -->\r\nNOT_VISIBLE"))
     }

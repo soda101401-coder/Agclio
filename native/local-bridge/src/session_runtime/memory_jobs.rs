@@ -68,7 +68,13 @@ pub(super) struct MemoryJobs{
 }
 fn digest(bytes:&[u8])->String{hex::encode(Sha256::digest(bytes))}
 fn id(key:&SessionKey,txn:&str)->io::Result<String>{
-    serde_json::to_vec(&(key,txn)).map(|b|digest(&b)).map_err(io::Error::other)
+    // One user message can fan out to several native sessions. A Dot room
+    // reservation elects the first actual eligible writer for that user turn.
+    // Preserve all ordinary/legacy per-session transaction identities.
+    let serialized=if txn.starts_with("dot-room:"){
+        serde_json::to_vec(&("dot-room",&key.profile,txn))
+    }else{serde_json::to_vec(&(key,txn))};
+    serialized.map(|b|digest(&b)).map_err(io::Error::other)
 }
 fn cap(value:&str,n:usize)->String{value.chars().take(n).collect()}
 fn visible(text:&str)->String{
@@ -189,6 +195,8 @@ struct DotDispatchMemory {
     room_id: Option<String>,
     #[serde(default)]
     namespace: Option<String>,
+    #[serde(default)]
+    write_prompt: Option<String>,
     txn: String,
     user_text: String,
 }
@@ -243,30 +251,44 @@ impl SessionRuntime {
         // Only the trusted host's real Dot turn can opt into the shared work
         // namespace. Legacy Dot intents remain personal chat; novel is separate.
         let namespace=intent.namespace.as_deref().unwrap_or("dot");
+        let room=intent.room_id.as_deref().filter(|id|!id.is_empty()&&id.len()<=96&&
+            id.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_')));
         if !matches!(namespace,"dot"|"default") ||
             intent.room_id.as_deref()==Some("dot-room-novel") ||
-            (namespace=="default" && intent.room_id.as_deref().is_none_or(str::is_empty)) {
+            (intent.room_id.is_some() && room.is_none()) ||
+            (namespace=="default" && room.is_none()) {
             return (input,DotMemoryAdmission::default())
         }
         let Some(runtime_id)=dot_dispatch_runtime(ctx,key,&intent).map(str::to_owned) else{return(input,DotMemoryAdmission::default())};
         let Some(native_text)=team_dot_text(&input,&intent.user_text).map(str::to_owned)
             else{return(input,DotMemoryAdmission::default())};
-        let (prompt,recall)=if let Some(policy)=intent.recall.as_ref(){
+        let (mut prompt,recall)=if let Some(policy)=intent.recall.as_ref(){
             super::memory_recall::prepare_dot(self,key,ctx,&runtime_id,namespace,policy,&intent.user_text,native_text).await
         }else{(native_text,None)};
         // Preserve the native input shape and attachments. The shared hidden
         // block is visible only to this exact model, not to the room transcript.
         let mut job=None;
+        let mut write_enabled=false;
         if let Some(config)=intent.config.filter(|config|
             runtime_id==config.runtime_id &&
             config.namespace==namespace && config.applies_to(key.provider)) {
             let personal=cap(&visible(&intent.user_text),1500);
             if !personal.is_empty()&&!intent.user_text.trim().starts_with('/') {
-                let txn=format!("dot:{}",intent.txn);
+                let txn=room.map(|room|format!("dot-room:{}:{}:{}",room.len(),room,intent.txn))
+                    .unwrap_or_else(||format!("dot:{}",intent.txn));
+                let explicit=config.explicit_write;
                 job=self.memory_jobs.reserve_text(self,key,&txn,config,&prompt,Some(personal)).await;
+                // Advertise the existing reply-block contract only when this
+                // exact accepted-user turn has an explicit write reservation.
+                if explicit && job.is_some() {
+                    if let Some(instruction)=intent.write_prompt.as_deref().filter(|s|!s.trim().is_empty()&&s.len()<=4096) {
+                        prompt=super::memory_recall::append_hidden(prompt,instruction,false);
+                        write_enabled=true;
+                    }
+                }
             }
         }
-        if recall.is_some(){replace_team_dot_text(&mut input,prompt);}
+        if recall.is_some()||write_enabled{replace_team_dot_text(&mut input,prompt);}
         (input,DotMemoryAdmission{job,recall})
     }
 
@@ -764,6 +786,85 @@ mod tests {
         server.abort();
     }
 
+
+    #[test]
+    fn dot_room_user_transaction_is_shared_only_within_the_same_profile_and_room() {
+        let a=key();
+        let b=SessionKey::validated("work",ProviderId::Claude,"other-member").unwrap();
+        let c=SessionKey::validated("foreign",ProviderId::Claude,"other-member").unwrap();
+        assert_eq!(id(&a,"dot-room:4:room:message").unwrap(),id(&b,"dot-room:4:room:message").unwrap());
+        assert_ne!(id(&a,"dot-room:4:room:message").unwrap(),id(&c,"dot-room:4:room:message").unwrap());
+        assert_ne!(id(&a,"dot-room:4:room:message").unwrap(),id(&b,"dot-room:6:second:message").unwrap());
+        assert_ne!(id(&a,"dot:message").unwrap(),id(&b,"dot:message").unwrap());
+    }
+
+    #[tokio::test]
+    async fn released_dot_room_writer_allows_the_next_real_member_to_reserve() {
+        let (_home,rt,_http,_base,server)=fixture().await;
+        let mut cfg=config();cfg.namespace="default".into();cfg.models.clear();cfg.explicit_write=true;
+        let ctx=super::super::driver::DriverContext{profile:"work".into(),runtime_id:Some(cfg.runtime_id.clone()),team_dispatch:true,..Default::default()};
+        let intent=json!({"roomId":"dot-room-video","namespace":"default","runtimeId":cfg.runtime_id,
+            "txn":"msg-1","userText":"Remember my preference","config":cfg,"writePrompt":"Use global scope."});
+        let input=json!("Remember my preference");
+        let (_,a)=rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(intent.clone())).await;
+        assert!(a.job.is_some());
+        let other=SessionKey::validated("work",ProviderId::Codex,"second-member").unwrap();
+        let mut snapshot=SessionSnapshot::empty(other.clone());
+        snapshot.bridge_epoch=rt.store.bridge_epoch();snapshot.canonical_meta.runtime_id=Some(cfg.runtime_id.clone());
+        rt.store.replace_snapshot(snapshot);
+        assert!(rt.prepare_team_dot_memory(&ctx,&other,input.clone(),Some(intent.clone())).await.1.job.is_none());
+        // A real rejected admission never consumed this user's write.
+        rt.finish_team_dot_memory(a,&Ok(json!({"accepted":false})));
+        let (next,b)=rt.prepare_team_dot_memory(&ctx,&other,input,Some(intent)).await;
+        assert!(b.job.is_some());
+        assert!(next.as_str().unwrap().contains("Use global scope"));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn dot_explicit_memory_persists_the_real_user_turn_without_background_extractor() {
+        for (namespace,room,other) in [("dot","dot-room-chat","default"),("default","dot-room-video","dot")] {
+            let (home,rt,http,base,server)=fixture().await;
+            let mut cfg=config();cfg.namespace=namespace.into();cfg.models.clear();cfg.explicit_write=true;
+            let ctx=super::super::driver::DriverContext{profile:"work".into(),runtime_id:Some(cfg.runtime_id.clone()),team_dispatch:true,..Default::default()};
+            let user="Remember my confirmed durable preference";
+            let original=format!("Shared room prompt\nActual user: {user}");
+            let input=json!(original);
+            let intent=json!({"roomId":room,"namespace":namespace,"runtimeId":cfg.runtime_id,
+                "txn":"real-user","userText":user,"config":cfg,"writePrompt":"Use the agclio-memory reply block; only global scope."});
+            let (prepared,admission)=rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(intent.clone())).await;
+            let native_prompt=prepared.as_str().unwrap();
+            assert!(native_prompt.contains("only global scope"));
+            assert_eq!(visible(native_prompt),original);
+            let path=admission.job.clone().expect("explicit receipt");
+            let (duplicate,already)=rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(intent.clone())).await;
+            assert_eq!(duplicate,input);assert!(already.job.is_none());
+            let other_native=SessionKey::validated("work",ProviderId::Codex,"second-member").unwrap();
+            let mut other_snapshot=SessionSnapshot::empty(other_native.clone());
+            other_snapshot.bridge_epoch=rt.store.bridge_epoch();
+            other_snapshot.canonical_meta.runtime_id=Some(cfg.runtime_id.clone());
+            rt.store.replace_snapshot(other_snapshot);
+            let (not_writer,other_member)=rt.prepare_team_dot_memory(&ctx,&other_native,input.clone(),Some(intent.clone())).await;
+            assert_eq!(not_writer,input);assert!(other_member.job.is_none());
+            let mut deny=intent.clone();deny.as_object_mut().unwrap().remove("config");
+            let (not_authorized,missing)=rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(deny)).await;
+            assert_eq!(not_authorized,input);assert!(missing.job.is_none());
+            let mut snapshot=final_snapshot(&rt);
+            snapshot.messages[0].text=native_prompt.into();
+            snapshot.messages[1].text="Noted.\n```agclio-memory\nfile: preference.md\nscope: global\n---\nConfirmed shared preference\n```".into();
+            rt.store.replace_snapshot(snapshot);
+            rt.memory_jobs.process(&rt,&path).await.unwrap();
+            assert!(mcp_memory::extract_inventory(home.path(),"work",namespace).unwrap().1.is_empty());
+            rt.finish_team_dot_memory(admission,&Ok(json!({"turnId":"native-turn"})));
+            rt.memory_jobs.process(&rt,&path).await.unwrap();
+            let notes=mcp_memory::extract_inventory(home.path(),"work",namespace).unwrap().1;
+            assert_eq!(notes.len(),1);assert_eq!(notes[0]["text"],"Confirmed shared preference");
+            assert!(mcp_memory::extract_inventory(home.path(),"work",other).unwrap().1.is_empty());
+            assert!(mcp_memory::extract_inventory(home.path(),"other",namespace).unwrap().1.is_empty());
+            assert!(tokio::time::timeout(Duration::from_millis(50),next(&http,&base)).await.is_err());
+            server.abort();
+        }
+    }
 
     #[tokio::test]
     async fn private_dot_recall_is_scoped_and_only_suppressed_after_native_admission() {
