@@ -41,9 +41,13 @@ impl VideoMcp {
         }
         let provider = crate::session_runtime::types::ProviderId::Codex;
         let transport = if name == NOVEL_NAME { self.novel_transport(servers, provider) } else { self.transport(servers, provider) };
-        let Some(transport) = transport else {
+        let Some(Value::Object(mut transport)) = transport else {
             return;
         };
+        // Native config/read represents omitted options (e.g. tool_timeout_sec)
+        // as JSON null; Codex converts null overrides to empty TOML strings.
+        transport.retain(|_, value| !value.is_null());
+        let transport = Value::Object(transport);
         if params["config"].is_null() {
             params["config"] = json!({});
         }
@@ -150,6 +154,43 @@ mod tests {
         assert_eq!(servers[NAME]["http_headers"], json!({"x-ag000000000000_9qx":"1"}));
         assert_eq!(before["result"]["config"]["mcp_servers"][NAME]["url"], "http://127.0.0.1:4321/api/mcp/video");
     }
+    #[test]
+    fn config_read_null_timeouts_are_omitted_when_rotating_workflows() {
+        for (name, path) in [(NAME, "/api/mcp/video"), (NOVEL_NAME, "/api/mcp/novel-memory")] {
+            let before = effective(json!({
+                (name): {
+                    "url": format!("http://127.0.0.1:4321{path}"),
+                    "http_headers": {"x-ag111111111111_9qx":"1"},
+                    "tool_timeout_sec": null,
+                    "startup_timeout_sec": 8.5,
+                    "environment_id": "local",
+                    "enabled": true,
+                    "required": false,
+                    "disabled_tools": ["fixture_tool"]
+                },
+                "other": {"command": "user-server", "tool_timeout_sec": 91}
+            }));
+            let mut params = json!({"config":{"mcp_servers":{"other":{"command":"user-server","tool_timeout_sec":91}}}});
+            endpoint().project_for(&mut params, &before, name);
+            let servers = &params["config"]["mcp_servers"];
+            assert_eq!(servers[name]["url"], format!("http://127.0.0.1:1234{path}"));
+            assert!(!servers[name].as_object().unwrap().contains_key("tool_timeout_sec"));
+            assert_eq!(servers[name]["startup_timeout_sec"], 8.5);
+            assert_eq!(servers[name]["required"], false);
+            assert_eq!(servers[name]["disabled_tools"], json!(["fixture_tool"]));
+            assert_eq!(servers["other"], json!({"command":"user-server","tool_timeout_sec":91}));
+            assert!(before["result"]["config"]["mcp_servers"][name]["tool_timeout_sec"].is_null());
+
+            let mut with_configured_timeout = before.clone();
+            with_configured_timeout["result"]["config"]["mcp_servers"][name]["tool_timeout_sec"] =
+                json!(84.5);
+            let mut params = json!({});
+            endpoint().project_for(&mut params, &with_configured_timeout, name);
+            let key = format!("mcp_servers.{name}");
+            assert_eq!(params["config"][key.as_str()]["tool_timeout_sec"], 84.5);
+        }
+    }
+
     #[test]
     fn novel_and_video_have_independent_native_overrides_and_preserve_role() {
         // Ordinary cold/resumed Codex sessions no longer need a settings UI event.
