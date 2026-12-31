@@ -164,11 +164,11 @@ fun DsCard(
         .fillMaxWidth()
         .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE, enabled = rimEnabled)
     Surface(
-        modifier = cardModifier,
+        modifier = cardModifier.dsBorder(borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) }, cardShape),
         shape = cardShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) },
+        border = null,
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = dsStaticCardShadow(isDark, containerColor, flat)
     ) {

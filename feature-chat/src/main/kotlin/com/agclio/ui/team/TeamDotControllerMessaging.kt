@@ -434,9 +434,9 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         return
     }
     if (activeMode() == TeamDotMode.GROUP_CHAT) {
-        val members = config.groupMembers.filter {
-            it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
-        }
+        // Freeze the saved room roster, not the current provider/catalog visibility.
+        // The native adapter reports a failed attempt if a member cannot actually run.
+        val members = config.groupMembers
         if (members.size < 2) return
         clearPendingAttachments(discardBlobs = false)
         val user = TeamDotThreadItem.UserBubble(

@@ -473,11 +473,7 @@ internal class TeamDotGroupActions(
 
     fun nudgeGroupMember(memberId: String) {
         val cfg = prefs.config.value
-        val enabled = viewModel.enabledAgents.value
-        val activeMembers = cfg.groupMembers.filter {
-            (enabled.isEmpty() || it.agentKind in enabled) && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
-        }
-        val member = activeMembers.firstOrNull { it.memberId == memberId } ?: return
+        val member = cfg.groupMembers.firstOrNull { it.memberId == memberId } ?: return
         val threadId = convStore.activeThreadId.value
         appendNotice(
             appContext.getString(R.string.team_dot_notice_nudged_member, member.displayName),
@@ -489,7 +485,7 @@ internal class TeamDotGroupActions(
         group.nudge(
             roomId = threadId,
             member = member,
-            members = activeMembers,
+            members = cfg.groupMembers,
             config = cfg,
             nudgeText = nudgePrompt,
         )

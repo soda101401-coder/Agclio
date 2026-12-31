@@ -76,6 +76,18 @@ internal fun ChatTopBarSessionStatsSheet(
     onOpenNativeTerminals: (() -> Unit)?,
     onDismissSessionStats: () -> Unit,
 ) {
+    // Read exactly the focused conversation's native model catalog. Do not wake a CLI
+    // or reuse the previous route's unscoped model selection to name historical replies.
+    val mode = ChatAgentMode(currentConv)
+    val backend = mode.nativeAgent?.let(viewModel.backendRegistry::backendOf)
+    val modelCatalog = if (mode.isAcp) {
+        val controls by viewModel.activeControls.collectAsStateWithLifecycle()
+        controls?.takeIf { it.conversationId == currentConv?.id }?.models.orEmpty()
+    } else key(backend) {
+        val models by (if (mode.isOpenCode) viewModel.openCodeBackend.chatAvailableModels
+            else backend?.availableModels ?: viewModel.availableModels).collectAsStateWithLifecycle()
+        models
+    }
     val nativeHeaderActions: (@Composable () -> Unit)? = if (onOpenNativeReview != null || onOpenNativeTerminals != null) {
         {
             com.agclio.ui.designsystem.DsGroupedCard {
@@ -128,6 +140,7 @@ internal fun ChatTopBarSessionStatsSheet(
                 headerActions = nativeHeaderActions,
                 focusMessage = focusTelemetryMessage,
                 onViewRawPayload = onViewRawPayload,
+                modelCatalog = modelCatalog,
                 nativeContextActions = if (compact == null) null else {
                     {
                         Spacer(Modifier.height(6.dp))

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -224,7 +223,7 @@ fun DsRefreshStatusBanner(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f))
-                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+                .dsBorder(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),

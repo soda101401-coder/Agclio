@@ -18,7 +18,7 @@ import androidx.core.content.ContextCompat
 import com.agclio.core.video.VideoVoiceoverRecorder
 import kotlinx.coroutines.launch
 import java.util.Locale
-import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +61,6 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
@@ -219,7 +218,6 @@ internal fun VideoVoiceoverSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
         dismissible = !isSynthesizing && !recStatus.isRecording && !isStoppingRecording,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(
             title = if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) "直接录音配音" else "配音与录音",
@@ -527,7 +525,7 @@ internal fun VideoVoiceoverSheet(
                     .heightIn(min = 112.dp, max = 220.dp)
                     .clip(inputShape)
                     .background(dsGroupedCardColor())
-                    .border(
+                    .dsBorder(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         shape = inputShape,
@@ -733,7 +731,7 @@ private fun CustomTtsSection(
             .heightIn(min = 64.dp, max = 120.dp)
             .clip(instShape)
             .background(dsGroupedCardColor())
-            .border(
+            .dsBorder(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 shape = instShape,
@@ -925,7 +923,7 @@ private fun LocalKokoroSection(
                         .weight(1f)
                         .clip(chipShape)
                         .background(container)
-                        .border(1.dp, borderColor, chipShape)
+                        .dsBorder(1.dp, borderColor, chipShape)
                         .clickable(
                             enabled = enabled,
                             interactionSource = remember { MutableInteractionSource() },
@@ -987,7 +985,7 @@ private fun AzureStyleGrid(
                             .weight(1f)
                             .clip(chipShape)
                             .background(container)
-                            .border(1.dp, borderColor, chipShape)
+                            .dsBorder(1.dp, borderColor, chipShape)
                             .clickable(
                                 enabled = enabled,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -1043,7 +1041,7 @@ private fun AzureVoiceGrid(
                             .weight(1f)
                             .clip(chipShape)
                             .background(container)
-                            .border(1.dp, borderColor, chipShape)
+                            .dsBorder(1.dp, borderColor, chipShape)
                             .clickable(
                                 enabled = enabled,
                                 interactionSource = remember { MutableInteractionSource() },

@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -475,7 +475,7 @@ private fun TranscriptTokenChip(
         modifier = Modifier
             .clip(chipShape)
             .background(bgColor)
-            .border(width = if (isQuoted || (isAnchored && !token.deleted)) 1.dp else 0.dp, color = borderColor, shape = chipShape)
+            .dsBorder(width = if (isQuoted || (isAnchored && !token.deleted)) 1.dp else 0.dp, color = borderColor, shape = chipShape)
             .dsOpacityPressFeedback()
             .pointerInput(token.id, token.deleted, quoteMode) {
                 detectTapGestures(

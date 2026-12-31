@@ -15,7 +15,7 @@
 - 聊天内嵌的状态与结果汇总卡片（`TurnFileDiffSummaryBar`、`ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`AgclioDesign.radii.md` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
 - Codex 同一轮过程说明与分段输出保留原顺序，执行中不显示回复底栏；整轮结束后只在最终回复显示一次操作与整轮耗时，自动网页预览沿用菜单操作并在下方显示可用耗时。
 - 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时回退波形图标）打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
-- Dot 用户气泡用 `primaryContainer` / `onPrimaryContainer`，模型气泡用中性表面；群聊连续发言仅首条上方显示头像和身份；引用用公共 Reply 图标与单行摘要放对应气泡下方；聊天信息依次展示成员、共享内容、发言规则与管理操作。Dot 单聊与群聊在原生回合完成后显示正文并沿用输入中动效，页面内主要文字及行高增大约 4%（消息行高 `24sp`，设置行最小高 `+2dp`）。
+- Dot 用户气泡用 `primaryContainer` / `onPrimaryContainer`，模型气泡用中性表面；群聊连续发言仅首条上方显示头像和身份；引用用公共 Reply 图标与单行摘要放对应气泡下方；聊天信息依次展示成员、共享内容、发言规则与管理操作。群聊 @、已读与成员展示使用当前房间完整已保存成员名单（含外援与潜水成员），不随临时模型目录刷新消失；Dot 单聊与群聊在原生回合完成后显示正文并沿用输入中动效，页面内主要文字及行高增大约 4%（消息行高 `24sp`，设置行最小高 `+2dp`）。
 - 两种工作区布局均在输入框上方右侧使用 `ChatComposerExecutionPlanSlot`（点击向上展开实底浮层，正文共用 `UnifiedExecutionStatusBody`）；工作区按钮按偏好留在底栏左侧（`ChatComposerWorkspaceControl`）或右上角，不在中间另放状态胶囊。
 - **滚动折叠液态玻璃胶囊（`ChatInputCollapsedCapsule`）**：仅在无草稿、无附件、无排队消息、无菜单/听写及无阻塞性审批/离线态时允许随滚动收起，并同步收起上方工作区行、运行状态入口与 `PlanModeStatusBar`。胶囊复用 `dsFloatingSurfaceChrome`，运行时显示共用阶段图标与带 `agentLabelShimmer` 扫光的文案（缺阶段显示「正在运行…」），最多展示 2 项精简元信息；等待审批/输入/限流/重试/重连时显示警告文案并暂停扫光；空闲显示「回复」。
 - **发送前后一致（硬性）**：同一账号、Provider、运行环境和工作区的模型、模式、权限、推理及原生控制项，发消息前后使用同一面板、同一组选项与操作。休眠、唤醒与会话创建不改布局、不清空已选的下一轮设置，发送前选择必须在首轮生效。Rust 缓存仅提供能力目录，草稿仅记录下一轮选择，两者不证明登录或已应用；仅原生回执确认变更或不可用时单独更新并提示。进入聊天即预取同所有者已验证目录；关闭卡片仅读缓存、不唤醒 CLI；额度由原生事件、到期按需读取与显式刷新驱动，不定时请求。
@@ -60,7 +60,7 @@
 - **审批与问答**：复用 `AgentRequestFrame` 与公共问答组件，固定输入区上方、长内容内部滚动；标准权限直接呈现「取消 / 确认」，明确授权且协议支持本会话范围时直接提供「本对话不再询问」；项目/全局授权及拒绝反馈独立在更多操作中展示。真实问答与表单仍用提交，不合并取消执行与停止本轮等不同原生选项，不猜持久化范围；仅呈现协议支持选项，防重复提交且切页不丢未答请求。
 - **正文**：复用 `MarkdownContent`、`CodeBlock`、`AssistantMessageFooter`、`SelectTextSheet`，保留公式、表格、Mermaid 与 HTML 预览。
 - **Mermaid 与 A2UI 图表**：统一复用静态内容卡 `DsCard`（`AgclioDesign.radii.cardGroup` 连续超椭圆、`dsGroupedCardColor()`、贴底禁玻璃）与 6 色高对比度语义色盘（`sharedVisualPalette`）。Mermaid 同心收敛分组 `16dp` / 节点 `14dp` 圆角，手机内联态将横向流程图（`LR/RL`）自动转竖排（`TD`），不可转竖排保底最小字号并支持单指横滑；短图（`≤400dp`）走 `DsHairlineDivider` 实底紧凑底栏无假渐隐，超长图（`>400dp`）才叠 5 段渐隐与「打开全屏」主胶囊（解析失败显示原文）；A2UI 多系列图例支持点击聚焦。
-- **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge`，标明来源、单位、窗口、剩余或消耗及实测/估算口径，无数据不画进度；上下文摘要用 `ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`。
+- **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge`，标明来源、单位、窗口、剩余或消耗及实测/估算口径，无数据不画进度；Rust 账户额度快照的实际窗口变化按窗口逐行本地化显示，保留符号和百分比，不与 Token 总量、实际费用或等效 API 费用混算；无数值时不捏造「总计」，模型名引用当前会话的原生目录。上下文摘要用 `ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`。
 
 #### 附件、媒体与产物交付
 

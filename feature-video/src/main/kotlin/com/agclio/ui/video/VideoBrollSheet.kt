@@ -58,7 +58,6 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSheetFooterNote
 import com.agclio.ui.designsystem.DsSheetHeader
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
@@ -108,7 +107,6 @@ internal fun VideoBrollSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { _ ->
         DsSheetHeader(
             title = if (showKeyConfig) "在线图库配置" else "空镜库",

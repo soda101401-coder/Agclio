@@ -80,6 +80,9 @@ pub(crate) fn snapshot_from_steps_with_store(
         .cloned()
         .unwrap_or_else(|| SessionSnapshot::empty(key.clone()));
     snapshot.messages.clear();
+    // Trajectory history does not publish the account quota/token aggregate.
+    // The common replacement path restores it only for the same history.
+    snapshot.usage = Default::default();
     snapshot.subagents.clear();
     execution::discard_boundary(&mut snapshot);
     // A streamed task artifact can be newer than the last checkpoint. Replay
@@ -96,6 +99,23 @@ pub(crate) fn snapshot_from_steps_with_store(
         .unwrap_or("")
         .to_owned();
     let mut active_assistant_idx: Option<usize> = None;
+    let mut receipt_ids: std::collections::HashSet<&str> = existing.into_iter()
+        .flat_map(|old| old.messages.iter())
+        .filter(|row| crate::session_runtime::telemetry_recovery::has_reply_telemetry(row))
+        .map(|row| row.id.as_str()).collect();
+    if let Some(old) = existing.filter(|s| s.usage != Default::default()) {
+        // Keep the final observed native reply identity of each turn, even
+        // when the provider only reported a session-level receipt.
+        let mut last = None;
+        for row in &old.messages {
+            if row.role == "user" {
+                receipt_ids.extend(last.take());
+            } else if row.role == "assistant" && !row.text.is_empty() {
+                last = Some(row.id.as_str());
+            }
+        }
+        receipt_ids.extend(last);
+    }
 
     for (idx, step) in steps.iter().enumerate() {
         execution::step(idx, step, Source::History, |delta| {
@@ -112,6 +132,7 @@ pub(crate) fn snapshot_from_steps_with_store(
             key,
             &mut snapshot,
             &mut active_assistant_idx,
+            &receipt_ids,
             idx,
             step,
             &key.conversation_id,
@@ -136,6 +157,7 @@ fn apply_step_to_snapshot(
     key: &SessionKey,
     snapshot: &mut SessionSnapshot,
     active_assistant_idx: &mut Option<usize>,
+    receipt_ids: &std::collections::HashSet<&str>,
     step_idx: usize,
     step: &Value,
     cascade_id: &str,
@@ -199,8 +221,11 @@ fn apply_step_to_snapshot(
             step_status,
             "RUNNING"
         );
+        // Live AGY identifies each planner step independently. Keep the
+        // exact finalized row that owns an observed telemetry receipt.
         if let Some(pos) = *active_assistant_idx {
-            if let Some(msg) = snapshot.messages.get_mut(pos) {
+            if let Some(msg) = snapshot.messages.get_mut(pos).filter(|msg|
+                !receipt_ids.contains(msg_id.as_str()) && !receipt_ids.contains(msg.id.as_str())) {
                 if !text.is_empty() {
                     if !msg.text.is_empty() {
                         msg.text.push('\n');
@@ -253,8 +278,9 @@ fn apply_step_to_snapshot(
     }
 
     if let Some(tool) = tool_record_from_step(step_idx, step) {
+        let native_row = format!("step:{step_idx}:turn");
         let pos = match *active_assistant_idx {
-            Some(pos) if pos < snapshot.messages.len() => pos,
+            Some(pos) if pos < snapshot.messages.len() && !receipt_ids.contains(native_row.as_str()) => pos,
             _ => {
                 snapshot.messages.push(SessionMessage {
                     id: format!("step:{step_idx}:turn"),
@@ -960,4 +986,32 @@ fn agy_terminal_seals_tool_rows_but_partial_idle_does_not() {
     assert!(done.run_state.active_turn_id.is_none());
     assert!(done.messages.iter().all(|m|!m.streaming));
     assert_eq!(done.native_ext["trajectoryId"],"trajectory");
+}
+
+#[cfg(test)]
+#[test]
+fn agy_history_replay_keeps_final_planner_step_receipt() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Agy, "cascade").unwrap();
+    let steps = vec![
+        json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"clientMessageId":"m-1","items":[{"text":"question"}]}}),
+        json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"messageId":"partial","response":"first"}}),
+        json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"messageId":"final","response":"second"}}),
+    ];
+    project_agy_event_inner(&store, &key, &json!({"trajectoryId":"native","mainTrajectoryUpdate":{"stepsUpdate":{"steps":steps.clone()}}}));
+    let mut live = store.snapshot(&key).unwrap();
+    live.run_state = Default::default();
+    let row = live.messages.iter_mut().find(|m| m.id == "final").expect("live final planner step");
+    row.meta["turnUsage"] = json!({"quotaDeltaLabel":"7d -1.2%"});
+    let live = store.replace_snapshot(live);
+    // The history endpoint may retain the original client tag without
+    // returning the explicit clientMessageId from the live event.
+    let mut history_steps = steps;
+    history_steps[0]["userInput"].as_object_mut().unwrap().remove("clientMessageId");
+    history_steps[0]["userInput"]["tags"] = json!(["client_msg:m-1"]);
+    let history = snapshot_from_steps(&key, &history_steps, Some(&live));
+    let resumed = store.replace_snapshot_at_revision(history, Some(live.revision)).unwrap();
+    let final_row = resumed.messages.iter().find(|m|m.id=="final").expect("retained native receipt owner");
+    assert_eq!(final_row.text, "second");
+    assert_eq!(final_row.meta["turnUsage"]["quotaDeltaLabel"],"7d -1.2%");
 }

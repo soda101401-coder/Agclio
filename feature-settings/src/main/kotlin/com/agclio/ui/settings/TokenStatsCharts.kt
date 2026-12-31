@@ -13,7 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -552,7 +552,7 @@ internal fun TokenStatsInset(
 ) {
     Box(
         modifier.clip(shape).background(color).then(
-            if (border == null) Modifier else Modifier.border(border, shape)
+            if (border == null) Modifier else Modifier.dsBorder(border, shape)
         ),
         propagateMinConstraints = true,
     ) { content() }

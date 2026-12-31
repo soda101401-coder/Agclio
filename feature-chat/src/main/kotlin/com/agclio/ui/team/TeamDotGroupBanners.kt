@@ -16,7 +16,7 @@ import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +74,7 @@ internal fun TeamDotAvatarBadge(
             .size(size)
             .clip(shape)
             .background(bg)
-            .border(
+            .dsBorder(
                 width = AgclioDesign.borders.hairline,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 shape = shape,
@@ -237,7 +237,7 @@ internal fun TeamDotGroupBanners(
                     .fillMaxWidth()
                     .clip(bannerShape)
                     .background(bannerBg)
-                    .border(bannerBorder, bannerShape)
+                    .dsBorder(bannerBorder, bannerShape)
                     .clickable { announcementExpanded = !announcementExpanded }
                     .animateContentSize(AppMotion.Springs.disclosureSize(reduced))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -296,7 +296,7 @@ internal fun TeamDotGroupBanners(
                     .fillMaxWidth()
                     .clip(bannerShape)
                     .background(bannerBg)
-                    .border(bannerBorder, bannerShape)
+                    .dsBorder(bannerBorder, bannerShape)
                     .clickable {
                         if (pinnedMessages.size > 1 && !pinExpanded) {
                             pinIndex = (safePinIndex + 1) % pinnedMessages.size

@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.AiModel
+import com.agclio.domain.model.resolveNativeCatalogDisplayName
 import com.agclio.domain.model.TokenUsage
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
@@ -57,6 +60,14 @@ private fun replyCostLabel(usage: TokenUsage?): String? {
 /** The model name as the usage pill shows it (short); the sheet shows the full id. */
 fun shortModelName(model: String): String = model.substringAfterLast('/').removePrefix("claude-")
 
+internal fun telemetryModelLabel(
+    modelId: String?,
+    models: List<AiModel>,
+    kind: AgentKind,
+    acpProvider: String?,
+): String? = modelId?.takeIf { it.isNotBlank() }
+    ?.let { resolveNativeCatalogDisplayName(it, models, kind, acpProvider) }
+
 private fun grouped(n: Int): String = String.format(Locale.US, "%,d", n)
 
 internal fun formatMetricTileCount(n: Long): String =
@@ -72,6 +83,7 @@ fun formatTelemetryCost(amount: Double, currency: String?): String = when (curre
 internal fun CleanStatRow(
     label: String,
     value: String,
+    labelMaxLines: Int = 1,
     onClick: (() -> Unit)? = null
 ) {
     val rowModifier = Modifier
@@ -90,7 +102,7 @@ internal fun CleanStatRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = labelMaxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -115,11 +127,9 @@ private fun ReplyConsumptionRows(usage: TokenUsage?) {
         CleanStatRow(stringResource(R.string.reply_usage_cost), costValue)
     }
     EquivalentApiCostRows(usage.equivalentApiCny, usage.equivalentApiUsd)
-    usage.quotaDeltaLabel?.takeIf(String::isNotBlank)?.let { quotaDelta ->
-        CleanStatRow(stringResource(R.string.reply_usage_quota_consumption), quotaDelta)
-    }
+    ObservedQuotaDeltaRows(usage.quotaDeltaLabel)
     usage.costDetail?.takeIf(String::isNotBlank)?.let { detail ->
-        if (!detail.startsWith("≈¥") || usage.equivalentApiCny == null) {
+        if (detail != "API" && (!detail.startsWith("≈¥") || usage.equivalentApiCny == null)) {
             CleanStatRow(stringResource(R.string.reply_usage_balance_change), detail)
         }
     }
@@ -188,7 +198,9 @@ internal fun TurnUsageDetailsBody(
     onDismiss: () -> Unit,
     stepCount: Int = 0,
     nativeCounters: Map<String, out Number>? = null,
-    responseDurationMs: Long? = usage?.durationMs?.takeIf { it > 0L }
+    responseDurationMs: Long? = usage?.durationMs?.takeIf { it > 0L },
+    modelLabel: (String?) -> String? = { it },
+    reportedModelId: String? = usage?.model,
 ) {
     val context = LocalContext.current
     Column(
@@ -209,8 +221,22 @@ internal fun TurnUsageDetailsBody(
                             CleanStatRow(label, String.format(Locale.US, "%,d", raw.toLong()) + " tokens")
                         }
                     }
+                    reportedModelId?.takeIf { it.isNotBlank() }?.let { model ->
+                        CleanStatRow(stringResource(R.string.token_usage_details_sheet_model),
+                            modelLabel(model) ?: stringResource(R.string.chat_telemetry_unknown))
+                    }
                     responseDurationMs?.takeIf { it > 0L }?.let { ms ->
                         CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
+                    }
+                    usage?.firstTokenLatencyMs?.takeIf { it > 0L }?.let {
+                        CleanStatRow(stringResource(R.string.reply_usage_first_token), formatTelemetryDuration(it))
+                    }
+                    usage?.tokensPerSecond?.takeIf { it.isFinite() && it > 0.0 }?.let {
+                        CleanStatRow(stringResource(R.string.reply_usage_generation_rate), String.format(Locale.US, "%.1f tok/s", it))
+                    }
+                    if (stepCount > 0) CleanStatRow(stringResource(R.string.reply_usage_steps), stepCount.toString())
+                    usage?.requestCount?.takeIf { it > 0 }?.let {
+                        CleanStatRow(stringResource(R.string.reply_usage_requests), it.toString())
                     }
                     ReplyConsumptionRows(usage)
                 }
@@ -234,7 +260,7 @@ internal fun TurnUsageDetailsBody(
                 }
             }
 
-            val hasTimingGroup = !usage.model.isNullOrBlank() ||
+            val hasTimingGroup = !reportedModelId.isNullOrBlank() ||
                 (responseDurationMs != null && responseDurationMs > 0L) ||
                 (usage.firstTokenLatencyMs?.let { it > 0L } == true) ||
                 (usage.tokensPerSecond?.let { it > 0.0 } == true)
@@ -247,10 +273,10 @@ internal fun TurnUsageDetailsBody(
             if (hasTimingGroup || hasCacheGroup || hasMetaGroup) {
                 DsGroupedCard {
                     Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-                        usage.model?.takeIf { it.isNotBlank() }?.let { model ->
+                        reportedModelId?.takeIf { it.isNotBlank() }?.let { model ->
                             CleanStatRow(
                                 label = stringResource(R.string.token_usage_details_sheet_model),
-                                value = model.substringAfter('/').takeIf { model.contains('/') } ?: model,
+                                value = modelLabel(model) ?: stringResource(R.string.chat_telemetry_unknown),
                                 onClick = {
                                     copyPlainTextToClipboard(context, "Model", model, context.getString(R.string.reply_usage_model_copied))
                                 }

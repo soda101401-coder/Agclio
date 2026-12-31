@@ -135,6 +135,9 @@ internal fun buildDotGroupSystemHeader(
     } else {
         appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
     }
+    if (policy != GroupRoutingPolicy.AUTO_RELAY) {
+        appendLine("Use another member's exact @handle only when their contribution is needed.")
+    }
     when (policy) {
         GroupRoutingPolicy.AUTO_RELAY -> {
             appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")

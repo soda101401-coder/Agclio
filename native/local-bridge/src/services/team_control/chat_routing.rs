@@ -12,8 +12,7 @@ const MAX_CONCURRENT_PEERS: usize = 4;
 const TASK_KEYWORDS: &[&str] = &["查一下", "查下", "帮我查", "搜一下", "搜下", "帮我搜", "调研", "巡检", "监控", "盯着", "盯一下", "定时", "每天", "每小时", "每周", "提醒我", "更新", "新版本", "changelog", "release", "写一个", "帮我写", "改一下", "修复", "排查", "分析", "总结", "对比", "生成", "导出", "运行", "测试", "check ", "search ", "monitor ", "watch ", "schedule ", "every day", "daily ", "hourly ", "find out", "look up", "investigate", "summarize", "build ", "fix ", "debug "];
 const FANOUT_CUES: &[&str] = &["都出来", "大家都", "你们都", "一起说", "一起来", "各说一个", "各讲一个", "讲个笑话", "讲个冷笑话", "说个笑话", "都在干嘛", "你们干嘛", "everyone", "all of you"];
 static QUICK_BROADCAST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:在吗|在么|在不在|有人吗|有人在吗|都在吗|哈喽|你好|你们好|大家好|早|早安|早上好|午安|中午好|晚上好|晚安|冒个泡|报个到|报到|签到|测试|测试一下|hi|hello|hey|yo|ping|test|anyone there|you there)[!！?？~～.。\s]*$").unwrap());
-static MENTIONS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\p{L}\p{N}_-]+)").unwrap());
-static MENTION_PREDECESSOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_@]").unwrap());
+static HAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Han}$").unwrap());
 static ROLE_TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s,，、/|()（）:：]+").unwrap());
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,6 +114,8 @@ pub(super) struct WaveProgress {
     pub(super) step: u32,
     max_rounds: u32,
     pub(super) speaker: Option<String>,
+    #[serde(default)]
+    responders: Vec<String>,
     pub(super) current_members: Vec<String>,
     public_discussion: bool,
     task_targeted: bool,
@@ -137,9 +138,12 @@ impl WaveProgress {
         let planned=plan(&request);
         let shape=planned.shape;
         let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
-        let may_continue=match shape{Shape::Relay=>max_rounds>1,Shape::Autonomous=>true,_=>false}&&!planned.targets.is_empty();
+        // All policies may have an explicit peer handoff. Only relay may
+        // automatically continue within its existing user-configured cap.
+        let may_continue=(shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
         let progress=Self{members:members.clone(),shape,pace,step:0,max_rounds,
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
+            responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
             public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,may_continue};
         let batch=progress.batch(&planned.targets.iter().map(|v|(*v).to_owned()).collect::<Vec<_>>(),false);
@@ -152,25 +156,41 @@ impl WaveProgress {
             "publicDiscussion":self.public_discussion,"taskTargeted":self.task_targeted&&!peer_followup,
             "peerFollowUp":peer_followup,"mayContinue":self.may_continue})
     }
-    /// A caller must provide only the verified current speaker terminal. No
-    /// second user delivery; peers are the optional, bounded agent conversation.
-    pub(super) fn advance(&mut self, reply: Option<&WaveReply>, interjected: bool) -> Option<Value>{
+    pub(super) fn is_responder(&self, member: &str) -> bool {
+        // Persisted waves from older versions only stored their first speaker.
+        if self.responders.is_empty() {
+            self.speaker.as_deref() == Some(member)
+        } else {
+            self.responders.iter().any(|id| id == member)
+        }
+    }
+    /// Only native-confirmed terminal responders can request a new peer turn.
+    /// The first wave already delivered the user message to the whole roster.
+    pub(super) fn advance(&mut self, replies: &[&WaveReply], interjected: bool) -> Option<Value>{
         if !self.may_continue{return None}
         self.may_continue=false;
-        let reply=reply.filter(|r|!interjected&&!r.stop&&!r.silent&&!r.text.trim().is_empty())?;
-        let speaker=self.speaker.as_deref()?;
-        if speaker!=reply.member_id||reply.attempt_id!=self.attempt_id(speaker){return None}
-        let request=match self.shape{
-            Shape::Relay if self.step+1<self.max_rounds=>Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()},
-            Shape::Autonomous if self.step==0=>Request::Peers{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned(),task_targeted:self.task_targeted,already_delivered:true,pace:self.pace},
-            _=>return None,
-        };
-        let planned=plan(&request);
-        let next:Vec<String>=planned.targets.into_iter().map(str::to_owned).collect();
+        if interjected{return None}
+        let eligible = |reply: &&WaveReply| self.is_responder(&reply.member_id) &&
+            reply.attempt_id == self.attempt_id(&reply.member_id) &&
+            !reply.stop && !reply.silent && !reply.text.trim().is_empty();
+        let mut seen=HashSet::new();
+        let mut next=Vec::new();
+        for reply in replies.iter().copied().filter(|reply| eligible(reply)) {
+            for target in mentions(&reply.text,&self.members) {
+                if target.id!=reply.member_id&&seen.insert(target.id.as_str()){next.push(target.id.clone());}
+            }
+        }
+        if next.is_empty() && self.shape==Shape::Relay && self.step+1<self.max_rounds {
+            let speaker=self.speaker.as_deref()?;
+            let reply=replies.iter().copied().filter(|reply| eligible(reply)).find(|reply| reply.member_id==speaker)?;
+            let request=Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()};
+            next=plan(&request).targets.into_iter().map(str::to_owned).collect();
+        }
         if next.is_empty(){return None}
         self.step+=1;
         self.current_members=next.clone();
         self.speaker=next.first().cloned();
+        self.responders=next.clone();
         self.may_continue=self.shape==Shape::Relay&&self.step+1<self.max_rounds;
         Some(self.batch(&next,true))
     }
@@ -190,22 +210,48 @@ fn quick_broadcast(text: &str, has_attachments: bool, is_task: bool) -> bool {
             || (!is_task && FANOUT_CUES.iter().any(|word| text.contains(word))))
 }
 
+fn is_han(ch: char) -> bool {
+    HAN.is_match(ch.encode_utf8(&mut [0; 4]))
+}
+
+fn mention_prefix(tail: &str, alias: &str) -> Option<usize> {
+    let alias = alias.trim().to_lowercase();
+    if alias.is_empty() || !tail.starts_with(&alias) { return None; }
+    let suffix = tail[alias.len()..].chars().next();
+    if suffix.is_none_or(|ch| !(ch.is_alphanumeric() || ['_', '-', '@'].contains(&ch))
+        || (is_han(ch) && alias.chars().last().is_some_and(is_han))) {
+        Some(alias.len())
+    } else { None }
+}
+
 fn mentions<'a>(text: &str, members: &'a [Member]) -> Vec<&'a Member> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for found in MENTIONS.captures_iter(text) {
-        let whole = found.get(0).unwrap();
-        if text[..whole.start()].chars().next_back().is_some_and(|ch|
-            MENTION_PREDECESSOR.is_match(ch.encode_utf8(&mut [0; 4]))
+    for (at, _) in text.match_indices('@') {
+        if text[..at].chars().next_back().is_some_and(|ch|
+            !is_han(ch) && (ch.is_alphanumeric() || ch == '_' || ch == '@')
         ) { continue; }
-        let token = &found[1];
-        if ["all", "所有人", "全体"].iter().any(|all| all.eq_ignore_ascii_case(token)) {
+        let tail = text[at + 1..].to_lowercase();
+        // Match only exact names/handles/IDs on the current roster. Prefer
+        // the longest known alias (especially adjacent Chinese text), and
+        // do not route an ambiguous equal-length display name.
+        let all = ["all", "所有人", "全体"].iter().filter_map(|alias|
+            mention_prefix(&tail, alias)).max();
+        let mut matches: Vec<_> = members.iter().filter_map(|member| {
+            [&member.handle, &member.display_name, &member.id].into_iter()
+                .filter_map(|alias| mention_prefix(&tail, alias)).max()
+                .map(|length| (length, member))
+        }).collect();
+        matches.sort_by(|a, b| b.0.cmp(&a.0));
+        let longest = matches.first().map(|(length, _)| *length);
+        if all.is_some_and(|length| longest.is_none_or(|known| length >= known)) {
             return members.iter().collect();
         }
-        if let Some(member) = members.iter().find(|m|
-            m.handle.eq_ignore_ascii_case(token) || m.handle.to_lowercase() == token.to_lowercase()
-        ) {
-            if seen.insert(member.id.as_str()) { out.push(member); }
+        if let Some((length, member)) = matches.first() {
+            if matches.iter().skip(1).any(|(other_len, other)| other_len == length && other.id != member.id) {
+                continue;
+            }
+            if seen.insert(member.id.as_str()) { out.push(*member); }
         }
     }
     out
@@ -266,8 +312,10 @@ fn response_plan(request: &Request) -> Plan<'_> {
                     Plan::targets(if parallel { Shape::Parallel } else { Shape::Sequential }, targets)
                 }
                 Policy::AutoRelay => {
-                    let mut plan = Plan::targets(Shape::Relay,
-                        mentioned.first().copied().or(quoted).or_else(|| active.first().copied()));
+                    let targets = if mentioned.is_empty() {
+                        quoted.or_else(|| active.first().copied()).into_iter().collect()
+                    } else { mentioned };
+                    let mut plan = Plan::targets(Shape::Relay, targets);
                     plan.max_rounds = Some((*max_relay_rounds).clamp(3, 5));
                     plan
                 }
@@ -275,8 +323,10 @@ fn response_plan(request: &Request) -> Plan<'_> {
                     let explicit = if mentioned.is_empty() { quoted.into_iter().collect() } else { mentioned };
                     let public_discussion = !task && *pure_chat;
                     if explicit.len() > 1 || (explicit.is_empty() && quick) {
-                        let mut plan = Plan::targets(Shape::Parallel, if explicit.is_empty() { active } else { explicit }
-                            .into_iter().take(MAX_CONCURRENT_PEERS));
+                        let targets = if explicit.is_empty() {
+                            active.into_iter().take(MAX_CONCURRENT_PEERS).collect()
+                        } else { explicit };
+                        let mut plan = Plan::targets(Shape::Parallel, targets);
                         plan.public_discussion = public_discussion;
                         return plan;
                     }
@@ -302,7 +352,6 @@ fn response_plan(request: &Request) -> Plan<'_> {
             let mut seen = HashSet::from([speaker.as_str()]);
             let mut targets: Vec<_> = mentions(text, members).into_iter().filter(|m| seen.insert(m.id.as_str())).collect();
             if *already_delivered {
-                targets.truncate(match pace { Pace::Quiet => 2, Pace::Balanced | Pace::Lively => MAX_CONCURRENT_PEERS });
                 return Plan::targets(Shape::Parallel, targets);
             }
             if *task_targeted && targets.is_empty() {
@@ -346,6 +395,39 @@ mod tests {
         assert_eq!(chosen["shape"], "parallel");
         let chosen = choose(wave("@所有人", "MENTION_ONLY"));
         assert_eq!(chosen["targets"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn current_room_video_reviewer_can_be_addressed_by_user_or_peer() {
+        let members = json!([
+            {"id":"CODEX:director","displayName":"主剪辑导演","handle":"导演","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
+            {"id":"AGY:gemini-neon","displayName":"Gemini Neon (High) 外援","handle":"外援","roleTitle":"","persona":"","activity":"LURKER","mentionOnly":true},
+            {"id":"long","displayName":"备用外援","handle":"外援甲","roleTitle":"","persona":"","activity":"LURKER","mentionOnly":true}
+        ]);
+        for text in ["请@外援审阅", "@Gemini Neon (High) 外援，审阅", "@AGY:gemini-neon review"] {
+            let mut input = wave(text, "AUTO_RELAY");
+            input["members"] = members.clone();
+            input["pureChat"] = json!(false);
+            assert_eq!(choose(input)["targets"], json!(["AGY:gemini-neon"]));
+        }
+        let mut input=wave("请@外援甲检查 @导演回复","AUTONOMOUS");
+        input["members"]=members.clone();
+        assert_eq!(choose(input)["targets"],json!(["long","CODEX:director"]));
+        let peer=choose(json!({"phase":"relay","members":members,"text":"请@外援核对素材","speaker":"CODEX:director"}));
+        assert_eq!(peer["targets"],json!(["AGY:gemini-neon"]));
+    }
+
+    #[test]
+    fn ambiguous_display_names_do_not_guess_and_explicit_fanout_is_not_truncated() {
+        let mut input=wave("@all","AUTONOMOUS");
+        assert_eq!(choose(input.clone())["targets"].as_array().unwrap().len(),5);
+        input["policy"]=json!("AUTO_RELAY");
+        assert_eq!(choose(input)["targets"].as_array().unwrap().len(),5);
+        let mut input=wave("@同名","MENTION_ONLY");
+        input["members"][1]["displayName"]=json!("同名");
+        input["members"][2]["displayName"]=json!("同名");
+        // Neither duplicate alias is selected; ordinary unaddressed policy applies.
+        assert_eq!(choose(input)["targets"],json!(["active"]));
     }
 
     #[test]

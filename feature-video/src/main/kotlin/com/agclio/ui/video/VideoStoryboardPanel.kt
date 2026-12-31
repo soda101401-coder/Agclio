@@ -46,7 +46,6 @@ import com.agclio.ui.designsystem.DsCategoryStrip
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSheetHeader
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
@@ -422,7 +421,6 @@ internal fun VideoShotPickerSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         DsSheetHeader(
             title = "替换镜头",

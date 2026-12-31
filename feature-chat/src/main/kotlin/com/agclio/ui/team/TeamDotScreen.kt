@@ -55,17 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
-    if (draft.isBlank() || handle.isBlank()) return false
-    val pattern = Regex("""(?:^|\s)@${Regex.escape(handle)}(?:\s|$)""", RegexOption.IGNORE_CASE)
-    return pattern.containsMatchIn(draft)
-}
-
 
 /**
  * Pure Dots-style dual-sided IM screen.
@@ -146,12 +140,9 @@ private fun TeamDotRoomConversation(
     } else {
         stringResource(R.string.team_dot_you)
     }
-    val memberOptions = remember(state.groupModelOptions) {
-        state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
-    }
-    val members = remember(state.groupMembers, memberOptions) {
-        state.groupMembers.filter { it.baseModelKey in memberOptions }
-    }
+    // Existing room membership is independent of a transient model catalog read.
+    // The same roster is used for @, read receipts and native dispatch.
+    val members = state.groupMembers
     val membersById = remember(members) { members.associateBy { it.memberId } }
     val sendEnabled = if (inGroup) members.size >= 2 else true
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
@@ -383,7 +374,7 @@ private fun TeamDotRoomConversation(
     Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = activePage,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
         transitionSpec = {
             AppMotion.Transitions.horizontalPush(
                 forward = targetState.ordinal > initialState.ordinal,
@@ -638,6 +629,7 @@ private fun TeamDotRoomConversation(
 
     TeamDotScreenPage.GROUP_INFO -> TeamDotGroupInfoSheet(
         state = state,
+        isActive = page == activePage,
         onDismiss = { activePage = TeamDotScreenPage.CHAT },
         onSetMode = { nextMode ->
             controller.setMode(nextMode)
@@ -667,6 +659,7 @@ private fun TeamDotRoomConversation(
 
     TeamDotScreenPage.HUB -> TeamDotHubSheet(
         state = state,
+        isActive = page == activePage,
         initialPage = hubInitialPage,
         onTogglePinnedModel = controller::togglePinnedModel,
         onSetMode = controller::setMode,

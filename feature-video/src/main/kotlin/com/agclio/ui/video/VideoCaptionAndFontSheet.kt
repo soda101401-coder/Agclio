@@ -48,7 +48,6 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSlider
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
@@ -116,7 +115,6 @@ internal fun VideoCaptionSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(title = "字幕与字体", onDone = dismiss)
         Column(

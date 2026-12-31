@@ -45,7 +45,6 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
@@ -71,7 +70,6 @@ internal fun VideoStickerSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(title = "在线贴纸库", onDone = dismiss)
         Column(

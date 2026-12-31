@@ -232,7 +232,7 @@ data class SessionUsageSummary(
     }
 
     val hasAnyData: Boolean
-        get() = totalTokens > 0L || totalRequests > 0 || totalCostUsd != null || equivalentApiUsd != null ||
+        get() = totalTokens > 0L || totalRequests > 0 || totalDurationMs > 0L || totalCostUsd != null || equivalentApiUsd != null ||
             equivalentApiCny != null || !quotaDeltaLabel.isNullOrBlank()
 
     companion object {

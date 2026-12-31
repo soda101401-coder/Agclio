@@ -18,14 +18,13 @@ import com.agclio.ui.designsystem.DsSearchField
 import com.agclio.ui.designsystem.DsSheetActionRow
 import com.agclio.ui.designsystem.DsSheetDivider
 import com.agclio.ui.designsystem.DsSheetHeader
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -306,7 +305,7 @@ internal fun TeamDotRoomSwitcherPopup(
 }
 
 /**
- * L3 content-fit room switcher sheet (used when room count >= 6).
+ * L3 standard room switcher sheet (used when room count >= 6).
  * Includes search filtering and in-place [DsMorphingContent] for room creation.
  */
 @Composable
@@ -323,7 +322,6 @@ internal fun TeamDotRoomSwitcherSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         DsSheetHeader(
             title = if (showingCreatePage) {
@@ -503,7 +501,7 @@ internal fun TeamDotVideoContextBar(
             .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xxs)
             .clip(shape)
             .background(dsElevatedFloatingSurfaceColor())
-            .border(
+            .dsBorder(
                 BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
                 shape,
             )

@@ -36,7 +36,6 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSheetHeader
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlin.math.roundToInt
@@ -98,7 +97,6 @@ internal fun VideoBgmLibrarySheet(
             stopAudition()
             onDismiss()
         },
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { _ ->
         DsSheetHeader(
             title = "我的 BGM 曲库",

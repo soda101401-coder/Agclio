@@ -161,13 +161,13 @@ fun DsModalDialog(
                         shape = sheetShape,
                         tier = DsSurfaceRimTier.TACTILE,
                         enabled = border == null && surfaceColor.alpha > 0.01f,
-                    ),
+                    ).dsBorder(border, sheetShape),
                 shape = sheetShape,
                 color = surfaceColor,
                 contentColor = androidx.compose.material3.contentColorFor(surfaceColor),
                 tonalElevation = AgclioDesign.elevation.flat,
                 shadowElevation = AgclioDesign.elevation.flat,
-                border = border,
+                border = null,
             ) {
                 CompositionLocalProvider(LocalSurfaceLevel provides DsSurfaceLevel.Card) {
                     content()
@@ -384,10 +384,10 @@ fun DsChoiceSurface(
         tactileCardPreset(ThemeManager.popupMotionStyle) else null
     if (tactilePreset == null) {
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().dsBorder(cardBorder, cardShape),
             shape = cardShape,
             color = cardColor,
-            border = cardBorder,
+            border = null,
             shadowElevation = cardShadow
         ) {
             Box(
@@ -418,10 +418,11 @@ fun DsChoiceSurface(
         Surface(
             modifier = Modifier
                 .matchParentSize()
-                .dsTactileShell(tactileState, cardShape, enabled = true),
+                .dsTactileShell(tactileState, cardShape, enabled = true)
+                .dsBorder(cardBorder, cardShape),
             shape = cardShape,
             color = cardColor,
-            border = cardBorder,
+            border = null,
             shadowElevation = cardShadow,
             content = {}
         )

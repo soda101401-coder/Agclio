@@ -250,6 +250,7 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         totalCacheWrite <= 0L &&
         totalCostUsd == null &&
         equivalentUsd == null && equivalentCny == null &&
+        totalDurationMs <= 0L && totalRequests <= 0 &&
         quotaDeltaLabel.isNullOrBlank()
     ) {
         return SessionUsageSummary.EMPTY

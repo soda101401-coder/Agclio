@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -386,7 +385,7 @@ fun <T> DsSlidingSelector(
             Box(
                 track.clip(shape)
                     .background(containerColor)
-                    .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                    .then(if (border != null) Modifier.dsBorder(border, shape) else Modifier)
                     .dsSurfaceInnerRim(
                         shape = shape,
                         tier = DsSurfaceRimTier.TACTILE,

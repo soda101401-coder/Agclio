@@ -59,7 +59,6 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
@@ -210,7 +209,6 @@ internal fun VideoCoverSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
         dismissible = !isSavingCover,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(title = "视频封面制作", onDone = if (isSavingCover) null else dismiss)
         Column(

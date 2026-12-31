@@ -25,7 +25,6 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsProgress
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
@@ -55,7 +54,6 @@ internal fun VideoExportSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
         dismissible = !isExporting,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(title = "导出", onDone = if (isExporting) null else dismiss)
         Column(

@@ -51,4 +51,32 @@ class TelemetryFormattingTest {
         assertEquals(.5f, TokenUsage(promptTokens = 40, cachedTokens = 100, cacheCreationTokens = 60).cacheReadFraction()!!, .0001f)
         assertNull(TokenUsage(cachedTokens = 100).cacheReadFraction())
     }
+    @Test fun agyAccountQuotaAppearsAsTwoNativeWindowRows() {
+        assertEquals(listOf(
+            ObservedQuotaDelta(null, 7L, 'd', "-1.2%"),
+            ObservedQuotaDelta(null, 5L, 'h', "-0.4%"),
+        ), observedQuotaDeltas("Weekly Limit Remaining 7d -1.2% · Five Hour Limit Remaining 5h -0.4%"))
+    }
+
+    @Test fun quotaRowsPreserveActualPoolPeriodAndValueWithoutInventingWindow() {
+        assertEquals(listOf(
+            ObservedQuotaDelta(null, 5L, 'h', "-1%"),
+            ObservedQuotaDelta("Spark", 7L, 'd', "-0.3%"),
+            ObservedQuotaDelta("Custom pool", null, null, "+2%"),
+        ), observedQuotaDeltas("5h -1% · Spark 7d -0.3% · Custom pool +2%"))
+        assertEquals(emptyList<ObservedQuotaDelta>(), observedQuotaDeltas("malformed"))
+        assertEquals(emptyList<ObservedQuotaDelta>(), observedQuotaDeltas(null))
+    }
+
+    @Test fun usageModelNamesResolveScopedCatalogAndNeverExposeOpaqueNativeIds() {
+        val id = "MODEL_PLACEHOLDER_M533"
+        val catalog = listOf(com.agclio.domain.model.AiModel(id, "Gemini Neon"))
+        assertEquals("Gemini 4 Neon", telemetryModelLabel(id, catalog, com.agclio.domain.model.AgentKind.AGY, null))
+        assertNull(telemetryModelLabel(id, emptyList(), com.agclio.domain.model.AgentKind.AGY, null))
+        // No native name guessing from another model's current selection.
+        assertNull(telemetryModelLabel(id, listOf(com.agclio.domain.model.AiModel("other", "Other")),
+            com.agclio.domain.model.AgentKind.AGY, null))
+        assertEquals("Gemini Neon", telemetryModelLabel(id, catalog, com.agclio.domain.model.AgentKind.AGY, "custom-acp"))
+        assertEquals("gpt-native", telemetryModelLabel("gpt-native", emptyList(), com.agclio.domain.model.AgentKind.CODEX, null))
+    }
 }

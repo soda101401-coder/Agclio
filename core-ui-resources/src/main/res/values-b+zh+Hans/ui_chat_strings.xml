@@ -75,7 +75,7 @@
     <string name="reply_usage_reasoning">推理</string>
     <string name="reply_usage_cache_read">缓存读取</string>
     <string name="reply_usage_cache_write">缓存写入</string>
-    <string name="reply_usage_cost">费用</string>
+    <string name="reply_usage_cost">实际费用</string>
     <string name="reply_usage_api_equiv_cost">等效 API 费用</string>
     <string name="reply_usage_api_equiv_cost_cny">等效 API 费用（人民币）</string>
     <string name="reply_usage_api_equiv_cost_usd">等效 API 费用（美元）</string>

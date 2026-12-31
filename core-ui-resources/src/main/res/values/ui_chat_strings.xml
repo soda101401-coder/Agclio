@@ -75,7 +75,7 @@
     <string name="reply_usage_reasoning">Reasoning</string>
     <string name="reply_usage_cache_read">Cache read</string>
     <string name="reply_usage_cache_write">Cache write</string>
-    <string name="reply_usage_cost">Cost</string>
+    <string name="reply_usage_cost">Actual cost</string>
     <string name="reply_usage_api_equiv_cost">Equivalent API cost</string>
     <string name="reply_usage_api_equiv_cost_cny">Equivalent API cost (CNY)</string>
     <string name="reply_usage_api_equiv_cost_usd">Equivalent API cost (USD)</string>

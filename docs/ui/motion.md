@@ -35,7 +35,7 @@
 | M07 | 模态确认与内容弹窗 | `DsConfirmDialog` / `DsModalDialog`（`modalEnter/Exit` + `Springs.modalEnter`，按钮色变走 `AppMotion.Optical.colorTransition`）；保留原生窗口生命周期。 |
 | M08 | 顶部通知 | `DsNotificationCard` / `DsWindowNotificationOverlay`（`notificationEnter/Exit`）；从顶部进出，通知队列及无障碍时长不变。 |
 | M09 | 页面切换 | `pageSwitch`；普通同级页面过渡。 |
-| M10 | 页面推进与翻页 | `horizontalPush` / `AppMotion.Springs.pagePush`；临界阻尼物理推页，继承手势速度。 |
+| M10 | 页面推进与翻页 | `horizontalPush` / `AppMotion.Springs.pagePush`；临界阻尼物理推页，继承手势速度。非导航栈内完整页使用 `DsPagePushContent`：每个移动目的页携带自己的 `DsPageFrame`（不透明画布与材质源），在共同视口裁切；旧页不能透叠到新页，也不再接收当前页的返回事件。 |
 | M11 | 预测返回 | `AppPageNavDisplay` / `predictivePopForStyle`（`BackTransitionStylePrefs` 锁 `BackTransitionStyle.RECEDE_CARD` 微缩退让），提交退场走 `AppMotion.Springs.predictiveBackCommit` / `Ios27Motion.dragBackReleaseSpring`；见 [页面级预测返回](#页面级预测返回)。 |
 | M12 | 侧栏进出 | `sidePanelEnter/Exit`；拖动时用真实手势进度。 |
 | M13 | 侧栏及浮层遮罩 | `sidePanelScrimEnter/Exit`；与所属面板同步，退出结束再卸载。 |

@@ -46,7 +46,7 @@
 
 独立行内提示横幅 `DsHintBanner`、断连提示 `DsConnectionNotice`、表单组 `DsFormGroup` 与设置分组统一使用 `cardGroup` 连续外圆角，展开前后共用同一轮廓。
 
-`DsSettingsGroup`、`DsGroupedCard` 与 `DsStatusHeroCard` 统一渲染为单张无描边、零投影整卡（外圆角 `AgclioDesign.radii.cardGroup`，`border = null`，`shadowElevation = 0dp`）。`LazyColumn` 场景下的 `DsGroupedListRow`（`dsGroupedRowShape`）首尾行用连续外圆角、中间行用 `0dp` 内圆角与 `0dp` 行间距无缝拼合，非末行底部附 `DsInsetDivider`。独立内容块 `DsCard` 保留 `0.75dp` 细描边。
+`DsSettingsGroup`、`DsGroupedCard` 与 `DsStatusHeroCard` 统一渲染为单张无描边、零投影整卡（外圆角 `AgclioDesign.radii.cardGroup`，`border = null`，`shadowElevation = 0dp`）。`LazyColumn` 场景下的 `DsGroupedListRow`（`dsGroupedRowShape`）首尾行用连续外圆角、中间行用 `0dp` 内圆角与 `0dp` 行间距无缝拼合，非末行底部附 `DsInsetDivider`。独立内容块 `DsCard` 保留 `0.75dp` 细描边。连续圆角及任意 Shape 描边统一走 `dsBorder`：缓存实际轮廓，在内部裁切矢量描边，禁止按滚动内容全高生成位图；透明描边不绘制。
 
 ## 分割线
 

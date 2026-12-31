@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -260,7 +259,7 @@ private fun DsFieldFrame(
             }
             .then(
                 if (hasRestingFill && animatedOutlineColor.alpha > 0.001f) {
-                    Modifier.border(width = animatedOutlineWidth, color = animatedOutlineColor, shape = shape)
+                    Modifier.dsBorder(width = animatedOutlineWidth, color = animatedOutlineColor, shape = shape)
                 } else {
                     Modifier
                 }
@@ -627,10 +626,10 @@ fun DsSearchField(
                             Modifier.matchParentSize()
                                 .dsTactileShell(tactile, CircleShape, enabled = enabled)
                                 .then(pillSurfaceModifier)
-                                .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
+                                .then(if (focusBorder == Color.Transparent) Modifier else Modifier.dsBorder(2.dp, focusBorder, CircleShape))
                         )
                     } else if (focusBorder != Color.Transparent) {
-                        Box(Modifier.matchParentSize().border(2.dp, focusBorder, CircleShape))
+                        Box(Modifier.matchParentSize().dsBorder(2.dp, focusBorder, CircleShape))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = slotSize)

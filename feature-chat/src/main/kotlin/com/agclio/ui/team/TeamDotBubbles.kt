@@ -9,11 +9,12 @@ import com.agclio.ui.chat.gestureScreenBounds
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.layout.height
 import com.agclio.ui.designsystem.DsSheetHeader
+import com.agclio.ui.designsystem.DsSheetScrollColumn
+import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsTypingDotsIndicator
 import com.agclio.ui.designsystem.DsMorphingContent
@@ -34,6 +35,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -567,21 +569,17 @@ internal fun TeamDotReadReceiptSheet(
 ) {
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismissSheet ->
         DsSheetHeader(
             title = stringResource(R.string.team_dot_receipt_sheet_title),
-            subtitle = stringResource(R.string.team_dot_receipt_sheet_subtitle),
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = AgclioDesign.spacing.screenHorizontal,
-                    vertical = AgclioDesign.spacing.sm,
-                ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.md,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
             DsSheetCardGroup(
                 count = members.size,
@@ -645,7 +643,7 @@ internal fun TeamDotReadReceiptSheet(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
+            DsSectionFooter(text = stringResource(R.string.team_dot_receipt_sheet_subtitle))
         }
     }
 }

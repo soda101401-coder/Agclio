@@ -213,10 +213,10 @@ impl GroupQueue {
                         if progress.step==step&&progress.may_continue&&progress.current_members.iter().all(|member|
                             wave.attempts.get(&progress.attempt_id(member)).is_some_and(|a|
                                 matches!(a.state,AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled|AttemptState::Unknown))){
-                            let reply=replies.iter().find(|r|progress.speaker.as_deref()==Some(r.member_id.as_str())&&
+                            let verified:Vec<_>=replies.iter().filter(|r|progress.is_responder(&r.member_id)&&
                                 r.attempt_id==progress.attempt_id(&r.member_id)&&wave.attempts.get(&r.attempt_id)
-                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed));
-                            batch=progress.advance(reply,interjected);
+                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed)).collect();
+                            batch=progress.advance(&verified,interjected);
                             if batch.is_some(){wave.reserve_batch(&progress);}
                             changed=true;
                         }
@@ -484,6 +484,29 @@ mod tests {
         finish_batch(&mut q,&third,"first");
         assert!(command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":2,
             "replies":[{"memberId":"c","attemptId":third["attempts"]["c"],"text":"@a","stop":false,"silent":false}]}))["batch"].is_null());
+    }
+
+    #[test]
+    fn explicit_peer_handoff_includes_non_first_responder_but_not_delivery_only_or_forged_receipts() {
+        let mut q=GroupQueue::default();q.enqueue("user".into());claim(&mut q,"worker","claim");
+        let first=command(&mut q,json!({"operation":"begin_wave","worker":"worker","claim_id":"claim",
+            "request":{"phase":"wave","members":[
+                {"id":"director","displayName":"导演","handle":"导演","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
+                {"id":"editor","displayName":"编辑","handle":"编辑","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
+                {"id":"outside","displayName":"Gemini 外援","handle":"外援","roleTitle":"","persona":"","activity":"LURKER","mentionOnly":true}
+            ],"text":"@导演 @编辑 请准备", "hasAttachments":false,"policy":"MENTION_ONLY","pureChat":false,"maxRelayRounds":3},"pace":"BALANCED"}))["batch"].clone();
+        assert_eq!(first["targets"],json!(["director","editor"]));
+        assert_eq!(first["deliveries"],json!(["director","editor","outside"]));
+        finish_batch(&mut q,&first,"user");
+        let second=command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+            "replies":[
+                {"memberId":"outside","attemptId":first["attempts"]["outside"],"text":"@导演","stop":false,"silent":false},
+                {"memberId":"director","attemptId":"forged","text":"@编辑","stop":false,"silent":false},
+                {"memberId":"editor","attemptId":first["attempts"]["editor"],"text":"请@外援审阅","stop":false,"silent":false}
+            ]}))["batch"].clone();
+        assert_eq!(second["deliveries"],json!(["outside"]));
+        assert_eq!(second["peerFollowUp"],true);
+        assert_eq!(second["mayContinue"],false);
     }
 
     fn reserved_peer_after_confirmed_first_wave(q:&mut GroupQueue) -> String {

@@ -92,44 +92,6 @@ internal data class TeamDotMessageMenuTarget(
     val anchor: Offset? = null,
 )
 
-private val ACTIVE_MENTION_TAIL_REGEX = Regex("""(?:^|\s)@([^\s@]*)$""")
-
-internal fun activeMentionQuery(draft: String): String? =
-    ACTIVE_MENTION_TAIL_REGEX.find(draft)?.groupValues?.getOrNull(1)
-
-internal fun applyMentionSelection(draft: String, handle: String): String {
-    val clean = handle.trim()
-    if (clean.isEmpty()) return draft
-    val match = ACTIVE_MENTION_TAIL_REGEX.find(draft)
-    if (match != null) {
-        val atPos = draft.lastIndexOf('@')
-        if (atPos >= 0) {
-            return draft.substring(0, atPos) + "@$clean "
-        }
-    }
-    val sep = if (draft.isNotEmpty() && !draft.last().isWhitespace()) " " else ""
-    return "$draft$sep@$clean "
-}
-
-internal fun appendAtTrigger(draft: String): String {
-    if (activeMentionQuery(draft) != null) return draft
-    val sep = if (draft.isNotEmpty() && !draft.last().isWhitespace()) " " else ""
-    return "$draft$sep@"
-}
-
-internal fun filterMentionMembers(
-    members: List<GroupMemberConfig>,
-    query: String,
-): List<GroupMemberConfig> {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return members
-    return members.filter { m ->
-        m.displayName.lowercase().contains(q) ||
-            m.mentionHandle.lowercase().contains(q) ||
-            m.agentKind.name.lowercase().contains(q)
-    }
-}
-
 internal fun buildReplySnippet(raw: String, maxChars: Int = 80): String {
     val normalized = raw.trim().replace(Regex("\\s+"), " ")
     return if (normalized.length <= maxChars) normalized else normalized.take(maxChars - 1) + "…"

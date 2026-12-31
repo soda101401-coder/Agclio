@@ -50,7 +50,6 @@ import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
@@ -179,7 +178,6 @@ internal fun VideoLinkImportSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
         dismissible = !isWorking,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { _ ->
         DsSheetHeader(
             title = if (bgmOnlyMode) "从链接提取 BGM" else "从链接导入",

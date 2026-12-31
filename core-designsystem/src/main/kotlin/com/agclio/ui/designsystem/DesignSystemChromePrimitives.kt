@@ -215,13 +215,13 @@ fun DsSolidFloatingSurface(
         ).dsFrostedSurface(backdrop, shape, dsGroupedCardColor(), isDark)
     }
     Surface(
-        modifier = surfaceModifier,
+        modifier = surfaceModifier.dsBorder(if (bodyOnly) null else border, shape),
         shape = shape,
         color = if (bodyOnly || backdrop != null) Color.Transparent else base,
         contentColor = contentColor,
         shadowElevation = AgclioDesign.elevation.flat,
         tonalElevation = 0.dp,
-        border = if (bodyOnly) null else border,
+        border = null,
         content = content
     )
 }

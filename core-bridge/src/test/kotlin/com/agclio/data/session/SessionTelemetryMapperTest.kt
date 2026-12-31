@@ -12,6 +12,18 @@ import org.junit.Test
 
 class SessionTelemetryMapperTest {
 
+    @Test fun durationAndRequestReceiptsAreNotDiscardedWithoutTokenCounters() {
+        val key = SessionKey("default", ProviderId.AGY, "observed")
+        val duration = SessionSnapshot(key, usage = UsageSummary(totalDurationMs = 1234L)).toSessionUsageSummary()
+        assertTrue(duration.hasAnyData)
+        assertEquals(1234L, duration.totalDurationMs)
+        assertEquals("observed", duration.conversationId)
+        val requests = SessionSnapshot(key, usage = UsageSummary(totalRequests = 2)).toSessionUsageSummary()
+        assertTrue(requests.hasAnyData)
+        assertEquals(2, requests.totalRequests)
+        assertEquals(null, requests.reportedInputTokens)
+    }
+
     @Test
     fun mapsPerTurnUsageCostAndQuotaDeltaOntoChatMessage() {
         val message = SessionMessage(

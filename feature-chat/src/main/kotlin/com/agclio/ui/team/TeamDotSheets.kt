@@ -11,11 +11,10 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.nativeModelDisplayName
 import com.agclio.domain.model.isOpaqueNativeModelLabel
 import com.agclio.theme.AgclioDesign
-import com.agclio.theme.AppMotion
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.designsystem.DsAction
 import com.agclio.ui.designsystem.DsActionGroup
-import com.agclio.ui.designsystem.DsPageFrame
+import com.agclio.ui.designsystem.DsPagePushContent
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.data.memory.MemoryBridgeClient
@@ -28,7 +27,6 @@ import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsIconButton
-import androidx.compose.animation.AnimatedContent
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsStatusPill
@@ -126,6 +124,7 @@ internal fun TeamDotHubSheet(
     onFlushWakeups: () -> Unit,
     onResetRoot: () -> Unit,
     onDismiss: () -> Unit,
+    isActive: Boolean = true,
 ) {
     var route by remember(initialPage) {
         mutableStateOf(
@@ -148,101 +147,92 @@ internal fun TeamDotHubSheet(
         }
     }
 
-    val reducedMotion = AgclioDesign.reducedMotion
-    BackHandler(onBack = navigateBack)
-    DsPageFrame(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = route,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                AppMotion.Transitions.horizontalPush(
-                    forward = targetState.depth >= initialState.depth,
-                    reducedMotion = reducedMotion,
-                )
-            },
-            label = "team_dot_hub_route",
-        ) { shown ->
-            pageState.SaveableStateProvider(shown.provider?.let { "${shown.page.name}:${it.name}" } ?: shown.page.name) {
-                Column(Modifier.fillMaxSize()) {
-                    when (shown.page) {
-                        DotHubPage.PROFILE -> DotProfileFeedPage(
-                            state = state,
-                            onClose = onDismiss,
-                            onOpenPersona = { route = DotHubRoute(DotHubPage.PERSONA) },
-                            onOpenModels = {
-                                modelQuery = ""
-                                route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
-                            },
-                            onOpenSettings = { route = DotHubRoute(DotHubPage.SETTINGS) },
-                            onCancelNode = onCancelNode,
-                            onDismissNode = onDismissNode,
-                            onResolveApproval = onResolveApproval,
-                            onHoldMailbox = onHoldMailbox,
-                            onResumeMailbox = onResumeMailbox,
-                            onFlushWakeups = onFlushWakeups,
-                            onResetRoot = { showClearHistoryConfirm = true },
+    BackHandler(enabled = isActive, onBack = navigateBack)
+    DsPagePushContent(
+        targetState = route,
+        forward = { initial, target -> target.depth >= initial.depth },
+        label = "team_dot_hub_route",
+    ) { shown ->
+        pageState.SaveableStateProvider(shown.provider?.let { "${shown.page.name}:${it.name}" } ?: shown.page.name) {
+            Column(Modifier.fillMaxSize()) {
+                when (shown.page) {
+                    DotHubPage.PROFILE -> DotProfileFeedPage(
+                        state = state,
+                        onClose = onDismiss,
+                        onOpenPersona = { route = DotHubRoute(DotHubPage.PERSONA) },
+                        onOpenModels = {
+                            modelQuery = ""
+                            route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
+                        },
+                        onOpenSettings = { route = DotHubRoute(DotHubPage.SETTINGS) },
+                        onCancelNode = onCancelNode,
+                        onDismissNode = onDismissNode,
+                        onResolveApproval = onResolveApproval,
+                        onHoldMailbox = onHoldMailbox,
+                        onResumeMailbox = onResumeMailbox,
+                        onFlushWakeups = onFlushWakeups,
+                        onResetRoot = { showClearHistoryConfirm = true },
+                    )
+                    DotHubPage.PERSONA -> DotPersonaPage(
+                        state = state,
+                        onBack = navigateBack,
+                        onUpdateDotProfile = onUpdateDotProfile,
+                        onSelectChatStyle = onSelectChatStyle,
+                        onOpenDotMemory = { route = DotHubRoute(DotHubPage.MEMORY) },
+                        onSetBuiltInEnabled = onSetBuiltInEnabled,
+                        onOpenBuiltInPrompt = onOpenBuiltInPrompt,
+                        onUpdateCustomInstructions = onUpdateCustomInstructions,
+                    )
+                    DotHubPage.MEMORY -> Column(modifier = Modifier.fillMaxSize()) {
+                        DsTopBar(
+                            title = stringResource(R.string.team_dot_memory_title),
+                            navigationIcon = DsRoundedIcons.Back,
+                            navigationDescription = stringResource(R.string.team_dot_back_cd),
+                            onNavigateBack = navigateBack,
                         )
-                        DotHubPage.PERSONA -> DotPersonaPage(
-                            state = state,
-                            onBack = navigateBack,
-                            onUpdateDotProfile = onUpdateDotProfile,
-                            onSelectChatStyle = onSelectChatStyle,
-                            onOpenDotMemory = { route = DotHubRoute(DotHubPage.MEMORY) },
-                            onSetBuiltInEnabled = onSetBuiltInEnabled,
-                            onOpenBuiltInPrompt = onOpenBuiltInPrompt,
-                            onUpdateCustomInstructions = onUpdateCustomInstructions,
-                        )
-                        DotHubPage.MEMORY -> Column(modifier = Modifier.fillMaxSize()) {
-                            DsTopBar(
-                                title = stringResource(R.string.team_dot_memory_title),
-                                navigationIcon = DsRoundedIcons.Back,
-                                navigationDescription = stringResource(R.string.team_dot_back_cd),
-                                onNavigateBack = navigateBack,
-                            )
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
-                            }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
                         }
-                        DotHubPage.SETTINGS -> DotSettingsPage(
+                    }
+                    DotHubPage.SETTINGS -> DotSettingsPage(
+                        state = state,
+                        onBack = navigateBack,
+                        onSetMode = onSetMode,
+                        onOpenProviders = {
+                            modelQuery = ""
+                            route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
+                        },
+                        onSetRoutingPolicy = onSetRoutingPolicy,
+                        onSetMaxRelayRounds = onSetMaxRelayRounds,
+                        onSetWorkProfile = onSetWorkProfile,
+                        onSelectBubbleStyle = onSelectBubbleStyle,
+                        onStartNewTopic = {
+                            onStartNewTopic()
+                            onDismiss()
+                        },
+                        onClearHistory = { showClearHistoryConfirm = true },
+                    )
+                    DotHubPage.MODEL_PROVIDERS -> DotModelProvidersPage(
+                        state = state,
+                        query = modelQuery,
+                        onQueryChange = { modelQuery = it },
+                        onBack = navigateBack,
+                        onOpenProvider = { route = DotHubRoute(DotHubPage.PROVIDER_MODELS, it) },
+                        onSelectModel = onSelectModel,
+                        onToggleGroupMember = onToggleGroupMember,
+                        onTogglePinnedModel = onTogglePinnedModel,
+                    )
+                    DotHubPage.PROVIDER_MODELS -> shown.provider?.let { provider ->
+                        DotProviderModelsPage(
                             state = state,
+                            provider = provider,
                             onBack = navigateBack,
-                            onSetMode = onSetMode,
-                            onOpenProviders = {
-                                modelQuery = ""
-                                route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
-                            },
-                            onSetRoutingPolicy = onSetRoutingPolicy,
-                            onSetMaxRelayRounds = onSetMaxRelayRounds,
-                            onSetWorkProfile = onSetWorkProfile,
-                            onSelectBubbleStyle = onSelectBubbleStyle,
-                            onStartNewTopic = {
-                                onStartNewTopic()
-                                onDismiss()
-                            },
-                            onClearHistory = { showClearHistoryConfirm = true },
-                        )
-                        DotHubPage.MODEL_PROVIDERS -> DotModelProvidersPage(
-                            state = state,
-                            query = modelQuery,
-                            onQueryChange = { modelQuery = it },
-                            onBack = navigateBack,
-                            onOpenProvider = { route = DotHubRoute(DotHubPage.PROVIDER_MODELS, it) },
                             onSelectModel = onSelectModel,
                             onToggleGroupMember = onToggleGroupMember,
                             onTogglePinnedModel = onTogglePinnedModel,
+                            onSelectReasoningTier = onSelectReasoningTier,
+                            onSelectAutoReasoning = onSelectAutoReasoning,
                         )
-                        DotHubPage.PROVIDER_MODELS -> shown.provider?.let { provider ->
-                            DotProviderModelsPage(
-                                state = state,
-                                provider = provider,
-                                onBack = navigateBack,
-                                onSelectModel = onSelectModel,
-                                onToggleGroupMember = onToggleGroupMember,
-                                onTogglePinnedModel = onTogglePinnedModel,
-                                onSelectReasoningTier = onSelectReasoningTier,
-                                onSelectAutoReasoning = onSelectAutoReasoning,
-                            )
-                        }
                     }
                 }
             }

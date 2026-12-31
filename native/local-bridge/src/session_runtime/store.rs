@@ -450,6 +450,7 @@ impl SessionStore {
             snapshot.revision = next_rev;
             snapshot.updated_at_ms = ts;
             sync_canonical_meta(&mut snapshot);
+            super::telemetry_recovery::retain_history_receipts(&slot.snapshot, &mut snapshot);
             normalize_snapshot_messages(&mut snapshot);
             let mut ctx_enriched = snapshot.context_state.clone();
             super::turn_telemetry::enrich_context_state(&mut ctx_enriched, &snapshot, self.pricing.as_ref());
@@ -576,6 +577,7 @@ impl SessionStore {
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
+                    super::telemetry_recovery::retain_history_receipts(&slot.snapshot, snapshot);
                     let mut ctx = snapshot.context_state.clone();
                     super::turn_telemetry::enrich_context_state(&mut ctx, snapshot, self.pricing.as_ref());
                     snapshot.context_state = ctx;
@@ -1114,7 +1116,7 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
             // Live/replay clients must receive exactly the same content order and
             // revision as a fresh snapshot, including native adapters' legacy empty blocks.
             let prev_rev = snapshot.messages.iter().find(|msg| msg.id == message.id)
-                .map(|msg| msg.content_rev).unwrap_or(0);
+                .map(|msg| { super::telemetry_recovery::retain_reply_receipt(msg, message); msg.content_rev }).unwrap_or(0);
             normalize_message_blocks(message, prev_rev);
         }
         SessionDelta::ToolRecordUpsert { message_id, tool, .. } => {
