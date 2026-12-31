@@ -568,11 +568,12 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                 }
             }
             if let Some(records) = frame["records"].as_array().or_else(|| frame["events"].as_array()) {
+                compact::note_baseline_checkpoint(store,key,records,owner);
                 transcript::repair_snapshot_projection(store,key,records,frame["assistantStream"]["activeAttempt"]["attemptId"].as_str());
                 for rec in records {
                     let ev = rec.get("event").unwrap_or(rec);
                     if !deliverables::project(store, key, ev, owner, rec["seq"].as_u64()) {
-                        project_dsh_record(store, key, ev, false);
+                        project_dsh_record(store, key, ev, false,owner);
                     }
                     project_dsh_team_terminal(store,key,ev,owner);
                 }
@@ -591,7 +592,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
             if !chat.accept_event(ev){return false}
             chat.durable(store,key,ev);
             if !deliverables::project(store, key, ev, owner, frame["seq"].as_u64()) {
-                project_dsh_durable_event(store, key, ev);
+                project_dsh_durable_event(store, key, ev,owner);
             }
             project_dsh_team_terminal(store,key,ev,owner);
         }
@@ -621,11 +622,11 @@ mod measured_usage;
 #[path = "dsh_usage_follow.rs"]
 mod usage_follow;
 
-fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
-    project_dsh_record(store, key, ev, true);
+fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value, owner:&EndpointOwner) {
+    project_dsh_record(store, key, ev, true,owner);
 }
 
-fn project_dsh_record(store: &SessionStore, key: &SessionKey, ev: &Value, live: bool) {
+fn project_dsh_record(store: &SessionStore, key: &SessionKey, ev: &Value, live: bool,owner:&EndpointOwner) {
     let data = ev.get("data").unwrap_or(ev);
     match ev["type"].as_str() {
         Some("turn/start") => {
@@ -645,6 +646,7 @@ fn project_dsh_record(store: &SessionStore, key: &SessionKey, ev: &Value, live: 
         Some("compaction/start" | "compaction/summary" | "compaction/end" | "session/end-seed") =>
             compact::project_event(store, key, ev, live),
         Some("message/user" | "user/message") => {
+            if live {compact::note_checkpoint(store,key,ev,owner);}
             if !compact::project_checkpoint(store, key, ev) {
                 transcript::project_message(store,key,ev,true);
             }

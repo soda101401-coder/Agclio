@@ -72,6 +72,23 @@ fn set_active(store: &SessionStore, key: &SessionKey, id: Option<&str>) {
         snap.native_ext["dshCompactionId"].as_str()!=id));
 }
 
+pub(super) fn note_checkpoint(store:&SessionStore,key:&SessionKey,ev:&Value,owner:&EndpointOwner) {
+    let Some(id)=checkpoint_id(ev) else{return};
+    let sequence=ev["seq"].as_u64();
+    let owner=serde_json::to_value(owner).expect("DSH native owner serializes");
+    let row_id=format!("dsh-compact-{id}");
+    crate::session_runtime::memory_context_boundary::commit(store,key,id,sequence,
+        |s|s.native_ext["dshOwner"]==owner,
+        |s|s.messages.iter().any(|m|m.id==row_id&&m.meta["itemType"]=="compaction"&&m.meta["seq"]==ev["seq"]));
+}
+
+pub(super) fn note_baseline_checkpoint(store:&SessionStore,key:&SessionKey,records:&[Value],owner:&EndpointOwner) {
+    if let Some(ev)=records.iter().rev().map(|r|r.get("event").unwrap_or(r))
+        .find(|ev|checkpoint_id(ev).is_some()&&ev["seq"].as_u64().is_some()) {
+        note_checkpoint(store,key,ev,owner);
+    }
+}
+
 pub(super) fn project_baseline(store: &SessionStore, key: &SessionKey, records: &[Value]) {
     if let Some(active) = active_after(records) { set_active(store,key,active.as_deref()); }
 }
@@ -162,6 +179,26 @@ mod tests {
         assert_eq!(active_after(&[started.clone(),summary,checkpoint,ended]),Some(None));
         assert_eq!(active_after(&[started]),Some(Some("c".into())));
     }
+    #[test]
+    fn recall_context_requires_the_native_committed_replacement_and_owner() {
+        use crate::session_runtime::memory_context_boundary::current;
+        let store=SessionStore::new();
+        let key=SessionKey::validated("work",ProviderId::Dsh,"recall").unwrap();
+        let owner=EndpointOwner::Hosted{runtime_id:"linux".into(),generation:"2".into()};
+        let other=EndpointOwner::Hosted{runtime_id:"linux".into(),generation:"1".into()};
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"dshOwner":owner})});
+        let cp=|id:&str,seq:u64|json!({"type":"user/message","seq":seq,"surfaceOp":{"op":"replace","startSeq":0,"endSeq":1},"data":{"source":{"kind":"compact-checkpoint","compactionId":id}}});
+        note_checkpoint(&store,&key,&cp("stale",1),&other);
+        note_checkpoint(&store,&key,&json!({"type":"compaction/end","data":{"compactionId":"not-committed"}}),&owner);
+        assert_eq!(current(&store,&key),None);
+        note_checkpoint(&store,&key,&cp("a",2),&owner);
+        let first=current(&store,&key);assert!(first.is_some());
+        note_checkpoint(&store,&key,&cp("b",4),&owner);
+        let second=current(&store,&key);assert_ne!(first,second);
+        note_baseline_checkpoint(&store,&key,&[cp("old",1),cp("a",2)],&owner);
+        assert_eq!(current(&store,&key),second);
+    }
+
     #[test]
     fn old_end_or_seed_does_not_invent_a_completion() {
         let start=json!({"type":"compaction/start","data":{"turn":null,"compactionId":"current"}});

@@ -355,7 +355,7 @@ pub(super) async fn submit_linked(
             if result["accepted"]==false || result["written"]==false {runtime.memory_jobs.rejected(memory_job,true);}
             else if durable {
                 runtime.memory_jobs.accept(memory_job,&result);
-                if let Some(receipt) = recall { runtime.memory_recall.accept(receipt); }
+                if let Some(receipt) = recall { runtime.memory_recall.accept(&runtime.store,receipt); }
                 if let Some(description)=title_description {
                     super::title_generation::after_accepted(runtime,&ctx,&key,driver.clone(),description);
                 }

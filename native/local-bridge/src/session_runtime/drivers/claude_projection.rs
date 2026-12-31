@@ -22,6 +22,7 @@ const PERMISSION_MODE_CHOICES: &[&str] = crate::permissions::claude::ALL_MODES;
 struct ClaudeEventStore<'a> {
     store: &'a SessionStore,
     owner: Option<(&'a str, u64)>,
+    context_boundaries: bool,
 }
 impl ClaudeEventStore<'_> {
     fn accepts(&self, snapshot: &crate::session_runtime::types::SessionSnapshot) -> bool {
@@ -46,7 +47,15 @@ pub fn project_claude_stream_event(store: &SessionStore, key: &SessionKey, ev: &
 }
 
 pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &SessionKey, ev: &Value, owner: Option<(&str, u64)>) {
-    let scoped = ClaudeEventStore { store, owner };
+    project_claude_event_scoped(store,key,ev,owner,true)
+}
+
+pub(crate) fn project_claude_stream_event_replay(store:&SessionStore,key:&SessionKey,ev:&Value,owner:Option<(&str,u64)>) {
+    project_claude_event_scoped(store,key,ev,owner,false)
+}
+
+fn project_claude_event_scoped(store:&SessionStore,key:&SessionKey,ev:&Value,owner:Option<(&str,u64)>,context_boundaries:bool) {
+    let scoped = ClaudeEventStore { store, owner, context_boundaries };
     let store = &scoped;
     if let Some((runtime,generation))=owner{
         let native=&ev["_agclioTeamReceipt"];
@@ -174,6 +183,14 @@ fn project_system_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Val
             }
         }
         Some("compact_boundary") => {
+            if store.context_boundaries && ev["compact_metadata"].is_object() && ev["parent_tool_use_id"].is_null()
+                && ev["session_id"].as_str().is_none_or(|id|id==key.conversation_id) {
+                if let Some(id)=ev["uuid"].as_str().filter(|id|!id.is_empty()) {
+                    crate::session_runtime::memory_context_boundary::commit(store.store,key,id,None,
+                        |s|store.accepts(s),|s|s.messages.iter().any(|m|m.id==id
+                            && m.meta["itemType"]=="compact_boundary" && m.meta["metadata"].is_object()));
+                }
+            }
             let id = ev["uuid"]
                 .as_str()
                 .filter(|s| !s.is_empty())

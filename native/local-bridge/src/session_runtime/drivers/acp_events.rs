@@ -33,7 +33,11 @@ fn compaction_text(entity: &Value) -> String {
     }).collect::<Vec<_>>().join("")
 }
 
-pub(super) fn project_compaction(store: &SessionStore, key: &SessionKey, update: &Value, turn: Option<&str>) {
+#[cfg(test)]
+fn project_compaction(store: &SessionStore, key: &SessionKey, update: &Value, turn: Option<&str>) {
+    project_compaction_owned(store,key,update,turn,None)
+}
+pub(super) fn project_compaction_owned(store: &SessionStore, key: &SessionKey, update: &Value, turn: Option<&str>, execution:Option<&str>) {
     let Some(id) = update["compactionId"].as_str().filter(|s| !s.is_empty()) else {
         // Legacy providers emitted the progress-only variant without an entity ID.
         if update["sessionUpdate"] == "compaction_update" {
@@ -49,6 +53,13 @@ pub(super) fn project_compaction(store: &SessionStore, key: &SessionKey, update:
         if prior.as_ref().is_some_and(|m| !m.meta["acpCompaction"].is_object()) { return; }
         let Some(entity) = merge_compaction(prior.as_ref().map(|m| &m.meta["acpCompaction"]), update) else { return; };
         let status = entity["status"].as_str().unwrap_or("unknown");
+        if update["sessionUpdate"]=="compaction_update" && update["status"]=="completed" && entity["error"].is_null() {
+            if let Some(execution)=execution {
+                crate::session_runtime::memory_context_boundary::commit(store,key,id,None,
+                    |s|s.native_ext["executionId"].as_str()==Some(execution),
+                    |s|s.messages.iter().any(|m|m.id==message_id&&m.meta["acpCompaction"]["status"]=="completed"));
+            }
+        }
         let summary = compaction_text(&entity);
         let streaming = status == "in_progress";
         let role = if streaming || (status == "completed" && !summary.is_empty()) { "summary" } else { "system" };
@@ -110,6 +121,29 @@ mod tests {
         assert_eq!(snapshot.messages.len(),2);
         assert_eq!(snapshot.messages[0].role,"system");
         assert!(snapshot.messages[0].meta["acpCompaction"]["summary"].is_null());
+    }
+
+    #[test]
+    fn recall_context_uses_only_native_completed_owned_compactions() {
+        use crate::session_runtime::memory_context_boundary::current;
+        let store=SessionStore::new();
+        let key=SessionKey::validated("work",ProviderId::Acp,"recall").unwrap();
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"executionId":"current"})});
+        let event=|id:&str,status:&str|json!({"sessionUpdate":"compaction_update","compactionId":id,"status":status});
+        let project=|id:&str,status:&str,owner:&str|project_compaction_owned(&store,&key,&event(id,status),Some("turn"),Some(owner));
+        project("stale","completed","old");
+        project("start","in_progress","current");
+        project("failed","failed","current");
+        assert_eq!(current(&store,&key),None);
+        project("one","completed","current");
+        let first=current(&store,&key);assert!(first.is_some());
+        project("one","completed","current");
+        assert_eq!(current(&store,&key),first);
+        project("two","completed","current");
+        assert_ne!(current(&store,&key),first);
+        let second=current(&store,&key);
+        project("one","completed","current");
+        assert_eq!(current(&store,&key),second);
     }
 
     #[test]

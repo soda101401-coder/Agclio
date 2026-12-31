@@ -1391,6 +1391,9 @@ fn project_acp_attachment(store:&SessionStore,key:&SessionKey,msg_id:&str,role:&
     }
 }
 pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update:&Value,turn:Option<&str>){
+    project_acp_update_turn_owned(store,key,update,turn,None)
+}
+pub(crate) fn project_acp_update_turn_owned(store:&SessionStore,key:&SessionKey,update:&Value,turn:Option<&str>,execution:Option<&str>){
     let msg_id=update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-live-{id}")).unwrap_or_else(||"acp-live".into()));
     match update["sessionUpdate"].as_str() {
         Some("agent_message_chunk") => {
@@ -1516,7 +1519,7 @@ pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update
         Some("subagent_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastSubagentUpdate": update }) });
             super::subagent_projection::project_acp_subagent(store, key, update); }
-        Some("compaction_update" | "compaction_summary_chunk") => events::project_compaction(store,key,update,turn),
+        Some("compaction_update" | "compaction_summary_chunk") => events::project_compaction_owned(store,key,update,turn,execution),
         Some("notice") => events::project_notice(store,key,update),
         Some("session_notice") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastNotice": update }) });

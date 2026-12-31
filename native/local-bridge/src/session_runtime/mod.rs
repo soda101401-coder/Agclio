@@ -39,6 +39,7 @@ mod telemetry_recovery;
 mod title_generation;
 mod memory_jobs;
 mod memory_recall;
+mod memory_context_boundary;
 mod github_ci;
 pub(crate) mod question_intent;
 #[cfg(test)]

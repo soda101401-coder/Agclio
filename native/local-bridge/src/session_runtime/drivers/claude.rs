@@ -292,7 +292,7 @@ impl ClaudeDriver {
             let owner=runtime_id.as_deref().map(|runtime|(runtime,generation));
             if !gap {
                 for ev in initial {
-                    super::claude_projection::project_claude_stream_event_owned(&store,&session_key,&ev,owner);
+                    super::claude_projection::project_claude_stream_event_replay(&store,&session_key,&ev,owner);
                 }
             }
             while let Some(event) = rx.recv().await {

@@ -25,6 +25,7 @@ pub(super) struct Receipt {
     runtime: Option<String>,
     transport: Option<String>,
     policy_revision: String,
+    context_identity: Option<String>,
     digest: [u8; 32],
 }
 
@@ -34,7 +35,7 @@ pub(super) struct RecallTracker(Arc<Mutex<VecDeque<Receipt>>>);
 impl Receipt {
     fn same_owner(&self, other: &Self) -> bool {
         self.key == other.key && self.namespace == other.namespace && self.runtime == other.runtime &&
-            self.transport == other.transport
+            self.transport == other.transport && self.context_identity == other.context_identity
     }
 }
 
@@ -43,7 +44,8 @@ impl RecallTracker {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == receipt)
     }
 
-    pub(super) fn accept(&self, receipt: Receipt) {
+    pub(super) fn accept(&self, store: &super::store::SessionStore, receipt: Receipt) {
+        if super::memory_context_boundary::current(store,&receipt.key)!=receipt.context_identity {return;}
         let mut rows = self.0.lock().unwrap_or_else(|e| e.into_inner());
         rows.retain(|r| !r.same_owner(&receipt));
         rows.push_back(receipt);
@@ -104,10 +106,11 @@ async fn prepare_scoped(
     dot_owner: Option<(String,String)>,
 ) -> (String, Option<Receipt>) {
     if !admissible(&intent, key) { return (prompt, None); }
-    let (busy, owner) = runtime.store.inspect_snapshot(key, |s| (
+    let (busy, owner, context_identity) = runtime.store.inspect_snapshot(key, |s| (
         matches!(s.run_state.phase, RunPhase::Starting | RunPhase::Running |
             RunPhase::WaitingApproval | RunPhase::Cancelling),
         s.canonical_meta.runtime_id.clone(),
+        super::memory_context_boundary::identity(s),
     )).unwrap_or_default();
     // Ordinary UI recall is not admitted into a live steer. A private Dot user turn
     // is already explicitly serialized and owner-pinned by its dispatch path.
@@ -130,10 +133,10 @@ async fn prepare_scoped(
     let private_dot = dot_owner.is_some();
     let (owner, transport) = dot_owner.map(|(owner, transport)| (Some(owner),Some(transport))).unwrap_or((owner,None));
     let receipt = Receipt {
-        key: key.clone(), namespace, runtime: owner, transport, policy_revision: revision,
+        key: key.clone(), namespace, runtime: owner, transport, policy_revision: revision, context_identity,
         digest: Sha256::digest(text.as_bytes()).into(),
     };
-    if runtime.memory_recall.has(&receipt) { return (prompt, None); }
+    if super::memory_context_boundary::current(&runtime.store,key)!=receipt.context_identity || runtime.memory_recall.has(&receipt) { return (prompt, None); }
     let body = if private_dot { format!("Dot personal memory:\n{text}") } else { text };
     (append_hidden(prompt, &body, append), Some(receipt))
 }
@@ -146,7 +149,7 @@ mod tests {
     fn receipt(profile: &str, id: &str, namespace: &str, text: &str) -> Receipt {
         Receipt {
             key: SessionKey { profile: profile.into(), provider: ProviderId::Codex, conversation_id: id.into() },
-            namespace: namespace.into(), runtime: Some("linux".into()), transport: None, policy_revision: "1".into(),
+            namespace: namespace.into(), runtime: Some("linux".into()), transport: None, policy_revision: "1".into(), context_identity:None,
             digest: Sha256::digest(text.as_bytes()).into(),
         }
     }
@@ -156,7 +159,7 @@ mod tests {
         let tracker = RecallTracker::default();
         let r = receipt("default", "thread", "default", "note");
         assert!(!tracker.has(&r));
-        tracker.accept(r.clone());
+        tracker.accept(&super::super::store::SessionStore::new(),r.clone());
         assert!(tracker.has(&r));
         for different in [
             receipt("other", "thread", "default", "note"),
@@ -169,6 +172,22 @@ mod tests {
         ] { assert!(!tracker.has(&different)); }
         tracker.forget(&r.key);
         assert!(!tracker.has(&r));
+    }
+
+    #[test]
+    fn pending_recall_cannot_overwrite_an_accepted_new_context_receipt() {
+        let store=crate::session_runtime::store::SessionStore::new();
+        let tracker=RecallTracker::default();
+        let old=receipt("default","thread","default","note");
+        store.replace_snapshot(crate::session_runtime::types::SessionSnapshot::empty(old.key.clone()));
+        tracker.accept(&store,old.clone());
+        assert!(tracker.has(&old));
+        crate::session_runtime::memory_context_boundary::commit(&store,&old.key,"native-boundary",None,|_|true,|_|false);
+        let next=Receipt {context_identity:crate::session_runtime::memory_context_boundary::current(&store,&old.key),..old.clone()};
+        assert!(!tracker.has(&next));
+        tracker.accept(&store,next.clone());
+        tracker.accept(&store,old);
+        assert!(tracker.has(&next));
     }
 
     #[test]

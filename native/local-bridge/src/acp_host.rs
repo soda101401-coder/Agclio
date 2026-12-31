@@ -477,7 +477,7 @@ impl Host {
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
                     let turn=store.inspect_snapshot(&key,|s|if s.native_ext["executionId"].as_str()==Some(execution_id){s.run_state.active_turn_id.clone().filter(|id|id.starts_with("acp-prompt-"))}else{None}).flatten();
-                    crate::session_runtime::drivers::acp::project_acp_update_turn(&store, &key, &params["update"],turn.as_deref());
+                    crate::session_runtime::drivers::acp::project_acp_update_turn_owned(&store, &key, &params["update"],turn.as_deref(),Some(execution_id));
                 }
                 self.capture_acp_usage(execution_id, profile, session_id, &params["update"]);
             }

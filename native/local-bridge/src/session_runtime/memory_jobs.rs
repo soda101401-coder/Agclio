@@ -297,7 +297,7 @@ impl SessionRuntime {
             Ok(value) if value["accepted"]==false || value["written"]==false => self.memory_jobs.rejected(admission.job,true),
             Ok(value)=>{
                 self.memory_jobs.accept(admission.job,value);
-                if let Some(receipt)=admission.recall {self.memory_recall.accept(receipt);}
+                if let Some(receipt)=admission.recall {self.memory_recall.accept(&self.store,receipt);}
             }
             Err(error)=>self.memory_jobs.rejected(admission.job,matches!(error.outcome,Some("notDispatched"|"notSupported"))),
         }

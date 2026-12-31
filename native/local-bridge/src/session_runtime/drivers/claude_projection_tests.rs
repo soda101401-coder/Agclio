@@ -447,3 +447,26 @@ fn only_native_root_assistant_envelopes_establish_public_message_boundaries() {
     assert_eq!(row("b").meta["nativeMessageId"],"b");
     assert!(row("b").meta["claudePublicIntermediate"].is_null());
 }
+
+#[test]
+fn recall_context_advances_only_on_owned_native_compact_boundary() {
+    use crate::session_runtime::memory_context_boundary::current;
+    let store=SessionStore::new();
+    let key=SessionKey::validated("work",ProviderId::Claude,"s").unwrap();
+    store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"claudeOwner":{"runtimeId":"linux","generation":2}})});
+    let event=|id:&str|json!({"type":"system","subtype":"compact_boundary","uuid":id,
+        "session_id":"s","compact_metadata":{"trigger":"auto","pre_tokens":1000}});
+    project_claude_stream_event_owned(&store,&key,&event("stale"),Some(("linux",1)));
+    assert_eq!(current(&store,&key),None);
+    let mut child=event("child");child["parent_tool_use_id"]=json!("task");
+    project_claude_stream_event_owned(&store,&key,&child,Some(("linux",2)));
+    assert_eq!(current(&store,&key),None);
+    project_claude_stream_event_owned(&store,&key,&event("one"),Some(("linux",2)));
+    let first=current(&store,&key);assert!(first.is_some());
+    project_claude_stream_event_owned(&store,&key,&event("one"),Some(("linux",2)));
+    assert_eq!(current(&store,&key),first);
+    project_claude_stream_event_replay(&store,&key,&event("historical"),Some(("linux",2)));
+    assert_eq!(current(&store,&key),first);
+    project_claude_stream_event_owned(&store,&key,&event("two"),Some(("linux",2)));
+    assert_ne!(current(&store,&key),first);
+}

@@ -444,6 +444,7 @@ impl SessionStore {
                     }
                 }
             }
+            super::memory_context_boundary::retain_on_replace(&slot.snapshot,&mut snapshot);
             let next_rev = slot.snapshot.revision.max(snapshot.revision).saturating_add(1);
             let ts = now_ms();
             snapshot.bridge_epoch = epoch;
@@ -577,6 +578,7 @@ impl SessionStore {
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
+                    super::memory_context_boundary::retain_on_replace(&slot.snapshot,snapshot);
                     super::telemetry_recovery::retain_history_receipts(&slot.snapshot, snapshot);
                     let mut ctx = snapshot.context_state.clone();
                     super::turn_telemetry::enrich_context_state(&mut ctx, snapshot, self.pricing.as_ref());
