@@ -112,12 +112,29 @@ internal object CompositionFrames {
             var captured: android.media.Image? = null
             var ready = CompletableDeferred<Unit>()
             var available = CompletableDeferred<Unit>()
+            var seekDiscontinuitySeen = true
+            var lastTimestampNs = Long.MIN_VALUE
+            var awaitingSeekFrame = false
             try {
                 player.volume = 0f
                 player.playWhenReady = false
                 player.addListener(object : Player.Listener {
+                    override fun onPositionDiscontinuity(
+                        oldPosition: Player.PositionInfo,
+                        newPosition: Player.PositionInfo,
+                        reason: Int,
+                    ) {
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            seekDiscontinuitySeen = true
+                            if (player.playbackState == Player.STATE_READY) {
+                                ready.complete(Unit)
+                            }
+                        }
+                    }
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) ready.complete(Unit)
+                        if (state == Player.STATE_READY && seekDiscontinuitySeen) {
+                            ready.complete(Unit)
+                        }
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         ready.completeExceptionally(error)
@@ -132,6 +149,12 @@ internal object CompositionFrames {
                         available.completeExceptionally(failure)
                         null
                     } ?: return@setOnImageAvailableListener
+                    // Reject frames still in flight from the previous seek target before Media3
+                    // commits the seek discontinuity or while repeating the previous timestamp.
+                    if (!seekDiscontinuitySeen || (awaitingSeekFrame && next.timestamp == lastTimestampNs)) {
+                        next.close()
+                        return@setOnImageAvailableListener
+                    }
                     captured?.close()
                     captured = next
                     available.complete(Unit)
@@ -150,19 +173,18 @@ internal object CompositionFrames {
                         if (idx > 0) {
                             captured?.close()
                             captured = null
-                            // Drain any lingering frame queued before seekTo so available.await()
-                            // can only complete on a newly rendered frame for `time`.
+                            // Drain any lingering frame queued before seekTo and gate acceptance
+                            // on the seek discontinuity + new surface timestamp.
                             while (true) {
                                 val stale = try { reader.acquireLatestImage() } catch (_: IllegalStateException) { null }
                                     ?: break
                                 stale.close()
                             }
+                            seekDiscontinuitySeen = false
+                            awaitingSeekFrame = true
                             ready = CompletableDeferred()
                             available = CompletableDeferred()
                             player.seekTo(time)
-                            if (player.playbackState == Player.STATE_READY) {
-                                ready.complete(Unit)
-                            }
                         }
                         withTimeout(6_000L) {
                             ready.await()
@@ -170,6 +192,8 @@ internal object CompositionFrames {
                         }
                         val current = captured ?: error("合成预览在 ${time}ms 未取得图像")
                         captured = null
+                        lastTimestampNs = current.timestamp
+                        awaitingSeekFrame = false
                         results[time] = copyImageToBitmap(current, width, height)
                     } catch (_: Throwable) {
                         // Fall back to an isolated single-frame player for this and remaining timestamps.

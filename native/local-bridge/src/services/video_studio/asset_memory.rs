@@ -160,6 +160,59 @@ fn save_store_sync(path: &Path, store: &AssetMemoryStore) -> io::Result<()> {
     Ok(())
 }
 
+const SHOT_OVERLAP_TOLERANCE_MS: u64 = 250;
+
+/// Merges `incoming` semantic shot cards into `existing` cards for the same asset so
+/// annotating a single new shot never wipes previously learned shots from earlier sessions.
+fn merge_shot_cards(mut existing: Vec<ShotCard>, incoming: Vec<ShotCard>) -> Vec<ShotCard> {
+    for card in incoming {
+        let same_idx = existing.iter().position(|prev| {
+            (!card.shot_id.is_empty() && prev.shot_id == card.shot_id)
+                || (prev.start_ms.abs_diff(card.start_ms) <= SHOT_OVERLAP_TOLERANCE_MS
+                    && prev.end_ms.abs_diff(card.end_ms) <= SHOT_OVERLAP_TOLERANCE_MS)
+        });
+        if let Some(idx) = same_idx {
+            existing[idx] = card;
+        } else {
+            existing.push(card);
+        }
+    }
+    existing.sort_by(|a, b| {
+        a.start_ms
+            .cmp(&b.start_ms)
+            .then_with(|| a.end_ms.cmp(&b.end_ms))
+            .then_with(|| a.shot_id.cmp(&b.shot_id))
+    });
+    existing
+}
+
+/// Upserts an asset memory entry with incremental shot merging and automatic `v1 -> v2`
+/// fingerprint migration (removing the stale `v1` key once folded into `v2`).
+fn upsert_memory_entry(
+    store: &mut AssetMemoryStore,
+    fp: String,
+    legacy_fp: String,
+    mut entry: AssetMemoryEntry,
+) {
+    let mut base_shots: Vec<ShotCard> = Vec::new();
+    let mut base_hits: u32 = 0;
+
+    if legacy_fp != fp {
+        if let Some(old_v1) = store.entries.remove(&legacy_fp) {
+            base_shots = merge_shot_cards(base_shots, old_v1.shots);
+            base_hits = base_hits.saturating_add(old_v1.hit_count);
+        }
+    }
+    if let Some(prev) = store.entries.get(&fp) {
+        base_shots = merge_shot_cards(base_shots, prev.shots.clone());
+        base_hits = base_hits.saturating_add(prev.hit_count);
+    }
+
+    entry.shots = merge_shot_cards(base_shots, entry.shots);
+    entry.hit_count = base_hits.saturating_add(1);
+    store.entries.insert(fp, entry);
+}
+
 fn prune_lru(store: &mut AssetMemoryStore) {
     if store.entries.len() <= MAX_ASSET_MEMORY_ENTRIES {
         return;
@@ -211,7 +264,7 @@ pub(super) async fn record_from_shots(
         return;
     }
 
-    let mut updates: Vec<(String, AssetMemoryEntry)> = Vec::new();
+    let mut updates: Vec<(String, String, AssetMemoryEntry)> = Vec::new();
     let now_ms = chrono::Utc::now().timestamp_millis();
     for (asset_id, shots) in grouped {
         let Some((asset_probe, label)) = probe_for_asset(&probe, &assets, &asset_id) else {
@@ -221,6 +274,7 @@ pub(super) async fn record_from_shots(
             continue;
         }
         let fp = asset_fingerprint(asset_probe, label);
+        let legacy_fp = legacy_asset_fingerprint(asset_probe, label);
         let file_name = if !asset_probe.file_name.is_empty() {
             asset_probe.file_name.clone()
         } else {
@@ -228,6 +282,7 @@ pub(super) async fn record_from_shots(
         };
         updates.push((
             fp.clone(),
+            legacy_fp,
             AssetMemoryEntry {
                 fingerprint: fp,
                 file_name,
@@ -249,11 +304,8 @@ pub(super) async fn record_from_shots(
     let path = memory_path(&state.store_dir);
     let _ = tokio::task::spawn_blocking(move || {
         let mut store = load_store_sync(&path);
-        for (fp, mut entry) in updates {
-            if let Some(prev) = store.entries.get(&fp) {
-                entry.hit_count = prev.hit_count.saturating_add(1);
-            }
-            store.entries.insert(fp, entry);
+        for (fp, legacy_fp, entry) in updates {
+            upsert_memory_entry(&mut store, fp, legacy_fp, entry);
         }
         prune_lru(&mut store);
         let _ = save_store_sync(&path, &store);
@@ -635,5 +687,69 @@ mod tests {
         assert_eq!(top.len(), 5);
         assert_eq!(more.len(), 25);
         assert_eq!(top[0].asset_id, "clip_27");
+    }
+
+    #[test]
+    fn upsert_memory_entry_merges_shots_incrementally_and_migrates_v1_to_v2() {
+        let mut store = AssetMemoryStore::default();
+        let make_card = |id: &str, start: u64, end: u64, summary: &str| -> ShotCard {
+            serde_json::from_value(json!({
+                "shotId": id,
+                "assetId": "a1",
+                "startMs": start,
+                "endMs": end,
+                "keyframeMs": (start + end) / 2,
+                "summary": summary,
+            }))
+            .expect("valid ShotCard")
+        };
+        let v1_fp = "v1:10000:1080x1920:300:1:0:qipao".to_owned();
+        let v2_fp = "v2:hash:0123456789abcdef0123456789abcdef:4096".to_owned();
+
+        // Session A saved 2 shots under legacy v1.
+        upsert_memory_entry(
+            &mut store,
+            v1_fp.clone(),
+            v1_fp.clone(),
+            AssetMemoryEntry {
+                fingerprint: v1_fp.clone(),
+                file_name: "qipao.mp4".into(),
+                duration_ms: 10_000,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                updated_at_ms: 100,
+                hit_count: 1,
+                shots: vec![
+                    make_card("s1", 1000, 3000, "背影行走"),
+                    make_card("s2", 6000, 8000, "转身回眸"),
+                ],
+            },
+        );
+
+        // Session B probes v2 and only annotates 1 updated/new shot: must keep s1 and migrate v1->v2.
+        upsert_memory_entry(
+            &mut store,
+            v2_fp.clone(),
+            v1_fp.clone(),
+            AssetMemoryEntry {
+                fingerprint: v2_fp.clone(),
+                file_name: "renamed_clip.mp4".into(),
+                duration_ms: 10_000,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                updated_at_ms: 200,
+                hit_count: 1,
+                shots: vec![make_card("s2_new", 6100, 7950, "转身回眸微笑特写")],
+            },
+        );
+
+        assert!(!store.entries.contains_key(&v1_fp), "stale v1 key must be removed");
+        let entry = store.entries.get(&v2_fp).expect("v2 entry must exist");
+        assert_eq!(entry.hit_count, 2);
+        assert_eq!(entry.shots.len(), 2, "untouched s1 must be preserved while overlapping s2 is updated");
+        assert_eq!(entry.shots[0].summary.as_deref(), Some("背影行走"));
+        assert_eq!(entry.shots[1].summary.as_deref(), Some("转身回眸微笑特写"));
     }
 }

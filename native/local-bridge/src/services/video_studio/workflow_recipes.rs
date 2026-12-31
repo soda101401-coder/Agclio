@@ -1,11 +1,20 @@
-//! Reusable editing workflow recipes (macros) for `video_studio`.
+//! Reusable custom editing templates (recipes) for `video_studio`.
 //!
 //! Inspired by `pocketscreen/Macro.kt` and `agent-vscreen/VScreenMap.kt`:
-//! Separates reusable knowledge into two layers inside one recipe:
-//! 1. `outputTemplate`: aspect ratio, canvas layout, subtitle/layout presets, audio & transition defaults.
-//! 2. `workflowSteps`: reusable editing playbooks (how to split copy, select shots, match actions, and QA).
+//! Separates reusable knowledge into two layers inside one custom template:
+//! 1. `outputTemplate`: strongly-typed deterministic layout, aspect ratio, caption typography
+//!    (including calibrated `CaptionLayout` coordinates/lock), audio ducking, and editing style
+//!    that can be snapshotted from any finished `EditPlan` (`fromVersion`) and atomically
+//!    applied to new projects via `apply_recipe`.
+//! 2. `workflowSteps` + soft style guidance (`colorGrade`, `transitionStyle`, `notes`):
+//!    structured playbook fed directly to the model so it follows the user's exact format
+//!    while adapting shot selection and pacing to fresh footage.
 
 use super::*;
+use agclio_video_plan::{
+    framing::CanvasLayout, AspectRatio, AudioDuckingConfig, CaptionPreset, CaptionStyleConfig,
+    model::LayoutPreset, EditPatch, EditRequest, EditStyle, ShortFormPreset,
+};
 use std::collections::BTreeMap;
 
 const RECIPES_FILE: &str = "video_workflow_recipes.json";
@@ -18,25 +27,227 @@ struct RecipeStore {
     recipes: BTreeMap<String, WorkflowRecipe>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OutputTemplate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aspect_ratio: Option<String>,
+    pub aspect_ratio: Option<AspectRatio>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub canvas_layout: Option<String>,
+    pub canvas_layout: Option<CanvasLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout_preset: Option<String>,
+    pub layout_preset: Option<LayoutPreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub caption_preset: Option<String>,
+    pub caption_preset: Option<CaptionPreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub short_form_preset: Option<String>,
+    pub caption_style: Option<CaptionStyleConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_font_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply_font_to_titles: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_form_preset: Option<ShortFormPreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<EditStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_audio: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ducking: Option<AudioDuckingConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_denoise: Option<bool>,
+    /// Soft visual guidance for per-clip grading (e.g. `"warm"`, `"cinematic"`, `"clean"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_grade: Option<String>,
+    /// Soft visual guidance for default transitions (e.g. `"none"`, `"cross_fade"`, `"dip_black"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_style: Option<String>,
+}
+
+impl OutputTemplate {
+    /// Snapshots deterministic layout, typography, preset, and audio defaults from an `EditRequest`.
+    pub(super) fn from_request(req: &EditRequest) -> Self {
+        let layout_preset = req
+            .caption_style
+            .as_ref()
+            .and_then(|s| s.layout.as_ref())
+            .map(|l| l.preset);
+        Self {
+            aspect_ratio: Some(req.aspect_ratio),
+            canvas_layout: Some(req.canvas_layout),
+            layout_preset,
+            caption_preset: Some(req.caption_preset),
+            caption_style: req.caption_style.clone(),
+            caption_font_id: req.caption_font_id.clone(),
+            apply_font_to_titles: Some(req.apply_font_to_titles),
+            short_form_preset: (req.short_form_preset != ShortFormPreset::None)
+                .then_some(req.short_form_preset),
+            style: Some(req.style),
+            reference_audio: Some(req.reference_audio),
+            ducking: Some(req.ducking.clone()),
+            voice_denoise: Some(req.voice_denoise),
+            color_grade: None,
+            transition_style: None,
+        }
+    }
+
+    /// Overlays explicit user-supplied overrides onto a base template (e.g. captured from a plan).
+    pub(super) fn merge_overrides(mut base: Self, overrides: Self) -> Self {
+        if overrides.aspect_ratio.is_some() {
+            base.aspect_ratio = overrides.aspect_ratio;
+        }
+        if overrides.canvas_layout.is_some() {
+            base.canvas_layout = overrides.canvas_layout;
+        }
+        if overrides.layout_preset.is_some() {
+            base.layout_preset = overrides.layout_preset;
+        }
+        if overrides.caption_preset.is_some() {
+            base.caption_preset = overrides.caption_preset;
+        }
+        if overrides.caption_style.is_some() {
+            base.caption_style = overrides.caption_style;
+        }
+        if overrides.caption_font_id.is_some() {
+            base.caption_font_id = overrides.caption_font_id;
+        }
+        if overrides.apply_font_to_titles.is_some() {
+            base.apply_font_to_titles = overrides.apply_font_to_titles;
+        }
+        if overrides.short_form_preset.is_some() {
+            base.short_form_preset = overrides.short_form_preset;
+        }
+        if overrides.style.is_some() {
+            base.style = overrides.style;
+        }
+        if overrides.reference_audio.is_some() {
+            base.reference_audio = overrides.reference_audio;
+        }
+        if overrides.ducking.is_some() {
+            base.ducking = overrides.ducking;
+        }
+        if overrides.voice_denoise.is_some() {
+            base.voice_denoise = overrides.voice_denoise;
+        }
+        if overrides.color_grade.is_some() {
+            base.color_grade = overrides.color_grade;
+        }
+        if overrides.transition_style.is_some() {
+            base.transition_style = overrides.transition_style;
+        }
+        base
+    }
+
+    /// Converts deterministic template settings into an atomic `EditPatch`.
+    /// Returns `(None, [])` when the template only contains soft guidance fields.
+    pub(super) fn to_edit_patch(&self) -> (Option<EditPatch>, Vec<&'static str>) {
+        let mut patch = EditPatch::default();
+        let mut applied = Vec::new();
+
+        if let Some(preset) = self.short_form_preset {
+            patch.short_form_preset = Some(preset);
+            applied.push("shortFormPreset");
+        }
+        if let Some(style) = self.style {
+            patch.style = Some(style);
+            applied.push("style");
+        }
+        if let Some(aspect) = self.aspect_ratio {
+            patch.aspect_ratio = Some(aspect);
+            applied.push("aspectRatio");
+        }
+        if let Some(canvas) = self.canvas_layout {
+            patch.canvas_layout = Some(canvas);
+            applied.push("canvasLayout");
+        }
+        if let Some(caption) = self.caption_preset {
+            patch.caption_preset = Some(caption);
+            applied.push("captionPreset");
+        }
+        if let Some(caption_style) = &self.caption_style {
+            patch.caption_style = Some(caption_style.clone());
+            applied.push("captionStyle");
+        }
+        // Only apply `layout_preset` when `caption_style.layout` is absent; otherwise
+        // `EditRequest::apply_patch` would overwrite calibrated coordinates & `locked`.
+        let has_explicit_layout = self
+            .caption_style
+            .as_ref()
+            .and_then(|s| s.layout.as_ref())
+            .is_some();
+        if !has_explicit_layout {
+            if let Some(layout_preset) = self.layout_preset {
+                patch.layout_preset = Some(layout_preset);
+                applied.push("layoutPreset");
+            }
+        }
+        if let Some(font_id) = &self.caption_font_id {
+            let trimmed = font_id.trim();
+            if !trimmed.is_empty() {
+                patch.caption_font_id = Some(trimmed.to_owned());
+                applied.push("captionFontId");
+            }
+        }
+        if let Some(apply_titles) = self.apply_font_to_titles {
+            patch.apply_font_to_titles = Some(apply_titles);
+            applied.push("applyFontToTitles");
+        }
+        if let Some(ref_audio) = self.reference_audio {
+            patch.reference_audio = Some(ref_audio);
+            applied.push("referenceAudio");
+        }
+        if let Some(ducking) = &self.ducking {
+            patch.ducking = Some(ducking.clone());
+            applied.push("ducking");
+        }
+        if let Some(denoise) = self.voice_denoise {
+            patch.voice_denoise = Some(denoise);
+            applied.push("voiceDenoise");
+        }
+
+        if applied.is_empty() {
+            (None, applied)
+        } else {
+            (Some(patch), applied)
+        }
+    }
+
+    /// Short human/model-readable summary for `get_edit_brief` recipe index.
+    pub(super) fn compact_summary(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(a) = self.aspect_ratio {
+            if let Ok(s) = serde_json::to_value(a) {
+                if let Some(v) = s.as_str() {
+                    parts.push(v.to_owned());
+                }
+            }
+        }
+        if let Some(c) = self.canvas_layout {
+            if let Ok(s) = serde_json::to_value(c) {
+                if let Some(v) = s.as_str() {
+                    parts.push(v.to_owned());
+                }
+            }
+        }
+        if let Some(p) = self.short_form_preset {
+            if p != ShortFormPreset::None {
+                if let Ok(s) = serde_json::to_value(p) {
+                    if let Some(v) = s.as_str() {
+                        parts.push(v.to_owned());
+                    }
+                }
+            }
+        }
+        if let Some(c) = self.caption_preset {
+            if let Ok(s) = serde_json::to_value(c) {
+                if let Some(v) = s.as_str() {
+                    parts.push(format!("caption:{v}"));
+                }
+            }
+        }
+        if let Some(grade) = self.color_grade.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(format!("grade:{grade}"));
+        }
+        parts.join(" · ")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +266,53 @@ pub(super) struct WorkflowRecipe {
     pub notes: Option<String>,
     #[serde(default)]
     pub updated_at_ms: i64,
+}
+
+impl WorkflowRecipe {
+    /// Builds model-facing guidance returned by `apply_recipe` so the agent knows
+    /// which format parameters are already locked in and which creative steps to follow.
+    pub(super) fn build_model_instructions(&self, applied_fields: &[&str]) -> String {
+        let mut lines = Vec::new();
+        if applied_fields.is_empty() {
+            lines.push(format!(
+                "已载入自定义模板「{}」（该模板无固定版式参数，仅包含剪辑规范）。",
+                self.name
+            ));
+        } else {
+            lines.push(format!(
+                "已按自定义模板「{}」自动套用固定版式参数（{}），请保持这些版式与字幕规格不要随意覆盖。",
+                self.name,
+                applied_fields.join(", ")
+            ));
+        }
+        if let Some(tpl) = &self.output_template {
+            let mut soft = Vec::new();
+            if let Some(g) = tpl.color_grade.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                soft.push(format!("默认调色预设: {g}"));
+            }
+            if let Some(t) = tpl
+                .transition_style
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                soft.push(format!("默认转场风格: {t}"));
+            }
+            if !soft.is_empty() {
+                lines.push(format!("风格要求：{}。", soft.join("；")));
+            }
+        }
+        if !self.workflow_steps.is_empty() {
+            lines.push("请严格对照以下自定义流程步骤执行选镜、配文与验收：".to_owned());
+            for (idx, step) in self.workflow_steps.iter().enumerate() {
+                lines.push(format!("{}. {}", idx + 1, step));
+            }
+        }
+        if let Some(notes) = self.notes.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            lines.push(format!("补充说明：{notes}"));
+        }
+        lines.join("\n")
+    }
 }
 
 fn sanitize_recipe_id(raw: &str, fallback_name: &str) -> String {
@@ -242,12 +500,18 @@ pub(super) fn compact_recipe_index(recipes: &[WorkflowRecipe]) -> Vec<Value> {
         .iter()
         .take(12)
         .map(|r| {
+            let summary = r
+                .output_template
+                .as_ref()
+                .map(OutputTemplate::compact_summary)
+                .unwrap_or_default();
             json!({
                 "recipeId": r.recipe_id,
                 "name": r.name,
                 "tags": r.tags,
                 "stepCount": r.workflow_steps.len(),
                 "hasOutputTemplate": r.output_template.is_some(),
+                "templateSummary": summary,
             })
         })
         .collect()
@@ -256,6 +520,7 @@ pub(super) fn compact_recipe_index(recipes: &[WorkflowRecipe]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agclio_video_plan::model::CaptionLayout;
 
     #[test]
     fn sanitize_recipe_id_handles_cjk_and_ascii() {
@@ -263,5 +528,54 @@ mod tests {
         let cjk = sanitize_recipe_id("", "旗袍上下分屏广告");
         assert!(cjk.starts_with("recipe_"));
         assert_eq!(cjk, sanitize_recipe_id("", "旗袍上下分屏广告"));
+    }
+
+    #[test]
+    fn output_template_roundtrip_preserves_calibrated_caption_layout() {
+        let mut req = EditRequest::default();
+        req.aspect_ratio = AspectRatio::Portrait9x16;
+        req.canvas_layout = CanvasLayout::RepeatVertical;
+        req.caption_preset = CaptionPreset::BoldCard;
+        req.short_form_preset = ShortFormPreset::FeedAd;
+        req.caption_font_id = Some("font_serif_01".into());
+        let mut layout = CaptionLayout::initial(LayoutPreset::Split);
+        layout.locked = true;
+        layout.caption.x = 0.5;
+        layout.caption.y = 0.52;
+        layout.caption.size = 64.0;
+        req.caption_style = Some(CaptionStyleConfig {
+            layout: Some(layout.clone()),
+            ..Default::default()
+        });
+
+        let tpl = OutputTemplate::from_request(&req);
+        let (patch_opt, fields) = tpl.to_edit_patch();
+        let patch = patch_opt.expect("template should produce EditPatch");
+        // Must NOT set `layout_preset` when explicit calibrated `caption_style.layout` exists.
+        assert!(patch.layout_preset.is_none());
+        assert!(fields.contains(&"captionStyle"));
+        assert!(fields.contains(&"canvasLayout"));
+
+        let mut target = EditRequest::default();
+        target.apply_patch(patch);
+        assert_eq!(target.canvas_layout, CanvasLayout::RepeatVertical);
+        assert_eq!(target.caption_preset, CaptionPreset::BoldCard);
+        assert_eq!(target.caption_font_id.as_deref(), Some("font_serif_01"));
+        let applied_layout = target
+            .caption_style
+            .as_ref()
+            .and_then(|s| s.layout.as_ref())
+            .expect("calibrated layout preserved");
+        assert!(applied_layout.locked);
+        assert!((applied_layout.caption.y - 0.52).abs() < 1e-4);
+    }
+
+    #[test]
+    fn output_template_rejects_invalid_enum_strings() {
+        let bad = json!({
+            "aspectRatio": "99:1",
+            "canvasLayout": "repeat_vertical"
+        });
+        assert!(serde_json::from_value::<OutputTemplate>(bad).is_err());
     }
 }

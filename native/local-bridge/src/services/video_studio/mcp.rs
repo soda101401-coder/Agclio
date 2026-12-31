@@ -694,10 +694,32 @@ async fn handle_storyboard_tool(
             let Some(raw) = args.get("recipe").cloned() else {
                 return mcp_tool_text(id, "save_recipe requires a recipe object".into(), true);
             };
-            let recipe: workflow_recipes::WorkflowRecipe = match serde_json::from_value(raw) {
+            let mut recipe: workflow_recipes::WorkflowRecipe = match serde_json::from_value(raw) {
                 Ok(r) => r,
                 Err(e) => return mcp_tool_text(id, format!("Invalid recipe: {e}"), true),
             };
+            let from_version = args.get("fromVersion").and_then(Value::as_u64).map(|v| v as u32);
+            let from_current = args.get("fromCurrentPlan").and_then(Value::as_bool).unwrap_or(false);
+            if from_version.is_some() || from_current {
+                let rec = match required_record(state, plan_id).await {
+                    Ok(r) => r,
+                    Err((_, e)) => return mcp_tool_text(id, e, true),
+                };
+                let target_ver = from_version.unwrap_or(rec.active_version);
+                let idx = target_ver.saturating_sub(1) as usize;
+                let Some(req) = rec.requests.get(idx) else {
+                    return mcp_tool_text(
+                        id,
+                        format!("Plan version {target_ver} not found for save_recipe"),
+                        true,
+                    );
+                };
+                let captured = workflow_recipes::OutputTemplate::from_request(req);
+                recipe.output_template = Some(match recipe.output_template.take() {
+                    Some(overrides) => workflow_recipes::OutputTemplate::merge_overrides(captured, overrides),
+                    None => captured,
+                });
+            }
             match workflow_recipes::save_recipe(state, recipe).await {
                 Ok(saved) => mcp_tool_json(id, &json!({"saved": true, "recipe": saved}), false),
                 Err((_, e)) => mcp_tool_text(id, e, true),
@@ -716,6 +738,53 @@ async fn handle_storyboard_tool(
                 Some(r) => mcp_tool_json(id, &json!({"recipe": r}), false),
                 None => mcp_tool_text(id, format!("Recipe not found: {rid}"), true),
             }
+        }
+        "apply_recipe" => {
+            let Some(rid) = args.get("recipeId").and_then(Value::as_str) else {
+                return mcp_tool_text(id, "apply_recipe requires recipeId".into(), true);
+            };
+            let Some(recipe) = workflow_recipes::get_recipe(state, rid).await else {
+                return mcp_tool_text(id, format!("Recipe not found: {rid}"), true);
+            };
+            let (patch_opt, applied_fields) = recipe
+                .output_template
+                .as_ref()
+                .map(workflow_recipes::OutputTemplate::to_edit_patch)
+                .unwrap_or((None, Vec::new()));
+            let mut applied_version: Option<u32> = None;
+            let mut diff_val: Option<Value> = None;
+            if let Some(patch) = patch_opt {
+                match layout_edits::apply_patches_core(state, plan_id, vec![patch]).await {
+                    Ok((snap, prev)) => {
+                        applied_version = Some(snap.plan.version);
+                        diff_val = Some(compute_plan_diff(prev.as_ref(), &snap.plan));
+                    }
+                    Err((_, e)) => return mcp_tool_text(id, e, true),
+                }
+            }
+            let style_guidance = json!({
+                "colorGrade": recipe.output_template.as_ref().and_then(|t| t.color_grade.clone()),
+                "transitionStyle": recipe.output_template.as_ref().and_then(|t| t.transition_style.clone()),
+                "notes": recipe.notes.clone(),
+            });
+            let instructions = recipe.build_model_instructions(&applied_fields);
+            mcp_tool_json(
+                id,
+                &json!({
+                    "applied": true,
+                    "planId": plan_id,
+                    "recipeId": recipe.recipe_id,
+                    "name": recipe.name,
+                    "tags": recipe.tags,
+                    "appliedVersion": applied_version,
+                    "appliedPatchFields": applied_fields,
+                    "diff": diff_val,
+                    "workflowSteps": recipe.workflow_steps,
+                    "styleGuidance": style_guidance,
+                    "modelInstructions": instructions,
+                }),
+                false,
+            )
         }
         "delete_recipe" => {
             let Some(rid) = args.get("recipeId").and_then(Value::as_str) else {

@@ -208,15 +208,16 @@ pub(super) fn tool_definitions() -> Value {
                 }
             })
         },
-        json!({
-            "name": "video_storyboard",
+        {
+            let mut tool = json!({
+                "name": "video_storyboard",
             "description": "One-shot audio+visual brief (get_edit_brief, optionally with 3x3 contact sheets), Shot-Cards, Shot-Sheet arrangement + atomic compile (compile=true), and deadband-smoothed 16:9->9:16 auto-reframe.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe", "save_recipe", "list_recipes", "get_recipe", "delete_recipe", "get_diagnostics"]
+                        "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe", "save_recipe", "list_recipes", "get_recipe", "apply_recipe", "delete_recipe", "get_diagnostics"]
                     },
                     "planId": { "type": "string", "description": PLAN_ID_HINT },
                     "scriptSource":source, "assetRoles":roles,
@@ -245,13 +246,19 @@ pub(super) fn tool_definitions() -> Value {
                     "config": { "type": "object", "description": "Optional ReframeConfig ({smoothingAlpha, deadband, minKeyframeGapMs, maxKeyframes, defaultFocusY})." },
                     "applyToSegmentIndex": { "type": "integer", "description": "Optional segment index to apply computed crop + keyframes immediately." },
                     "applyToAllSegments": { "type": "boolean", "description": "When true, applies computed crop + keyframes to all segments." },
-                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] },
-                    "recipe": { "type": "object", "description": "WorkflowRecipe payload for save_recipe ({recipeId?, name, tags?, outputTemplate?, workflowSteps, notes?})." },
-                    "recipeId": { "type": "string", "description": "Recipe ID for get_recipe / delete_recipe." }
+                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] }
                 },
                 "required": ["action"]
             }
-        }),
+            });
+            if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
+                props.insert("recipe".into(), json!({ "type": "object", "description": "Custom template (WorkflowRecipe) payload for save_recipe ({recipeId?, name, tags?, outputTemplate?, workflowSteps, notes?}). outputTemplate is strongly typed (aspectRatio, canvasLayout, layoutPreset, captionPreset, captionStyle, captionFontId, applyFontToTitles, shortFormPreset, style, referenceAudio, ducking, voiceDenoise, colorGrade, transitionStyle)." }));
+                props.insert("recipeId".into(), json!({ "type": "string", "description": "Recipe ID for get_recipe / apply_recipe / delete_recipe." }));
+                props.insert("fromVersion".into(), json!({ "type": "integer", "description": "Optional plan version for save_recipe to snapshot outputTemplate directly from a finished EditPlan (including calibrated captionStyle/layout & font), merged with any explicit recipe.outputTemplate overrides." }));
+                props.insert("fromCurrentPlan".into(), json!({ "type": "boolean", "description": "When true in save_recipe, snapshots outputTemplate from the active plan version of planId." }));
+            }
+            tool
+        },
         json!({
             "name": "video_export",
             "description": "Queue an actual Android Media3 export of a fixed version. Pass waitSeconds (e.g. 45, range 0..120) to wait in ONE call until completion and receive the verified artifact + QA without polling loops. Also supports status/cancel by jobId (waitSeconds works on status checks too).",
