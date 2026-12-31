@@ -1,7 +1,8 @@
 package com.agclio
 
 import com.agclio.data.local.*
-import com.agclio.data.agent.acp.AcpSessionFacade
+import com.agclio.data.agent.acp.prepareAcpNativeLaunch
+import com.agclio.data.session.AgclioV2ServicesClient
 import com.agclio.data.preferences.AuthPreferences
 import android.app.Application
 import org.json.JSONObject
@@ -66,8 +67,10 @@ internal object AndroidCliHost {
                 if (managed != null) {
                     for (key in managed.keys()) result.put(key, managed.get(key))
                 } else if (provider == "acp") {
-                    val bound = checkNotNull(AcpSessionFacade.get(app).prepareNativeLaunch(profile,
-                        intent.getString("providerId"), intent.string("cwd"), runtime.id))
+                    val bound = checkNotNull(prepareAcpNativeLaunch(
+                        app, AgclioV2ServicesClient.forPinnedSharedBridge(), profile,
+                        intent.getString("providerId"), intent.string("cwd"), runtime.id,
+                    ))
                     release = bound.release
                     if (bound.runtimeId != runtime.id || bound.hostGeneration != ownerGeneration || !current()) {
                         release(); error("ACP host owner changed")

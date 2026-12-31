@@ -53,6 +53,9 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
 
     override fun onCreate() {
         super.onCreate()
+        // Both the UI and private runtime issue local v2 requests. Install the
+        // process-local Context before either can dispatch (no I/O or host wake).
+        com.agclio.data.local.RustPublicServices.initialize(applicationContext)
         // Private Android runtime: only native host hooks, no UI stack,
         // application migrations, remote tunnel or scheduled UI jobs.
         if (com.agclio.data.local.RuntimeHostService.isRuntimeProcess(this)) {
@@ -231,8 +234,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 com.agclio.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(applicationContext)
             }
             runStartupStep("LocalCliJobs") { com.agclio.data.local.LocalCliJobs.initialize(applicationContext) }
-            runStartupStep("RustPublicServices") {
-                com.agclio.data.local.RustPublicServices.initialize(applicationContext)
+            runStartupStep("RemoteRustConnection") {
                 com.agclio.data.remote.RemoteServerManager.initContext(applicationContext)
                 com.agclio.data.local.observeRemoteRustConnection(applicationContext)
             }

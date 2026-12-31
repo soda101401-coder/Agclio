@@ -10,7 +10,6 @@ import com.agclio.data.agent.AgentQuotaStatus
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RuntimeEnvironment
-import com.agclio.data.local.RustAcpRuntime
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.hasSharedBridgeCapability
@@ -178,14 +177,6 @@ class AcpSessionFacade private constructor(
             }
         }
     }
-
-    suspend fun prepareNativeLaunch(
-        profile: String,
-        providerId: String,
-        workspace: String?,
-        retainedRuntimeId: String? = null,
-    ): RustAcpRuntime.Bound? =
-        prepareAcpNativeLaunch(app, v2Services, profile, providerId, workspace, retainedRuntimeId)
 
     // ---- AgentChatControlBackend overrides ----
 
