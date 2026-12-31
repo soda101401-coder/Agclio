@@ -440,12 +440,19 @@ internal class GroupChatRouter(
         } else {
             config.groupAnnouncement
         }
+        val currentMember = if (config.dotWorkProfile == DotWorkProfile.WORK) {
+            member.copy(persona = effectiveGroupPresetPersona(config.groupPresetId, member.persona))
+        } else member
+        val currentAnnouncement = if (config.dotWorkProfile == DotWorkProfile.WORK) {
+            effectiveGroupPresetAnnouncement(config.groupPresetId, announcement)
+        } else announcement
         val projection = RustTeamDotContext.group(
             context = context,
             transcript = store.messagesOfThread(roomId),
             trigger = user,
+            member = currentMember,
             videoRoomId = roomId.takeIf { isVideoWorkRoom(TeamDotMode.GROUP_CHAT, config) },
-            announcement = announcement,
+            announcement = currentAnnouncement,
             owner = config.ownerNickname,
             peers = peerList,
             shared = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config),

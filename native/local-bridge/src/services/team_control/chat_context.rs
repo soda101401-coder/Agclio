@@ -57,6 +57,21 @@ struct SoloReceipt {
     completed_at_ms: i64,
 }
 
+/// Snapshot of the member from the claimed room roster, not its model ID
+/// or a new permission policy. The host sends this on warm and cold turns.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CurrentMemberRole {
+    name: String,
+    handle: String,
+    role_title: String,
+    persona: String,
+    #[serde(default)]
+    activity: String,
+    #[serde(default)]
+    mention_only: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub(super) enum Request {
@@ -74,6 +89,8 @@ pub(super) enum Request {
         public_discussion: bool,
         allow_silent_pass: bool,
         task_owner: bool,
+        #[serde(default)]
+        member_role: Option<CurrentMemberRole>,
         #[serde(default)]
         responsible_members: String,
         #[serde(default)]
@@ -284,9 +301,37 @@ fn rendered_delivery_key(full_key: &str, row: &Bubble, text: &str) -> String {
     else { format!("{full_key}:{:x}", Sha256::digest(text.as_bytes())) }
 }
 
+fn append_current_member_role(prompt: &mut String, role: Option<&CurrentMemberRole>, pure_chat: bool) {
+    let Some(role)=role else{return;};
+    prompt.push_str("[Current member responsibility]\n");
+    prompt.push_str(&format!("Identity: {} (@{})\n", head(role.name.trim(),32), head(role.handle.trim(),64)));
+    let title=head(role.role_title.trim(),24);
+    let persona=head(role.persona.trim(),600);
+    if title.is_empty() && persona.is_empty() {
+        prompt.push_str("No custom member role or persona is configured.\n");
+    } else {
+        if !title.is_empty(){prompt.push_str(&format!("Role: {title}\n"));}
+        if !persona.is_empty(){prompt.push_str(&format!("Persona and responsibilities: {persona}\n"));}
+    }
+    // Participation is a conversational preference, not a tool permission
+    // or a new dispatch restriction; native WORK assignment remains separate.
+    if pure_chat {
+        let participation=if role.mention_only || role.activity=="LURKER" {
+            "Normally stay quiet unless directly addressed, quoted, or a necessary clarification helps the conversation."
+        } else if role.activity=="CHATTY" {
+            "Naturally take part, including different opinions and useful follow-ups; do not force a response."
+        } else {
+            "Participate naturally when you have something to say; you need not reply to every message."
+        };
+        prompt.push_str(participation);
+        prompt.push('\n');
+    }
+    prompt.push_str("This saved member profile supersedes earlier role descriptions; it does not change the room mode, assignment, or actual permissions.\n\n");
+}
+
 fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> GroupContext<'a> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, responsible_members, handed_off_work, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, member_role, responsible_members, handed_off_work, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -324,6 +369,10 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. Follow the responsibility for this delivery below. For your own assigned work, use available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls. Respect the user's instructions and native approval requirements.\n\n"
     };
     let mut room_prompt = String::from(mode);
+    append_current_member_role(&mut room_prompt, member_role.as_ref(), *pure_chat);
+    if !*pure_chat {
+        room_prompt.push_str("For each delivery, decide yourself whether this message concerns your role or your assigned work, whether you actually need new evidence and native tools, and whether your finding is worth publishing. Reuse available evidence; do not search just because a message arrived. Investigate independently within your role when useful, without waiting for the responsible member to name you. If you have no applicable work, new evidence or distinct opinion, remain silent using [PASS]. A real assigned task still requires action or an actual blocker, not a pass simply because no research is needed.\n\n");
+    }
     if !*pure_chat && crate::bootstrap::android().is_some() {
         room_prompt.push_str(&crate::services::workspace_policy::work_layout_hint("the shared user projects root"));
         room_prompt.push_str("\n\n");
@@ -336,7 +385,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         room_prompt.push_str(shared);
         room_prompt.push_str("\n\n");
     }
-    if *public_discussion && !peers.trim().is_empty() {
+    if (!*pure_chat || *public_discussion) && !peers.trim().is_empty() {
         room_prompt.push_str(&format!("Other group members: {peers}\n"));
     }
     room_prompt.push_str("Recent group chat for context:\n");
@@ -384,7 +433,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         room_prompt.push_str(&format!("Confirmed transfer of the remaining assigned work from the previous member (continue only this scope):\n{handed_off_work}\nReport the verified outcome to the group; mention the previous member for review if useful.\n"));
     }
     if *delivery_only && !*pure_chat {
-        room_prompt.push_str("This is a shared-context delivery, not a new work assignment to you. Read and retain the context. You may reply naturally, independently investigate using non-mutating checks, and publish concrete evidence, a different conclusion, a correction, or a useful suggestion to the responsible member. Before work, useful alternative approaches and offers to take a distinct part are welcome; after a result, review actual evidence. During execution, let the responsible member work without routine progress chatter; if the user raises a question or you find a material correction, share it and mention the responsible member so they can adjust promptly. Do not start the same execution, modify shared outputs, or take on new side effects just because you received the message. Offer a distinct part or use @handle to share a correction; an observer's mention is information, not a work handoff. Continue your own previously assigned independent work if relevant, and respect the user's latest corrections or stop instructions for that work. No reply is required; if you have no useful contribution, use [PASS] rather than an empty acknowledgement or progress claim.");
+        room_prompt.push_str("This is a shared-context delivery, not a new work assignment to you. Read and retain the context. You may reply naturally, independently investigate using non-mutating checks relevant to your role, and publish concrete evidence, a different conclusion, a correction, or a useful suggestion. Before work, offer a distinct approach or part; afterwards, review actual results. During execution, avoid routine chatter; mention the responsible member if the user asks a relevant new question or you find a material correction. Do not start duplicate execution, modify shared outputs, or take new side effects from this delivery. Ordinary @handle sends information, not a work handoff. Continue your own previously assigned independent work and honor the user's latest corrections or stop instructions. No reply is required; use [PASS] rather than an empty acknowledgement or progress claim.");
     } else if *delivery_only {
         room_prompt.push_str("You received this user message as a group member; another member was selected to respond first. Read the message and retain the context. You may reply naturally if you have a useful contribution or it calls for your own role. Do not duplicate work assigned to other members. No reply is required; if your provider needs a text response to remain silent, use the existing [PASS] marker.");
     } else if !*pure_chat {
@@ -670,6 +719,48 @@ mod tests {
         input["peerFollowUp"] = json!(true);
         let req = serde_json::from_value(input).unwrap();
         assert!(group_context(&req).room_prompt.contains("rather than repeating the original user task"));
+    }
+
+    #[test]
+    fn current_saved_member_role_is_present_on_every_delivery_not_history_receipt() {
+        let mut input=json!({
+            "mode":"group","pureChat":false,"announcement":"","owner":"Soda","peers":"@director (执行)",
+            "shared":"","autonomous":true,"relay":false,"publicDiscussion":false,
+            "allowSilentPass":true,"taskOwner":false,"deliveryOnly":true,
+            "memberRole":{"name":"资料岗","handle":"research","roleTitle":"联网查证","persona":"只查真实官方资料，不修改工程。旧预设已替换"},
+            "trigger":{"id":"new","kind":"user","text":"排查一个问题"},
+            "transcript":[{"id":"prior","kind":"user","text":"旧问题"}]
+        });
+        let request=serde_json::from_value(input.clone()).unwrap();
+        let full=group_context(&request);
+        assert!(full.room_prompt.contains("资料岗 (@research)"));
+        assert_eq!(full.room_prompt.matches("只查真实官方资料，不修改工程。旧预设已替换").count(),1);
+        assert!(full.room_prompt.contains("decide yourself whether this message concerns your role"));
+        assert!(full.room_prompt.contains("do not search just because a message arrived"));
+        let known=full.history_spans.iter().map(|span|span.key.clone()).collect();
+        let incremental=group_context_filtered(&request,&known);
+        assert!(incremental.room_prompt.contains("联网查证"));
+        assert!(!incremental.room_prompt.contains("旧问题"));
+        input["memberRole"]["persona"]=json!("");
+        input["memberRole"]["roleTitle"]=json!("");
+        let updated=serde_json::from_value(input.clone()).unwrap();
+        let cleared=group_context(&updated).room_prompt;
+        assert!(cleared.contains("No custom member role"));
+        assert!(!cleared.contains("旧预设已替换"));
+        input["deliveryOnly"]=json!(false);
+        input["taskOwner"]=json!(true);
+        let assigned=group_context(&serde_json::from_value(input.clone()).unwrap()).room_prompt;
+        assert!(assigned.contains("A real assigned task still requires action or an actual blocker"));
+        assert!(assigned.contains("single member responsible"));
+        assert!(!assigned.contains("not a new work assignment to you"));
+        input["pureChat"]=json!(true);
+        input["memberRole"]["persona"]=json!("闲聊角色");
+        input["memberRole"]["activity"]=json!("LURKER");
+        let chat=group_context(&serde_json::from_value(input).unwrap()).room_prompt;
+        assert!(chat.contains("闲聊角色"));
+        assert!(chat.contains("Normally stay quiet unless directly addressed"));
+        assert!(chat.contains("Do not execute tasks or call tools"));
+        assert!(!chat.contains("do not search just because a message arrived"));
     }
 
     #[test]

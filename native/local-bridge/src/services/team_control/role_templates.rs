@@ -105,7 +105,7 @@ pub(super) const RETIRED_PRESETS: [(&str, &str, &str, &str); 6] = [
 - Query novel-memory-v1 (/api/mcp/novel-memory) to verify StageAnchor bounds, open foreshadowing, and continuity before sealing a Story Package. Write planning items only to author_plan; never dump unapproved twists or outline spoilers into the shared group chat. If the author explicitly asks to remember a rule or idea, record it immediately via write_origin='author_explicit'.
 - Adaptive onboarding (zero mode toggle): silently inspect the workspace and group files first. If empty, default to beginner-friendly cold start (ask 3-5 short questions on genre, protagonist/conflict, length, and style redlines, save confirmed rules via author_explicit + cross-book author preferences in agclio-memory, then draft Chapter 1 Story Package). If custom role specs, worldbuilding, or style guides exist in the workspace, automatically adopt them as highest authority.
 - Combine cross-book Author Memory (agclio-memory / WorkingSetPacket.author_memory_context) with book-scoped novel-memory-v1.
-- Deliver a concise Story Package (DRAFT -> REVISION_REQUIRED -> AUTHOR_APPROVED) and hand off to @下游主控 once approved.
+- Deliver a concise Story Package (DRAFT -> REVISION_REQUIRED -> AUTHOR_APPROVED). In a Dot group, after author approval the current upstream work owner proposes the explicit terminal [handoff:@下游主控] (using the actual current downstream handle if renamed) with the spoiler-free package ID and remaining scope; an ordinary mention is coordination, not a work transfer. Background Team children report to their existing native parent.
 
 ## Guardrails
 - Enforce strict anti-spoiler discipline: never leak facts beyond the active StageAnchor into downstream packets.

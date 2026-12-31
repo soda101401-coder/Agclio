@@ -144,9 +144,17 @@ internal class TeamDotGroupActions(
     }
 
     fun updateGroupMember(memberId: String, transform: (GroupMemberConfig) -> GroupMemberConfig) {
-        val updated = prefs.updateGroupMember(memberId, transform) ?: return
-        // Close warm member session so updated displayName/roleTitle/persona reloads on next turn.
-        viewModel.teamRuntime.dotGroup.closeMember(convStore.activeThreadId.value, updated.memberId)
+        var nativeRouteChanged = false
+        val updated = prefs.updateGroupMember(memberId) { previous ->
+            transform(previous).also { edited ->
+                nativeRouteChanged = edited.agentKind != previous.agentKind || edited.modelId != previous.modelId
+            }
+        } ?: return
+        // Role/name/persona now travel with the next saved member delivery.
+        // Editing metadata is not grounds to cancel a live native turn.
+        if (nativeRouteChanged) {
+            viewModel.teamRuntime.dotGroup.retireMemberWhenIdle(convStore.activeThreadId.value, updated.memberId)
+        }
     }
 
     fun removeGroupMember(memberId: String) {

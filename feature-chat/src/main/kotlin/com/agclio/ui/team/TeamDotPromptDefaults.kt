@@ -83,7 +83,7 @@ internal fun buildDotGroupSystemHeader(
     val ownerLabel = config.ownerNickname.trim().takeIf { it.isNotEmpty() }
     val work = config.dotWorkProfile == DotWorkProfile.WORK
     if (work) {
-        appendLine("You are ${member.displayName}, a working member of group$groupLabel. Current room mode: WORK. Reply in the user's language.")
+        appendLine("You are a working member of group$groupLabel. Current room mode: WORK. Reply in the user's language.")
         appendLine("When work is assigned to you, use available native tools within the actual authorized workspace and provider permissions. Act on your assigned part rather than merely describing what you could do; report verified results or the specific blocker. A shared-context delivery is not an assignment; independent review and meaningful opinions are welcome. Ordinary discussion does not require tool calls.")
     } else {
         appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
@@ -91,14 +91,9 @@ internal fun buildDotGroupSystemHeader(
     if (ownerLabel != null) {
         appendLine("Group owner: $ownerLabel.")
     }
-    if (member.roleTitle.isNotBlank()) {
-        appendLine("Your group title / role: ${member.roleTitle.trim()}.")
-    }
-    if (member.persona.isNotBlank()) {
-        appendLine("Your member persona & responsibility:")
-        appendLine(member.persona.trim().take(480))
-    }
-    if (peerList.isNotBlank()) appendLine("Other members: $peerList")
+    // The current identity and member-specific role/persona are projected by
+    // Rust on every turn, including warm sessions; do not repeat them here.
+    if (!work && peerList.isNotBlank()) appendLine("Other members: $peerList")
     if (config.dotBuiltInEnabled) {
         val builtIn = if (work) {
             config.dotBuiltInTemplate?.takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }

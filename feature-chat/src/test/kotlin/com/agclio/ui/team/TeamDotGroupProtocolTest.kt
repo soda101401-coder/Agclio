@@ -60,6 +60,41 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun workRoleDefaultsUseExplicitHandoffAndKeepUserCustomPersonas() {
+        val legacyNovel = NOVEL_UPSTREAM_PERSONA
+            .replace("实际执行设定与章纲校验时必须调用 novel-memory-v1（/api/mcp/novel-memory）确认阶段锚点与剧透边界；普通讨论无需调用。", "所有设定与章纲校验必须调用 novel-memory-v1（/api/mcp/novel-memory）确认阶段锚点与剧透边界。")
+            .replace("作者放行后公开说明 Story Package ID 与待办范围，停止本次执行，在终态使用 [handoff:@下游主控] 控制标记（按当前群实际 handle 替换）提出交接；普通 @ 不是任务转交。", "作者放行后立即 @下游主控 交接。")
+        assertEquals(NOVEL_UPSTREAM_PERSONA, effectiveGroupPresetPersona(TeamDotGroupPreset.NOVEL_TEAM.id, legacyNovel))
+        assertTrue(NOVEL_UPSTREAM_PERSONA.contains("[handoff:@下游主控]"))
+        val custom = "$legacyNovel 这是作者自定义的职责"
+        assertEquals(custom, effectiveGroupPresetPersona(TeamDotGroupPreset.NOVEL_TEAM.id, custom))
+        assertEquals(legacyNovel, effectiveGroupPresetPersona(TeamDotGroupPreset.GENERAL.id, legacyNovel))
+        assertTrue(VIDEO_REVIEW_HELPER_PERSONA.contains("自行判断"))
+        assertTrue(VIDEO_REVIEW_HELPER_PERSONA.contains("不要每轮都调用工具"))
+        assertTrue(VIDEO_REVIEW_HELPER_PERSONA.contains("不要直接写入或修改 video_plan"))
+        assertFalse(videoTeamRuntimeContractBlock().contains("stays silent unless"))
+        val legacyAnnouncement = VIDEO_TEAM_DEFAULT_ANNOUNCEMENT.replace(
+            "外援自主判断是否需对原声、关键帧或导出视觉做有价值的独立核查；导演也可 @外援 提出审阅问题。外援只读不改时间线。",
+            "仅在需要听原声、挑画面帧或导出视觉质检时 @外援 协助，外援只读不改时间线。",
+        )
+        assertEquals(VIDEO_TEAM_DEFAULT_ANNOUNCEMENT, effectiveGroupPresetAnnouncement(TeamDotGroupPreset.VIDEO_TEAM.id, legacyAnnouncement))
+        assertEquals("$legacyAnnouncement 自定义", effectiveGroupPresetAnnouncement(TeamDotGroupPreset.VIDEO_TEAM.id, "$legacyAnnouncement 自定义"))
+    }
+
+    @Test
+    fun groupHeaderDoesNotDuplicateCurrentMemberRoleButPreservesGlobalCustomInstructions() {
+        val member = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "model", "Sol", "sol",
+            roleTitle = "查证职责", persona = "每轮由Rust投射本人新角色")
+        for (profile in listOf(DotWorkProfile.WORK, DotWorkProfile.PURE_CHAT)) {
+            val config = TeamDotConfig(dotWorkProfile = profile, dotCustomInstructions = "用户群全局自定义")
+            val header = buildDotGroupSystemHeader(config, member, "", GroupRoutingPolicy.AUTONOMOUS, false)
+            assertFalse(header.contains(member.persona))
+            assertFalse(header.contains(member.roleTitle))
+            assertTrue(header.contains("用户群全局自定义"))
+        }
+    }
+
+    @Test
     fun streamingKeepsQuoteAndStopMarkersOutOfTheBubble() {
         for (marker in listOf("[reply:#m1]", "[reply:m1]", "[PASS]", "[DONE]", "[SKIP]", "[STOP]")) {
             for (end in 1..marker.length) {

@@ -27,6 +27,7 @@ internal object RustTeamDotContext {
         context: Context,
         transcript: List<TeamDotThreadItem>,
         trigger: TeamDotThreadItem.UserBubble,
+        member: GroupMemberConfig,
         videoRoomId: String? = null,
         announcement: String,
         owner: String,
@@ -60,6 +61,13 @@ internal object RustTeamDotContext {
             .put("publicDiscussion", publicDiscussion)
             .put("allowSilentPass", allowSilentPass)
             .put("taskOwner", taskOwner)
+            .put("memberRole", JSONObject()
+                .put("name", member.displayName)
+                .put("handle", member.mentionHandle)
+                .put("roleTitle", member.roleTitle)
+                .put("persona", member.persona)
+                .put("activity", member.activityLevel.name)
+                .put("mentionOnly", member.mentionOnly))
             .put("responsibleMembers", responsibleMembers)
             .put("handedOffWork", handedOffWork)
             .put("deliveryOnly", deliveryOnly)
