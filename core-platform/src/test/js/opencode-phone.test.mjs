@@ -44,6 +44,38 @@ test('older or non-Android catalogue suppresses duplicate only with a real nativ
   assert.deepEqual(Object.keys(denied.tools),[legacy,custom]);
 });
 
+test('common phone discovery keeps canonical name and routes native ToolContext both before and after host attachment', async () => {
+  const discovery={name:'agclio_phone',description:'Discover phone',inputSchema:{type:'object'}};
+  const screen={name:'android_get_status',description:'Real phone UI status',inputSchema:{type:'object'}};
+  const tools=new Map(), hooks=new Map(), requests=[];
+  let ready=false, transform;
+  const editor={get:n=>tools.get(n),add:t=>tools.set(t.name,t)};
+  const effect={dispose:async()=>{}};
+  const ctx={
+    tool:{transform:async fn=>{transform=fn;fn(editor);return effect;},reload:async()=>{tools.clear();transform(editor);}},
+    mcp:{transform:async fn=>{fn({list:()=>[]});return effect;}},
+    session:{hook:async (kind,fn)=>{hooks.set(kind,fn);return effect;}},
+    permission:{assert:async()=>{}}
+  };
+  await installPhoneTools(ctx,async req=>{
+    if(req.action==='phone-catalog')return {androidLocal:true,tools:ready?[discovery,screen]:[discovery],browserTools:[]};
+    requests.push(req);
+    return {result:{isError:!ready,content:[{type:'text',text:ready?'status confirmed':'Phone unavailable'}]}};
+  });
+  assert.ok(tools.has(discovery.name));
+  assert.equal(tools.has('agclio_phone_agclio_phone'),false);
+  await assert.rejects(tools.get(discovery.name).execute({action:'discover'},{sessionID:'native-A',messageID:'native-1',id:'discover-1'}),/Phone unavailable/);
+  ready=true;
+  await hooks.get('prompt')({sessionID:'native-A'});
+  assert.ok(tools.has('agclio_phone_android_get_status'));
+  const args={action:'call',tool:'android_get_status',args:{sessionId:'foreign'}};
+  await tools.get(discovery.name).execute(args,{sessionID:'native-A',messageID:'native-2',id:'call-2'});
+  assert.deepEqual(requests,[
+    {action:'phone-call',sessionId:'native-A',messageId:'native-1',callId:'discover-1',name:discovery.name,arguments:{action:'discover'}},
+    {action:'phone-call',sessionId:'native-A',messageId:'native-2',callId:'call-2',name:discovery.name,arguments:args}
+  ]);
+});
+
 test('common browser discovery retains its canonical name before browser host is ready', async () => {
   const spec={name:'agclio_browser_discover',description:'Discover browser',inputSchema:{type:'object'}};
   const tools=new Map(), requests=[];

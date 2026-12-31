@@ -19,7 +19,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,25 +34,18 @@ private const val TAG = "AndroidPhoneHost"
 
 /** The main process holds the socket only while local phone control is available. */
 internal suspend fun maintainPhoneSocket(context: Context, session: RustLocalBridge.Session) {
-    val prefs = AuthPreferences.getInstance(context)
-    combine(
-        AutomationControl.accessibilityRunning,
-        AutomationControl.status,
-        AgentPersistentStorage.observeActiveProfile(context),
-        prefs.observeRemoteMode(),
-        prefs.observeBridgeEndpoints(),
-    ) { running, status, profile, _, _ ->
-        profile?.takeIf {
-            running && status.state == AutomationControl.State.READY &&
-                !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint()
-        }
-    }.distinctUntilChanged().collectLatest { profile ->
+    val accessibilityReady = combine(AutomationControl.accessibilityRunning, AutomationControl.status) { running, status ->
+        running && status.state == AutomationControl.State.READY
+    }
+    phoneDeviceHostProfile(observeDeviceHostProfile(context, session), accessibilityReady).collectLatest { profile ->
         if (profile == null) return@collectLatest
         var backoff = 250L
-        while (currentCoroutineContext().isActive && LocalServerManager.isCurrentRustHost(session)) {
+        // Ownership loss normally cancels this collector immediately. If a fast
+        // status transition is conflated, keep the existing reconnect path alive.
+        while (currentCoroutineContext().isActive && !session.processExited) {
             val start = SystemClock.elapsedRealtime()
             try {
-                connectPhone(context, session, profile)
+                if (LocalServerManager.isCurrentRustHost(session)) connectPhone(context, session, profile)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

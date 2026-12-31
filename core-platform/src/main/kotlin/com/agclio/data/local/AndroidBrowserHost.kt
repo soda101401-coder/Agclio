@@ -12,8 +12,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -37,20 +35,16 @@ internal suspend fun maintainBrowserSocket(context: Context, session: RustLocalB
     if ("android-browser-tools-v1" !in session.capabilities) return
     val catalog = RuntimeBridgeHooks.browserToolCatalog ?: return
     val execute = RuntimeBridgeHooks.executeBrowserTool ?: return
-    val prefs = AuthPreferences.getInstance(context)
-    combine(
-        AgentPersistentStorage.observeActiveProfile(context),
-        prefs.observeRemoteMode(),
-        prefs.observeBridgeEndpoints(),
-    ) { profile, _, _ ->
-        profile?.takeIf { !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() }
-    }.distinctUntilChanged().collectLatest { profile ->
+    observeDeviceHostProfile(context, session).collectLatest { profile ->
         if (profile == null) return@collectLatest
         var backoff = 250L
-        while (currentCoroutineContext().isActive && LocalServerManager.isCurrentRustHost(session)) {
+        // A temporary missing owner receipt must not permanently end recovery.
+        while (currentCoroutineContext().isActive && !session.processExited) {
             val start = SystemClock.elapsedRealtime()
             try {
-                connectBrowser(context, session, profile, catalog(context).toString(), execute)
+                if (LocalServerManager.isCurrentRustHost(session)) {
+                    connectBrowser(context, session, profile, catalog(context).toString(), execute)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
