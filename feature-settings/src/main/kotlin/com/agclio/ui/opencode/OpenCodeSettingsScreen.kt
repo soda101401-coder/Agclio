@@ -35,6 +35,8 @@ import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.SettingsRowItem
 import com.agclio.ui.designsystem.SettingsRowList
 import com.agclio.ui.settings.AgentCliPath
+import com.agclio.ui.settings.CliComponentAction
+import com.agclio.ui.settings.cliComponentAction
 import com.agclio.ui.settings.AgentSettingAction
 import com.agclio.ui.settings.AgentSettingsStatusHeader
 import com.agclio.ui.settings.SettingsContentCard
@@ -262,14 +264,24 @@ fun OpenCodeSettingsScreen(
                     avatarName = "OpenCode",
                 )
             }
-            SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
-                val showInstallOrUpdate = nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY
-                val hasJobFeedback = nativeJob != null || job != null
-                val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
-                val managedVersion = if (showInstallOrUpdate && nativeJobsAvailable) {
-                    com.agclio.ui.settings.managedCliVersion("opencode", settingsRuntime)
-                } else null
-                val installed = showInstallOrUpdate && (status?.installed == true || managedVersion != null)
+            val canManage = (nativeJobsAvailable && settingsRuntime.isInstalled && settingsRuntime.supportsStdio) ||
+                (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+                    com.agclio.data.remote.RemoteServerManager.usesManagedRustOpenCodeComponent(context))
+            val hasJobFeedback = nativeJob != null || job != null
+            val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
+            val managedVersion = if (nativeJobsAvailable) {
+                com.agclio.ui.settings.managedCliVersion("opencode", settingsRuntime)
+            } else null
+            val action = cliComponentAction(canManage,
+                status?.installed == true || managedVersion != null,
+                state == OpenCodeState.NOT_INSTALLED,
+                (nativeJob?.kind ?: job?.kind).takeIf { jobRunning },
+            )
+            val showInstallOrUpdate = action != CliComponentAction.NONE
+            val installed = action == CliComponentAction.UPDATE
+            if (showInstallOrUpdate || hasJobFeedback || errorText != null) SettingsSection(
+                title = stringResource(R.string.agent_secondary_service_actions)
+            ) {
                 DsGroupedCard {
                     if (showInstallOrUpdate) {
                         if (installed) {

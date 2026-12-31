@@ -43,6 +43,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+internal enum class CliComponentAction { NONE, INSTALL, UPDATE }
+
+/** Only a real manageable route and a confirmed installation or active job have an action. */
+internal fun cliComponentAction(
+    manageable: Boolean,
+    installed: Boolean,
+    knownMissing: Boolean,
+    runningKind: String? = null,
+): CliComponentAction = when {
+    !manageable -> CliComponentAction.NONE
+    runningKind == "install" -> CliComponentAction.INSTALL
+    runningKind == "update" || installed -> CliComponentAction.UPDATE
+    knownMissing -> CliComponentAction.INSTALL
+    else -> CliComponentAction.NONE
+}
+
+internal fun cliUpdateComparison(
+    latest: String?,
+    installed: String?,
+    compare: (String, String) -> Int? = SharedTools::compareCliVersions,
+): Int? = latest?.takeIf(String::isNotBlank)?.let { release ->
+    installed?.takeIf(String::isNotBlank)?.let { current ->
+        if (release == current) 0 else compare(release, current)
+    }
+}
+
 /** Shared fixed-geometry row for read-only update check, in-place update/cancel action, and inline progress. */
 @Composable
 internal fun ComponentUpdateActions(
@@ -51,7 +77,7 @@ internal fun ComponentUpdateActions(
     enabled: Boolean,
     busy: Boolean,
     revision: Any?,
-    title: String = stringResource(R.string.agclio_cli_update),
+    title: String = stringResource(R.string.agclio_cli_version),
     isCurrent: () -> Boolean = { true },
     cancelLabel: String = stringResource(R.string.accounts_ui_cancel),
     onCancel: (() -> Unit)? = null,
@@ -60,6 +86,7 @@ internal fun ComponentUpdateActions(
     totalBytes: Long? = null,
     extracting: Boolean = false,
     showLeadingDivider: Boolean = false,
+    showTransferProgress: Boolean = true,
     queryLatest: suspend () -> String,
     onUpdate: () -> Unit,
 ) {
@@ -72,14 +99,10 @@ internal fun ComponentUpdateActions(
         }
     }
     val latest = check.result?.getOrNull()
-    val comparison = latest?.let { lv ->
-        installedVersion?.let { cur ->
-            if (cur == lv) 0 else com.agclio.data.local.SharedTools.compareCliVersions(lv, cur)
-        }
-    }
-    val hasUpdate = latest != null && (comparison == null || comparison > 0)
-    val shouldShow = busy || hasUpdate || check.result?.isFailure == true
-    if (!shouldShow) return
+    val comparison = cliUpdateComparison(latest, installedVersion)
+    // The check action remains in the same row even when the current version
+    // is already the newest or not comparable. Never offer a guessed update.
+    val hasUpdate = comparison != null && comparison > 0
     if (showLeadingDivider) DsHairlineDivider()
     val actionText = when {
         busy && onCancel != null -> cancelLabel
@@ -157,7 +180,7 @@ internal fun ComponentUpdateActions(
                 },
             )
         }
-        if (busy) {
+        if (busy && showTransferProgress) {
             ComponentTransferProgress(
                 label = progressLabel ?: stringResource(R.string.agclio_cli_running, stringResource(R.string.agclio_cli_update)),
                 downloaded = downloadedBytes,
@@ -244,6 +267,7 @@ internal fun AgentCliUpdateAction(
     revision: Any?,
     local: LocalCliJobs.JobState? = null,
     showLeadingDivider: Boolean = false,
+    showTransferProgress: Boolean = true,
     onUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -278,6 +302,7 @@ internal fun AgentCliUpdateAction(
         totalBytes = local?.totalBytes,
         extracting = local?.extracting == true,
         showLeadingDivider = showLeadingDivider,
+        showTransferProgress = showTransferProgress,
         queryLatest = {
             if (!isCurrent()) throw ComponentTargetChangedException()
             if (remote) com.agclio.data.agent.remoteLatestCliVersion(agent)

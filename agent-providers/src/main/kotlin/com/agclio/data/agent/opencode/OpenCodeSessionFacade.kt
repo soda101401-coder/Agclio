@@ -1,6 +1,7 @@
 package com.agclio.data.agent.opencode
 
 import com.agclio.data.agent.AgentChatOptionsBackend
+import com.agclio.data.agent.AgentCliJobObserver
 import com.agclio.data.agent.AgentMessageActionsBackend
 import com.agclio.data.agent.MessageEditOutcome
 import com.agclio.data.agent.activeWorkspaceUri
@@ -562,13 +563,13 @@ class OpenCodeSessionFacade(
     suspend fun readRegisteredSkills(location: OpenCodeBridgeClient.McpLocation): Result<JsonElement> =
         readNativeDirectory(location, "skill_list", "/skill")
 
-    fun startCliJob(action: String) {
-        scope.launch { client.startCliJob(action).onSuccess { _cliJob.value = it } }
+    private val cliObserver by lazy {
+        AgentCliJobObserver(scope, "OpenCode", _cliJob, client::startCliJob, client::cliJob,
+            waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
+            onFinished = { refreshStatus() })
     }
-
-    fun refreshCliJob() {
-        scope.launch { client.cliJob().onSuccess { _cliJob.value = it } }
-    }
+    fun startCliJob(action: String) = cliObserver.start(action)
+    fun refreshCliJob() = cliObserver.refresh()
 
     fun setModelEnabled(modelId: String, enabled: Boolean) {
         val next = prefs.hiddenModels.value.toMutableSet()

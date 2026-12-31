@@ -502,6 +502,7 @@
     <string name="agclio_about_version">"应用版本"</string>
     <string name="agclio_about_build_number">"构建编号"</string>
     <string name="agclio_about_third_party">"第三方许可"</string>
+    <string name="agclio_cli_version">CLI 版本</string>
     <string name="agclio_cli_update">更新</string>
     <string name="agclio_cli_install">安装</string>
     <string name="agclio_cli_running">%1$s中…</string>

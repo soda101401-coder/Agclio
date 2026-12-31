@@ -523,8 +523,14 @@ fun CodexSettingsScreen(
                     else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server)
                 } else null
             ) {
+                val canManage = (nativeJobsAvailable && runtime.isInstalled && runtime.supportsStdio) ||
+                    (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+                        com.agclio.data.remote.RemoteServerManager.usesManagedRustCodexComponent(context))
                 val installed = status?.installed == true || managedVersion != null
-                val showCodexActions = nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)
+                val action = com.agclio.ui.settings.cliComponentAction(canManage, installed,
+                    state == CodexState.NOT_INSTALLED, (nativeJob?.kind ?: job?.kind).takeIf { jobRunning })
+                val showCodexActions = action != com.agclio.ui.settings.CliComponentAction.NONE
+                val showUpdate = action == com.agclio.ui.settings.CliComponentAction.UPDATE
                 val hasJobFeedback = nativeJob != null || job != null
                 if (showCodexActions || hasJobFeedback || managedLocal) {
                     com.agclio.ui.designsystem.DsGroupedCard {
@@ -542,10 +548,10 @@ fun CodexSettingsScreen(
                                     LocalServerManager.startRustHost(context, restart = true)
                                 },
                             )
-                            if (showCodexActions && !installed) com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            if (showCodexActions && !showUpdate) com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         }
                         if (showCodexActions) {
-                            if (!installed) {
+                            if (!showUpdate) {
                                 com.agclio.ui.designsystem.DsSettingsRow(
                                     title = stringResource(R.string.codex_settings_screen_install_codex),
                                     icon = DsRoundedIcons.Download,
@@ -560,7 +566,7 @@ fun CodexSettingsScreen(
                                     busy = jobRunning,
                                     revision = nativeJob?.inventoryRevision ?: job?.exit_code,
                                     local = nativeJob,
-                                    showLeadingDivider = true,
+                                    showLeadingDivider = managedLocal,
                                 ) {
                                     backend.startCliJob("update")
                                 }
@@ -570,7 +576,7 @@ fun CodexSettingsScreen(
                             com.agclio.ui.settings.AgentCliJobFeedback(
                                 job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(),
                                 local = nativeJob,
-                                inlineProgressHandled = showCodexActions && installed,
+                                inlineProgressHandled = showUpdate,
                                 applyHorizontalPadding = true,
                             )
                         }

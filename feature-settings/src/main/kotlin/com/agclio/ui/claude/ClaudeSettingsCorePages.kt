@@ -103,7 +103,12 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val managedVersion = if (managed) com.agclio.ui.settings.managedCliVersion("claude", runtime) else null
     val installed = status?.installed == true || managedVersion != null
     val cliMissing = !installed && state == ClaudeStatus.NOT_INSTALLED
-    val showCliAction = managed || status?.installed == true || cliMissing
+    val canManage = (managed && runtime.isInstalled && runtime.supportsStdio) || (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+        com.agclio.data.remote.RemoteServerManager.usesManagedRustClaudeComponent(context))
+    val cliAction = com.agclio.ui.settings.cliComponentAction(canManage, installed, cliMissing,
+        (nativeJob?.kind ?: job?.kind).takeIf { running })
+    val showCliAction = cliAction != com.agclio.ui.settings.CliComponentAction.NONE
+    val showUpdate = cliAction == com.agclio.ui.settings.CliComponentAction.UPDATE
     val hasJobFeedback = nativeJob != null || job != null
     val cliVersion = managedVersion?.takeUnless { it == "已安装" } ?: status?.version
     val statusColor = agentStatusColor(state)
@@ -238,7 +243,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
             }
             if (showCliAction) {
-                if (installed) {
+                if (showUpdate) {
                     com.agclio.ui.settings.AgentCliUpdateAction(
                         "claude", runtime, cliVersion,
                         enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code,
@@ -261,7 +266,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 com.agclio.ui.settings.AgentCliJobFeedback(
                     job?.kind, running, job?.exit_code, job?.log.orEmpty(),
                     local = nativeJob,
-                    inlineProgressHandled = installed,
+                    inlineProgressHandled = showUpdate,
                     applyHorizontalPadding = true,
                 )
             }

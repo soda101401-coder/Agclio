@@ -143,6 +143,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val running = nativeJob?.running ?: (job?.running == true)
     val managed = com.agclio.data.local.LocalCliJobs.available(context)
     val installed = cli?.installed == true
+    val canManage = (managed && runtime.isInstalled && runtime.supportsStdio) || (remote && cli != null && error == null)
     val hasJobFeedback = nativeJob != null || job != null
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
@@ -165,7 +166,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 }
             )
             error?.let { DsInlineHint(text = it, tone = DsStatusTone.DANGER) }
-            if (!installed && (managed || (cli?.installed == false && error == null))) {
+            if (!installed && canManage && cli?.installed == false) {
                 DsButton(
                     text = stringResource(R.string.bridge_ui_install_agy),
                     onClick = { BridgeInfo.installAgy() },
@@ -176,7 +177,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 )
             }
         }
-        if (installed) {
+        if (installed && canManage) {
             val updatedTo by BridgeInfo.agyUpdatedTo.collectAsStateWithLifecycle()
             com.agclio.ui.settings.AgentCliUpdateAction(
                 "agy", runtime, cli?.version,
@@ -200,7 +201,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             com.agclio.ui.settings.AgentCliJobFeedback(
                 job?.kind, running, job?.exitCode,
                 job?.log.orEmpty(), local = nativeJob,
-                inlineProgressHandled = installed,
+                inlineProgressHandled = installed && canManage,
                 applyHorizontalPadding = true,
             )
         }

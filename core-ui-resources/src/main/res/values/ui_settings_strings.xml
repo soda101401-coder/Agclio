@@ -502,6 +502,7 @@
     <string name="agclio_about_version">"App version"</string>
     <string name="agclio_about_build_number">"Build number"</string>
     <string name="agclio_about_third_party">"Third-party licenses"</string>
+    <string name="agclio_cli_version">CLI version</string>
     <string name="agclio_cli_update">Update</string>
     <string name="agclio_cli_install">Install</string>
     <string name="agclio_cli_running">%1$s in progress…</string>

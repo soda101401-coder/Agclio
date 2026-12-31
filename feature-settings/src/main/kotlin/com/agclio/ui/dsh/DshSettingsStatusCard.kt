@@ -91,6 +91,7 @@ internal fun DshEngineWorkStatus(
     status: DshLocalRuntime.Status,
     busy: Boolean,
     showLocalVersion: Boolean,
+    installedVersion: String?,
 ) {
     val installing = status.phase == DshLocalRuntime.Phase.INSTALLING
     if (busy) {
@@ -98,7 +99,10 @@ internal fun DshEngineWorkStatus(
         if (installing) DshInstallTransfer(status)
         else DsLoadingRow(label = stringResource(R.string.agclio_dsh_native_starting))
     }
-    if (status.installed && !installing && showLocalVersion) DshInstalledVersion(status)
+    if (status.installed && !installing && showLocalVersion) Hint(
+        if (installedVersion == null) stringResource(R.string.dsh_installed_version_unverified)
+        else stringResource(R.string.dsh_installed_version, installedVersion)
+    )
 }
 
 @Composable
@@ -126,20 +130,16 @@ internal fun DshInstallTransfer(status: DshLocalRuntime.Status, modifier: Modifi
 }
 
 @Composable
-private fun DshInstalledVersion(status: DshLocalRuntime.Status) {
+internal fun rememberDshInstalledVersion(status: DshLocalRuntime.Status): String? {
     val context = LocalContext.current
     val progress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
-    val runtimeId = status.runtimeId ?: return
-    val executable = status.binaryPath ?: return
+    val runtimeId = status.runtimeId ?: return null
+    val executable = status.binaryPath ?: return null
     val installedPackage = progress?.takeIf { it.runtimeId == runtimeId }?.packageVersion
-    val version = androidx.compose.runtime.key(runtimeId, executable, installedPackage) {
+    return androidx.compose.runtime.key(runtimeId, executable, installedPackage) {
         val result by androidx.compose.runtime.produceState<String?>(null) {
             value = DshLocalRuntime.readInstalledVersion(context, runtimeId, executable)
         }
         result
     }
-    Hint(
-        if (version == null) stringResource(R.string.dsh_installed_version_unverified)
-        else stringResource(R.string.dsh_installed_version, version)
-    )
 }

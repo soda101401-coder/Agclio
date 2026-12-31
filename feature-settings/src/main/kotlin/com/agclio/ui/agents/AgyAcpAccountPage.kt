@@ -51,6 +51,7 @@ private data class AgyAccountRowItem(
     val destructive: Boolean = false,
     val showChevron: Boolean = false,
     val onClick: (() -> Unit)? = null,
+    val content: (@Composable () -> Unit)? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -354,22 +355,36 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     icon = DsRoundedIcons.Terminal,
                 )
             )
-            if (managedInstall) {
-                add(
+            val cliAction = com.agclio.ui.settings.cliComponentAction(managedInstall,
+                cliAvailable == true, cliAvailable == false, installJob?.kind.takeIf { installing })
+            when (cliAction) {
+                com.agclio.ui.settings.CliComponentAction.UPDATE -> add(
                     AgyAccountRowItem(
-                        title = stringResource(when {
-                            installing -> R.string.shared_tools_working
-                            cliAvailable == true -> R.string.agclio_agy_account_update_cli
-                            else -> R.string.agclio_agy_account_install_cli
-                        }),
+                        title = stringResource(R.string.agclio_cli_version),
+                        content = {
+                            com.agclio.ui.settings.AgentCliUpdateAction(
+                                "agy", runtime, cliStatus?.version,
+                                enabled = !busy && terminal == null && !installing, busy = installing,
+                                revision = installJob?.inventoryRevision, local = installJob,
+                            ) {
+                                if (LocalCliJobs.start(context, "agy", "update", runtime.identity) == null)
+                                    failure = context.getString(R.string.agclio_agy_account_job_busy)
+                            }
+                        },
+                    )
+                )
+                com.agclio.ui.settings.CliComponentAction.INSTALL -> add(
+                    AgyAccountRowItem(
+                        title = stringResource(if (installing) R.string.shared_tools_working else R.string.agclio_agy_account_install_cli),
                         icon = DsRoundedIcons.Download,
-                        enabled = !busy && terminal == null && !installing && cliAvailable != null,
+                        enabled = !busy && terminal == null && !installing,
                         onClick = {
-                            if (!installing && LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
+                            if (LocalCliJobs.start(context, "agy", "install", runtime.identity) == null)
                                 failure = context.getString(R.string.agclio_agy_account_job_busy)
                         }
                     )
                 )
+                com.agclio.ui.settings.CliComponentAction.NONE -> Unit
             }
             if (pendingActivation) {
                 add(
@@ -405,7 +420,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         DsSettingsGroup(cliRows.size, dividerStartIndent = 54.dp) { index ->
             val row = cliRows[index]
-            Column(Modifier.fillMaxWidth()) {
+            if (row.content != null) {
+                row.content.invoke()
+            } else Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
                     title = row.title,
                     subtitle = row.subtitle,

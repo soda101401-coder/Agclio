@@ -105,7 +105,8 @@ internal fun DshServerPage(backend: DshChatBackend) {
 
     val sharedToolStates by SharedTools.states.collectAsStateWithLifecycle()
     val nodeToolState = sharedToolStates[SharedTool.NODE]
-    val localRuntimeReady = remoteBaseUrl.isBlank() && currentRuntime.isInstalled && currentRuntime.supportsStdio
+    val localRuntimeReady = !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+        remoteBaseUrl.isBlank() && currentRuntime.isInstalled && currentRuntime.supportsStdio
     val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val executors by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
     val phase = RuntimeEnvironments.independentDistro(currentRuntime)?.let { environmentStates[it]?.phase }
@@ -130,6 +131,10 @@ internal fun DshServerPage(backend: DshChatBackend) {
     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
     val busy = installing || starting || pendingOpenWebConsole
+    val canManageDsh = localRuntimeReady && SharedTools.supported(context)
+    val dshVersion = if (runtimeStatus.installed && localRuntimeReady && !installing) rememberDshInstalledVersion(runtimeStatus) else null
+    val dshCliAction = com.agclio.ui.settings.cliComponentAction(canManageDsh,
+        runtimeStatus.installed, runtimeStatus.missingExecutable || installing)
 
     DsSettingsSubPage {
         // 1. Local Engine Status Card
@@ -159,7 +164,8 @@ internal fun DshServerPage(backend: DshChatBackend) {
                 }
             )
 
-            DshEngineWorkStatus(runtimeStatus, busy = busy, showLocalVersion = remoteBaseUrl.isBlank())
+            DshEngineWorkStatus(runtimeStatus, busy = busy,
+                showLocalVersion = localRuntimeReady, installedVersion = dshVersion)
 
             val err = installError ?: runtimeStatus.error ?: serviceError
             if (!err.isNullOrBlank() && !busy) {
@@ -229,7 +235,9 @@ internal fun DshServerPage(backend: DshChatBackend) {
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        if (dshCliAction != com.agclio.ui.settings.CliComponentAction.NONE || showInstallNodePrereq) Column(
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
             DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
             if (showInstallNodePrereq && !nodeBusy) {
                 DsHintBanner(
@@ -268,15 +276,27 @@ internal fun DshServerPage(backend: DshChatBackend) {
                             }
                         }
                     }
-                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    if (dshCliAction != com.agclio.ui.settings.CliComponentAction.NONE)
+                        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 }
-                AgentSettingAction(
-                    title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),
-                    icon = DsRoundedIcons.Download,
-                    enabled = !busy && !nodeBusy && (runtimeStatus.installed || !showInstallNodePrereq),
-                    busy = installing,
-                    onClick = { backend.installLocalEngine() }
-                )
+                when (dshCliAction) {
+                    com.agclio.ui.settings.CliComponentAction.UPDATE -> com.agclio.ui.settings.AgentCliUpdateAction(
+                        "dsh", currentRuntime, dshVersion,
+                        enabled = !busy && !nodeBusy, busy = installing,
+                        revision = installProgress?.takeIf { it.finished && it.runtimeId == currentRuntime.id },
+                        // DSH reports its real download/import stage in the existing status card.
+                        showTransferProgress = false,
+                        onUpdate = { backend.installLocalEngine() },
+                    )
+                    com.agclio.ui.settings.CliComponentAction.INSTALL -> AgentSettingAction(
+                        title = stringResource(R.string.agclio_dsh_native_install_engine),
+                        icon = DsRoundedIcons.Download,
+                        enabled = !busy && !nodeBusy && !showInstallNodePrereq,
+                        busy = installing,
+                        onClick = { backend.installLocalEngine() }
+                    )
+                    com.agclio.ui.settings.CliComponentAction.NONE -> Unit
+                }
             }
         }
 
