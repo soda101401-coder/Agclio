@@ -163,16 +163,7 @@ object AndroidVoiceInference {
         if (includeBatchStt) prewarmBatchStt(context, sttLanguage)
         val app = context.applicationContext
         if (includeStt && AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) {
-            cleanup.launch {
-                runCatching {
-                    sttMutex.withLock {
-                        if (!AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) return@withLock
-                        sttReleaseJob?.cancel()
-                        ensureSttLocked(app, sttLanguage)
-                        scheduleSttReleaseLocked()
-                    }
-                }
-            }
+            cleanup.launch { runCatching { prewarmInteractiveStt(app, sttLanguage) { true } } }
         }
         if (includeTts && (AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.TTS_V10) ||
                 AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.TTS))
@@ -189,6 +180,21 @@ object AndroidVoiceInference {
             }
         }
     }
+
+    /** Prepare the already-installed interactive model during user-authorized microphone capture.
+     * The capture owns this optional job; it is never a requirement for starting recording. */
+    suspend fun prewarmInteractiveStt(context: Context, language: String, stillRecording: () -> Boolean) =
+        withContext(Dispatchers.IO) {
+            warmInteractiveModelIfOwned(sttMutex, stillRecording,
+                { AppVoiceModels.isInstalled(context, LocalVoiceInstallTarget.STT) }) {
+                sttReleaseJob?.cancel()
+                try {
+                    ensureSttLocked(context, language)
+                } finally {
+                    scheduleSttReleaseLocked()
+                }
+            }
+        }
 
     private fun recognizer(
         dir: File,
@@ -843,5 +849,19 @@ object AndroidVoiceInference {
                 block()
             }
         }
+    }
+}
+
+
+/** Check owner and the real installed artifact only after the existing native model lock is held. */
+internal suspend fun warmInteractiveModelIfOwned(
+    mutex: Mutex,
+    stillOwned: () -> Boolean,
+    installed: () -> Boolean,
+    prepare: () -> Unit,
+) = mutex.withLock {
+    if (stillOwned() && installed() && stillOwned()) {
+        currentCoroutineContext().ensureActive()
+        prepare()
     }
 }

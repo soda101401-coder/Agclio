@@ -82,6 +82,7 @@ class VoiceDictationController(
     private var agyFrames: Channel<ByteArray>? = null
     @Volatile private var activeVad: AndroidVoiceInference.LocalVadSession? = null
     private var vadInitJob: Job? = null
+    private var sttWarmupJob: Job? = null
     @Volatile internal var activeConfig: DictationRequestConfig? = null
     private var transcribeJob: Job? = null
     @Volatile private var claudePendingText = ""
@@ -127,6 +128,18 @@ class VoiceDictationController(
             )
         }
         startWithConfig(config, onPartial, onFinal, onError)
+        // For ordinary voice input, move cold local-model initialization into the recording
+        // interval. Cascaded calls already prewarm their models once when the call starts.
+        val owner = activeConfig?.takeIf { it.provider == SttProviderKind.APP_LOCAL }
+        if (owner != null && audioEngine != null && _state.value.isRecording) {
+            sttWarmupJob = scope.launch(Dispatchers.IO) {
+                runCatching {
+                    AndroidVoiceInference.prewarmInteractiveStt(appContext, owner.language) {
+                        activeConfig === owner
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+        }
     }
 
     internal fun startWithConfig(
@@ -669,6 +682,8 @@ class VoiceDictationController(
     }
 
     private fun stopAudioEngine() {
+        sttWarmupJob?.cancel()
+        sttWarmupJob = null
         vadInitJob?.cancel()
         vadInitJob = null
         activeVad?.close()
