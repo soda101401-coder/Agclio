@@ -267,7 +267,7 @@ fun OpenCodeSettingsScreen(
                 val hasJobFeedback = nativeJob != null || job != null
                 val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
                 val managedVersion = if (showInstallOrUpdate && nativeJobsAvailable) {
-                    com.agclio.ui.settings.managedCliVersion("opencode", settingsRuntime.id, nativeJob?.inventoryRevision ?: 0L)
+                    com.agclio.ui.settings.managedCliVersion("opencode", settingsRuntime)
                 } else null
                 val installed = showInstallOrUpdate && (status?.installed == true || managedVersion != null)
                 DsGroupedCard {

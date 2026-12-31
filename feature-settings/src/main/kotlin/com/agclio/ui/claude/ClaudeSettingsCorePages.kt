@@ -100,8 +100,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val selectedJob by remember(runtime.id) { com.agclio.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsStateWithLifecycle(initialValue = null)
     val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
     val running = nativeJob?.running ?: (job?.running == true)
-    val managedVersion = if (managed) com.agclio.ui.settings.managedCliVersion("claude", runtime.id,
-        nativeJob?.inventoryRevision ?: 0L) else null
+    val managedVersion = if (managed) com.agclio.ui.settings.managedCliVersion("claude", runtime) else null
     val installed = status?.installed == true || managedVersion != null
     val cliMissing = !installed && state == ClaudeStatus.NOT_INSTALLED
     val showCliAction = managed || status?.installed == true || cliMissing

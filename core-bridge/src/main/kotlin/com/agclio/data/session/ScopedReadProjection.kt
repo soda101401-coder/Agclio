@@ -42,10 +42,20 @@ class ScopedReadProjection<K, V : Any>(
         mutableStates.value = entries.toMap()
     }
 
-    suspend fun refresh(key: K, force: Boolean = false, read: suspend () -> Result<V>): Result<V> {
+    suspend fun refresh(key: K, force: Boolean = false, read: suspend () -> Result<V>): Result<V> =
+        refresh(key, force, reuse = null, read = read)
+
+    /** A caller with an authoritative revision can atomically reuse its confirmed snapshot. */
+    suspend fun refresh(
+        key: K, force: Boolean = false, reuse: ((V) -> Boolean)?,
+        read: suspend () -> Result<V>,
+    ): Result<V> {
         val request = synchronized(lock) {
             val existing = flights[key]
             if (!force && existing != null) return@synchronized existing.result
+            if (!force && reuse != null) {
+                entries[key]?.snapshot?.takeIf(reuse)?.let { return Result.success(it) }
+            }
             val ticket = ++generation
             val task = scope.async(start = CoroutineStart.LAZY) {
                 val result = try {

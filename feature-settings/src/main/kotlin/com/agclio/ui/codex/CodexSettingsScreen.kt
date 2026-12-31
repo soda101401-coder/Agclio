@@ -502,14 +502,10 @@ fun CodexSettingsScreen(
 
         // ---- server
         if (page == CodexSettingsPage.SERVER) {
+            val managedVersion = if (nativeJobsAvailable) com.agclio.ui.settings.managedCliVersion("codex", runtime) else null
             SettingsContentCard {
-                // 版本优先取原生状态，缺失时回退到受管安装记录的版本，避免头部只剩「运行中」。
-                val headerVersion = status?.version
-                    ?: if (nativeJobsAvailable) {
-                        com.agclio.ui.settings
-                            .managedCliVersion("codex", runtime.id, nativeJob?.inventoryRevision ?: 0L)
-                            ?.takeUnless { it == "已安装" }
-                    } else null
+                // 版本优先取原生状态，缺失时回退到同一批已确认安装记录。
+                val headerVersion = status?.version ?: managedVersion?.takeUnless { it == "已安装" }
                 AgentSettingsStatusHeader(
                     agent = com.agclio.domain.model.AgentKind.CODEX,
                     title = "Codex",
@@ -527,8 +523,6 @@ fun CodexSettingsScreen(
                     else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server)
                 } else null
             ) {
-                val managedVersion = if (nativeJobsAvailable) com.agclio.ui.settings.managedCliVersion("codex", runtime.id,
-                    nativeJob?.inventoryRevision ?: 0L) else null
                 val installed = status?.installed == true || managedVersion != null
                 val showCodexActions = nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)
                 val hasJobFeedback = nativeJob != null || job != null

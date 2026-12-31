@@ -3,6 +3,10 @@ package com.agclio.ui.settings
 import com.agclio.data.preferences.AppBuildConfig
 import com.agclio.core.resources.R
 import com.agclio.data.local.LocalCliJobs
+import com.agclio.data.local.DshLocalRuntime
+import com.agclio.data.local.LinuxEnvironmentManager
+import com.agclio.data.local.RuntimeEnvironment
+import com.agclio.data.local.SharedTools
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -29,16 +33,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Shared fixed-geometry row for read-only update check, in-place update/cancel action, and inline progress. */
 @Composable
@@ -301,13 +304,34 @@ internal fun CliIssueSummary(summary: String, detail: String?) {
 
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
-internal fun managedCliVersion(agent: String, runtimeId: String, inventoryRevision: Long): String? {
+internal fun managedCliVersion(agent: String, runtime: RuntimeEnvironment): String? {
     val context = LocalContext.current
-    val version by produceState<String?>(null, context, agent, runtimeId, inventoryRevision) {
-        value = null
-        value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent, runtimeId) }
+    // Reuse the tool page's bounded read projection and native completion stamps.
+    // Progress alone is not a new inventory; a failed read keeps the last confirmed view.
+    val revisions by remember {
+        SharedTools.states.map { it.mapValues { (_, state) -> state.inventoryRevision } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = SharedTools.states.value.mapValues { it.value.inventoryRevision })
+    val cliRevisions by remember(context, runtime.identity) {
+        LocalCliJobs.observe(context).map { it.mapValues { (_, job) -> job.inventoryRevision } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val dshCompletion by remember(runtime.identity) {
+        DshLocalRuntime.installProgress.map { it?.takeIf { progress -> progress.finished && progress.runtimeId == runtime.id } }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = DshLocalRuntime.installProgress.value?.takeIf {
+        it.finished && it.runtimeId == runtime.id
+    })
+    val executor by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val phases by remember {
+        LinuxEnvironmentManager.states.map { it.mapValues { (_, state) -> state.phase } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = LinuxEnvironmentManager.states.value.mapValues { it.value.phase })
+    val owner = remember(context, runtime, executor, phases) {
+        SharedToolsRouteProjection.owner(context, runtime)
     }
-    return version
+    LaunchedEffect(owner, revisions, cliRevisions, dshCompletion, phases) {
+        SharedToolsRouteProjection.refreshEnvironment(context, owner)
+    }
+    return sharedToolsRouteState(SharedToolsRouteProjection.environment, owner)
+        .snapshot?.value?.installedCliVersion(agent)
 }
 
 @Composable

@@ -39,10 +39,18 @@ internal data class SharedToolsReadStamp(
 
 internal data class SharedToolsRead<V>(val stamp: SharedToolsReadStamp, val value: V)
 
+/** Preserve the native failure/cause while identifying which inventory epoch failed. */
+private class SharedToolsReadFailure(val stamp: SharedToolsReadStamp, cause: Exception) :
+    IllegalStateException(cause.message, cause)
+
 internal data class SharedToolsEnvironmentRead(
     val installed: List<SharedTools.EnvironmentTarget>,
     val selected: List<SharedTools.EnvToolStatus>,
-)
+) {
+    fun installedCliVersion(agent: String): String? =
+        selected.firstOrNull { it.toolId == agent && it.installed && it.compatible }
+            ?.let { it.version ?: "已安装" }
+}
 
 /** The installed inventory is a read projection, not an installation or CLI lifecycle owner. */
 internal object SharedToolsRouteProjection {
@@ -84,13 +92,16 @@ internal object SharedToolsRouteProjection {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            Result.failure(failure)
+            Result.failure(SharedToolsReadFailure(stamp, failure))
         }
-        val result = projection.refresh(owner, read = ::loadStamped)
-        // A completion receipt may arrive during an older shared read. Only that later
-        // receipt warrants replacing a flight; matching page/route requests coalesce.
-        if (result.getOrNull()?.stamp?.let { it != stamp } == true) {
-            projection.refresh(owner, force = true, read = ::loadStamped)
+        val sameStamp: (SharedToolsRead<V>) -> Boolean = { it.stamp == stamp }
+        val result = projection.refresh(owner, reuse = if (always) null else sameStamp, read = ::loadStamped)
+        // A completion receipt may arrive during an older shared read. Once that flight
+        // returns, every reader of the new epoch joins one refresh; none cancels another.
+        val completedStamp = result.getOrNull()?.stamp
+            ?: (result.exceptionOrNull() as? SharedToolsReadFailure)?.stamp
+        if (completedStamp != null && completedStamp != stamp) {
+            projection.refresh(owner, reuse = sameStamp, read = ::loadStamped)
         }
     }
 
@@ -106,14 +117,24 @@ internal object SharedToolsRouteProjection {
         }
         launch { read(inventory, owner, stamp.copy(cli = emptyMap(), dsh = null, environments = emptyMap()), always) { bound { SharedTools.inventory(app) } } }
         launch { read(cliInventory, owner, stamp.copy(shared = emptyMap(), environments = emptyMap()), always) { bound { SharedTools.cliInventories(app) } } }
-        launch {
-            read(environment, owner, stamp, always) {
-                bound {
-                    val installed = SharedTools.installedEnvironments(app)
-                    val selected = installed.firstOrNull { it.id == owner.runtime.id }
-                    SharedToolsEnvironmentRead(installed, selected?.let { SharedTools.inspectEnvironment(app, it) }.orEmpty())
-                }
-            }
+        launch { refreshEnvironment(app, owner, stamp, always) }
+    }
+
+    /** Provider settings and the tool inventory read the exact same selected-environment batch. */
+    suspend fun refreshEnvironment(context: Context, owner: SharedToolsRouteOwner, always: Boolean = false) {
+        val app = context.applicationContext
+        refreshEnvironment(app, owner, stamp(app, owner), always)
+    }
+
+    private suspend fun refreshEnvironment(
+        app: Context, owner: SharedToolsRouteOwner, stamp: SharedToolsReadStamp, always: Boolean,
+    ) {
+        read(environment, owner, stamp, always) {
+            checkOwner(app, owner)
+            val installed = SharedTools.installedEnvironments(app)
+            val selected = installed.firstOrNull { it.id == owner.runtime.id }
+            SharedToolsEnvironmentRead(installed, selected?.let { SharedTools.inspectEnvironment(app, it) }.orEmpty())
+                .also { checkOwner(app, owner) }
         }
     }
 
