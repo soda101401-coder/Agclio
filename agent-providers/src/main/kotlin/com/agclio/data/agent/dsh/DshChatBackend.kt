@@ -245,6 +245,17 @@ class DshChatBackend(
         }.onFailure{service._error.value=it.message} }
     }
 
+    /** Settings account values belong only to the selected native owner, including direct DSH. */
+    fun currentAccountMatches(boundRuntime: String?, isDraft: Boolean, directGeneration: String?): Boolean {
+        if (!accountManager.hasCurrentNativeAccess()) return false
+        if (nativeChat.remoteRoute?.configured() == true) {
+            val selected = nativeChat.remoteRoute.instance() ?: return false
+            return if (isDraft) boundRuntime == null else directGeneration == selected
+        }
+        val selected = if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(app).id
+        return boundRuntime == selected || (boundRuntime == null && isDraft)
+    }
+
     fun refreshAccountInfo() {
         scope.launch {
             accountResult { if (bindNativeAccount(false)) accountManager.refreshState() }

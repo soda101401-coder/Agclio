@@ -70,6 +70,7 @@ object AgentControlText {
     }
 
     internal fun titleRes(label: String): Int? = when (normalized(label)) {
+        "agent preset", "智能体预设", "预设" -> R.string.agent_control_preset
         "权限 · 自定义" -> R.string.composer_permission_custom
         "权限 · 待同步" -> R.string.composer_permission_syncing
         "权限", "permission", "permissions", "permission mode", "permission policy", "permission profile",
@@ -99,6 +100,14 @@ object AgentControlText {
         if (label == choiceId) {
             val field = normalized(control.id).replace("_", "").replace("-", "")
             val resource = when (field) {
+                "agentpreset" -> when (choiceId) {
+                    "standard" -> R.string.dsh_preset_standard
+                    "chat" -> R.string.dsh_preset_chat
+                    "ptc" -> R.string.dsh_preset_agent
+                    "minimal" -> R.string.dsh_preset_minimal
+                    "cordis" -> R.string.dsh_preset_creator
+                    else -> null
+                }
                 "approvalsreviewer" -> when (choiceId) {
                     "user" -> R.string.agent_control_reviewer_user
                     "guardian_subagent" -> R.string.agent_control_reviewer_agent

@@ -64,4 +64,14 @@ class AgentControlTextTest {
         assertEquals(R.string.agent_control_summary_concise, AgentControlText.choiceRes(profile.copy(id = "reasoningSummary", category = "thought_level"), AgentControlChoice("concise", "concise")))
         assertEquals(R.string.agent_control_reviewer_agent, AgentControlText.choiceRes(profile.copy(id = "approvalsReviewer", category = "review"), AgentControlChoice("guardian_subagent", "guardian_subagent")))
     }
+    @Test fun dshPresetLabelsFollowOfficialLocaleWithoutRenamingCustomModes() {
+        val control = AgentControl("agentPreset", "Agent preset", "ptc", emptyList(), category = "agent_preset")
+        assertEquals(R.string.agent_control_preset, AgentControlText.titleRes(control.label))
+        assertEquals(R.string.dsh_preset_standard, AgentControlText.choiceRes(control, AgentControlChoice("standard", "standard")))
+        assertEquals(R.string.dsh_preset_chat, AgentControlText.choiceRes(control, AgentControlChoice("chat", "chat")))
+        assertEquals(R.string.dsh_preset_agent, AgentControlText.choiceRes(control, AgentControlChoice("ptc", "ptc")))
+        assertEquals(R.string.dsh_preset_minimal, AgentControlText.choiceRes(control, AgentControlChoice("minimal", "minimal")))
+        assertNull(AgentControlText.choiceRes(control, AgentControlChoice("ptc", "My custom mode")))
+        assertNull(AgentControlText.choiceRes(control, AgentControlChoice("custom", "custom")))
+    }
 }

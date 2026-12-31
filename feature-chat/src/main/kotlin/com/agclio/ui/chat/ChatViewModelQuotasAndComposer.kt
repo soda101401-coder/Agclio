@@ -331,25 +331,89 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
 }
 
 
+private fun ChatViewModel.dshBalanceRuntime(conversation: Conversation?): String? =
+    conversation?.takeIf { it.toProviderId() == ProviderId.DSH }
+        ?.id?.let(backendRegistry.rustBackend(ProviderId.DSH)::sessionRuntimeId)
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOptionsBackend): Flow<ComposerBalanceUi?> {
     if (backend !== dshBackend) return flowOf(null)
-    return combine(dshBackend.accountState, RustBridgeControlStore.scopedAuthCatalog) { state, rustCatalog ->
-        if (!state.signedIn) return@combine null
-        val actions = ComposerBalanceUi(
-            totalText = null,
-            topUpUrl = state.links?.topUpUrl?.takeIf { it.isNotBlank() },
-            usageUrl = state.links?.usageUrl?.takeIf { it.isNotBlank() }
-        )
-        val bal = RustBridgeControlStore.currentAuthRows(rustCatalog)[ProviderId.DSH]
-            ?.takeIf { it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null }
-            ?.normalizedBalance ?: return@combine actions
-        val formatted = when (bal.currency.uppercase(java.util.Locale.US)) {
-            "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", bal.totalBalance)
-            "USD" -> String.format(java.util.Locale.US, "$%.2f", bal.totalBalance)
-            else -> String.format(java.util.Locale.US, "%.2f %s", bal.totalBalance, bal.currency)
-        }
-        actions.copy(totalText = formatted, isLow = bal.isLow)
+    val native = backendRegistry.rustBackend(ProviderId.DSH)
+    val focus = store.currentConversation.flatMapLatest { conv ->
+        if (conv?.toProviderId() != ProviderId.DSH) flowOf(conv to null)
+        else native.observeFocusedSnapshot(conv.id).map { conv to it }
     }
+    val owner = combine(focus, runtimeSelection, dshBackend.remoteBaseUrl,
+        com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>())) { focused, runtime, direct, _ ->
+        Triple(focused, runtime.id, direct)
+    }
+    return combine(dshBackend.accountState, RustBridgeControlStore.scopedAuthCatalog, owner) { state, rustCatalog, (focused, selectedRuntime, direct) ->
+        val (conv, snapshot) = focused
+        if (conv != null && conv.toProviderId() != ProviderId.DSH) return@combine null
+        val bound = dshBalanceRuntime(conv)
+        val draft = conv == null || backendRegistry.rustBackend(ProviderId.DSH).isDraft(conv.id)
+        val runtime = bound ?: selectedRuntime.takeIf { draft && !AuthPreferences.isRemoteEndpoint() }
+        // An unknown/foreign local session owner must never borrow the profile-wide account.
+        val auth = if ((direct.isBlank() || AuthPreferences.isRemoteEndpoint()) && (runtime != null || AuthPreferences.isRemoteEndpoint()))
+            RustBridgeControlStore.currentAuthRow(rustCatalog, ProviderId.DSH, rustSessionHub.chatStorageProfile(), runtime)
+        else null
+        val directGeneration = ((snapshot?.nativeExt as? kotlinx.serialization.json.JsonObject)
+            ?.get("dshOwner") as? kotlinx.serialization.json.JsonObject)
+            ?.takeIf { (it["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "direct" }
+            ?.get("generation")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        val ownsLiveAccount = dshBackend.currentAccountMatches(bound, draft, directGeneration)
+        projectDshComposerBalance(auth, state.takeIf { ownsLiveAccount })
+    }
+}
+
+/** The Rust row survives ordinary daemon shutdown. Native live account receipts may
+ * supply a balance before the catalog is hydrated, but only for the same owner. */
+internal fun projectDshComposerBalance(
+    auth: ProviderAuthStatus?,
+    state: com.agclio.data.agent.dsh.DshAccountManager.State?,
+): ComposerBalanceUi? {
+    if (state?.phase in setOf(com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT,
+            com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN)) return null
+    if (auth?.phase != AuthPhase.SIGNED_IN && state?.signedIn != true) return null
+    val actions = ComposerBalanceUi(
+        totalText = null,
+        topUpUrl = state?.links?.topUpUrl?.takeIf { it.isNotBlank() },
+        usageUrl = state?.links?.usageUrl?.takeIf { it.isNotBlank() }
+    )
+    val bal = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }?.normalizedBalance
+    // Direct native routes do not persist an unscoped auth row. Use their checked
+    // account/getBalance receipt, combining only wallets with matching currency.
+    val live = state?.takeIf { it.signedIn }?.balance?.let { receipt ->
+        (receipt.recharge + receipt.bonus).mapNotNull { wallet ->
+            val currency = wallet.currency.trim().uppercase(java.util.Locale.US).takeIf(String::isNotEmpty)
+            val amount = wallet.balance.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+            if (currency != null && amount != null) currency to amount else null
+        }.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+            .let { totals -> totals.entries.firstOrNull { it.key == "CNY" } ?: totals.entries.sortedBy { it.key }.firstOrNull() }
+    }
+    val currency = bal?.currency ?: live?.key ?: return actions
+    val total = bal?.totalBalance ?: live!!.value
+    val formatted = when (currency.uppercase(java.util.Locale.US)) {
+        "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", total)
+        "USD" -> String.format(java.util.Locale.US, "$%.2f", total)
+        else -> String.format(java.util.Locale.US, "%.2f %s", total, currency)
+    }
+    return actions.copy(totalText = formatted, isLow = bal?.isLow ?: (total < 5.0))
+}
+
+private suspend fun ChatViewModel.refreshDshComposerBalance(conversation: Conversation?) {
+    // The direct DSH instance carries its own owner receipt and must not update
+    // a shared profile row. The managed route's explicit native probe publishes
+    // the same account/getBalance receipt into the durable Rust catalog.
+    if (!AuthPreferences.isRemoteEndpoint() && dshBackend.remoteBaseUrl.value.isNotBlank()) {
+        dshBackend.refreshBalance()
+        return
+    }
+    if (!dshBackend.chatConnected.value && !AuthPreferences.isRemoteEndpoint()) {
+        refreshSelectedQuotaCatalog(ProviderId.DSH, conversation)
+        return
+    }
+    refreshSelectedQuotaCatalog(ProviderId.DSH, conversation, force = true)
 }
 
 
@@ -375,7 +439,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
             RustBridgeControlStore.scopedAuthCatalog.value, provider, conversation), System.currentTimeMillis())) return
     if (remote && boundRuntime == null) {
         // The remote profile is the existing authenticated bridge route.
-        if (provider == ProviderId.CODEX && force) {
+        if (provider in setOf(ProviderId.CODEX, ProviderId.DSH) && force) {
             RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
                 provider, profile, probeOnly = true))
         } else RustBridgeControlStore.refreshAuthStatuses(profile)
@@ -384,7 +448,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
     val runtime = boundRuntime ?: if (conversation == null || backend.isDraft(conversation.id)) {
         if (remote) return else RuntimeEnvironments.current(getApplication<Application>()).id
     } else return
-    if (provider == ProviderId.CODEX && force) {
+    if (provider in setOf(ProviderId.CODEX, ProviderId.DSH) && force) {
         // This is the requested native quota read, not a readiness check. Rust returns
         // its scoped cached receipt if the native refresh is temporarily unavailable.
         RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
@@ -434,7 +498,7 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
             }
         }
         openCodeBackend -> refreshSelectedQuotaCatalog(ProviderId.OPENCODE, store.currentConversation.value)
-        dshBackend -> dshBackend.refreshBalance()
+        dshBackend -> refreshDshComposerBalance(store.currentConversation.value)
     }
 }
 
@@ -460,7 +524,7 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
                 claudeBackend.refreshInfo(force)
                 refreshClaudeChatAccount(force)
             }
-            AgentKind.DSH -> viewModelScope.launch { dshBackend.refreshBalance() }
+            AgentKind.DSH -> viewModelScope.launch { refreshDshComposerBalance(conversation) }
             else -> agyBackend.refreshQuotas(force, showToastFeedback)
         }
     }

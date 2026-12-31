@@ -239,3 +239,74 @@ mod model_directory_projection_tests {
         assert_eq!(catalog["providers"][1]["models"][0]["modelId"],"hidden");
     }
 }
+
+
+// The official agentPresets/list roster already separates offered presets and
+// unavailable aliases; older directories may carry availability on each row.
+// These are presentation semantics, not restrictions on native calls.
+pub(super) fn project_presets(v: &Value, agent: bool) -> Vec<Value> {
+    fn local(v: &Value) -> Option<&str> {
+        v.as_str().filter(|s| !s.is_empty())
+            .or_else(|| v["zh"].as_str()).or_else(|| v["zh-CN"].as_str())
+            .or_else(|| v["en"].as_str())
+            .or_else(|| v.as_object().and_then(|m| m.values().find_map(Value::as_str)))
+    }
+    let default = v["defaultId"].as_str().or_else(|| v["selectedId"].as_str());
+    let item = |p: &Value, key: Option<&str>| {
+        let id = p.as_str().or_else(|| p["id"].as_str()).or_else(|| p["value"].as_str())
+            .or_else(|| p["key"].as_str()).or_else(|| p["name"].as_str()).or(key)?;
+        if id.trim().is_empty() { return None; }
+        if agent {
+            let disabled_legacy = v["legacyEnabled"] == false &&
+                (p["availability"] == "legacy" || v["legacyIds"].as_array()
+                    .is_some_and(|ids| ids.iter().any(|row| row.as_str() == Some(id))));
+            if p["availability"] == "hidden" || disabled_legacy
+                || p.get("broken").is_some_and(|reason| !reason.is_null())
+                || v["unavailable"].get(id).is_some() { return None; }
+        }
+        let label = local(&p["label"]).or_else(|| local(&p["title"]))
+            .or_else(|| local(&p["name"])).unwrap_or(id);
+        Some(json!({"id": id, "value": id, "label": label,
+            "localizedLabel": p.get("label").or_else(|| p.get("title")).or_else(|| p.get("name")),
+            "description": p["description"],
+            "isDefault": p["isDefault"] == true || Some(id) == default}))
+    };
+    if let Some(arr) = v.as_array().or_else(|| ["presets","items","catalog","options","values","entries"]
+        .iter().find_map(|k| v[*k].as_array())) {
+        return arr.iter().filter_map(|p| item(p, None)).collect();
+    }
+    v.get("presets").or_else(|| v.get("catalog")).unwrap_or(v).as_object()
+        .into_iter().flatten().filter(|(_,p)| p.is_object())
+        .filter_map(|(k,p)| item(p, Some(k.as_str()))).collect()
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    fn ids(rows: Vec<Value>) -> Vec<String> {
+        rows.iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect()
+    }
+    #[test]
+    fn picker_uses_native_roster_and_does_not_offer_hidden_alias_or_broken() {
+        let roster = json!({
+            "presets": [{"id":"ptc","isDefault":true},{"id":"chat"},{"id":"custom","name":"My Mode"},
+                {"id":"standard"},{"id":"broken","broken":"failed"}],
+            "legacyEnabled":false,"legacyIds":["standard","cordis"],
+            "unavailable":{"minimal":{"id":"minimal"},"cordis":{"id":"standard"}}
+        });
+        assert_eq!(ids(project_presets(&roster, true)), ["ptc","chat","custom"]);
+        let rows = project_presets(&roster, true);
+        assert_eq!(rows[2]["label"], "My Mode");
+        assert_eq!(rows[0]["isDefault"], true);
+    }
+    #[test]
+    fn preserves_advertised_legacy_and_custom_and_permission_catalog() {
+        assert_eq!(ids(project_presets(&json!([{"id":"standard"},{"id":"chat"},{"id":"ptc"},
+            {"id":"minimal"},{"id":"cordis"},{"id":"user-defined"}]), true)),
+            ["standard","chat","ptc","minimal","cordis","user-defined"]);
+        let roster = json!({"presets":[{"id":"standard","availability":"legacy"},
+            {"id":"minimal","availability":"hidden"}],"legacyEnabled":true});
+        assert_eq!(ids(project_presets(&roster, true)), ["standard"]);
+        assert_eq!(ids(project_presets(&roster, false)), ["standard","minimal"]);
+    }
+}

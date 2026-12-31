@@ -35,10 +35,4 @@ internal fun dshAgentPresetControl(
     )
 }
 
-private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.lowercase()) {
-    "standard" -> "标准"
-    "ptc", "code" -> "PTC"
-    "minimal" -> "极简"
-    "cordis", "creator" -> "创造"
-    else -> preset.name.ifBlank { preset.id }
-}
+private fun agentPresetLabel(preset: DshAgentPreset): String = preset.name.ifBlank { preset.id }
