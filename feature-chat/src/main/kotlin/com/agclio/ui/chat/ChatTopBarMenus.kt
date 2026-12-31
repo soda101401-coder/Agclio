@@ -80,7 +80,12 @@ internal fun ChatTopBarSessionStatsSheet(
     // Same conversation-scoped Rust projection used by the composer, for all providers.
     // No catalogue refresh, CLI wake or fallback to a previous conversation.
     val controls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
-    val modelCatalog = controls?.takeIf { it.conversationId == currentConv?.id }?.models.orEmpty()
+    val scopedControls = controls?.takeIf { it.conversationId == currentConv?.id }
+    val modelCatalog = scopedControls?.models.orEmpty()
+    val currentModelId = scopedControls?.options?.firstOrNull {
+        it.semantic == com.agclio.data.agent.AgentControlCategory.MODEL
+    }?.selectedId?.takeIf { it.isNotBlank() }
+        ?: scopedControls?.modelId?.takeIf { it.isNotBlank() }
     val nativeHeaderActions: (@Composable () -> Unit)? = if (onOpenNativeReview != null || onOpenNativeTerminals != null) {
         {
             com.agclio.ui.designsystem.DsGroupedCard {
@@ -134,6 +139,7 @@ internal fun ChatTopBarSessionStatsSheet(
                 focusMessage = focusTelemetryMessage,
                 onViewRawPayload = onViewRawPayload,
                 modelCatalog = modelCatalog,
+                currentModelId = currentModelId,
                 nativeContextActions = if (compact == null) null else {
                     {
                         Spacer(Modifier.height(6.dp))

@@ -1489,7 +1489,12 @@ pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update
             }
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
         }
-        Some("usage_update") => usage_projection::project_usage(store, key, update),
+        Some("usage_update") => {
+            usage_projection::project_usage(store, key, update);
+            if let (Some(turn),Some(raw)) = (turn,update.pointer("/_meta/antigravity/turnUsage")) {
+                agy_usage::project(store,key,turn,None,raw,None);
+            }
+        },
         Some("token_usage") => usage_projection::project_token_usage(store, key, update, turn),
         Some("state_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "stateUpdate": update }) });
@@ -1559,6 +1564,8 @@ mod tests;
 
 #[path = "acp_usage_projection.rs"]
 mod usage_projection;
+#[path = "acp_agy_usage.rs"]
+mod agy_usage;
 
 #[path = "acp_title.rs"]
 mod title;

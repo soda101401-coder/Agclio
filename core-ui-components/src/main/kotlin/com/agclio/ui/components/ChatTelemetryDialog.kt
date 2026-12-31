@@ -86,6 +86,7 @@ fun ChatTelemetryContent(
     focusMessage: ChatMessage? = null,
     onViewRawPayload: ((String) -> Unit)? = null,
     modelCatalog: List<AiModel> = emptyList(),
+    currentModelId: String? = null,
 ) {
     val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
     val isReplyFocus = focusMessage != null
@@ -280,7 +281,9 @@ fun ChatTelemetryContent(
                 SessionCumulativeBody(
                     details = UsagePanelDetails(
                         cumulative = true,
-                        model = modelLabel(conversation?.modelId),
+                        model = modelLabel(currentModelId?.takeIf { it.isNotBlank() }
+                            ?: contextState.modelId?.takeIf { it.isNotBlank() }
+                            ?: conversation?.modelId),
                         durationMs = totalDurationMs.takeIf { it > 0L },
                         requests = totalRequests.takeIf { it > 0 },
                         total = if (reportedUsage != null) null else
