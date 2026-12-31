@@ -10,10 +10,14 @@ import androidx.compose.ui.platform.LocalContext
 import com.agclio.core.resources.R
 import com.agclio.data.history.UnifiedConversationStore
 import com.agclio.data.session.SessionKey
+import com.agclio.data.session.SessionSnapshot
 import com.agclio.domain.model.Conversation
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.components.MarkdownBlock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,6 +42,36 @@ internal fun historyMessageFeedIndex(feedItems: List<ChatFeedItem>, messageId: S
             else -> false
         }
     }
+
+/** The initial settled window deliberately omits older messages. Only an
+ * explicit matching-message selection may ask the existing owner to hydrate
+ * omitted history, once. A complete snapshot without the ID is not a reason
+ * to fetch again or to position a different message. */
+internal fun historyMessageNeedsRestore(
+    target: HistoryMessageTarget,
+    snapshot: SessionSnapshot?,
+    focusedKey: SessionKey?,
+    hostScope: String?,
+    loading: Boolean,
+    alreadyRequested: Boolean,
+): Boolean = !alreadyRequested && !loading && focusedKey == target.key && hostScope == target.scope &&
+    snapshot?.key == target.key && snapshot.historyWindow != null &&
+    snapshot.messages.none { it.id == target.messageId }
+
+/** The origin is allowed only while the explicit history navigation is
+ * still selecting its destination. Returning to it after selection is a
+ * different user navigation, and must cancel the pending restore. */
+internal fun historyMessageSelectionAbandoned(
+    target: HistoryMessageTarget,
+    focusedKey: SessionKey?,
+    hostScope: String?,
+    storageScope: String,
+    visible: Boolean,
+    reachedTarget: Boolean,
+): Boolean = !visible || storageScope != target.scope ||
+    (focusedKey != target.origin && focusedKey != target.key) ||
+    (focusedKey == target.key && hostScope != null && hostScope != target.scope) ||
+    (reachedTarget && (focusedKey != target.key || hostScope != target.scope))
 
 private data class AnchorViewport(
     val key: SessionKey?,
@@ -71,19 +105,50 @@ internal fun HistoryMessageAnchorEffect(
         // Wait only for this explicit selection and require its native snapshot
         // and real message row before positioning; cancel on a different owner.
         var abandoned = false
+        var restoreRequested = false
+        var reachedTarget = false
         val selected = withTimeoutOrNull(15_000) {
-            combine(snapshotFlow { latestViewport }, viewModel.focusedRustSnapshots,
-                viewModel.isLoadingConversation) { viewport, native, loading ->
-                if (!viewport.visible || UnifiedConversationStore.storageScope() != target.scope ||
-                    (viewport.key != target.origin && viewport.key != target.key)) {
-                    abandoned = true
-                    return@combine viewport to -1
-                }
-                if (loading || viewport.key != target.key || viewport.hostScope != target.scope || native == null || native.key != target.key ||
-                    native.messages.none { it.id == target.messageId }) return@combine null
-                val index = historyMessageFeedIndex(viewport.feed, target.messageId)
-                (viewport to index).takeIf { index >= 0 }
-            }.first { it != null }
+            var restoreJob: Job? = null
+            try {
+                combine(snapshotFlow { latestViewport }, viewModel.focusedRustSnapshots,
+                    viewModel.isLoadingConversation) { viewport, native, loading ->
+                    if (historyMessageSelectionAbandoned(target, viewport.key, viewport.hostScope,
+                            UnifiedConversationStore.storageScope(), viewport.visible, reachedTarget)) {
+                        abandoned = true
+                        return@combine viewport to -1
+                    }
+                    reachedTarget = reachedTarget || (viewport.key == target.key && viewport.hostScope == target.scope)
+                    if (historyMessageNeedsRestore(target, native, viewport.key, viewport.hostScope, loading, restoreRequested)) {
+                        // Reuse the existing full-history fallback (also used by
+                        // saved non-tail scroll positions and send). Do not page
+                        // through every preceding window or start a CLI again.
+                        restoreRequested = true
+                        val backend = viewModel.backendRegistry.rustBackend(target.key.provider)
+                        if (backend.currentRunHost().scope == target.scope &&
+                            UnifiedConversationStore.storageScope() == target.scope) {
+                            // Keep the viewport/owner collector active during the
+                            // cancellable read; navigation immediately abandons it.
+                            restoreJob = launch {
+                                try {
+                                    backend.restoreCurrentHistory(target.key.conversationId)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    // No receipt: the existing unavailable result
+                                    // is shown unless the real message arrives.
+                                }
+                            }
+                        }
+                        return@combine null
+                    }
+                    if (loading || viewport.key != target.key || viewport.hostScope != target.scope || native == null || native.key != target.key ||
+                        native.messages.none { it.id == target.messageId }) return@combine null
+                    val index = historyMessageFeedIndex(viewport.feed, target.messageId)
+                    (viewport to index).takeIf { index >= 0 }
+                }.first { it != null }
+            } finally {
+                restoreJob?.cancel()
+            }
         }
         if (!abandoned && latestViewport.key == target.key && latestViewport.hostScope == target.scope && UnifiedConversationStore.storageScope() == target.scope) {
             if (selected != null && selected.second >= 0 && latestViewport.listState === selected.first.listState) {

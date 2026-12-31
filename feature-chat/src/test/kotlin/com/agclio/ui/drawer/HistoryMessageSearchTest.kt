@@ -3,12 +3,18 @@ package com.agclio.ui.drawer
 import com.agclio.data.history.UnifiedConversationStore
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionKey
+import com.agclio.data.session.SessionSnapshot
+import com.agclio.data.session.SessionMessage
+import com.agclio.data.session.HistoryWindow
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.Conversation
 import com.agclio.domain.model.MessageRole
 import com.agclio.ui.chat.ChatFeedItem
 import com.agclio.ui.chat.historyMessageFeedIndex
+import com.agclio.ui.chat.historyMessageNeedsRestore
+import com.agclio.ui.chat.historyMessageSelectionAbandoned
+import com.agclio.ui.chat.HistoryMessageTarget
 import com.agclio.ui.components.MarkdownBlock
 import org.junit.Assert.*
 import org.junit.Test
@@ -53,6 +59,46 @@ class HistoryMessageSearchTest {
         assertNull(historySearchPublicSummary("<!-- thought --> private"))
         assertNull(historySearchPublicSummary("<antigem-expansion command=\"\"> private"))
         assertNull(historySearchPublicSummary("```agclio-memory\nprivate"))
+    }
+
+    @Test fun returningToOriginOrChangingAccountCancelsThePendingAnchor() {
+        val key = SessionKey("work", ProviderId.CODEX, "same")
+        val origin = key.copy(conversationId = "previous")
+        val target = HistoryMessageTarget(key, "old", scope, origin)
+        assertFalse(historyMessageSelectionAbandoned(target, origin, scope, scope, true, false))
+        assertFalse(historyMessageSelectionAbandoned(target, key, scope, scope, true, true))
+        assertTrue(historyMessageSelectionAbandoned(target, origin, scope, scope, true, true))
+        assertTrue(historyMessageSelectionAbandoned(target, key, "dsh-direct:foreign", scope, true, false))
+        assertTrue(historyMessageSelectionAbandoned(target, key, scope, scope.replace("work", "other"), true, true))
+        assertTrue(historyMessageSelectionAbandoned(target, key, scope, scope, false, true))
+    }
+
+    @Test fun explicitOmittedSearchAnchorHydratesOnceInsteadOfClampingToTail() {
+        val key = SessionKey("work", ProviderId.CODEX, "same")
+        val target = HistoryMessageTarget(key, "old", scope, null)
+        val tail = SessionSnapshot(
+            key = key, bridgeEpoch = 1, revision = 7,
+            messages = listOf(SessionMessage("recent", "assistant", "current window")),
+            historyWindow = HistoryWindow(80, "recent"),
+        )
+        assertTrue(historyMessageNeedsRestore(target, tail, key, scope, false, false))
+        assertFalse(historyMessageNeedsRestore(target, tail, key, scope, false, true))
+        assertFalse(historyMessageNeedsRestore(target, tail, key, scope, true, false))
+        assertFalse(historyMessageNeedsRestore(target, tail, key.copy(provider = ProviderId.CLAUDE), scope, false, false))
+        assertFalse(historyMessageNeedsRestore(target, tail, key, "dsh-direct:foreign", false, false))
+        assertFalse(historyMessageNeedsRestore(target, tail.copy(key = key.copy(profile = "other")), key, scope, false, false))
+        assertFalse(historyMessageNeedsRestore(target, tail.copy(historyWindow = null), key, scope, false, false))
+        assertFalse(historyMessageNeedsRestore(target.copy(messageId = "recent"), tail, key, scope, false, false))
+        val hydrated = tail.copy(
+            messages = listOf(SessionMessage("old", "user", "older match")) + tail.messages,
+            historyWindow = null,
+        )
+        assertFalse(historyMessageNeedsRestore(target, hydrated, key, scope, false, true))
+        val visible = listOf(
+            ChatFeedItem.User(ChatMessage(id = "old", conversationId = key.conversationId, role = MessageRole.USER, content = "older match")),
+            ChatFeedItem.AssistantBlock("recent", 0, MarkdownBlock.Paragraph("current window"), true, true),
+        )
+        assertEquals(0, historyMessageFeedIndex(visible, target.messageId))
     }
 
     @Test fun locationTargetsActualVisibleRowNotReasoningOrSimilarIds() {

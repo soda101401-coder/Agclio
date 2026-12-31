@@ -241,6 +241,9 @@ internal fun ChatHistoryDrawerHost(
                         viewModel.conversations.value.any { viewModel.chatSessionKeyFor(it) == key && !it.hideFromConversationList && !it.isCloud } &&
                         !viewModel.dotIsolatedRegistry.isKnownDotConversation(row)) {
                         prepareHistoryNavigation()
+                        // The clicked message supersedes the target's saved
+                        // viewport. Avoid a competing omitted-anchor restore.
+                        ConversationScrollCache.clear(row.id)
                         searchTarget = HistoryMessageTarget(key, messageId, historyScope, viewModel.chatSessionKeyFor(currentConv))
                         viewModel.selectHistoryConversation(row)
                     }
