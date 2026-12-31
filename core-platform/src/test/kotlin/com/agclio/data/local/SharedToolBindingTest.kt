@@ -31,7 +31,7 @@ class SharedToolBindingTest {
             SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, policy, guestRoot = root)
         assertEquals("/usr/bin", bound(ubuntu).path("/usr/bin"))
         val imported = File(ubuntu, "opt/agclio/kernel-tools/node/v1.0.0")
-        ManagedCliProjection.materializeRelease(ubuntu.canonicalFile, v1, imported, SharedTool.NODE.entryPath)
+        legacyNodeFixture(v1, imported)
         File(imported.parentFile, "selected").writeText("v1.0.0")
         for (policy in LinuxExecPolicy.entries) {
             val b = bound(ubuntu, policy)
@@ -46,31 +46,32 @@ class SharedToolBindingTest {
         assertTrue(imported.isDirectory)
     }
 
-    @Test fun exportedPortablePackageRetainsResourcesAndLocalSelection() {
-        val sourceStore = File(temp.root, "original-store")
-        val source = release(sourceStore, "v1.0.0")
+    /** Old installed layouts exist on upgraded devices, so build only a fixture for them. */
+    private fun legacyNodeFixture(source: File, target: File) {
+        assertTrue(source.copyRecursively(target))
+        assertTrue(File(target, SharedTool.NODE.entryPath).setExecutable(true))
+    }
+
+    @Test fun twoGuestsLinkTheSamePortablePackageWithResourcesIntact() {
+        val store = File(temp.root, "components")
+        val source = release(store, "v1.0.0")
         val resource = File(source, "lib/node_modules/fixture").apply {
             parentFile!!.mkdirs()
             writeText("resource")
         }
         Files.createSymbolicLink(File(source, "bin/npm").toPath(), java.nio.file.Paths.get("../lib/node_modules/fixture"))
-        val ubuntu = temp.newFolder("source-env")
-        val local = File(ubuntu, "opt/agclio/kernel-tools/node/v1.0.0")
-        ManagedCliProjection.materializeRelease(ubuntu, source, local, SharedTool.NODE.entryPath)
-        File(local.parentFile, "selected").writeText("v1.0.0")
-        val destination = File(temp.root, "export-store")
-        val version = SharedTools.capturePortableRelease(destination, SharedTool.NODE,
-            checkNotNull(SharedTools.localPortableRelease(ubuntu, SharedTool.NODE)))
-        val exported = File(destination, "node/linux-arm64/$version")
-        assertEquals(resource.readText(), File(exported, "lib/node_modules/fixture").readText())
-        assertTrue(Files.isSymbolicLink(File(exported, "bin/npm").toPath()))
-        assertEquals(version, SharedTools.capturePortableRelease(destination, SharedTool.NODE, local))
-        assertNull(SharedTools.activeRelease(destination, SharedTool.NODE))
-        assertEquals(local, SharedTools.localPortableRelease(ubuntu, SharedTool.NODE))
-        val debian = temp.newFolder("target-env")
-        val imported = File(debian, "opt/agclio/kernel-tools/node/$version")
-        ManagedCliProjection.materializeRelease(debian, exported, imported, SharedTool.NODE.entryPath)
-        assertEquals("resource", File(imported, "bin/npm").readText())
+        val guests = listOf(temp.newFolder("ubuntu"), temp.newFolder("debian"))
+        val paths = guests.map { guest ->
+            val target = File(guest, "opt/agclio/kernel-tools/node/v1.0.0")
+            ManagedCliProjection.linkRelease(guest, store, source, target, SharedTool.NODE.entryPath)
+            File(target.parentFile, "selected").writeText("v1.0.0")
+            assertTrue(Files.isSymbolicLink(target.toPath()))
+            assertEquals(source, SharedTools.localPortableRelease(guest, SharedTool.NODE, store))
+            Files.readSymbolicLink(target.toPath())
+        }
+        assertEquals(paths[0], paths[1])
+        assertEquals("resource", resource.readText())
+        assertEquals("resource", File(source, "bin/npm").readText())
     }
 
     @Test fun nativeToolDoesNotRequireRepositoryMount() {
@@ -167,8 +168,8 @@ class SharedToolBindingTest {
         val toolDir = File(ubuntu, "opt/agclio/kernel-tools/node")
         val legacyV1 = File(toolDir, "v1.0.0")
         val legacyV2 = File(toolDir, "v2.0.0")
-        ManagedCliProjection.materializeRelease(ubuntu.canonicalFile, v1, legacyV1, SharedTool.NODE.entryPath)
-        ManagedCliProjection.materializeRelease(ubuntu.canonicalFile, v2, legacyV2, SharedTool.NODE.entryPath)
+        legacyNodeFixture(v1, legacyV1)
+        legacyNodeFixture(v2, legacyV2)
         assertFalse(Files.isSymbolicLink(legacyV2.toPath()))
 
         ManagedCliProjection.linkRelease(ubuntu.canonicalFile, store, v2, legacyV2, SharedTool.NODE.entryPath)

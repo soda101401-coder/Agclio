@@ -10,39 +10,39 @@ import org.junit.rules.TemporaryFolder
 class ManagedCliProjectionTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun privateBundlePreservesRelativeLinksAndReusesVersion() {
-        val source = temp.newFolder("release")
+    @Test fun sharedBundleKeepsResourcesAndReusesItsLink() {
+        val store = temp.newFolder("store").canonicalFile
+        val source = File(store, "node/linux-arm64/v1").apply { mkdirs() }
         val executable = File(source, "bin/node").apply {
             parentFile!!.mkdirs()
             writeText("original")
             assertTrue(setExecutable(true))
         }
         File(source, ".agclio-source-sha256").writeText("a".repeat(64) + "\n")
-        val lib = File(source, "lib").apply { mkdirs() }
-        File(lib, "npm.js").writeText("npm")
+        File(source, "lib/npm.js").apply { parentFile!!.mkdirs(); writeText("npm") }
         Files.createSymbolicLink(File(source, "bin/npm").toPath(), File("../lib/npm.js").toPath())
-        val root = temp.newFolder("guest")
+        val root = temp.newFolder("guest").canonicalFile
         val target = File(root, "opt/agclio/node/v1")
-        ManagedCliProjection.materializeRelease(root, source, target, "bin/node")
-        assertTrue(File(target, "bin/node").canExecute())
-        assertTrue(Files.isSymbolicLink(File(target, "bin/npm").toPath()))
-        assertEquals("npm", File(target, "bin/npm").readText())
-        assertFalse(Files.isSameFile(executable.toPath(), File(target, "bin/node").toPath()))
-        File(target, "bin/node").writeText("private")
-        ManagedCliProjection.materializeRelease(root, source, target, "bin/node")
-        assertEquals("private", File(target, "bin/node").readText())
+        repeat(2) { ManagedCliProjection.linkRelease(root, store, source, target, "bin/node") }
+        assertTrue(Files.isSymbolicLink(target.toPath()))
+        assertEquals("/opt/agclio/components/node/linux-arm64/v1", Files.readSymbolicLink(target.toPath()).toString())
+        assertEquals("npm", File(source, "bin/npm").readText())
         assertEquals("original", executable.readText())
+        assertEquals(listOf("v1"), target.parentFile!!.list()!!.toList())
     }
 
-    @Test fun unsafeBundleLinkIsRejectedWithoutPublishingPartialRelease() {
-        val source = temp.newFolder("release")
-        File(source, ".agclio-source-sha256").writeText("b".repeat(64))
+    @Test fun unverifiedOrExternalReleaseIsRejectedWithoutPublishingLink() {
+        val store = temp.newFolder("store").canonicalFile
+        val source = File(store, "tool/linux-arm64/v1").apply { mkdirs() }
         File(source, "tool").apply { writeText("tool"); assertTrue(setExecutable(true)) }
-        Files.createSymbolicLink(File(source, "escape").toPath(), File("../outside").toPath())
-        val root = temp.newFolder("guest")
+        val root = temp.newFolder("guest").canonicalFile
         val target = File(root, "opt/agclio/tool/v1")
-        assertTrue(runCatching { ManagedCliProjection.materializeRelease(root, source, target, "tool") }.isFailure)
-        assertFalse(target.exists())
-        assertTrue(target.parentFile!!.listFiles()!!.isEmpty())
+        assertTrue(runCatching { ManagedCliProjection.linkRelease(root, store, source, target, "tool") }.isFailure)
+        assertFalse(Files.exists(target.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        val outside = temp.newFolder("external").canonicalFile
+        File(outside, ".agclio-source-sha256").writeText("b".repeat(64))
+        File(outside, "tool").apply { writeText("tool"); assertTrue(setExecutable(true)) }
+        assertTrue(runCatching { ManagedCliProjection.linkRelease(root, store, outside, target, "tool") }.isFailure)
+        assertFalse(Files.exists(target.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
     }
 }

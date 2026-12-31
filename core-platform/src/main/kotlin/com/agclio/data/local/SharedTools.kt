@@ -175,9 +175,6 @@ object SharedTools {
     internal fun localPortableRelease(root: File, tool: SharedTool, storeRoot: File? = null): File? =
         localPortableReleaseImpl(root, tool, storeRoot)
 
-    internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String =
-        capturePortableReleaseImpl(store, tool, source)
-
     // =========================================================================
     // Decoupled Software Repository: Environment Inspection & Offline Import
     // =========================================================================
