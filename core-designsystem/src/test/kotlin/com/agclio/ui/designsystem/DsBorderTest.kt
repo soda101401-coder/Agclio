@@ -1,6 +1,7 @@
 package com.agclio.ui.designsystem
 
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.State
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -26,6 +27,20 @@ class DsBorderTest {
         assertTrue(dsBorderStrokePx(100f, 5f)!! * 2f > 5f)
         assertNull(dsBorderStrokePx(-1f, 30f))
         assertNull(dsBorderStrokePx(1f, 0f))
+    }
+
+    @Test fun animatedBorderDoesNotReadAnimationValuesWhileBuildingModifier() {
+        var widthReads = 0
+        var colorReads = 0
+        val width = object : State<androidx.compose.ui.unit.Dp> {
+            override val value get() = 1.5.dp.also { widthReads++ }
+        }
+        val color = object : State<Color> {
+            override val value get() = Color.Red.also { colorReads++ }
+        }
+        Modifier.dsBorder(width = width, color = color, shape = DsSquircleShape(14.dp))
+        assertEquals(0, widthReads)
+        assertEquals(0, colorReads)
     }
 
     @Test fun transparentBorderAddsNoDrawingModifier() {

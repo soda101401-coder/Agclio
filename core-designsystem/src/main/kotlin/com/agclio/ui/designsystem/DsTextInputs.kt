@@ -207,12 +207,12 @@ private fun DsFieldFrame(
         focused -> focusedOutlineColor
         else -> colors.unfocusedIndicatorColor
     }
-    val animatedOutlineColor by animateColorAsState(
+    val animatedOutlineColor = animateColorAsState(
         targetValue = targetOutlineColor,
         animationSpec = colorSpec,
         label = "dsFieldOutlineColor"
     )
-    val animatedOutlineWidth by animateDpAsState(
+    val animatedOutlineWidth = animateDpAsState(
         targetValue = if (hasRestingFill && enabled && (focused || isError)) 1.5.dp else 1.dp,
         animationSpec = dpSpec,
         label = "dsFieldOutlineWidth"
@@ -258,7 +258,7 @@ private fun DsFieldFrame(
                 }
             }
             .then(
-                if (hasRestingFill && animatedOutlineColor.alpha > 0.001f) {
+                if (hasRestingFill) {
                     Modifier.dsBorder(width = animatedOutlineWidth, color = animatedOutlineColor, shape = shape)
                 } else {
                     Modifier

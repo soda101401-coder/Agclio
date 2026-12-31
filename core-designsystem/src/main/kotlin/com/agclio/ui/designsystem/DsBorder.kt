@@ -1,6 +1,7 @@
 package com.agclio.ui.designsystem
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -59,6 +60,35 @@ fun Modifier.dsBorder(width: Dp, brush: Brush, shape: Shape = RectangleShape): M
         }
     }
 }
+
+/**
+ * Animated outline with the same pixel rounding and inner vector stroke as [dsBorder].
+ * Shape geometry stays cached while animation changes only the draw phase; the text field
+ * and its slot content do not have to recompose or recreate the outline per focus frame.
+ */
+fun Modifier.dsBorder(width: State<Dp>, color: State<Color>, shape: Shape = RectangleShape): Modifier =
+    semantics { this.shape = shape }.drawWithCache {
+        if (!size.minDimension.isFinite() || size.minDimension <= 0f) {
+            onDrawWithContent { drawContent() }
+        } else {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val clipOutline = Path().apply { addOutline(outline) }
+            onDrawWithContent {
+                drawContent()
+                val edgeColor = color.value
+                if (edgeColor.alpha <= 0.001f) return@onDrawWithContent
+                val strokeWidth = dsBorderStrokePx(width.value.toPx(), size.minDimension)
+                    ?: return@onDrawWithContent
+                if (strokeWidth * 2f > size.minDimension) {
+                    drawOutline(outline, edgeColor)
+                } else {
+                    clipPath(clipOutline) {
+                        drawOutline(outline, edgeColor, style = Stroke(strokeWidth * 2f))
+                    }
+                }
+            }
+        }
+    }
 
 // Preserve Foundation's pixel rounding, Dp.Hairline, and small-shape fill behavior.
 internal fun dsBorderStrokePx(widthPx: Float, minDimension: Float): Float? {
