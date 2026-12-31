@@ -188,7 +188,7 @@ internal fun DotPersonaPage(
                     subtitle = stringResource(when (state.currentMemoryDomain()) {
                         com.agclio.data.agent.team.DotMemoryDomain.CHAT -> R.string.team_dot_memory_subtitle
                         com.agclio.data.agent.team.DotMemoryDomain.WORK -> R.string.settings_section_agent_memory_subtitle
-                        null -> R.string.shared_mcp_builtin_novel_memory_subtitle
+                        null -> R.string.team_dot_novel_memory_subtitle
                     }),
                     icon = DsRoundedIcons.Memory,
                     showChevron = true,
@@ -274,8 +274,9 @@ internal fun DotSettingsPage(
         TeamDotModeSelector(state.mode, onSetMode)
 
         if (state.mode == TeamDotMode.GROUP_CHAT) {
-            val isAutoRelay = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY
-            DsSettingsGroup(count = if (isAutoRelay) 3 else 2) { index ->
+            val showMaxRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
+                (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT)
+            DsSettingsGroup(count = if (showMaxRounds) 3 else 2) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.team_dot_group_members_section),

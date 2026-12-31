@@ -8,6 +8,24 @@ import org.junit.Test
 
 class TeamDotGroupProtocolTest {
     @Test
+    fun autonomousRoundReadsOnePublicSnapshotAndNewUserSupersedesOptionalRound() {
+        val user = TeamDotThreadItem.UserBubble(id = "user", timestampMs = 1L, text = "What do you think?")
+        val peer = TeamDotThreadItem.DotBubble(id = "peer", timestampMs = 2L, text = "Different idea",
+            groupMemberId = "member", groupStatus = GroupBubbleStatus.COMPLETED)
+        val timeline = mutableListOf<TeamDotThreadItem>(user, peer)
+        val captured = RustTeamDotContext.autonomousRoundSnapshot(timeline, user.id, 1)!!
+        timeline += peer.copy(id = "same-round", text = "Not in the earlier snapshot")
+        val wire = RustTeamDotContext.toWire(captured, group = true)
+        assertEquals(2, wire.length())
+        assertEquals("Different idea", wire.getJSONObject(1).getString("text"))
+        timeline += user.copy(id = "newer")
+        assertNull(RustTeamDotContext.autonomousRoundSnapshot(timeline, user.id, 1))
+        assertNull(RustTeamDotContext.autonomousRoundSnapshot(listOf(peer), user.id, 1))
+        assertEquals(2, captured.size)
+        assertTrue(RustTeamDotContext.autonomousRoundSnapshot(timeline, user.id, 0) != null)
+    }
+
+    @Test
     fun presetAlreadyNamedButWithoutMembersMustStillInitialize() {
         for (preset in listOf(TeamDotGroupPreset.VIDEO_TEAM, TeamDotGroupPreset.NOVEL_TEAM)) {
             assertFalse(isGroupPresetInitialized(preset, preset, 0))

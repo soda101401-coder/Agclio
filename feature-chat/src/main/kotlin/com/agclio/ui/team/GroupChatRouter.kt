@@ -270,8 +270,15 @@ internal class GroupChatRouter(
         // native-member reservations, never decides the next speaker or round.
         while (true) {
             currentCoroutineContext().ensureActive()
+            // Each autonomous round reads the same public snapshot. A fast
+            // speaker in this round must not change the context of a slower one.
+            val transcriptSnapshot = if (config.dotWorkProfile == DotWorkProfile.PURE_CHAT &&
+                policy == GroupRoutingPolicy.AUTONOMOUS) {
+                RustTeamDotContext.autonomousRoundSnapshot(store.messagesOfThread(roomId), user.id, batch.step) ?: return
+            } else null
             val replies = runMembersParallel(
                 roomId, user, batch.deliveries, members, config, policy,
+                transcriptSnapshot = transcriptSnapshot,
                 attachments = if (batch.peerFollowUp) emptyList() else attachments,
                 allowSilentPass = true, isTaskOwner = batch.taskTargeted,
                 publicDiscussion = batch.publicDiscussion,
@@ -316,6 +323,7 @@ internal class GroupChatRouter(
         handedOffWork: String = "",
         peerFollowUp: Boolean = false,
         reservedAttempts: Map<String, String>,
+        transcriptSnapshot: List<TeamDotThreadItem>? = null,
     ): List<Pair<GroupMemberConfig, Reply?>> = coroutineScope {
         val assignedIds = assignedMembers.mapTo(hashSetOf()) { it.memberId }
         val responsible = assignedMembers.joinToString { "@${it.mentionHandle}" }
@@ -342,6 +350,7 @@ internal class GroupChatRouter(
                     responsibleMembers = responsible,
                     handedOffWork = handedOffWork.takeUnless { deliveryOnly }.orEmpty(),
                     reservedAttempt = reservedAttempts.getValue(member.memberId),
+                    transcriptSnapshot = transcriptSnapshot,
                 )
             }
         }.awaitAll()
@@ -426,6 +435,7 @@ internal class GroupChatRouter(
         peerFollowUp: Boolean,
         responsibleMembers: String,
         handedOffWork: String,
+        transcriptSnapshot: List<TeamDotThreadItem>? = null,
     ): GroupContext? {
         val peerList = members.filter { it != member }.joinToString { peer ->
             val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
@@ -448,7 +458,7 @@ internal class GroupChatRouter(
         } else announcement
         val projection = RustTeamDotContext.group(
             context = context,
-            transcript = store.messagesOfThread(roomId),
+            transcript = transcriptSnapshot ?: store.messagesOfThread(roomId),
             trigger = user,
             member = currentMember,
             videoRoomId = roomId.takeIf { isVideoWorkRoom(TeamDotMode.GROUP_CHAT, config) },
@@ -505,6 +515,7 @@ internal class GroupChatRouter(
         responsibleMembers: String = "",
         handedOffWork: String = "",
         reservedAttempt: String? = null,
+        transcriptSnapshot: List<TeamDotThreadItem>? = null,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return null
@@ -522,6 +533,7 @@ internal class GroupChatRouter(
             peerFollowUp = peerFollowUp,
             responsibleMembers = responsibleMembers,
             handedOffWork = handedOffWork,
+            transcriptSnapshot = transcriptSnapshot,
         ) ?: run {
             claim.failedBeforeDispatch = true
             reservedAttempt?.let { claim.settle(it, "failed", null) }
@@ -722,6 +734,11 @@ internal class GroupChatRouter(
             }
             val confirmed = claim.settle(attempt, attemptState, nativeSessionId)
             nativeReceiptSettled = confirmed != null
+            if (peerFollowUp && policy == GroupRoutingPolicy.AUTONOMOUS && config.dotWorkProfile == DotWorkProfile.PURE_CHAT &&
+                confirmed == "cancelled") {
+                if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                return null
+            }
             if (result is DotGroupTurnResult.Completed && confirmed != "completed") {
                 result = DotGroupTurnResult.Failed(nativeSessionId, context.getString(R.string.team_dot_group_dispatch_unknown))
             }

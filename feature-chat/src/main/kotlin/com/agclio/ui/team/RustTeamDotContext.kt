@@ -154,6 +154,19 @@ internal object RustTeamDotContext {
         Solo(raw.optString("history"), effort, raw.optBoolean("complex"), receipt)
     }
 
+    /** Immutable for every parallel recipient of this round; a newer user
+     * message supersedes any unstarted optional continuation. */
+    internal fun autonomousRoundSnapshot(
+        timeline: List<TeamDotThreadItem>, triggerId: String, step: Int,
+    ): List<TeamDotThreadItem>? {
+        val snapshot = timeline.toList()
+        if (step > 0) {
+            val triggerIndex = snapshot.indexOfFirst { it.id == triggerId }
+            if (triggerIndex < 0 || snapshot.subList(triggerIndex + 1, snapshot.size).any { it is TeamDotThreadItem.UserBubble }) return null
+        }
+        return snapshot
+    }
+
     /** Only public message text/identity; no host-only reactions, internal agent
      * transcripts, or failed/streaming rows may enter the model context wire.
      */

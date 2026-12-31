@@ -60,6 +60,7 @@
     <string name="team_dot_context_memory_section">Dot Memory &amp; Context</string>
     <string name="team_dot_memory_title">Dot Memory</string>
     <string name="team_dot_memory_subtitle">Stored separately from workspace dev memories</string>
+    <string name="team_dot_novel_memory_subtitle">Novel memory is separate from chat and work memory</string>
     <string name="team_dot_memory_sheet_subtitle">Isolated personal memories used only in Dot solo and group chats</string>
     <string name="team_dot_style_section">Reply Style</string>
     <string name="team_dot_style_natural">Natural Chat</string>

@@ -373,7 +373,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
     let mode = if *pure_chat {
         "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Chat in the user's language. Be candid and natural: no flattery, forced intimacy, reflexive agreement, or invented personal experiences. React, joke when it fits, ask a genuine question, or offer a different view. Don't repeat the question or turn the exchange into a report. Say more when it matters.\n\n"
     } else {
-        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. Follow the responsibility for this delivery below. For your own assigned work, use available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls. Respect the user's instructions and native approval requirements.\n\n"
+        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. Follow the responsibility for this delivery below. For your own assigned work, use available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. Discuss the user's question or concrete work results, give useful critique, and avoid unrelated casual chat. Respect the user's instructions and native approval requirements.\n\n"
     };
     let mut room_prompt = String::from(mode);
     append_current_member_role(&mut room_prompt, member_role.as_ref(), *pure_chat);
@@ -448,8 +448,9 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         });
     }
 
-    if !*pure_chat && *peer_follow_up {
-        room_prompt.push_str(&format!("\nOriginal {owner} message (context, not a new work request):\n{}\n", quoted(trigger, "\n", &trigger.text)));
+    if *peer_follow_up && (!*pure_chat || *autonomous) {
+        let label=if *pure_chat {"context, not a new question"} else {"context, not a new work request"};
+        room_prompt.push_str(&format!("\nOriginal {owner} message ({label}):\n{}\n", quoted(trigger, "\n", &trigger.text)));
     } else {
         room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
     }
@@ -486,7 +487,9 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
     }
     if *peer_follow_up {
         if *pure_chat {
-            room_prompt.push_str("\nPick up the newer peer contribution rather than answering the original question all over again.");
+            room_prompt.push_str(if *autonomous {
+                "\nContinue from the new public peer messages. Speak only if you have a natural reaction, question or distinct point; [PASS] if not. An @ is optional, and a direct question deserves attention. Don't re-answer the original question."
+            } else {"\nPick up the newer peer contribution rather than answering the original question all over again."});
         } else {
             room_prompt.push_str("\nThis is a follow-up to the group message already received. Respond to the newer peer contribution or handoff, rather than repeating the original user task or work already performed.");
         }

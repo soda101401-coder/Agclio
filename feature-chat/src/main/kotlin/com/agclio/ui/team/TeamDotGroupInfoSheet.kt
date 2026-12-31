@@ -308,7 +308,8 @@ internal fun TeamDotGroupInfoSheet(
                         if (state.dotWorkProfile == DotWorkProfile.WORK) {
                             WorkAdministratorSetting(state, onSetWorkAdministrator)
                         } else {
-                        val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY
+                        val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
+                            state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

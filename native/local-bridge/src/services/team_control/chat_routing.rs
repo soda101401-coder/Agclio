@@ -4,6 +4,7 @@ use axum::{Json, response::Response};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, sync::LazyLock};
 
 const MAX_AUTO_RESPONDERS: usize = 3;
@@ -133,6 +134,11 @@ pub(super) struct WaveProgress {
     #[serde(default)]
     work_mode: bool,
     pub(super) may_continue: bool,
+    #[serde(default)]
+    autonomous_chat: bool,
+    // Only bounded hashes of confirmed public replies, not another transcript.
+    #[serde(default)]
+    seen_public_replies: HashSet<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -152,10 +158,11 @@ impl WaveProgress {
         let Request::Wave{members,max_relay_rounds,pure_chat,policy,..}=&request else{return None};
         let planned=plan_with_owner(&request,active_work_owner);
         let shape=planned.shape;
+        let autonomous_chat=*pure_chat && *policy==Policy::Autonomous;
         let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
-        // All policies may have an explicit peer handoff. Only relay may
-        // automatically continue within its existing user-configured cap.
-        let may_continue=(!*pure_chat||shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
+        // Casual autonomous and relay have different bounded continuation policies.
+        let may_continue=if autonomous_chat {!planned.deliveries.is_empty()}
+            else {(!*pure_chat||shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty()};
         let cap=(*max_relay_rounds).clamp(3,5) as usize;
         // Pace affects only additional explicit peer follow-ups in Autonomous
         // casual chat; every initial recipient still gets the user's message.
@@ -167,10 +174,12 @@ impl WaveProgress {
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
             responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
-            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,work_mode:!*pure_chat,may_continue};
+            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,work_mode:!*pure_chat,may_continue,autonomous_chat,seen_public_replies:HashSet::new()};
         let batch=progress.batch(&planned.targets.iter().map(|v|(*v).to_owned()).collect::<Vec<_>>(),false);
         Some((progress,batch))
     }
+    pub(super) fn is_autonomous_chat(&self)->bool {self.autonomous_chat}
+    pub(super) fn is_autonomous_followup(&self)->bool {self.autonomous_chat && self.step>0}
     pub(super) fn attempt_id(&self, member:&str)->String {format!("wave-{}:{member}",self.step)}
     fn batch(&self, targets:&[String], peer_followup:bool)->Value{
         let attempts:std::collections::BTreeMap<_,_>=self.current_members.iter().map(|member|(member.as_str(),self.attempt_id(member))).collect();
@@ -214,6 +223,7 @@ impl WaveProgress {
         if !self.may_continue{return None}
         self.may_continue=false;
         if interjected{return None}
+        if self.autonomous_chat {return self.advance_autonomous(replies, already_delivered);}
         let eligible = |reply: &&WaveReply| self.can_contribute(&reply.member_id) &&
             reply.attempt_id == self.attempt_id(&reply.member_id) &&
             !reply.stop && !reply.silent && !reply.text.trim().is_empty();
@@ -253,9 +263,8 @@ impl WaveProgress {
             next=plan(&request).targets.into_iter().filter(|target|!already_delivered(&reply.member_id,target,&reply.text)).map(str::to_owned).collect();
         }
         if !self.work_mode {
-            // This is a budget for additional native calls, not for first-wave
-            // opinions. No general fan-out is added; an explicit @ (or the
-            // user's selected relay policy) is still required for continuation.
+            // Legacy mention/rotation/relay retain their existing explicit
+            // peer-call budget. Casual autonomous is handled separately.
             next.truncate(self.peer_budget);
             self.peer_budget=self.peer_budget.saturating_sub(next.len());
         }
@@ -272,6 +281,45 @@ impl WaveProgress {
         }
         Some(batch)
     }
+    fn advance_autonomous(&mut self, replies: &[&WaveReply], already_delivered: impl Fn(&str,&str,&str)->bool) -> Option<Value> {
+        if self.step+1>=self.max_rounds{return None}
+        let mut fresh=Vec::new();
+        for reply in replies {
+            if !self.can_contribute(&reply.member_id) || reply.attempt_id!=self.attempt_id(&reply.member_id) ||
+                reply.stop || reply.silent || reply.text.trim().is_empty(){continue}
+            // Whitespace/case-only repetitions by the same member cannot drive
+            // another round. Same words from different speakers remain valid.
+            let normalized=reply.text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            let digest=format!("{:x}",Sha256::digest(format!("{}:{}{normalized}",reply.member_id.len(),reply.member_id)));
+            if self.seen_public_replies.insert(digest){fresh.push(*reply);}
+        }
+        if fresh.is_empty(){return None}
+        let mut seen=HashSet::new();
+        let mut next=Vec::new();
+        // Explicit addressees get first choice, including quiet members. They
+        // still may pass. Other members can read/respond without needing an @.
+        for reply in &fresh {
+            for target in mentions(&reply.text,&self.members) {
+                if target.id!=reply.member_id && !already_delivered(&reply.member_id,&target.id,&reply.text)
+                    && seen.insert(target.id.as_str()) {next.push(target.id.clone());}
+            }
+        }
+        for target in &self.members {
+            if !target.lurks() && !seen.contains(target.id.as_str()) && fresh.iter().any(|reply|
+                target.id!=reply.member_id && !already_delivered(&reply.member_id,&target.id,&reply.text)) {
+                seen.insert(target.id.as_str());next.push(target.id.clone());
+            }
+        }
+        if next.is_empty(){return None}
+        self.step+=1;
+        self.current_members=next.clone();
+        self.speaker=next.first().cloned();
+        self.responders=next;
+        self.public_discussion=true;
+        self.may_continue=self.step+1<self.max_rounds;
+        Some(self.batch(&self.responders,true))
+    }
+
 }
 
 pub(super) async fn handle(Json(request): Json<Request>) -> Response {
@@ -433,12 +481,14 @@ fn response_plan<'a>(request: &'a Request, active_work_owner: Option<&str>) -> P
                         } else { explicit };
                         let mut plan = Plan::targets(Shape::Parallel, targets);
                         plan.public_discussion = public_discussion;
+                        plan.max_rounds=Some((*max_relay_rounds).clamp(3,5));
                         return plan;
                     }
                     let addressed = !explicit.is_empty();
                     let primary = explicit.first().copied().or_else(|| implicit_owner(members, &lower, last_speaker.as_deref()));
                     let mut plan = Plan::targets(Shape::Autonomous, primary);
                     plan.public_discussion = public_discussion;
+                    plan.max_rounds=Some((*max_relay_rounds).clamp(3,5));
                     plan.allow_silent_pass = *pure_chat && !task && !addressed;
                     // The selected work-mode primary owns the turn even without a keyword
                     // or an explicit mention. Its prompt decides whether work was requested.
@@ -628,8 +678,8 @@ mod tests {
         let mut reply=WaveReply { member_id:"active".into(), attempt_id:initial["attempts"]["active"].as_str().unwrap().into(),
             text:"@third I disagree for a different reason".into(), stop:false, silent:false, handoff_to:None };
         let next=progress.advance(&[&reply],false,|_,_,_|false).unwrap();
-        assert_eq!(next["deliveries"],json!(["third"]));
-        assert_eq!(next["targets"],json!(["third"]));
+        assert_eq!(next["deliveries"][0],json!("third"));
+        assert!(next["targets"].as_array().unwrap().contains(&json!("mod")));
         let (mut progress,_) = make();
         assert!(progress.advance(&[&reply],true,|_,_,_|false).is_none());
         let (mut progress,_) = make();
@@ -640,24 +690,27 @@ mod tests {
     }
 
     #[test]
-    fn pure_chat_pace_bounds_only_peer_followups_not_initial_deliveries() {
+    fn pure_chat_pace_keeps_live_peer_budget_without_limiting_autonomous_rounds() {
         for (pace, limit) in [(Pace::Quiet,1),(Pace::Balanced,2),(Pace::Lively,5)] {
             let (mut progress, initial)=WaveProgress::begin(serde_json::from_value(wave("@mod what do you think?", "AUTONOMOUS")).unwrap(),pace,None).unwrap();
             assert_eq!(initial["deliveries"].as_array().unwrap().len(),5);
             let reply=WaveReply { member_id:"mod".into(), attempt_id:initial["attempts"]["mod"].as_str().unwrap().into(),
                 text:"@active @third @fourth @静默 different views?".into(),stop:false,silent:false,handoff_to:None };
             let next=progress.advance(&[&reply],false,|_,_,_|false).unwrap();
-            assert_eq!(next["deliveries"].as_array().unwrap().len(),limit.min(4));
-            if limit <= 4 { assert!(!progress.may_continue); }
+            assert_eq!(next["deliveries"].as_array().unwrap().len(),4);
+            assert_eq!(progress.peer_budget(),limit);
+            assert!(progress.may_continue);
         }
     }
 
     #[test]
-    fn natural_chat_without_explicit_peer_address_never_auto_fans_out() {
+    fn natural_chat_without_explicit_peer_address_can_continue() {
         let (mut progress, initial)=WaveProgress::begin(serde_json::from_value(wave("any thoughts?", "AUTONOMOUS")).unwrap(),Pace::Lively,None).unwrap();
         let reply=WaveReply {member_id:"active".into(),attempt_id:initial["attempts"]["active"].as_str().unwrap().into(),
             text:"I see that differently".into(),stop:false,silent:false,handoff_to:None};
-        assert!(progress.advance(&[&reply],false,|_,_,_|false).is_none());
+        let next=progress.advance(&[&reply],false,|_,_,_|false).unwrap();
+        assert!(!next["deliveries"].as_array().unwrap().contains(&json!("active")));
+        assert!(!next["deliveries"].as_array().unwrap().contains(&json!("静默")));
     }
 
     #[test]
