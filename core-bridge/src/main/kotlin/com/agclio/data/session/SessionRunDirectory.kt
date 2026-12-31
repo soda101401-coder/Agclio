@@ -42,6 +42,13 @@ data class ScopedSessionRun(val owner: SessionRunOwner, val snapshot: AgentRunSn
 
 data class RunDirectoryObservation(val rows: List<SessionSnapshot>, val liveTransport: Boolean)
 
+/** Immutable catalog rows captured on the native owner's coroutine before projection. */
+data class SessionRunCatalogSnapshot(
+    val profile: String,
+    val provider: ProviderId,
+    val conversations: List<Conversation>,
+)
+
 /** The last accepted directory belongs to this exact flow collection. A
  * reconnecting transport preserves observations, not live claims. A changed
  * profile/host/auth route cancels the collection and starts with no rows. */

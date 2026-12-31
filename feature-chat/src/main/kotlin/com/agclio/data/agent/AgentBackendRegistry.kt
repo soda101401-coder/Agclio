@@ -45,11 +45,13 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
         rustBackend(provider).observeScopedRunChanges()
     }) { Unit }
 
-    fun currentRunDirectory(profile: String): SessionRunDirectory {
+    suspend fun currentRunDirectory(profile: String): SessionRunDirectory {
         val backends = ProviderId.entries.map { provider -> provider to rustBackend(provider) }
-        return SessionRunDirectory(profile, backends.associate { (provider, backend) -> provider to backend.currentRunHost() },
-            backends.mapNotNull { (_, backend) -> backend.currentScopedRun() },
-            backends.flatMap { (_, backend) -> backend.currentRunCatalogKeys() }.toSet())
+        // Capture mutable owner/focus state on its coroutine. Only immutable row projection leaves it.
+        val hosts = backends.associate { (provider, backend) -> provider to backend.currentRunHost() }
+        val focused = backends.mapNotNull { (_, backend) -> backend.currentScopedRun() }
+        val catalogs = backends.mapNotNull { (_, backend) -> backend.currentRunCatalogSnapshot() }
+        return projectFocusedRunDirectory(profile, hosts, focused, catalogs)
     }
 
     enum class Owner { NATIVE, ACP }

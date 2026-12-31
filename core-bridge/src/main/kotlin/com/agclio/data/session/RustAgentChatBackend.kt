@@ -695,8 +695,10 @@ class RustAgentChatBackend(
     }
 
     fun currentRunHost(): SessionRunHost = connectionIdentity().let { SessionRunHost(it.first, it.second) }
-    fun currentRunCatalogKeys(): List<SessionKey> = if (catalogRoute?.let(::isCurrentRoute) == true)
-        conversations.value.map { SessionKey(profileProvider(), provider, it.id) } else emptyList()
+    fun currentRunCatalogSnapshot(): SessionRunCatalogSnapshot? =
+        if (catalogRoute?.let(::isCurrentRoute) == true)
+            SessionRunCatalogSnapshot(profileProvider(), provider, conversations.value)
+        else null
 
     // Route-bound observations are invalidated on detach, profile/host switches, and restart.
     fun currentScopedRun(): ScopedSessionRun? {

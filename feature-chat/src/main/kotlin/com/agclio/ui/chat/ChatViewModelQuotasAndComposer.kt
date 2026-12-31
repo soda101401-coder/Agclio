@@ -1,6 +1,8 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.agent.AgentBackendRegistry
+import com.agclio.data.agent.projectScopedRunRows
+import com.agclio.data.agent.mergeProjectedRunRows
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.session.AuthPhase
@@ -10,8 +12,6 @@ import com.agclio.data.session.ScopedRustAuthCatalog
 import com.agclio.data.session.SessionRunDirectory
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.toProviderId
-import com.agclio.data.session.toAgentRunSnapshot
-import com.agclio.data.session.toLinkedVoiceOperation
 import com.agclio.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -42,24 +42,21 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirec
         Triple(profile, host, AuthPreferences.isRemoteEndpoint() ||
             hostStatus is com.agclio.data.local.LocalServerStatus.Running) to headers
     }.distinctUntilChanged()
-    val background = routes.flatMapLatest { (route, _) ->
+    return routes.flatMapLatest { (route, _) ->
         val (profile, host, available) = route
-        if (!available) flowOf(emptyList<com.agclio.data.session.ScopedSessionRun>())
+        val background = if (!available) flowOf(emptyList<com.agclio.data.session.ScopedSessionRun>())
         else rustSessionHub.client.observeRunDirectory(profile).map { observation ->
-            observation.rows.map { row ->
-                val scoped = com.agclio.data.session.ScopedSessionRun(
-                    com.agclio.data.session.SessionRunOwner(row.key, host),
-                    row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch, row.toLinkedVoiceOperation())
-                if (observation.liveTransport) scoped else scoped.withoutLiveTransport()
-            }
+            observation.projectScopedRunRows(host)
         }.onStart { emit(emptyList()) }
-    }
-    val focused = combine(
-        backendRegistry.nativeRunChanges(), routes, dshRemoteBaseUrl,
-    ) { _, _, _ -> backendRegistry.currentRunDirectory(rustSessionHub.chatStorageProfile()) }
-    return combine(focused, background) { scoped, rows ->
-        scoped.withLiveObservations(rows)
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, SessionRunDirectory())
+        val focused = combine(backendRegistry.nativeRunChanges(), dshRemoteBaseUrl) { _, _ ->
+            backendRegistry.currentRunDirectory(profile)
+        }
+        // One route subscription owns both projections. A route change cancels any
+        // outstanding worker mapping, so its old profile/host cannot be published later.
+        combine(focused, background) { scoped, rows ->
+            scoped.mergeProjectedRunRows(rows)
+        }
+    }.buffer(0).distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, SessionRunDirectory())
 }
 
 
