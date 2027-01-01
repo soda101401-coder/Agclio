@@ -35,10 +35,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agclio.core.resources.R
 import com.agclio.core.video.AssetKind
 import com.agclio.core.video.BrollCatalogItem
 import com.agclio.core.video.BrollCategory
@@ -118,12 +120,12 @@ internal fun VideoBrollSheet(
         onDismiss = onDismiss,
     ) { _ ->
         DsSheetHeader(
-            title = if (showKeyConfig) "在线图库配置" else "空镜库",
+            title = stringResource(if (showKeyConfig) R.string.video_broll_config_title else R.string.video_broll_title),
             leading = if (showKeyConfig) {
                 {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Back,
-                        contentDescription = "返回空镜库",
+                        contentDescription = stringResource(R.string.video_broll_back_desc),
                         onClick = { showKeyConfig = false },
                     )
                 }
@@ -135,7 +137,7 @@ internal fun VideoBrollSheet(
                     Box {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Key,
-                            contentDescription = "配置在线图库 Key",
+                            contentDescription = stringResource(R.string.video_broll_config_key_desc),
                             onClick = { showKeyConfig = true },
                         )
                         if (brollConfig.hasLiveProvider) {
@@ -177,8 +179,8 @@ internal fun VideoBrollSheet(
                     DsActionSearchField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = "搜空镜：咖啡 / 城市 / 办公 / 大海…",
-                        submitDescription = "搜索空镜",
+                        placeholder = stringResource(R.string.video_broll_search_placeholder),
+                        submitDescription = stringResource(R.string.video_broll_search_desc),
                         onSubmit = ::runSearch,
                         loading = isSearching,
                         submitEnabled = !isSearching && query.isNotBlank(),
@@ -188,8 +190,8 @@ internal fun VideoBrollSheet(
 
                     DsAdaptiveSlidingSelector(
                         options = listOf(
-                            DsSegmentOption(BrollPlacementMode.CUTAWAY_KEEP_AUDIO, "主轨切镜（保留原声）"),
-                            DsSegmentOption(BrollPlacementMode.PIP_OVERLAY, "叠画中画（PiP）"),
+                            DsSegmentOption(BrollPlacementMode.CUTAWAY_KEEP_AUDIO, stringResource(R.string.video_broll_mode_cutaway)),
+                            DsSegmentOption(BrollPlacementMode.PIP_OVERLAY, stringResource(R.string.video_broll_mode_pip)),
                         ),
                         selected = placementMode,
                         onSelect = { placementMode = it },
@@ -197,9 +199,20 @@ internal fun VideoBrollSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    val categoryOptions = remember {
-                        listOf(DsSegmentOption<BrollCategory?>(null, "全部")) +
-                            BrollCategory.entries.map { cat -> DsSegmentOption<BrollCategory?>(cat, cat.label) }
+                    val allCategoryLabel = stringResource(R.string.video_broll_cat_all)
+                    val categoryLabels = BrollCategory.entries.associateWith { cat ->
+                        stringResource(
+                            when (cat) {
+                                BrollCategory.CITY_LIFE -> R.string.video_broll_cat_city_life
+                                BrollCategory.TECH_WORK -> R.string.video_broll_cat_tech_work
+                                BrollCategory.NATURE_MOOD -> R.string.video_broll_cat_nature_mood
+                                BrollCategory.FOOD_COFFEE -> R.string.video_broll_cat_food_coffee
+                            },
+                        )
+                    }
+                    val categoryOptions = remember(allCategoryLabel, categoryLabels) {
+                        listOf(DsSegmentOption<BrollCategory?>(null, allCategoryLabel)) +
+                            BrollCategory.entries.map { cat -> DsSegmentOption<BrollCategory?>(cat, categoryLabels.getValue(cat)) }
                     }
                     DsCategoryStrip(
                         items = categoryOptions,
@@ -214,18 +227,16 @@ internal fun VideoBrollSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (brollConfig.hasLiveProvider) {
-                                "已接入在线空镜源 · 点击即插入播放头"
-                            } else {
-                                "内置精选空镜 · 点击即插入播放头"
-                            },
+                            text = stringResource(
+                                if (brollConfig.hasLiveProvider) R.string.video_broll_status_live else R.string.video_broll_status_curated,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         if (!brollConfig.hasLiveProvider) {
                             Text(
-                                text = "配置在线源",
+                                text = stringResource(R.string.video_broll_config_source),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -237,7 +248,7 @@ internal fun VideoBrollSheet(
 
                     if (items.isEmpty()) {
                         Text(
-                            text = "没有找到匹配的空镜，试试换个关键词（如 咖啡 / city / tech）。",
+                            text = stringResource(R.string.video_broll_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = AgclioDesign.spacing.md),
@@ -292,21 +303,21 @@ internal fun VideoBrollSheet(
                     DsPasswordField(
                         value = draftPexels,
                         onValueChange = { draftPexels = it },
-                        label = "Pexels API Key（免费申请）",
-                        showDescription = "显示 Pexels Key",
-                        hideDescription = "隐藏 Pexels Key",
+                        label = stringResource(R.string.video_broll_pexels_label),
+                        showDescription = stringResource(R.string.video_broll_pexels_show),
+                        hideDescription = stringResource(R.string.video_broll_pexels_hide),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     DsPasswordField(
                         value = draftPixabay,
                         onValueChange = { draftPixabay = it },
-                        label = "Pixabay API Key（可选）",
-                        showDescription = "显示 Pixabay Key",
-                        hideDescription = "隐藏 Pixabay Key",
+                        label = stringResource(R.string.video_broll_pixabay_label),
+                        showDescription = stringResource(R.string.video_broll_pixabay_show),
+                        hideDescription = stringResource(R.string.video_broll_pixabay_hide),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     DsButton(
-                        text = "保存并同步给智能体",
+                        text = stringResource(R.string.video_broll_save_sync),
                         onClick = {
                             onSaveConfig(draftPexels, draftPixabay)
                             showKeyConfig = false
@@ -315,7 +326,7 @@ internal fun VideoBrollSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     DsSheetFooterNote(
-                        text = "Key 仅保存在本机凭据存储中，配置后前台空镜库与 Dot 视频剪辑组均可实时检索在线免费空镜素材。",
+                        text = stringResource(R.string.video_broll_key_note),
                     )
                 }
             }
@@ -394,7 +405,7 @@ private fun BrollGridCard(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
-                    text = if (item.kind == AssetKind.VIDEO) "${item.durationMs / 1000}s 视频" else item.license,
+                    text = if (item.kind == AssetKind.VIDEO) stringResource(R.string.video_broll_video_duration_badge, (item.durationMs / 1000).toInt()) else item.license,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     maxLines = 1,

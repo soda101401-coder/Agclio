@@ -1,6 +1,7 @@
 package com.agclio.ui.video
 
 import android.annotation.SuppressLint
+import androidx.annotation.StringRes
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,17 +77,17 @@ import java.util.Date
 import java.util.Locale
 
 private data class TrendQuickSite(
-    val label: String,
+    @StringRes val labelRes: Int,
     val url: String,
     val preferDesktopUa: Boolean = false,
 )
 
 private val QUICK_TREND_SITES = listOf(
-    TrendQuickSite("抖音热点宝", "https://douhot.douyin.com/", preferDesktopUa = true),
-    TrendQuickSite("小红书", "https://www.xiaohongshu.com/explore", preferDesktopUa = false),
-    TrendQuickSite("B站热门", "https://www.bilibili.com/v/popular/all", preferDesktopUa = false),
-    TrendQuickSite("YouTube", "https://www.youtube.com/feed/trending", preferDesktopUa = false),
-    TrendQuickSite("TikTok", "https://www.tiktok.com/explore", preferDesktopUa = false),
+    TrendQuickSite(R.string.video_trend_site_douyin, "https://douhot.douyin.com/", preferDesktopUa = true),
+    TrendQuickSite(R.string.video_trend_site_xhs, "https://www.xiaohongshu.com/explore", preferDesktopUa = false),
+    TrendQuickSite(R.string.video_trend_site_bilibili, "https://www.bilibili.com/v/popular/all", preferDesktopUa = false),
+    TrendQuickSite(R.string.video_trend_site_youtube, "https://www.youtube.com/feed/trending", preferDesktopUa = false),
+    TrendQuickSite(R.string.video_trend_site_tiktok, "https://www.tiktok.com/explore", preferDesktopUa = false),
 )
 
 private const val DESKTOP_USER_AGENT =
@@ -118,7 +120,8 @@ internal fun VideoTrendBrowserSheet(
     var activeTab by remember { mutableStateOf(TrendSheetTab.BROWSER) }
     var currentUrl by remember { mutableStateOf(QUICK_TREND_SITES.first().url) }
     var urlInput by remember { mutableStateOf(QUICK_TREND_SITES.first().url) }
-    var currentTitle by remember { mutableStateOf(QUICK_TREND_SITES.first().label) }
+    val initialSiteLabel = stringResource(QUICK_TREND_SITES.first().labelRes)
+    var currentTitle by remember { mutableStateOf(initialSiteLabel) }
     var nicheNote by remember { mutableStateOf("") }
     var desktopMode by remember { mutableStateOf(QUICK_TREND_SITES.first().preferDesktopUa) }
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -147,7 +150,7 @@ internal fun VideoTrendBrowserSheet(
 
     fun navigateTo(url: String, preferDesktop: Boolean? = null) {
         val normalized = TrendDomExtractor.normalizeInputUrl(url) ?: run {
-            AppToastHelper.showToast("请输入有效的网页地址", ChatToastType.ERROR)
+            AppToastHelper.showToast(context.getString(R.string.video_trend_invalid_url), ChatToastType.ERROR)
             return
         }
         val nextDesktop = preferDesktop ?: desktopMode
@@ -190,13 +193,13 @@ internal fun VideoTrendBrowserSheet(
                         lastCaptured = summary
                         snapshots = listOf(summary) + snapshots.filterNot { it.snapshotId == summary.snapshotId }
                         AppToastHelper.showToast(
-                            "已提取 ${summary.itemCount} 条热点到垂类库",
+                            context.getString(R.string.video_trend_captured_toast, summary.itemCount),
                             ChatToastType.SUCCESS,
                         )
                     }
                     .onFailure { err ->
                         AppToastHelper.showToast(
-                            err.message ?: "当前页面未提取到有效内容，请等页面加载完成后重试",
+                            err.message ?: context.getString(R.string.video_trend_capture_failed),
                             ChatToastType.ERROR,
                         )
                     }
@@ -208,7 +211,7 @@ internal fun VideoTrendBrowserSheet(
     fun sendSnapshotToAi(summary: TrendSnapshotSummary) {
         val callback = onSubmitToAi
         if (callback == null) {
-            AppToastHelper.showToast("当前未连接智能体对话入口", ChatToastType.ERROR)
+            AppToastHelper.showToast(context.getString(R.string.video_trend_no_agent_entry), ChatToastType.ERROR)
             return
         }
         val prompt = TrendDomExtractor.buildTrendAnalysisPrompt(
@@ -225,7 +228,7 @@ internal fun VideoTrendBrowserSheet(
         heightPolicy = DsSheetHeightPolicy.STANDARD,
     ) { _ ->
         DsSheetHeader(
-            title = "热点浏览器",
+            title = stringResource(R.string.video_trend_title),
             showDefaultClose = true,
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
@@ -248,13 +251,13 @@ internal fun VideoTrendBrowserSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsButton(
-                    text = "浏览器",
+                    text = stringResource(R.string.video_trend_tab_browser),
                     onClick = { activeTab = TrendSheetTab.BROWSER },
                     kind = if (activeTab == TrendSheetTab.BROWSER) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
                 )
                 DsButton(
-                    text = "已采集 (${snapshots.size})",
+                    text = stringResource(R.string.video_trend_tab_captured, snapshots.size),
                     onClick = {
                         activeTab = TrendSheetTab.CAPTURED
                         refreshSnapshots()
@@ -265,7 +268,7 @@ internal fun VideoTrendBrowserSheet(
                 Spacer(modifier = Modifier.weight(1f))
                 if (activeTab == TrendSheetTab.BROWSER) {
                     DsButton(
-                        text = if (desktopMode) "桌面版" else "移动版",
+                        text = stringResource(if (desktopMode) R.string.video_trend_ua_desktop else R.string.video_trend_ua_mobile),
                         onClick = ::toggleDesktopUa,
                         kind = DsButtonKind.TEXT,
                         size = DsButtonSize.COMPACT,
@@ -284,7 +287,7 @@ internal fun VideoTrendBrowserSheet(
                     QUICK_TREND_SITES.forEach { site ->
                         val active = currentUrl.startsWith(site.url.removeSuffix("/"))
                         DsButton(
-                            text = site.label,
+                            text = stringResource(site.labelRes),
                             onClick = { navigateTo(site.url, preferDesktop = site.preferDesktopUa) },
                             kind = if (active) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
@@ -307,13 +310,13 @@ internal fun VideoTrendBrowserSheet(
                     ) {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Back,
-                            contentDescription = "后退",
+                            contentDescription = stringResource(R.string.video_trend_nav_back),
                             enabled = canGoBack,
                             onClick = { webViewRef?.goBack() },
                         )
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Forward,
-                            contentDescription = "前进",
+                            contentDescription = stringResource(R.string.video_trend_nav_forward),
                             enabled = canGoForward,
                             onClick = { webViewRef?.goForward() },
                         )
@@ -333,7 +336,7 @@ internal fun VideoTrendBrowserSheet(
                         )
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Refresh,
-                            contentDescription = "刷新",
+                            contentDescription = stringResource(R.string.video_trend_nav_refresh),
                             onClick = { webViewRef?.reload() ?: run { renderGeneration++ } },
                         )
                     }
@@ -355,7 +358,7 @@ internal fun VideoTrendBrowserSheet(
                     ) {
                         if (nicheNote.isEmpty()) {
                             Text(
-                                text = "可选：标注你的垂类方向（如：数码测评、咖啡探店、独立开发）",
+                                text = stringResource(R.string.video_trend_niche_placeholder),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 maxLines = 1,
@@ -481,7 +484,7 @@ internal fun VideoTrendBrowserSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "已采集 ${recent.itemCount} 条 · ${recent.sourceHost}",
+                                    text = stringResource(R.string.video_trend_recent_summary, recent.itemCount, recent.sourceHost),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -499,7 +502,7 @@ internal fun VideoTrendBrowserSheet(
                             }
                             if (onSubmitToAi != null) {
                                 DsButton(
-                                    text = "立即拆解",
+                                    text = stringResource(R.string.video_trend_analyze_now),
                                     onClick = { sendSnapshotToAi(recent) },
                                     kind = DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT,
@@ -511,7 +514,7 @@ internal fun VideoTrendBrowserSheet(
 
                 // Primary capture button
                 DsButton(
-                    text = if (isCapturing) "正在提取当前页面…" else "提取本页给智能体",
+                    text = stringResource(if (isCapturing) R.string.video_trend_capturing else R.string.video_trend_capture_btn),
                     onClick = ::captureCurrentPage,
                     kind = DsButtonKind.PRIMARY,
                     enabled = !isCapturing,
@@ -537,13 +540,13 @@ internal fun VideoTrendBrowserSheet(
                         contentPadding = PaddingValues(AgclioDesign.spacing.xl),
                     ) {
                         Text(
-                            text = "还没有采集的热点快照",
+                            text = stringResource(R.string.video_trend_empty_title),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "切回「浏览器」打开抖音热点宝、小红书或 B 站对应垂类页，点「提取本页给智能体」即可保存。",
+                            text = stringResource(R.string.video_trend_empty_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -569,7 +572,7 @@ internal fun VideoTrendBrowserSheet(
                                                 if (lastCaptured?.snapshotId == snap.snapshotId) lastCaptured = null
                                             }
                                             .onFailure {
-                                                AppToastHelper.showToast("删除快照失败", ChatToastType.ERROR)
+                                                AppToastHelper.showToast(context.getString(R.string.video_trend_delete_failed), ChatToastType.ERROR)
                                             }
                                     }
                                 },
@@ -617,9 +620,10 @@ private fun TrendSnapshotCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val itemCountLabel = stringResource(R.string.video_trend_item_count, summary.itemCount)
                 val metaParts = buildList {
                     if (summary.sourceHost.isNotBlank()) add(summary.sourceHost)
-                    add("${summary.itemCount} 条")
+                    add(itemCountLabel)
                     summary.nicheNote?.takeIf { it.isNotBlank() }?.let { add(it) }
                     if (timeLabel.isNotBlank()) add(timeLabel)
                 }
@@ -633,7 +637,7 @@ private fun TrendSnapshotCard(
             }
             Icon(
                 imageVector = DsRoundedIcons.Delete,
-                contentDescription = "删除快照",
+                contentDescription = stringResource(R.string.video_trend_delete_desc),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
@@ -657,7 +661,7 @@ private fun TrendSnapshotCard(
         if (canSubmitToAi) {
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
             DsButton(
-                text = "交给智能体拆解",
+                text = stringResource(R.string.video_trend_send_to_agent),
                 onClick = onSubmitToAi,
                 kind = DsButtonKind.PRIMARY,
                 size = DsButtonSize.COMPACT,

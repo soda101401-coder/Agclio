@@ -20,7 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.agclio.core.resources.R
 import com.agclio.core.video.*
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
@@ -47,7 +49,7 @@ internal fun CaptionCalibration(
     val locked = saved?.locked == true
     var expanded by remember(plan.planId) { mutableStateOf(false) }
     DsButton(
-        text = if (expanded) "收起排版校准" else if (locked) "排版校准 · 已锁定" else "排版校准",
+        text = stringResource(if (expanded) R.string.video_calib_collapse else if (locked) R.string.video_calib_locked_label else R.string.video_calib_label),
         onClick = { expanded = !expanded },
         modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.SECONDARY,
     )
@@ -76,9 +78,9 @@ internal fun CaptionCalibration(
     if (!locked) {
         DsSlidingSelector(
             options = listOf(
-                DsSegmentOption(LayoutPreset.PORTRAIT, "普通竖屏"),
-                DsSegmentOption(LayoutPreset.SPLIT, "上下分屏"),
-                DsSegmentOption(LayoutPreset.LANDSCAPE, "横屏 16:9"),
+                DsSegmentOption(LayoutPreset.PORTRAIT, stringResource(R.string.video_calib_preset_portrait)),
+                DsSegmentOption(LayoutPreset.SPLIT, stringResource(R.string.video_calib_preset_split)),
+                DsSegmentOption(LayoutPreset.LANDSCAPE, stringResource(R.string.video_calib_preset_landscape)),
             ),
             selected = layout.preset,
             onSelect = { layout = CaptionLayout.initial(it) },
@@ -91,9 +93,9 @@ internal fun CaptionCalibration(
         update(isTitle, point.copy(x = snap(x), y = snap(y)))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsButton("模拟换稿", { sample = (sample + 1) % 3 }, Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
+        DsButton(stringResource(R.string.video_calib_sample_switch), { sample = (sample + 1) % 3 }, Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
         DsButton(
-            text = if (locked) "解锁编辑" else "保存并锁定",
+            text = stringResource(if (locked) R.string.video_calib_unlock else R.string.video_calib_save_lock),
             onClick = {
                 val next = template.copy(
                     style = style.copy(layout = layout.copy(locked = !locked)),
@@ -106,44 +108,53 @@ internal fun CaptionCalibration(
         )
     }
     if (locked) {
-        Text("Agent 换稿沿用当前排版。解锁后可调整位置、字号与字形。")
+        Text(
+            text = stringResource(R.string.video_calib_locked_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         return
     }
     if (previous != null) {
         DsButton(
-            text = if (missingFont) "模板字体已移除，请先重新导入" else "应用上次保存的同构图模板",
+            text = stringResource(if (missingFont) R.string.video_calib_missing_font else R.string.video_calib_apply_saved),
             onClick = { apply(previous.patch(plan.version)) },
             enabled = !missingFont && !studio.isApplyingPatch, kind = DsButtonKind.SECONDARY,
         )
     }
-    UniformToggleRow("显示顶部文案", layout.showTitle) {
+    UniformToggleRow(stringResource(R.string.video_calib_show_title), layout.showTitle) {
         layout = layout.copy(showTitle = it)
         if (!it) title = false
     }
     if (layout.showTitle) {
-        UniformOptionGrid(listOf(false to "口播字幕", true to "顶部文案"), title) { title = it }
+        UniformOptionGrid(listOf(false to stringResource(R.string.video_calib_target_caption), true to stringResource(R.string.video_calib_target_title)), title) { title = it }
     }
-    val y = if (layout.wide && !title) "底边 ${((1f - active.y) * 100).roundToInt()}%"
-        else "Y ${((0.5f - active.y) * if (layout.wide) 1080 else 1920).roundToInt()}"
-    DsSectionHeader("水平 ${(active.x * 100).roundToInt()}% · $y")
-    DsSlider(accessibilityLabel = "水平位置", value = active.x, onValueChange = { update(title, active.copy(x = it)) }, valueRange = 0.1f..0.9f)
-    DsSlider(accessibilityLabel = "垂直位置", value = active.y, onValueChange = { update(title, active.copy(y = it)) }, valueRange = 0.05f..0.95f)
+    val y = if (layout.wide && !title) stringResource(R.string.video_calib_bottom_pct, ((1f - active.y) * 100).roundToInt())
+        else stringResource(R.string.video_calib_y_offset, ((0.5f - active.y) * if (layout.wide) 1080 else 1920).roundToInt())
+    DsSectionHeader(stringResource(R.string.video_calib_pos_header, (active.x * 100).roundToInt(), y))
+    DsSlider(accessibilityLabel = stringResource(R.string.video_calib_a11y_horizontal), value = active.x, onValueChange = { update(title, active.copy(x = it)) }, valueRange = 0.1f..0.9f)
+    DsSlider(accessibilityLabel = stringResource(R.string.video_calib_a11y_vertical), value = active.y, onValueChange = { update(title, active.copy(y = it)) }, valueRange = 0.05f..0.95f)
     Row(Modifier.fillMaxWidth()) {
-        DsButton("水平居中", { update(title, active.copy(x = 0.5f)) }, kind = DsButtonKind.TEXT)
-        DsButton("重置排版", { layout = CaptionLayout.initial(layout.preset) }, kind = DsButtonKind.TEXT)
+        DsButton(stringResource(R.string.video_calib_center_x), { update(title, active.copy(x = 0.5f)) }, kind = DsButtonKind.TEXT)
+        DsButton(stringResource(R.string.video_calib_reset), { layout = CaptionLayout.initial(layout.preset) }, kind = DsButtonKind.TEXT)
     }
-    DsSectionHeader("字号 ${active.size.roundToInt()} · 按画面短边 1080 等比缩放")
-    DsSlider(accessibilityLabel = "字号", value = active.size, onValueChange = { update(title, active.copy(size = it.roundToInt().toFloat())) }, valueRange = 24f..96f)
+    DsSectionHeader(stringResource(R.string.video_calib_size_header, active.size.roundToInt()))
+    DsSlider(accessibilityLabel = stringResource(R.string.video_calib_a11y_size), value = active.size, onValueChange = { update(title, active.copy(size = it.roundToInt().toFloat())) }, valueRange = 24f..96f)
     UniformOptionGrid(
-        listOf(TextFace.REGULAR to "常规", TextFace.BOLD to "粗体", TextFace.ITALIC to "斜体", TextFace.BOLD_ITALIC to "粗斜体"),
+        listOf(
+            TextFace.REGULAR to stringResource(R.string.video_calib_face_regular),
+            TextFace.BOLD to stringResource(R.string.video_calib_face_bold),
+            TextFace.ITALIC to stringResource(R.string.video_calib_face_italic),
+            TextFace.BOLD_ITALIC to stringResource(R.string.video_calib_face_bold_italic),
+        ),
         active.style,
     ) { update(title, active.copy(style = it)) }
-    DsSectionHeader("字体 · 在下方字体库导入")
+    DsSectionHeader(stringResource(R.string.video_calib_font_header))
     UniformOptionGrid(
-        listOf("" to "系统默认") + studio.importedFonts.map { it.fontId to it.displayName },
+        listOf("" to stringResource(R.string.video_calib_font_system)) + studio.importedFonts.map { it.fontId to it.displayName },
         fontId.orEmpty(),
     ) { fontId = it.ifBlank { null } }
-    UniformToggleRow("顶部文案使用同款字体", useTitleFont) { useTitleFont = it }
+    UniformToggleRow(stringResource(R.string.video_calib_apply_font_title), useTitleFont) { useTitleFont = it }
 }
 
 @Composable
@@ -177,9 +188,17 @@ private fun CalibrationStage(
     }
     val current = VideoStudioUiLogic.mapSourceToOutputMs(plan, sourceMs)
     val actual = VideoStudioUiLogic.findActiveCaption(plan, current)
-    val text = listOf(actual?.text ?: "我当时真的愣住了", "再往前走一段吧", "我们赶上了日出")[sample]
+    val text = listOf(
+        actual?.text ?: stringResource(R.string.video_calib_sample_caption_1),
+        stringResource(R.string.video_calib_sample_caption_2),
+        stringResource(R.string.video_calib_sample_caption_3),
+    )[sample]
     val heading = plan.overlays.firstOrNull { it.kind == OverlayKind.TITLE && current in it.outStartMs until it.outEndMs }
-    val title = listOf(heading?.text ?: "POV：我是一个老师", "我只是一个妈妈", "第一次独自旅行")[sample]
+    val title = listOf(
+        heading?.text ?: stringResource(R.string.video_calib_sample_title_1),
+        stringResource(R.string.video_calib_sample_title_2),
+        stringResource(R.string.video_calib_sample_title_3),
+    )[sample]
     Box(
         Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(DsSquircleShape(AgclioDesign.radii.lg)).background(Color.Black),
         contentAlignment = Alignment.Center,
@@ -202,6 +221,10 @@ private fun CalibrationStage(
             )
         }
     }
-    val label = if (frame == null) "纯色底图" else "原片取帧"
-    Text("$label · 样例文字仅供校准，保存将应用所选画幅和排版。", style = MaterialTheme.typography.bodySmall)
+    val label = stringResource(if (frame == null) R.string.video_calib_bg_solid else R.string.video_calib_bg_frame)
+    Text(
+        text = stringResource(R.string.video_calib_stage_note, label),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

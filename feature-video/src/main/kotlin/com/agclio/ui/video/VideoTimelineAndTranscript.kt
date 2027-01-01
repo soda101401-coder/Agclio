@@ -35,7 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.agclio.core.resources.R
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.Token
 import com.agclio.core.video.TokenKind
@@ -95,9 +97,9 @@ internal fun VideoCompactTimeline(
             )
             Text(
                 text = if (isComparingOriginal) {
-                    "原片 ${VideoStudioUiLogic.formatShortDuration(totalSrcMs)}"
+                    stringResource(R.string.video_timeline_source_duration, VideoStudioUiLogic.formatShortDuration(totalSrcMs))
                 } else {
-                    "已保留 ${plan.keptSegments.size} 段 · 省 ${(plan.stats.savedRatio * 100f).toInt()}%"
+                    stringResource(R.string.video_timeline_kept_summary, plan.keptSegments.size, (plan.stats.savedRatio * 100f).toInt())
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,8 +261,8 @@ internal fun VideoTranscriptPanel(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(TranscriptFilter.ALL, "全部"),
-                    DsSegmentOption(TranscriptFilter.DELETED, "已删 $deletedCount"),
+                    DsSegmentOption(TranscriptFilter.ALL, stringResource(R.string.video_transcript_filter_all)),
+                    DsSegmentOption(TranscriptFilter.DELETED, stringResource(R.string.video_transcript_filter_deleted, deletedCount)),
                 ),
                 selected = filter,
                 onSelect = onFilterChange,
@@ -276,14 +278,14 @@ internal fun VideoTranscriptPanel(
                     }
                     if (activeTok != null) {
                         DsButton(
-                            text = "改字",
+                            text = stringResource(R.string.video_transcript_edit_word),
                             onClick = { editingToken = activeTok },
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
                         )
                     }
                     DsButton(
-                        text = if (quoteMode) "完成引用" else "引用",
+                        text = stringResource(if (quoteMode) R.string.video_transcript_done_quote else R.string.video_transcript_quote),
                         onClick = { quoteMode = !quoteMode },
                         kind = if (quoteMode) DsButtonKind.SECONDARY else DsButtonKind.TEXT,
                         size = DsButtonSize.COMPACT,
@@ -291,14 +293,14 @@ internal fun VideoTranscriptPanel(
                 }
                 if (deletedFillerCount > 0) {
                     DsButton(
-                        text = "恢复口癖",
+                        text = stringResource(R.string.video_transcript_restore_fillers),
                         onClick = onRestoreFillers,
                         kind = DsButtonKind.TEXT,
                         size = DsButtonSize.COMPACT,
                     )
                 }
                 DsButton(
-                    text = "重置",
+                    text = stringResource(R.string.video_transcript_reset),
                     onClick = onResetEdits,
                     kind = DsButtonKind.TEXT,
                     size = DsButtonSize.COMPACT,
@@ -314,17 +316,17 @@ internal fun VideoTranscriptPanel(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 Text(
-                    text = audioSkippedReason ?: "当前工程无逐词文稿",
+                    text = audioSkippedReason ?: stringResource(R.string.video_transcript_no_tokens_title),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "仍可直接切静音、调整画幅与景别推近并硬件导出；安装离线模型或配置云端转写后可按文稿精剪与生成字幕。",
+                    text = stringResource(R.string.video_transcript_no_tokens_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 )
                 DsButton(
-                    text = "配置语音转写",
+                    text = stringResource(R.string.video_transcript_open_asr),
                     onClick = onOpenAsrConfig,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -338,7 +340,7 @@ internal fun VideoTranscriptPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "当前没有已删片段",
+                    text = stringResource(R.string.video_transcript_no_deleted),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -355,7 +357,7 @@ internal fun VideoTranscriptPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "已引用 ${quotedTokenIds.size} 处词块",
+                        text = stringResource(R.string.video_transcript_quoted_count, quotedTokenIds.size),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -364,13 +366,13 @@ internal fun VideoTranscriptPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         DsButton(
-                            text = "清空",
+                            text = stringResource(R.string.video_transcript_clear_quotes),
                             onClick = onClearQuotedTokens,
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
                         )
                         DsButton(
-                            text = "交给智能体",
+                            text = stringResource(R.string.video_transcript_send_to_agent),
                             onClick = onAskAiWithQuotes,
                             kind = DsButtonKind.PRIMARY,
                             size = DsButtonSize.COMPACT,
@@ -407,15 +409,13 @@ internal fun VideoTranscriptPanel(
                 }
                 item {
                 Text(
-                    text = if (quoteMode) {
-                        "引用模式：点按词块加入或取消引用，选好后交给智能体精准修改。"
-                    } else {
-                        "点按保留词跳转播放，点按已删词恢复，长按保留词可删剪。"
-                    },
+                    text = stringResource(
+                        if (quoteMode) R.string.video_transcript_hint_quote else R.string.video_transcript_hint_normal,
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )
-                if (hasEstimatedTiming) Text("部分词块时间为估算或未验证，剪切前可预览确认。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (hasEstimatedTiming) Text(stringResource(R.string.video_transcript_estimated_timing_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -423,11 +423,11 @@ internal fun VideoTranscriptPanel(
 
     editingToken?.let { tok ->
         DsInputDialog(
-            title = "修改字幕错别字",
+            title = stringResource(R.string.video_transcript_edit_dialog_title),
             initialValue = tok.text,
-            confirmLabel = "替换",
-            dismissLabel = "取消",
-            placeholder = "输入修正后的词句",
+            confirmLabel = stringResource(R.string.video_transcript_edit_dialog_confirm),
+            dismissLabel = stringResource(R.string.video_transcript_edit_dialog_cancel),
+            placeholder = stringResource(R.string.video_transcript_edit_dialog_placeholder),
             maxLength = 40,
             onConfirm = { newText ->
                 val cleaned = newText.trim()

@@ -31,7 +31,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.agclio.core.resources.R
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.data.local.LocalVoiceInstallTarget
@@ -74,7 +76,7 @@ internal fun VideoPacingSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "节奏声音", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_pacing_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -85,9 +87,9 @@ internal fun VideoPacingSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(EditStyle.TIGHT, "紧凑"),
-                    DsSegmentOption(EditStyle.NATURAL, "自然"),
-                    DsSegmentOption(EditStyle.PODCAST, "播客"),
+                    DsSegmentOption(EditStyle.TIGHT, stringResource(R.string.video_pacing_style_tight)),
+                    DsSegmentOption(EditStyle.NATURAL, stringResource(R.string.video_pacing_style_natural)),
+                    DsSegmentOption(EditStyle.PODCAST, stringResource(R.string.video_pacing_style_podcast)),
                 ),
                 selected = request.style,
                 onSelect = onSelectStyle,
@@ -101,25 +103,25 @@ internal fun VideoPacingSheet(
                 contentPadding = PaddingValues(0.dp),
             ) {
                 UniformToggleRow(
-                    title = "自动删停顿",
+                    title = stringResource(R.string.video_pacing_remove_pauses),
                     checked = request.removePauses,
                     onCheckedChange = onTogglePauses,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "去除口癖",
+                    title = stringResource(R.string.video_pacing_remove_fillers),
                     checked = request.removeFillers,
                     onCheckedChange = onToggleFillers,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "去除重录",
+                    title = stringResource(R.string.video_pacing_remove_retakes),
                     checked = request.removeRetakes,
                     onCheckedChange = onToggleRetakes,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "景别推近",
+                    title = stringResource(R.string.video_pacing_punch_in),
                     checked = request.punchIn,
                     onCheckedChange = onTogglePunchIn,
                 )
@@ -159,7 +161,7 @@ internal fun VideoAsrConfigSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "语音转写设置", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_asr_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -168,7 +170,7 @@ internal fun VideoAsrConfigSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSectionHeader("本地离线模型（默认）")
+            DsSectionHeader(stringResource(R.string.video_asr_local_section))
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(AgclioDesign.spacing.md),
@@ -180,12 +182,12 @@ internal fun VideoAsrConfigSheet(
                     when {
                         localVoiceState.hasModel -> {
                             Text(
-                                text = "SenseVoice 离线模型已就绪",
+                                text = stringResource(R.string.video_asr_local_ready_title),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "与语音输入共用同一本地模型，导入视频时自动生成逐词时间轴。",
+                                text = stringResource(R.string.video_asr_local_ready_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -194,11 +196,11 @@ internal fun VideoAsrConfigSheet(
                             val pct = (localVoiceState.progress ?: 0).coerceIn(0, 100) / 100f
                             DsProgress(
                                 progress = pct,
-                                label = localVoiceState.detail.ifBlank { "正在下载 SenseVoice 模型…" },
+                                label = localVoiceState.detail.ifBlank { stringResource(R.string.video_asr_downloading) },
                                 showPercent = localVoiceState.progress != null,
                             )
                             DsButton(
-                                text = "取消下载",
+                                text = stringResource(R.string.video_asr_cancel_download),
                                 onClick = onCancelLocalInstall,
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
@@ -207,12 +209,12 @@ internal fun VideoAsrConfigSheet(
                         }
                         else -> {
                             Text(
-                                text = "尚未下载本地模型",
+                                text = stringResource(R.string.video_asr_not_installed_title),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "约 228 MB，下载后支持完全离线识别，无需配置云端 API Key。",
+                                text = stringResource(R.string.video_asr_not_installed_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -227,7 +229,7 @@ internal fun VideoAsrConfigSheet(
                                 )
                             }
                             DsButton(
-                                text = "下载离线模型",
+                                text = stringResource(R.string.video_asr_download_btn),
                                 onClick = onInstallLocalModel,
                                 kind = DsButtonKind.SECONDARY,
                                 modifier = Modifier.fillMaxWidth(),
@@ -237,20 +239,20 @@ internal fun VideoAsrConfigSheet(
                 }
             }
 
-            DsSectionHeader("云端 Whisper 接口（可选）")
+            DsSectionHeader(stringResource(R.string.video_asr_cloud_section))
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(0.dp),
             ) {
                 BorderlessFormFieldRow(
-                    label = "接口地址",
+                    label = stringResource(R.string.video_asr_endpoint_label),
                     value = endpoint,
                     placeholder = "https://api.openai.com/v1/audio/transcriptions",
                     onValueChange = { endpoint = it },
                 )
                 SheetRowDivider()
                 BorderlessFormFieldRow(
-                    label = "API Key",
+                    label = stringResource(R.string.video_asr_api_key_label),
                     value = apiKey,
                     placeholder = "sk-...",
                     secret = true,
@@ -258,7 +260,7 @@ internal fun VideoAsrConfigSheet(
                 )
                 SheetRowDivider()
                 BorderlessFormFieldRow(
-                    label = "模型名称",
+                    label = stringResource(R.string.video_asr_model_label),
                     value = model,
                     placeholder = "whisper-1",
                     onValueChange = { model = it },
@@ -266,14 +268,14 @@ internal fun VideoAsrConfigSheet(
                 if (hasCloudFields) {
                     SheetRowDivider()
                     UniformToggleRow(
-                        title = "优先使用云端转写",
+                        title = stringResource(R.string.video_asr_prefer_cloud),
                         checked = preferCloud,
                         onCheckedChange = { preferCloud = it },
                     )
                 }
             }
             DsButton(
-                text = "保存设置",
+                text = stringResource(R.string.video_asr_save_btn),
                 onClick = { onSave(endpoint, apiKey, model, preferCloud) },
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
@@ -396,7 +398,7 @@ internal fun BorderlessFormFieldRow(
             .fillMaxWidth()
             .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
         Text(
             text = label,
