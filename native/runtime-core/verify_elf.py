@@ -91,7 +91,7 @@ def verify(elf, role="pie", soname=None):
     if role != "pie":
         require(set(info["needed"]) <= SYSTEM, "Unexpected DT_NEEDED: " + str(info["needed"]))
         require(not info["runtime_paths"], "RPATH/RUNPATH forbidden")
-        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/[A-Za-z0-9_.]+/", elf),
+        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/(?:android|[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)/", elf),
                 "Compiled Android app-private path")
     return info
 

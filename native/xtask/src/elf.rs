@@ -229,6 +229,24 @@ fn inspect_elf(elf: &[u8]) -> Result<ElfInfo> {
     })
 }
 
+fn is_android_app_id(package: &[u8]) -> bool {
+    // The framework package is special. Normal Android application IDs
+    // have at least two dot-separated segments, each starting with a letter.
+    if package == b"android" {
+        return true;
+    }
+    let mut segments = 0;
+    for part in package.split(|&b| b == b'.') {
+        if !part.first().is_some_and(u8::is_ascii_alphabetic)
+            || !part.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            return false;
+        }
+        segments += 1;
+    }
+    segments >= 2
+}
+
 fn contains_android_app_private_path(data: &[u8]) -> bool {
     let mut i = 0;
     while i + 10 < data.len() {
@@ -253,7 +271,7 @@ fn contains_android_app_private_path(data: &[u8]) -> bool {
                         break;
                     }
                 }
-                if len > 0 && pkg.get(len) == Some(&b'/') {
+                if pkg.get(len) == Some(&b'/') && is_android_app_id(&pkg[..len]) {
                     return true;
                 }
             }
@@ -540,6 +558,11 @@ mod tests {
     fn detects_app_private_paths() {
         assert!(contains_android_app_private_path(b"foo /data/data/com.termux/files bar"));
         assert!(contains_android_app_private_path(b"/data/user/0/ai.antigem/files"));
+        assert!(contains_android_app_private_path(b"/data/user_de/10/com.example_2/files"));
+        assert!(contains_android_app_private_path(b"/data/data/android/files"));
+        assert!(!contains_android_app_private_path(b"/data/data/rootfs/"));
+        assert!(!contains_android_app_private_path(b"/data/user/0/1234/"));
+        assert!(!contains_android_app_private_path(b"/data/user_de/12/abc..def/files"));
         assert!(!contains_android_app_private_path(b"/system/bin/linker64"));
     }
 }
