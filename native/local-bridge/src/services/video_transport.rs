@@ -46,6 +46,45 @@ impl VideoMcp {
         self.transport_at(servers, provider, NOVEL_NAME, NOVEL_PATH, &url)
     }
 
+    /// Build a role-locked novel-memory MCP transport carrying `x-agclio-novel-role`.
+    /// Used when launching role-scoped writing/review/keeper sessions so ACLs and POV
+    /// isolation are enforced by the local bridge rather than trusting model arguments.
+    pub(crate) fn role_locked_novel_transport(&self, provider: ProviderId, role: &str) -> Option<Value> {
+        let role = role.trim();
+        if role.is_empty() {
+            return None;
+        }
+        let url = format!("{}{}", self.url.strip_suffix(PATH)?, NOVEL_PATH);
+        let mut headers = serde_json::Map::new();
+        headers.insert(self.header.clone(), json!("1"));
+        headers.insert(
+            crate::services::novel_memory::NOVEL_ROLE_HEADER.to_owned(),
+            json!(role),
+        );
+        http_server(provider, &url, &headers)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn merge_acp_novel_role(&self, existing: Vec<Value>, caps: u8, role: &str) -> Vec<Value> {
+        let role = role.trim();
+        if caps & 2 == 0 || role.is_empty() {
+            return existing;
+        }
+        let Some(base) = self.url.strip_suffix(PATH) else {
+            return existing;
+        };
+        let definition = json!({
+            "id": crate::session_runtime::shared_mcp_native::NOVEL_BUILTIN_ID,
+            "name": NOVEL_NAME,
+            "url": format!("{base}{NOVEL_PATH}"),
+            "headers": {
+                (self.header.as_str()): "1",
+                (crate::services::novel_memory::NOVEL_ROLE_HEADER): role,
+            }
+        });
+        crate::services::shared_mcp::merge_acp_servers(existing, &[definition], caps)
+    }
+
     fn transport_at(&self, servers: &Value, provider: ProviderId, name: &str, path: &str, url: &str) -> Option<Value> {
         let url_field = if provider == ProviderId::Agy { "serverUrl" } else { "url" };
         let header_field = if provider == ProviderId::Codex { "http_headers" } else { "headers" };
@@ -149,5 +188,30 @@ mod tests {
             vec![json!({"type":"http","name":"team","url":live.url})]] {
             assert_eq!(live.merge_acp(explicit.clone(), 2), explicit);
         }
+    }
+
+    #[test]
+    fn role_locked_novel_transport_injects_role_header_across_providers() {
+        let live = endpoint();
+        for (provider, url_key, hdr_key) in [
+            (ProviderId::Codex, "url", "http_headers"),
+            (ProviderId::Claude, "url", "headers"),
+            (ProviderId::Opencode, "url", "headers"),
+            (ProviderId::Agy, "serverUrl", "headers"),
+            (ProviderId::Dsh, "url", "headers"),
+        ] {
+            let cfg = live.role_locked_novel_transport(provider, "blind_reader").unwrap();
+            assert_eq!(cfg[url_key], "http://127.0.0.1:1234/api/mcp/novel-memory");
+            assert_eq!(cfg[hdr_key][live.header.as_str()], "1");
+            assert_eq!(cfg[hdr_key]["x-agclio-novel-role"], "blind_reader");
+            // Public novel_transport must NEVER overwrite a role-locked transport.
+            assert!(live.novel_transport(&json!({(NOVEL_NAME): cfg}), provider).is_none());
+        }
+        assert!(live.role_locked_novel_transport(ProviderId::Codex, "   ").is_none());
+        let acp = live.merge_acp_novel_role(Vec::new(), 2, "novel-memory-keeper");
+        assert_eq!(acp.len(), 1);
+        assert_eq!(acp[0]["name"], NOVEL_NAME);
+        assert_eq!(acp[0]["headers"][1]["name"], "x-agclio-novel-role");
+        assert_eq!(acp[0]["headers"][1]["value"], "novel-memory-keeper");
     }
 }

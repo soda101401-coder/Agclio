@@ -11,10 +11,14 @@ pub(super) fn project_story_snapshot(
     story_seq: u64,
 ) -> Result<MemorySnapshot, String> {
     // With no closed facts the current validity is sufficient; avoid a disk pass in this common case.
-    if !current
+    let has_mutable_post_prose = !current.foreshadowing.is_empty()
+        || !current.character_states.is_empty()
+        || !current.cognitive_steps.is_empty();
+    if (!current
         .nodes
         .values()
         .any(|n| matches!(n.validity, Validity::Superseded | Validity::Archived))
+        && !has_mutable_post_prose)
         || !events_path.is_file()
     {
         return Ok(current.clone());
@@ -87,6 +91,30 @@ fn apply_event_for_story(snapshot: &mut MemorySnapshot, event: &LedgerEvent, sto
         }
         LedgerEvent::StageAnchorCreated { anchor, .. } => {
             snapshot.anchors.push(anchor.clone());
+        }
+        LedgerEvent::UpsertForeshadowing {
+            event_seq, thread, ..
+        } => {
+            if *event_seq <= story_seq {
+                snapshot.foreshadowing.insert(thread.id.clone(), thread.clone());
+            }
+        }
+        LedgerEvent::UpdateCharacterState {
+            event_seq,
+            state,
+            cognitive_step,
+            ..
+        } => {
+            if *event_seq <= story_seq {
+                snapshot
+                    .character_states
+                    .insert(state.character_id.clone(), state.clone());
+                if let Some(step) = cognitive_step {
+                    if !snapshot.cognitive_steps.iter().any(|s| s.id == step.id) {
+                        snapshot.cognitive_steps.push(step.clone());
+                    }
+                }
+            }
         }
     }
     snapshot.event_count += 1;

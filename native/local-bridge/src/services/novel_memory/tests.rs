@@ -1562,3 +1562,290 @@ async fn full_memory_chain_curated_handoff_prose_sync_inbox_evidence_and_isolati
     .await;
     assert!(down_verify_err, "novel-downstream-lead must not probe arbitrary manifests via verify_isolation");
 }
+
+#[tokio::test]
+async fn test_lean_post_prose_ledgers_anti_bloat_time_travel_and_pov_isolation() {
+    let dir = tempfile::tempdir().unwrap();
+    let proj = dir.path().join("second_answer");
+    std::fs::create_dir_all(&proj).unwrap();
+    let state = NovelMemoryState::new(dir.path().to_path_buf());
+
+    let call = |role: Option<&'static str>, tool: &'static str, mut args: serde_json::Value| {
+        let st = state.clone();
+        let proj_path = proj.to_string_lossy().to_string();
+        async move {
+            args.as_object_mut()
+                .unwrap()
+                .insert("project_path".to_owned(), serde_json::json!(proj_path));
+            let mut headers = axum::http::HeaderMap::new();
+            if let Some(r) = role {
+                headers.insert("x-agclio-novel-role", r.parse().unwrap());
+            }
+            let resp = novel_memory_mcp(
+                axum::extract::State(st),
+                headers,
+                axum::Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": { "name": tool, "arguments": args }
+                })),
+            )
+            .await;
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let is_err = v["result"]["isError"].as_bool().unwrap_or(false);
+            let text = v["result"]["content"][0]["text"].as_str().unwrap_or("").to_owned();
+            (is_err, text)
+        }
+    };
+
+    // 1. Anti-bloat guard: reject >200 char setting-doc dump into foreshadowing cue
+    let huge_text = "设定".repeat(120); // 240 chars > MAX_COMPACT_FIELD_CHARS (200)
+    let (err, msg) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_record_foreshadowing",
+        serde_json::json!({
+            "kind": "explicit_promise",
+            "cue": huge_text,
+            "entity_ids": ["zhang_yudu"],
+            "story_seq": 1
+        }),
+    )
+    .await;
+    assert!(err, "must reject bloated >200 char foreshadowing cue");
+    assert!(msg.contains("anti-bloat guard"), "unexpected error: {msg}");
+
+    // 2. Plant foreshadowing at seq 1, echo at seq 4, pay off at seq 10
+    let (err, f1_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_record_foreshadowing",
+        serde_json::json!({
+            "id": "fsh_jixin",
+            "kind": "explicit_promise",
+            "cue": "父亲留下的机心缺了一枚原始编号铭牌",
+            "entity_ids": ["zhang_yudu", "jixin"],
+            "story_seq": 1
+        }),
+    )
+    .await;
+    assert!(!err, "plant failed: {f1_raw}");
+    let f1: ForeshadowingThread = serde_json::from_str(&f1_raw).unwrap();
+    assert_eq!(f1.status, ForeshadowingStatus::Open);
+
+    let (err, f1_echo_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_record_foreshadowing",
+        serde_json::json!({
+            "id": "fsh_jixin",
+            "story_seq": 4,
+            "record_echo": true
+        }),
+    )
+    .await;
+    assert!(!err, "echo failed: {f1_echo_raw}");
+    let f1_echo: ForeshadowingThread = serde_json::from_str(&f1_echo_raw).unwrap();
+    assert_eq!(f1_echo.status, ForeshadowingStatus::Advanced);
+    assert_eq!(f1_echo.echo_count, 1);
+    assert_eq!(f1_echo.last_echo_seq, 4);
+
+    let (err, f1_paid_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_record_foreshadowing",
+        serde_json::json!({
+            "id": "fsh_jixin",
+            "story_seq": 10,
+            "status": "paid_off",
+            "payoff_note": "确认为父亲私造赠礼，并非天枢后门钥匙"
+        }),
+    )
+    .await;
+    assert!(!err, "pay_off failed: {f1_paid_raw}");
+    let f1_paid: ForeshadowingThread = serde_json::from_str(&f1_paid_raw).unwrap();
+    assert_eq!(f1_paid.status, ForeshadowingStatus::PaidOff);
+    assert_eq!(f1_paid.payoff_seq, Some(10));
+
+    // Time-travel query at seq 5 must still see fsh_jixin as Advanced (NOT PaidOff!)
+    let (err, hist_raw) = call(
+        Some("novel-upstream-lead"),
+        "novel_memory_list_foreshadowing",
+        serde_json::json!({
+            "up_to_story_seq": 5,
+            "only_open": true
+        }),
+    )
+    .await;
+    assert!(!err, "historical list failed: {hist_raw}");
+    let hist_list: Vec<ForeshadowingThread> = serde_json::from_str(&hist_raw).unwrap();
+    assert_eq!(hist_list.len(), 1);
+    assert_eq!(hist_list[0].status, ForeshadowingStatus::Advanced);
+    assert_eq!(hist_list[0].payoff_seq, None);
+
+    // 3. Rolling CharacterActiveState + 4 spiral cognitive steps (verify bounded window of 3 in packet)
+    let (err, s1_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_update_character_state",
+        serde_json::json!({
+            "character_id": "zhang_yudu",
+            "story_seq": 2,
+            "arc_stage": "第一卷阶段1：以为父亲只是临时外派",
+            "active_goal": "核对父亲最后一次通讯记录",
+            "current_condition": "核心区公寓，精神稳定",
+            "cognitive_step": {
+                "id": "cog_zy_1",
+                "trigger": "父亲失联超过48小时但账户仍有自动扣费",
+                "local_conclusion": "大概率是保密项目临时封网",
+                "psych_shift": "轻度不安但仍信任制度",
+                "transition": "initial"
+            }
+        }),
+    )
+    .await;
+    assert!(!err, "char state 1 failed: {s1_raw}");
+
+    for (seq, step_id, trans, target, trig, conc, shift) in [
+        (3u64, "cog_zy_2", "shakes", "cog_zy_1", "妹妹章绮年早于自己察觉异常", "父亲可能不是普通外派", "侥幸心理开始松动"),
+        (4u64, "cog_zy_3", "reframes", "cog_zy_1", "医院记录显示再生血清存在分支失稳", "短期修复有效不等于长期安全", "警惕上升，开始隐瞒手头线索"),
+        (5u64, "cog_zy_4", "confirms", "cog_zy_3", "天枢外围人员试图回收病历", "有人在系统性压住致死证据", "决定转入暗线调查"),
+    ] {
+        let (err, r) = call(
+            Some("novel-memory-keeper"),
+            "novel_memory_update_character_state",
+            serde_json::json!({
+                "character_id": "zhang_yudu",
+                "story_seq": seq,
+                "arc_stage": format!("第一卷阶段{seq}：暗线追查"),
+                "last_irreversible_action": format!("第{seq}章关键行动"),
+                "cognitive_step": {
+                    "id": step_id,
+                    "trigger": trig,
+                    "local_conclusion": conc,
+                    "psych_shift": shift,
+                    "transition": trans,
+                    "target_step_id": target
+                }
+            }),
+        )
+        .await;
+        assert!(!err, "char state seq {seq} failed: {r}");
+    }
+
+    // Add another character (xu_chengjun) with a secret canary to verify cross-POV isolation
+    let (err, xu_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_update_character_state",
+        serde_json::json!({
+            "character_id": "xu_chengjun",
+            "story_seq": 3,
+            "arc_stage": "幕后稳控天枢临床数据",
+            "active_goal": "CANARY_XU_SECRET_PURGE_ORDER",
+            "cognitive_step": {
+                "id": "cog_xc_1",
+                "trigger": "外圈样本失稳率突破阈值",
+                "local_conclusion": "CANARY_XU_PRIVATE_THOUGHT",
+                "psych_shift": "冷峻决断",
+                "transition": "initial"
+            }
+        }),
+    )
+    .await;
+    assert!(!err, "xu state failed: {xu_raw}");
+
+    // Verify rolling snapshot has exactly 2 tracked characters (never duplicates)
+    let (err, traj_early_raw) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_character_trajectory",
+        serde_json::json!({
+            "character_id": "zhang_yudu",
+            "up_to_story_seq": 2
+        }),
+    )
+    .await;
+    assert!(!err, "trajectory early failed: {traj_early_raw}");
+    let traj_early: CharacterTrajectoryReport = serde_json::from_str(&traj_early_raw).unwrap();
+    assert_eq!(traj_early.active_state.unwrap().arc_stage, "第一卷阶段1：以为父亲只是临时外派");
+    assert_eq!(traj_early.cognitive_steps.len(), 1);
+
+    // 4. Writer compile at seq 5 for observer=zhang_yudu:
+    // - gets ONLY zhang_yudu's state & latest 3 cognitive steps (cog_zy_2, cog_zy_3, cog_zy_4)
+    // - NEVER leaks xu_chengjun's secret state/thoughts
+    // - gets open foreshadowing fsh_jixin (Advanced at seq 5, NOT PaidOff!)
+    let (err, w_comp_raw) = call(
+        Some("writer"),
+        "novel_memory_compile",
+        serde_json::json!({
+            "role": "writer",
+            "story_seq": 5,
+            "focus_entities": ["zhang_yudu", "xu_chengjun"],
+            "observer_character_id": "zhang_yudu",
+            "scene_goal": "核对病历与机心线索"
+        }),
+    )
+    .await;
+    assert!(!err, "writer compile failed: {w_comp_raw}");
+    let w_comp: CompileResult = serde_json::from_str(&w_comp_raw).unwrap();
+    assert_eq!(w_comp.packet.post_prose_brief.character_states.len(), 1);
+    assert_eq!(w_comp.packet.post_prose_brief.character_states[0].character_id, "zhang_yudu");
+    assert_eq!(
+        w_comp.packet.post_prose_brief.recent_cognitive_steps.len(),
+        MAX_BRIEF_COGNITIVE_STEPS,
+        "must cap cognitive steps to latest 3 to prevent bloat"
+    );
+    assert_eq!(w_comp.packet.post_prose_brief.recent_cognitive_steps[0].id, "cog_zy_2");
+    assert_eq!(w_comp.packet.post_prose_brief.recent_cognitive_steps[2].id, "cog_zy_4");
+    assert_eq!(w_comp.packet.post_prose_brief.open_foreshadowing.len(), 1);
+    assert_eq!(w_comp.packet.post_prose_brief.open_foreshadowing[0].status, ForeshadowingStatus::Advanced);
+
+    // Isolation audit with xu_chengjun canaries must PASS
+    let (err, audit_raw) = call(
+        Some("novel-memory-keeper"),
+        "novel_memory_verify_isolation",
+        serde_json::json!({
+            "manifest_id": w_comp.manifest.manifest_id,
+            "canary_substrings": ["CANARY_XU_SECRET_PURGE_ORDER", "CANARY_XU_PRIVATE_THOUGHT"]
+        }),
+    )
+    .await;
+    assert!(!err, "isolation audit failed: {audit_raw}");
+    let audit: IsolationAuditReport = serde_json::from_str(&audit_raw).unwrap();
+    assert!(audit.passed, "expected zero violations, got {:?}", audit.violations);
+
+    // 5. Blind reader at seq 5 must receive ZERO foreshadowing debt & ZERO cross-POV states
+    let (err, br_raw) = call(
+        Some("blind_reader"),
+        "novel_memory_compile",
+        serde_json::json!({
+            "role": "blind_reader",
+            "story_seq": 5,
+            "focus_entities": ["zhang_yudu", "xu_chengjun"],
+            "scene_goal": "盲读第一卷前五章"
+        }),
+    )
+    .await;
+    assert!(!err, "blind_reader compile failed: {br_raw}");
+    let br_comp: CompileResult = serde_json::from_str(&br_raw).unwrap();
+    assert!(br_comp.packet.post_prose_brief.open_foreshadowing.is_empty());
+    assert!(br_comp.packet.post_prose_brief.character_states.is_empty());
+    assert!(br_comp.packet.post_prose_brief.recent_cognitive_steps.is_empty());
+
+    // 6. ACL check: writer & downstream-lead cannot mutate post-prose ledgers
+    let (err, _) = call(
+        Some("writer"),
+        "novel_memory_list_foreshadowing",
+        serde_json::json!({ "only_open": true }),
+    )
+    .await;
+    assert!(err, "writer must be blocked from novel_memory_list_foreshadowing");
+
+    let (err, _) = call(
+        Some("novel-downstream-lead"),
+        "novel_memory_update_character_state",
+        serde_json::json!({
+            "character_id": "zhang_yudu",
+            "story_seq": 6,
+            "arc_stage": "unauthorized"
+        }),
+    )
+    .await;
+    assert!(err, "novel-downstream-lead must be blocked from mutating character_state");
+}

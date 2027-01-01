@@ -58,13 +58,40 @@ impl VideoMcp {
             params["config"][key.as_str()] = transport;
         }
     }
+
+    fn project_novel_role(&self, params: &mut Value, role: &str) {
+        let provider = crate::session_runtime::types::ProviderId::Codex;
+        let Some(Value::Object(mut transport)) = self.role_locked_novel_transport(provider, role) else {
+            return;
+        };
+        transport.retain(|_, value| !value.is_null());
+        let transport = Value::Object(transport);
+        if params["config"].is_null() {
+            params["config"] = json!({});
+        }
+        if params["config"]["mcp_servers"].is_object() {
+            params["config"]["mcp_servers"][NOVEL_NAME] = transport;
+        } else {
+            let key = format!("mcp_servers.{NOVEL_NAME}");
+            params["config"][key.as_str()] = transport;
+        }
+    }
 }
 
 impl Codex {
     pub(super) async fn prepare_video(&self, method: &str, params: &mut Value, deadline: Instant) {
+        let novel_role = params
+            .as_object_mut()
+            .and_then(|obj| obj.remove("_agclio_novel_role"))
+            .and_then(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
         let Some(video) = &self.video else { return };
         if self.binding.shared_server_url.as_deref().is_some_and(|url| !url.starts_with("unix://")) {
             return;
+        }
+        if let Some(ref role) = novel_role {
+            if VideoMcp::requested_for(method, params, NOVEL_NAME) {
+                video.project_novel_role(params, role);
+            }
         }
         let workflows = [NAME, NOVEL_NAME].into_iter().filter(|name| VideoMcp::requested_for(method, params, name)).collect::<Vec<_>>();
         if workflows.is_empty() { return; }
@@ -211,6 +238,12 @@ mod tests {
         endpoint().project_for(&mut native,&stale,NOVEL_NAME);
         assert_eq!(native["config"][key]["url"],"http://127.0.0.1:1234/api/mcp/novel-memory");
         assert_eq!(native["config"][key]["disabled_tools"],json!(["novel_memory_write"]));
+
+        let mut locked = json!({"cwd":"/tmp/novel"});
+        endpoint().project_novel_role(&mut locked, "writer");
+        assert_eq!(locked["config"][key]["http_headers"]["x-agclio-novel-role"], "writer");
+        // Subsequent generic project_for must NOT clobber the role-locked transport.
+        assert!(!VideoMcp::requested_for("thread/start", &locked, NOVEL_NAME));
     }
 
 }

@@ -2,6 +2,12 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 pub const SCHEMA_VERSION: u32 = 1;
+/// Hard anti-bloat cap for compact post-prose ledger fields so memory never swells into a second setting doc.
+pub const MAX_COMPACT_FIELD_CHARS: usize = 200;
+/// Maximum recent cognitive/psychological delta steps injected per character into a compiled working set.
+pub const MAX_BRIEF_COGNITIVE_STEPS: usize = 3;
+/// Maximum open foreshadowing threads injected into a compiled working set.
+pub const MAX_BRIEF_FORESHADOWING: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -442,6 +448,8 @@ pub struct WorkingSetPacket {
     pub curator_role: Option<String>,
     #[serde(default)]
     pub delivery_mode: PacketDeliveryMode,
+    #[serde(default, skip_serializing_if = "PostProseBrief::is_empty")]
+    pub post_prose_brief: PostProseBrief,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -498,6 +506,12 @@ pub struct MemoryStats {
     pub stage_anchors: usize,
     #[serde(default)]
     pub workspace_artifacts: usize,
+    #[serde(default)]
+    pub open_foreshadowing: usize,
+    #[serde(default)]
+    pub tracked_characters: usize,
+    #[serde(default)]
+    pub cognitive_steps: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -525,6 +539,20 @@ pub enum LedgerEvent {
         timestamp: String,
         anchor: StageAnchor,
     },
+    UpsertForeshadowing {
+        event_id: String,
+        timestamp: String,
+        event_seq: u64,
+        thread: ForeshadowingThread,
+    },
+    UpdateCharacterState {
+        event_id: String,
+        timestamp: String,
+        event_seq: u64,
+        state: CharacterActiveState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cognitive_step: Option<CognitiveStep>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -535,6 +563,12 @@ pub struct MemorySnapshot {
     pub edges: BTreeMap<String, MemoryEdge>,
     #[serde(default)]
     pub anchors: Vec<StageAnchor>,
+    #[serde(default)]
+    pub foreshadowing: BTreeMap<String, ForeshadowingThread>,
+    #[serde(default)]
+    pub character_states: BTreeMap<String, CharacterActiveState>,
+    #[serde(default)]
+    pub cognitive_steps: Vec<CognitiveStep>,
 }
 
 impl Default for MemorySnapshot {
@@ -545,6 +579,9 @@ impl Default for MemorySnapshot {
             nodes: BTreeMap::new(),
             edges: BTreeMap::new(),
             anchors: Vec::new(),
+            foreshadowing: BTreeMap::new(),
+            character_states: BTreeMap::new(),
+            cognitive_steps: Vec::new(),
         }
     }
 }
@@ -746,6 +783,8 @@ pub struct MemoryInbox {
     pub latest_story_seq: u64,
     pub last_anchor_story_seq: u64,
     pub anchor_recommended: bool,
+    #[serde(default)]
+    pub overdue_foreshadowing_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -788,4 +827,218 @@ pub struct IsolationAuditReport {
     pub passed: bool,
     pub checked_items: usize,
     pub violations: Vec<String>,
+}
+
+// ============================================================================
+// Lean Post-Prose Dynamic Memory (Non-Bloating Ledgers & Rolling Trajectories)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForeshadowingStatus {
+    #[default]
+    Open,
+    Advanced,
+    PaidOff,
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForeshadowingThread {
+    pub id: String,
+    pub kind: OpenThreadKind,
+    pub cue: String,
+    #[serde(default)]
+    pub entity_ids: Vec<String>,
+    pub planted_seq: u64,
+    pub last_echo_seq: u64,
+    #[serde(default)]
+    pub echo_count: u32,
+    #[serde(default)]
+    pub status: ForeshadowingStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payoff_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payoff_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<SourceRef>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForeshadowingUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<OpenThreadKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<String>,
+    #[serde(default)]
+    pub entity_ids: Vec<String>,
+    pub story_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ForeshadowingStatus>,
+    #[serde(default)]
+    pub record_echo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payoff_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<SourceRef>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForeshadowingQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ForeshadowingStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<OpenThreadKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_to_story_seq: Option<u64>,
+    #[serde(default)]
+    pub only_open: bool,
+}
+
+/// Rolling single-row active state per character (overwritten on each update so snapshot never bloats).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterActiveState {
+    pub character_id: String,
+    pub story_seq: u64,
+    pub arc_stage: String,
+    #[serde(default)]
+    pub last_irreversible_action: String,
+    #[serde(default)]
+    pub active_goal: String,
+    #[serde(default)]
+    pub current_condition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<SourceRef>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CognitiveTransition {
+    #[default]
+    Initial,
+    Confirms,
+    Shakes,
+    Reframes,
+    Resolves,
+}
+
+/// Compact delta transition in a character's cognitive and psychological evolution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CognitiveStep {
+    pub id: String,
+    pub character_id: String,
+    pub story_seq: u64,
+    pub trigger: String,
+    pub local_conclusion: String,
+    #[serde(default)]
+    pub psych_shift: String,
+    #[serde(default)]
+    pub transition: CognitiveTransition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_step_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<SourceRef>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CognitiveStepInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub trigger: String,
+    pub local_conclusion: String,
+    #[serde(default)]
+    pub psych_shift: String,
+    #[serde(default)]
+    pub transition: CognitiveTransition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_step_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterStateUpdate {
+    pub character_id: String,
+    pub story_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_irreversible_action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cognitive_step: Option<CognitiveStepInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterStateUpdateResult {
+    pub active_state: CharacterActiveState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cognitive_step: Option<CognitiveStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterTrajectoryReport {
+    pub character_id: String,
+    pub up_to_story_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_state: Option<CharacterActiveState>,
+    #[serde(default)]
+    pub cognitive_steps: Vec<CognitiveStep>,
+}
+
+/// Compact, role- and POV-isolated post-prose dynamic brief embedded in WorkingSetPacket.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostProseBrief {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_foreshadowing: Vec<ForeshadowingThread>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub character_states: Vec<CharacterActiveState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_cognitive_steps: Vec<CognitiveStep>,
+}
+
+impl PostProseBrief {
+    pub fn is_empty(&self) -> bool {
+        self.open_foreshadowing.is_empty()
+            && self.character_states.is_empty()
+            && self.recent_cognitive_steps.is_empty()
+    }
+
+    pub fn estimate_chars(&self) -> usize {
+        let mut total = 0usize;
+        for f in &self.open_foreshadowing {
+            total += f.cue.chars().count()
+                + f.payoff_note.as_deref().map_or(0, |s| s.chars().count())
+                + 24;
+        }
+        for c in &self.character_states {
+            total += c.character_id.chars().count()
+                + c.arc_stage.chars().count()
+                + c.last_irreversible_action.chars().count()
+                + c.active_goal.chars().count()
+                + c.current_condition.chars().count()
+                + 24;
+        }
+        for s in &self.recent_cognitive_steps {
+            total += s.character_id.chars().count()
+                + s.trigger.chars().count()
+                + s.local_conclusion.chars().count()
+                + s.psych_shift.chars().count()
+                + 24;
+        }
+        total
+    }
 }

@@ -10,3 +10,5 @@ mod tests;
 mod tests_projection;
 
 pub use api::routes_with_home;
+
+pub use api::NOVEL_ROLE_HEADER;

@@ -159,6 +159,11 @@ pub struct ProjectQuery {
     node_id: Option<String>,
     manifest_id: Option<String>,
     kind: Option<String>,
+    character_id: Option<String>,
+    entity_id: Option<String>,
+    up_to_story_seq: Option<u64>,
+    only_open: Option<bool>,
+    limit: Option<usize>,
 }
 
 pub async fn novel_memory_http(
@@ -423,6 +428,38 @@ fn dispatch_http(
                 .map_err(not_found_or_bad)?;
             Ok(serde_json::to_value(report).map_err(ser_err)?)
         }
+        (&Method::POST, "foreshadowing") => {
+            let update = parse_foreshadowing_update(body)?;
+            let thread = store.record_foreshadowing(update).map_err(bad_req)?;
+            Ok(serde_json::to_value(thread).map_err(ser_err)?)
+        }
+        (&Method::GET, "foreshadowing") => {
+            let q = ForeshadowingQuery {
+                status: parse_foreshadowing_status(query.status.as_deref())?,
+                kind: parse_open_thread_kind(query.kind.as_deref())?,
+                entity_id: query.entity_id.clone(),
+                up_to_story_seq: query.up_to_story_seq,
+                only_open: query.only_open.unwrap_or(false),
+            };
+            let list = store.list_foreshadowing(q).map_err(internal_err)?;
+            Ok(serde_json::to_value(list).map_err(ser_err)?)
+        }
+        (&Method::POST, "character-state") => {
+            let update = parse_character_state_update(body)?;
+            let res = store.update_character_state(update).map_err(bad_req)?;
+            Ok(serde_json::to_value(res).map_err(ser_err)?)
+        }
+        (&Method::GET, "character-trajectory") => {
+            let char_id = query
+                .character_id
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| (StatusCode::BAD_REQUEST, "character_id is required".to_owned()))?;
+            let report = store
+                .character_trajectory(char_id, query.up_to_story_seq, query.limit.unwrap_or(10))
+                .map_err(bad_req)?;
+            Ok(serde_json::to_value(report).map_err(ser_err)?)
+        }
         _ => Err((
             StatusCode::NOT_FOUND,
             format!("unknown novel-memory route: {} /api/novel-memory/{route}", method),
@@ -554,6 +591,10 @@ fn authorize_mcp_tool(tool_name: &str, locked_role: Option<&str>) -> Result<(), 
                     | "novel_memory_inbox"
                     | "novel_memory_query_evidence"
                     | "novel_memory_verify_isolation"
+                    | "novel_memory_record_foreshadowing"
+                    | "novel_memory_list_foreshadowing"
+                    | "novel_memory_update_character_state"
+                    | "novel_memory_character_trajectory"
             )
         }
         "novel-upstream-lead" | "upstream" | "planner" | "architect" | "director" => {
@@ -570,6 +611,8 @@ fn authorize_mcp_tool(tool_name: &str, locked_role: Option<&str>) -> Result<(), 
                     | "novel_memory_inbox"
                     | "novel_memory_query_evidence"
                     | "novel_memory_verify_isolation"
+                    | "novel_memory_list_foreshadowing"
+                    | "novel_memory_character_trajectory"
             )
         }
         "novel-downstream-lead" | "downstream" => {
@@ -582,6 +625,8 @@ fn authorize_mcp_tool(tool_name: &str, locked_role: Option<&str>) -> Result<(), 
                     | "novel_memory_inspect_manifest"
                     | "novel_memory_record_artifact"
                     | "novel_memory_list_artifacts"
+                    | "novel_memory_list_foreshadowing"
+                    | "novel_memory_character_trajectory"
             )
         }
         _ => {
@@ -779,12 +824,34 @@ fn execute_mcp_tool(
             let report = verify_packet_isolation(store.as_ref(), manifest_id, &canaries)?;
             serde_json::to_value(report).map_err(|e| e.to_string())
         }
+        "novel_memory_record_foreshadowing" => {
+            let update = parse_foreshadowing_update(args).map_err(|(_, m)| m)?;
+            let thread = store.record_foreshadowing(update)?;
+            serde_json::to_value(thread).map_err(|e| e.to_string())
+        }
+        "novel_memory_list_foreshadowing" => {
+            let q = parse_foreshadowing_query(args).map_err(|(_, m)| m)?;
+            let list = store.list_foreshadowing(q)?;
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+        "novel_memory_update_character_state" => {
+            let update = parse_character_state_update(args).map_err(|(_, m)| m)?;
+            let res = store.update_character_state(update)?;
+            serde_json::to_value(res).map_err(|e| e.to_string())
+        }
+        "novel_memory_character_trajectory" => {
+            let char_id = req_str(args, "character_id").map_err(|(_, m)| m)?;
+            let up_to = args.get("up_to_story_seq").and_then(Value::as_u64);
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize;
+            let report = store.character_trajectory(char_id, up_to, limit)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
         _ => Err(format!("unknown tool: {tool_name}")),
     }
 }
 
 fn mcp_tools_schema() -> Value {
-    json!({
+    let mut schema = json!({
         "tools": [
             {
                 "name": "novel_memory_compile",
@@ -1088,7 +1155,104 @@ fn mcp_tools_schema() -> Value {
                 }
             }
         ]
-    })
+    });
+    if let Some(arr) = schema.get_mut("tools").and_then(Value::as_array_mut) {
+        arr.extend(post_prose_tools_schema());
+    }
+    schema
+}
+
+fn post_prose_tools_schema() -> Vec<Value> {
+    vec![
+        json!(
+            {
+                "name": "novel_memory_record_foreshadowing",
+                "description": "Plant, echo, advance, pay off, or drop a compact post-prose foreshadowing thread (<=200 chars per field; never store setting prose).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "id": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["explicit_promise", "unpaid_consequence", "reusable_detail", "loose_hook"] },
+                        "cue": { "type": "string", "maxLength": 200 },
+                        "entity_ids": { "type": "array", "items": { "type": "string" } },
+                        "story_seq": { "type": "integer", "minimum": 0 },
+                        "status": { "type": "string", "enum": ["open", "advanced", "paid_off", "dropped"] },
+                        "record_echo": { "type": "boolean" },
+                        "payoff_note": { "type": "string", "maxLength": 200 },
+                        "source_ref": { "type": "object" }
+                    },
+                    "required": ["story_seq"]
+                }
+            }),
+        json!(
+            {
+                "name": "novel_memory_list_foreshadowing",
+                "description": "Query compact post-prose foreshadowing threads by status, obligation tier, entity, or historical story_seq.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "status": { "type": "string", "enum": ["open", "advanced", "paid_off", "dropped"] },
+                        "kind": { "type": "string", "enum": ["explicit_promise", "unpaid_consequence", "reusable_detail", "loose_hook"] },
+                        "entity_id": { "type": "string" },
+                        "up_to_story_seq": { "type": "integer", "minimum": 0 },
+                        "only_open": { "type": "boolean" }
+                    }
+                }
+            }),
+        json!(
+            {
+                "name": "novel_memory_update_character_state",
+                "description": "Update a character's single rolling post-prose arc/active state and optionally append a compact cognitive/psychological delta step (<=200 chars per field).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "character_id": { "type": "string" },
+                        "story_seq": { "type": "integer", "minimum": 0 },
+                        "arc_stage": { "type": "string", "maxLength": 200 },
+                        "last_irreversible_action": { "type": "string", "maxLength": 200 },
+                        "active_goal": { "type": "string", "maxLength": 200 },
+                        "current_condition": { "type": "string", "maxLength": 200 },
+                        "cognitive_step": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string" },
+                                "trigger": { "type": "string", "maxLength": 200 },
+                                "local_conclusion": { "type": "string", "maxLength": 200 },
+                                "psych_shift": { "type": "string", "maxLength": 200 },
+                                "transition": { "type": "string", "enum": ["initial", "confirms", "shakes", "reframes", "resolves"] },
+                                "target_step_id": { "type": "string" }
+                            },
+                            "required": ["trigger", "local_conclusion"]
+                        },
+                        "source_ref": { "type": "object" }
+                    },
+                    "required": ["character_id", "story_seq"]
+                }
+            }),
+        json!(
+            {
+                "name": "novel_memory_character_trajectory",
+                "description": "Retrieve a character's rolling arc/active state and bounded chronological cognitive/psychological trajectory up to an optional story_seq.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "project": { "type": "string" },
+                        "project_path": { "type": "string" },
+                        "character_id": { "type": "string" },
+                        "up_to_story_seq": { "type": "integer", "minimum": 0 },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+                    },
+                    "required": ["character_id"]
+                }
+            }
+        )
+    ]
 }
 
 fn parse_cue(v: &Value) -> Result<CompileCue, (StatusCode, String)> {
@@ -1155,6 +1319,56 @@ fn parse_evidence_query(v: &Value) -> Result<EvidenceQueryRequest, (StatusCode, 
     let target = v.get("query").unwrap_or(v);
     serde_json::from_value::<EvidenceQueryRequest>(target.clone())
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid evidence query: {e}")))
+}
+
+fn parse_foreshadowing_update(v: &Value) -> Result<ForeshadowingUpdate, (StatusCode, String)> {
+    let target = v.get("foreshadowing").unwrap_or(v);
+    serde_json::from_value::<ForeshadowingUpdate>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid foreshadowing update: {e}")))
+}
+
+fn parse_foreshadowing_query(v: &Value) -> Result<ForeshadowingQuery, (StatusCode, String)> {
+    let target = v.get("query").unwrap_or(v);
+    serde_json::from_value::<ForeshadowingQuery>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid foreshadowing query: {e}")))
+}
+
+fn parse_character_state_update(v: &Value) -> Result<CharacterStateUpdate, (StatusCode, String)> {
+    let target = v.get("state").unwrap_or(v);
+    serde_json::from_value::<CharacterStateUpdate>(target.clone())
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid character state update: {e}")))
+}
+
+fn parse_foreshadowing_status(
+    raw: Option<&str>,
+) -> Result<Option<ForeshadowingStatus>, (StatusCode, String)> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some("open") => Ok(Some(ForeshadowingStatus::Open)),
+        Some("advanced") => Ok(Some(ForeshadowingStatus::Advanced)),
+        Some("paid_off") => Ok(Some(ForeshadowingStatus::PaidOff)),
+        Some("dropped") => Ok(Some(ForeshadowingStatus::Dropped)),
+        Some(other) => Err((
+            StatusCode::BAD_REQUEST,
+            format!("invalid foreshadowing status: '{other}'"),
+        )),
+    }
+}
+
+fn parse_open_thread_kind(
+    raw: Option<&str>,
+) -> Result<Option<OpenThreadKind>, (StatusCode, String)> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some("explicit_promise") => Ok(Some(OpenThreadKind::ExplicitPromise)),
+        Some("unpaid_consequence") => Ok(Some(OpenThreadKind::UnpaidConsequence)),
+        Some("reusable_detail") => Ok(Some(OpenThreadKind::ReusableDetail)),
+        Some("loose_hook") => Ok(Some(OpenThreadKind::LooseHook)),
+        Some(other) => Err((
+            StatusCode::BAD_REQUEST,
+            format!("invalid open_thread kind: '{other}'"),
+        )),
+    }
 }
 
 fn parse_canary_list(v: &Value) -> Vec<String> {

@@ -7,10 +7,127 @@ pub fn compute_packet_sha256(
     items: &[WorkingSetItem],
     edges: &[WorkingSetEdge],
     author_memory_context: &str,
+    post_prose_brief: &PostProseBrief,
 ) -> Result<String, String> {
-    let payload_bytes = serde_json::to_vec(&(items, edges, author_memory_context))
-        .map_err(|e| format!("failed to hash working set payload: {e}"))?;
+    let payload_bytes = if post_prose_brief.is_empty() {
+        serde_json::to_vec(&(items, edges, author_memory_context))
+    } else {
+        serde_json::to_vec(&(items, edges, author_memory_context, post_prose_brief))
+    }
+    .map_err(|e| format!("failed to hash working set payload: {e}"))?;
     Ok(sha256_hex(&payload_bytes))
+}
+
+/// Build a compact, strictly non-bloating, role- and POV-isolated post-prose dynamic brief
+/// (open foreshadowing debt, rolling character arc states, and latest bounded cognitive deltas).
+pub fn build_post_prose_brief(snap: &MemorySnapshot, cue: &CompileCue) -> PostProseBrief {
+    let role_norm = normalize_consumer_role(&cue.role);
+    let is_blind_reader = role_norm == "blind_reader";
+    let observer_lower = cue
+        .observer_character_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase());
+    let focus_lower: HashSet<String> = cue
+        .focus_entities
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // Determine which character IDs are legally visible for inner arc/cognitive state.
+    let char_allowed = |char_id: &str| -> bool {
+        let cid_l = char_id.to_lowercase();
+        if is_blind_reader {
+            // Blind readers only ever see an explicitly designated observer's state; never cross-POV.
+            return observer_lower.as_deref() == Some(cid_l.as_str());
+        }
+        if role_norm == "writer" {
+            if let Some(ref obs) = observer_lower {
+                return cid_l == *obs;
+            }
+            return focus_lower.is_empty() || focus_lower.contains(&cid_l);
+        }
+        // Curator / upstream / author roles see focus characters (or all if focus is empty).
+        focus_lower.is_empty()
+            || focus_lower.contains(&cid_l)
+            || observer_lower.as_deref() == Some(cid_l.as_str())
+    };
+
+    let mut open_foreshadowing = Vec::new();
+    if !is_blind_reader {
+        let mut threads: Vec<&ForeshadowingThread> = snap
+            .foreshadowing
+            .values()
+            .filter(|f| {
+                f.planted_seq <= cue.story_seq
+                    && matches!(f.status, ForeshadowingStatus::Open | ForeshadowingStatus::Advanced)
+                    && (focus_lower.is_empty()
+                        || f.entity_ids
+                            .iter()
+                            .any(|e| focus_lower.contains(&e.to_lowercase()))
+                        || observer_lower.as_deref().is_some_and(|obs| {
+                            f.entity_ids.iter().any(|e| e.to_lowercase() == obs)
+                        }))
+            })
+            .collect();
+        // Prioritize ExplicitPromise / UnpaidConsequence, then oldest un-echoed first.
+        threads.sort_by(|a, b| {
+            let rank = |k: &OpenThreadKind| match k {
+                OpenThreadKind::ExplicitPromise => 0u8,
+                OpenThreadKind::UnpaidConsequence => 1u8,
+                OpenThreadKind::ReusableDetail => 2u8,
+                OpenThreadKind::LooseHook => 3u8,
+            };
+            rank(&a.kind)
+                .cmp(&rank(&b.kind))
+                .then_with(|| a.last_echo_seq.cmp(&b.last_echo_seq))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        open_foreshadowing = threads
+            .into_iter()
+            .take(MAX_BRIEF_FORESHADOWING)
+            .cloned()
+            .collect();
+    }
+
+    let mut character_states: Vec<CharacterActiveState> = snap
+        .character_states
+        .values()
+        .filter(|c| c.story_seq <= cue.story_seq && char_allowed(&c.character_id))
+        .cloned()
+        .collect();
+    character_states.sort_by(|a, b| a.character_id.cmp(&b.character_id));
+
+    // Group cognitive steps per allowed character and keep ONLY the latest MAX_BRIEF_COGNITIVE_STEPS.
+    let mut by_char: HashMap<String, Vec<&CognitiveStep>> = HashMap::new();
+    for step in &snap.cognitive_steps {
+        if step.story_seq <= cue.story_seq && char_allowed(&step.character_id) {
+            by_char
+                .entry(step.character_id.clone())
+                .or_default()
+                .push(step);
+        }
+    }
+    let mut recent_cognitive_steps = Vec::new();
+    let mut char_keys: Vec<String> = by_char.keys().cloned().collect();
+    char_keys.sort();
+    for cid in char_keys {
+        if let Some(mut steps) = by_char.remove(&cid) {
+            steps.sort_by(|a, b| a.story_seq.cmp(&b.story_seq).then_with(|| a.id.cmp(&b.id)));
+            let start = steps.len().saturating_sub(MAX_BRIEF_COGNITIVE_STEPS);
+            for s in &steps[start..] {
+                recent_cognitive_steps.push((*s).clone());
+            }
+        }
+    }
+
+    PostProseBrief {
+        open_foreshadowing,
+        character_states,
+        recent_cognitive_steps,
+    }
 }
 
 #[allow(dead_code)]
@@ -349,9 +466,15 @@ pub fn compile_working_memory_with_author(
     } else {
         String::new()
     };
-    let payload_sha256 =
-        compute_packet_sha256(&included_items, &included_edges, &author_memory_context)?;
-    let total_with_author = used_chars + author_memory_context.chars().count();
+    let post_prose_brief = build_post_prose_brief(&snap, &cue);
+    let payload_sha256 = compute_packet_sha256(
+        &included_items,
+        &included_edges,
+        &author_memory_context,
+        &post_prose_brief,
+    )?;
+    let total_with_author =
+        used_chars + author_memory_context.chars().count() + post_prose_brief.estimate_chars();
     let estimated_tokens = if total_with_author == 0 {
         0
     } else {
@@ -376,6 +499,7 @@ pub fn compile_working_memory_with_author(
         story_package_id: story_package_id.clone(),
         curator_role: None,
         delivery_mode: PacketDeliveryMode::DeterministicFallback,
+        post_prose_brief,
     };
 
     let manifest = ContextManifest {
@@ -1057,9 +1181,16 @@ pub fn finalize_curated_packet(
         .filter(|e| e.tier == AttentionTier::Forbidden)
         .count();
 
-    let payload_sha256 =
-        compute_packet_sha256(&included_items, &included_edges, &author_memory_context)?;
-    let total_with_author = used_chars + author_memory_context.chars().count();
+    let snap_for_brief = store.snapshot_at(pool.cue.story_seq)?;
+    let post_prose_brief = build_post_prose_brief(&snap_for_brief, &pool.cue);
+    let payload_sha256 = compute_packet_sha256(
+        &included_items,
+        &included_edges,
+        &author_memory_context,
+        &post_prose_brief,
+    )?;
+    let total_with_author =
+        used_chars + author_memory_context.chars().count() + post_prose_brief.estimate_chars();
     let estimated_tokens = if total_with_author == 0 {
         0
     } else {
@@ -1084,6 +1215,7 @@ pub fn finalize_curated_packet(
         story_package_id: pool.story_package_id.clone(),
         curator_role: curator.clone(),
         delivery_mode: PacketDeliveryMode::CuratedHandoff,
+        post_prose_brief,
     };
 
     let manifest = ContextManifest {
@@ -1158,7 +1290,7 @@ pub fn deliver_working_memory(
             ));
         }
         let recomputed =
-            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context, &packet.post_prose_brief)?;
         if recomputed != packet.payload_sha256 {
             return Err(format!(
                 "working set packet '{mid}' failed payload_sha256 integrity check"
@@ -1196,7 +1328,7 @@ pub fn deliver_working_memory(
     )? {
         let manifest = store.load_manifest(&packet.manifest_id)?;
         let recomputed =
-            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+            compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context, &packet.post_prose_brief)?;
         if recomputed != packet.payload_sha256 {
             return Err(format!(
                 "curated packet '{}' failed payload_sha256 integrity check",
@@ -1223,7 +1355,7 @@ pub fn verify_packet_isolation(
     let mut violations = Vec::new();
 
     let recomputed =
-        compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context)?;
+        compute_packet_sha256(&packet.items, &packet.edges, &packet.author_memory_context, &packet.post_prose_brief)?;
     if recomputed != packet.payload_sha256 || recomputed != manifest.payload_sha256 {
         violations.push(format!(
             "payload_sha256 mismatch: recomputed={recomputed}, packet={}, manifest={}",
@@ -1326,6 +1458,84 @@ pub fn verify_packet_isolation(
                         edge.edge_id
                     ));
                 }
+            }
+        }
+    }
+
+    // Audit PostProseBrief for future leaks, blind_reader foreshadowing leaks, cross-POV leaks, and canaries.
+    let role_norm = normalize_consumer_role(&manifest.cue.role);
+    let observer_lower = norm_opt(manifest.cue.observer_character_id.as_deref());
+    if role_norm == "blind_reader" && !packet.post_prose_brief.open_foreshadowing.is_empty() {
+        violations.push("foreshadowing leak: blind_reader packet must not include open_foreshadowing".to_owned());
+    }
+    for f in &packet.post_prose_brief.open_foreshadowing {
+        if f.planted_seq > manifest.cue.story_seq {
+            violations.push(format!(
+                "future foreshadowing leak: '{}' planted_seq={} > cue.story_seq={}",
+                f.id, f.planted_seq, manifest.cue.story_seq
+            ));
+        }
+        for canary in &canaries {
+            if f.cue.contains(canary.as_str())
+                || f.payoff_note.as_deref().is_some_and(|n| n.contains(canary.as_str()))
+            {
+                violations.push(format!("canary '{canary}' leaked in foreshadowing '{}'", f.id));
+            }
+        }
+    }
+    for c in &packet.post_prose_brief.character_states {
+        if c.story_seq > manifest.cue.story_seq {
+            violations.push(format!(
+                "future character_state leak: '{}' story_seq={} > cue.story_seq={}",
+                c.character_id, c.story_seq, manifest.cue.story_seq
+            ));
+        }
+        if matches!(role_norm.as_str(), "writer" | "blind_reader") {
+            if let Some(ref obs) = observer_lower {
+                if c.character_id.to_lowercase() != *obs {
+                    violations.push(format!(
+                        "cross-POV character_state leak: '{}' exposed to observer '{obs}'",
+                        c.character_id
+                    ));
+                }
+            }
+        }
+        for canary in &canaries {
+            if c.arc_stage.contains(canary.as_str())
+                || c.last_irreversible_action.contains(canary.as_str())
+                || c.active_goal.contains(canary.as_str())
+                || c.current_condition.contains(canary.as_str())
+            {
+                violations.push(format!(
+                    "canary '{canary}' leaked in character_state '{}'",
+                    c.character_id
+                ));
+            }
+        }
+    }
+    for s in &packet.post_prose_brief.recent_cognitive_steps {
+        if s.story_seq > manifest.cue.story_seq {
+            violations.push(format!(
+                "future cognitive_step leak: '{}' story_seq={} > cue.story_seq={}",
+                s.id, s.story_seq, manifest.cue.story_seq
+            ));
+        }
+        if matches!(role_norm.as_str(), "writer" | "blind_reader") {
+            if let Some(ref obs) = observer_lower {
+                if s.character_id.to_lowercase() != *obs {
+                    violations.push(format!(
+                        "cross-POV cognitive_step leak: '{}' (char '{}') exposed to observer '{obs}'",
+                        s.id, s.character_id
+                    ));
+                }
+            }
+        }
+        for canary in &canaries {
+            if s.trigger.contains(canary.as_str())
+                || s.local_conclusion.contains(canary.as_str())
+                || s.psych_shift.contains(canary.as_str())
+            {
+                violations.push(format!("canary '{canary}' leaked in cognitive_step '{}'", s.id));
             }
         }
     }

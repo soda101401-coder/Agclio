@@ -90,6 +90,18 @@ pub trait MemoryStore: Send + Sync {
     ) -> Result<ProseSyncReport, String>;
     fn memory_inbox(&self) -> Result<MemoryInbox, String>;
     fn query_evidence(&self, req: EvidenceQueryRequest) -> Result<EvidenceQueryReport, String>;
+    fn record_foreshadowing(&self, update: ForeshadowingUpdate) -> Result<ForeshadowingThread, String>;
+    fn list_foreshadowing(&self, query: ForeshadowingQuery) -> Result<Vec<ForeshadowingThread>, String>;
+    fn update_character_state(
+        &self,
+        update: CharacterStateUpdate,
+    ) -> Result<CharacterStateUpdateResult, String>;
+    fn character_trajectory(
+        &self,
+        character_id: &str,
+        up_to_story_seq: Option<u64>,
+        limit: usize,
+    ) -> Result<CharacterTrajectoryReport, String>;
 }
 
 pub struct JsonlGraphStore {
@@ -514,6 +526,12 @@ impl MemoryStore for JsonlGraphStore {
         let emergent_opportunities = self.list_opportunities()?.len();
         let workspace_artifacts = self.list_workspace_artifacts(None)?.len();
 
+        let open_foreshadowing = snap
+            .foreshadowing
+            .values()
+            .filter(|f| matches!(f.status, ForeshadowingStatus::Open | ForeshadowingStatus::Advanced))
+            .count();
+
         Ok(MemoryStats {
             schema_version: snap.schema_version,
             event_count: snap.event_count,
@@ -527,6 +545,9 @@ impl MemoryStore for JsonlGraphStore {
             emergent_opportunities,
             stage_anchors: snap.anchors.len(),
             workspace_artifacts,
+            open_foreshadowing,
+            tracked_characters: snap.character_states.len(),
+            cognitive_steps: snap.cognitive_steps.len(),
         })
     }
 
@@ -1372,12 +1393,20 @@ impl MemoryStore for JsonlGraphStore {
             .collect();
 
         let open_opportunities_count = self.list_opportunities()?.len();
-        let latest_story_seq = snap
-            .nodes
+        let latest_node_seq = snap.nodes.values().map(|n| n.story_seq).max().unwrap_or(0);
+        let latest_char_seq = snap
+            .character_states
             .values()
-            .map(|n| n.story_seq)
+            .map(|c| c.story_seq)
             .max()
             .unwrap_or(0);
+        let latest_fs_seq = snap
+            .foreshadowing
+            .values()
+            .map(|f| f.last_echo_seq.max(f.payoff_seq.unwrap_or(0)))
+            .max()
+            .unwrap_or(0);
+        let latest_story_seq = latest_node_seq.max(latest_char_seq).max(latest_fs_seq);
         let last_anchor_story_seq = snap
             .anchors
             .iter()
@@ -1385,6 +1414,18 @@ impl MemoryStore for JsonlGraphStore {
             .max()
             .unwrap_or(0);
         let anchor_recommended = latest_story_seq >= last_anchor_story_seq.saturating_add(10);
+        let overdue_foreshadowing_count = snap
+            .foreshadowing
+            .values()
+            .filter(|f| {
+                matches!(f.status, ForeshadowingStatus::Open | ForeshadowingStatus::Advanced)
+                    && matches!(
+                        f.kind,
+                        OpenThreadKind::ExplicitPromise | OpenThreadKind::UnpaidConsequence
+                    )
+                    && latest_story_seq >= f.last_echo_seq.saturating_add(5)
+            })
+            .count();
 
         Ok(MemoryInbox {
             stale_nodes,
@@ -1394,6 +1435,7 @@ impl MemoryStore for JsonlGraphStore {
             latest_story_seq,
             last_anchor_story_seq,
             anchor_recommended,
+            overdue_foreshadowing_count,
         })
     }
 
@@ -1528,6 +1570,396 @@ impl MemoryStore for JsonlGraphStore {
             stale_node_ids,
         })
     }
+
+    fn record_foreshadowing(&self, update: ForeshadowingUpdate) -> Result<ForeshadowingThread, String> {
+        let now = Utc::now().to_rfc3339();
+        let mut cache = self.cache.write().map_err(|_| "store lock poisoned".to_owned())?;
+
+        let thread = if let Some(existing_id) = update
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            validate_safe_id(existing_id)?;
+            if let Some(prev) = cache.foreshadowing.get(existing_id).cloned() {
+                let mut next = prev;
+                if let Some(kind) = update.kind {
+                    next.kind = kind;
+                }
+                if let Some(cue) = update.cue.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    validate_compact_field("cue", cue)?;
+                    next.cue = cue.to_owned();
+                }
+                if !update.entity_ids.is_empty() {
+                    next.entity_ids = update
+                        .entity_ids
+                        .into_iter()
+                        .map(|e| e.trim().to_owned())
+                        .filter(|e| !e.is_empty())
+                        .collect();
+                }
+                if update.record_echo {
+                    next.echo_count = next.echo_count.saturating_add(1);
+                    next.last_echo_seq = next.last_echo_seq.max(update.story_seq);
+                    if next.status == ForeshadowingStatus::Open && update.status.is_none() {
+                        next.status = ForeshadowingStatus::Advanced;
+                    }
+                }
+                if let Some(status) = update.status {
+                    next.status = status;
+                    if matches!(status, ForeshadowingStatus::PaidOff | ForeshadowingStatus::Dropped)
+                    {
+                        next.payoff_seq = Some(update.story_seq);
+                    }
+                }
+                if let Some(note) = update
+                    .payoff_note
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    validate_compact_field("payoff_note", note)?;
+                    next.payoff_note = Some(note.to_owned());
+                }
+                if update.source_ref.is_some() {
+                    next.source_ref = update.source_ref;
+                }
+                next.updated_at = now.clone();
+                next
+            } else {
+                let cue = update
+                    .cue
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "cue is required when planting a new foreshadowing thread".to_owned())?;
+                validate_compact_field("cue", cue)?;
+                if let Some(note) = update.payoff_note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    validate_compact_field("payoff_note", note)?;
+                }
+                let status = update.status.unwrap_or(ForeshadowingStatus::Open);
+                ForeshadowingThread {
+                    id: existing_id.to_owned(),
+                    kind: update.kind.unwrap_or(OpenThreadKind::ExplicitPromise),
+                    cue: cue.to_owned(),
+                    entity_ids: update
+                        .entity_ids
+                        .into_iter()
+                        .map(|e| e.trim().to_owned())
+                        .filter(|e| !e.is_empty())
+                        .collect(),
+                    planted_seq: update.story_seq,
+                    last_echo_seq: update.story_seq,
+                    echo_count: if update.record_echo { 1 } else { 0 },
+                    status,
+                    payoff_seq: if matches!(status, ForeshadowingStatus::PaidOff | ForeshadowingStatus::Dropped) {
+                        Some(update.story_seq)
+                    } else {
+                        None
+                    },
+                    payoff_note: update.payoff_note.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+                    source_ref: update.source_ref,
+                    updated_at: now.clone(),
+                }
+            }
+        } else {
+            let cue = update
+                .cue
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "cue is required when planting a new foreshadowing thread".to_owned())?;
+            validate_compact_field("cue", cue)?;
+            if let Some(note) = update.payoff_note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                validate_compact_field("payoff_note", note)?;
+            }
+            let status = update.status.unwrap_or(ForeshadowingStatus::Open);
+            ForeshadowingThread {
+                id: next_id("fsh"),
+                kind: update.kind.unwrap_or(OpenThreadKind::ExplicitPromise),
+                cue: cue.to_owned(),
+                entity_ids: update
+                    .entity_ids
+                    .into_iter()
+                    .map(|e| e.trim().to_owned())
+                    .filter(|e| !e.is_empty())
+                    .collect(),
+                planted_seq: update.story_seq,
+                last_echo_seq: update.story_seq,
+                echo_count: if update.record_echo { 1 } else { 0 },
+                status,
+                payoff_seq: if matches!(status, ForeshadowingStatus::PaidOff | ForeshadowingStatus::Dropped) {
+                    Some(update.story_seq)
+                } else {
+                    None
+                },
+                payoff_note: update.payoff_note.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+                source_ref: update.source_ref,
+                updated_at: now.clone(),
+            }
+        };
+
+        let event = LedgerEvent::UpsertForeshadowing {
+            event_id: next_id("ev"),
+            timestamp: now,
+            event_seq: update.story_seq,
+            thread: thread.clone(),
+        };
+        self.append_ledger_event(&event)?;
+        apply_event(&mut cache, &event);
+        self.write_snapshot_atomic(&cache)?;
+        Ok(thread)
+    }
+
+    fn list_foreshadowing(&self, query: ForeshadowingQuery) -> Result<Vec<ForeshadowingThread>, String> {
+        let snap = match query.up_to_story_seq {
+            Some(seq) => self.snapshot_at(seq)?,
+            None => self.snapshot()?,
+        };
+        let entity_lower = query
+            .entity_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase());
+        let mut list: Vec<ForeshadowingThread> = snap
+            .foreshadowing
+            .into_values()
+            .filter(|f| {
+                if query.only_open
+                    && !matches!(f.status, ForeshadowingStatus::Open | ForeshadowingStatus::Advanced)
+                {
+                    return false;
+                }
+                if let Some(st) = query.status {
+                    if f.status != st {
+                        return false;
+                    }
+                }
+                if let Some(ref k) = query.kind {
+                    if &f.kind != k {
+                        return false;
+                    }
+                }
+                if let Some(ref ent) = entity_lower {
+                    let hit = f
+                        .entity_ids
+                        .iter()
+                        .any(|e| e.to_lowercase() == *ent)
+                        || f.cue.to_lowercase().contains(ent);
+                    if !hit {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            a.planted_seq
+                .cmp(&b.planted_seq)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(list)
+    }
+
+    fn update_character_state(
+        &self,
+        update: CharacterStateUpdate,
+    ) -> Result<CharacterStateUpdateResult, String> {
+        let char_id = update.character_id.trim();
+        if char_id.is_empty() {
+            return Err("character_id is required".to_owned());
+        }
+        let now = Utc::now().to_rfc3339();
+        let mut cache = self.cache.write().map_err(|_| "store lock poisoned".to_owned())?;
+
+        let prev = cache.character_states.get(char_id).cloned();
+        let arc_stage = match update.arc_stage.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(v) => {
+                validate_compact_field("arc_stage", v)?;
+                v.to_owned()
+            }
+            None => prev
+                .as_ref()
+                .map(|p| p.arc_stage.clone())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "arc_stage is required when initializing character state".to_owned())?,
+        };
+        let last_irreversible_action = match update
+            .last_irreversible_action
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(v) => {
+                validate_compact_field("last_irreversible_action", v)?;
+                v.to_owned()
+            }
+            None => prev
+                .as_ref()
+                .map(|p| p.last_irreversible_action.clone())
+                .unwrap_or_default(),
+        };
+        let active_goal = match update
+            .active_goal
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(v) => {
+                validate_compact_field("active_goal", v)?;
+                v.to_owned()
+            }
+            None => prev
+                .as_ref()
+                .map(|p| p.active_goal.clone())
+                .unwrap_or_default(),
+        };
+        let current_condition = match update
+            .current_condition
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(v) => {
+                validate_compact_field("current_condition", v)?;
+                v.to_owned()
+            }
+            None => prev
+                .as_ref()
+                .map(|p| p.current_condition.clone())
+                .unwrap_or_default(),
+        };
+
+        let active_state = CharacterActiveState {
+            character_id: char_id.to_owned(),
+            story_seq: update.story_seq,
+            arc_stage,
+            last_irreversible_action,
+            active_goal,
+            current_condition,
+            source_ref: update.source_ref.clone().or_else(|| prev.and_then(|p| p.source_ref)),
+            updated_at: now.clone(),
+        };
+
+        let cognitive_step = if let Some(step_in) = update.cognitive_step {
+            let trigger = step_in.trigger.trim();
+            let conclusion = step_in.local_conclusion.trim();
+            let psych_shift = step_in.psych_shift.trim();
+            if trigger.is_empty() || conclusion.is_empty() {
+                return Err("cognitive_step requires non-empty trigger and local_conclusion".to_owned());
+            }
+            validate_compact_field("cognitive_step.trigger", trigger)?;
+            validate_compact_field("cognitive_step.local_conclusion", conclusion)?;
+            if !psych_shift.is_empty() {
+                validate_compact_field("cognitive_step.psych_shift", psych_shift)?;
+            }
+            let target_step_id = step_in
+                .target_step_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if let Some(ref tid) = target_step_id {
+                let exists = cache
+                    .cognitive_steps
+                    .iter()
+                    .any(|s| s.id == *tid && s.character_id == char_id);
+                if !exists {
+                    return Err(format!(
+                        "cognitive_step.target_step_id '{tid}' not found for character '{char_id}'"
+                    ));
+                }
+            }
+            let step_id = match step_in.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) => {
+                    validate_safe_id(raw)?;
+                    raw.to_owned()
+                }
+                None => next_id("cog"),
+            };
+            Some(CognitiveStep {
+                id: step_id,
+                character_id: char_id.to_owned(),
+                story_seq: update.story_seq,
+                trigger: trigger.to_owned(),
+                local_conclusion: conclusion.to_owned(),
+                psych_shift: psych_shift.to_owned(),
+                transition: step_in.transition,
+                target_step_id,
+                source_ref: update.source_ref,
+                created_at: now.clone(),
+            })
+        } else {
+            None
+        };
+
+        let event = LedgerEvent::UpdateCharacterState {
+            event_id: next_id("ev"),
+            timestamp: now,
+            event_seq: update.story_seq,
+            state: active_state.clone(),
+            cognitive_step: cognitive_step.clone(),
+        };
+        self.append_ledger_event(&event)?;
+        apply_event(&mut cache, &event);
+        self.write_snapshot_atomic(&cache)?;
+
+        Ok(CharacterStateUpdateResult {
+            active_state,
+            cognitive_step,
+        })
+    }
+
+    fn character_trajectory(
+        &self,
+        character_id: &str,
+        up_to_story_seq: Option<u64>,
+        limit: usize,
+    ) -> Result<CharacterTrajectoryReport, String> {
+        let char_id = character_id.trim();
+        if char_id.is_empty() {
+            return Err("character_id is required".to_owned());
+        }
+        let snap = match up_to_story_seq {
+            Some(seq) => self.snapshot_at(seq)?,
+            None => self.snapshot()?,
+        };
+        let effective_seq = up_to_story_seq.unwrap_or_else(|| {
+            snap.character_states
+                .get(char_id)
+                .map(|c| c.story_seq)
+                .unwrap_or(0)
+        });
+        let active_state = snap.character_states.get(char_id).cloned();
+        let mut steps: Vec<CognitiveStep> = snap
+            .cognitive_steps
+            .into_iter()
+            .filter(|s| s.character_id == char_id)
+            .collect();
+        steps.sort_by(|a, b| a.story_seq.cmp(&b.story_seq).then_with(|| a.id.cmp(&b.id)));
+        let cap = if limit == 0 { 10 } else { limit.min(50) };
+        if steps.len() > cap {
+            steps = steps.split_off(steps.len() - cap);
+        }
+        Ok(CharacterTrajectoryReport {
+            character_id: char_id.to_owned(),
+            up_to_story_seq: effective_seq,
+            active_state,
+            cognitive_steps: steps,
+        })
+    }
+}
+
+fn validate_compact_field(field_name: &str, value: &str) -> Result<(), String> {
+    let len = value.chars().count();
+    if len > MAX_COMPACT_FIELD_CHARS {
+        return Err(format!(
+            "anti-bloat guard: '{field_name}' is {len} chars (max {MAX_COMPACT_FIELD_CHARS}); keep post-prose memory as concise deltas, not setting prose"
+        ));
+    }
+    Ok(())
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
