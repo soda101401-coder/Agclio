@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.net.Uri
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +106,7 @@ internal fun VideoPreviewStage(
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "按住对比原片",
+                text = stringResource(R.string.video_preview_hold_compare_original),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = Color.White,
             )

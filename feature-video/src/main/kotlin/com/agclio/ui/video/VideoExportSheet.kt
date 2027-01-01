@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,7 +57,7 @@ internal fun VideoExportSheet(
         onDismiss = onDismiss,
         dismissible = !isExporting,
     ) { dismiss ->
-        SheetHeader(title = "导出", onDone = if (isExporting) null else dismiss)
+        SheetHeader(title = stringResource(R.string.video_studio_export), onDone = if (isExporting) null else dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -66,9 +68,9 @@ internal fun VideoExportSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.SOURCE, "原画质"),
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.P1080, "1080p 高清"),
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.P720, "720p 轻量"),
+                    DsSegmentOption(Media3VideoEngine.ExportResolution.SOURCE, stringResource(R.string.video_export_res_source)),
+                    DsSegmentOption(Media3VideoEngine.ExportResolution.P1080, stringResource(R.string.video_export_res_1080p)),
+                    DsSegmentOption(Media3VideoEngine.ExportResolution.P720, stringResource(R.string.video_export_res_720p)),
                 ),
                 selected = resolution,
                 onSelect = onResolutionChange,
@@ -82,19 +84,19 @@ internal fun VideoExportSheet(
                 contentPadding = PaddingValues(0.dp),
             ) {
                 UniformToggleRow(
-                    title = "同步导出 SRT 字幕",
+                    title = stringResource(R.string.video_export_include_srt),
                     checked = includeSrt,
                     onCheckedChange = onIncludeSrtChange,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "AI 慢动作补帧",
+                    title = stringResource(R.string.video_export_ai_interpolate),
                     checked = interpolate,
                     onCheckedChange = { if (!isExporting) interpolate = it },
                 )
                 if (interpolate) {
                     Text(
-                        text = "仅处理帧率不足的 SDR 慢动作。首次需要时下载约 10.6 MB 模型，视频留在本机，导出耗时会增加。",
+                        text = stringResource(R.string.video_export_ai_interpolate_hint),
                         modifier = Modifier.padding(AgclioDesign.spacing.md),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -104,9 +106,9 @@ internal fun VideoExportSheet(
 
             DsButton(
                 text = if (hasIntroCover) {
-                    "编辑视频封面（已设首帧）"
+                    stringResource(R.string.video_export_cover_edit)
                 } else {
-                    "制作视频封面（存相册 / 写入首帧）"
+                    stringResource(R.string.video_export_cover_create)
                 },
                 onClick = onOpenCoverSheet,
                 enabled = !isExporting,
@@ -118,27 +120,27 @@ internal fun VideoExportSheet(
                 is Media3VideoEngine.ExportState.Preparing -> {
                     DsProgress(
                         progress = 0f,
-                        label = if (interpolate) "正在准备补帧模型与硬件管线…" else "正在准备硬件管线…",
+                        label = if (interpolate) stringResource(R.string.video_export_preparing_with_interp) else stringResource(R.string.video_export_preparing),
                         showPercent = false,
                     )
                 }
                 is Media3VideoEngine.ExportState.Progress -> {
                     DsProgress(
                         progress = exportState.fraction,
-                        label = "正在硬件编码导出…",
+                        label = stringResource(R.string.video_export_encoding),
                         showPercent = true,
                     )
                 }
                 is Media3VideoEngine.ExportState.Completed -> {
                     DsProgress(
                         progress = 1f,
-                        label = "导出完成 · 已核验时长和音视频轨道",
+                        label = stringResource(R.string.video_export_completed),
                         tone = DsStatusTone.SUCCESS,
                         showPercent = true,
                     )
                     val qaSummary = buildString {
                         exportState.interpolatedFrames?.let { frames ->
-                            append(if (frames == 0) "未生成补帧" else "AI 补帧 $frames 帧")
+                            append(if (frames == 0) stringResource(R.string.video_export_no_interpolated_frames) else stringResource(R.string.video_export_interpolated_frames, frames))
                         }
                         val q = exportState.quality
                         if (q?.width != null && q.height != null) {
@@ -147,7 +149,7 @@ internal fun VideoExportSheet(
                         }
                         if (q?.videoFrameCount != null) {
                             if (isNotEmpty()) append(" · ")
-                            append("${q.videoFrameCount} 帧")
+                            append(stringResource(R.string.video_export_frame_count, q.videoFrameCount))
                         }
                         if (exportState.durationMs > 0L) {
                             if (isNotEmpty()) append(" · ")
@@ -155,7 +157,7 @@ internal fun VideoExportSheet(
                         }
                         if (exportState.srtFile != null) {
                             if (isNotEmpty()) append(" · ")
-                            append("含 SRT")
+                            append(stringResource(R.string.video_export_with_srt))
                         }
                         exportState.qa?.warnings.orEmpty().forEach { append("\n").append(it) }
                     }
@@ -178,13 +180,13 @@ internal fun VideoExportSheet(
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         DsButton(
-                            text = "保存到相册",
+                            text = stringResource(R.string.video_export_save_to_gallery),
                             onClick = { onSaveToGallery(exportState.outputFile) },
                             kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
                         )
                         DsButton(
-                            text = "分享视频",
+                            text = stringResource(R.string.video_studio_share_video),
                             onClick = { onShareFile(exportState.outputFile) },
                             kind = DsButtonKind.PRIMARY,
                             modifier = Modifier.weight(1f),
@@ -198,7 +200,7 @@ internal fun VideoExportSheet(
                         color = MaterialTheme.colorScheme.error,
                     )
                     DsButton(
-                        text = "重试导出",
+                        text = stringResource(R.string.video_export_retry),
                         onClick = { onStartExport(interpolate) },
                         kind = DsButtonKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -206,7 +208,7 @@ internal fun VideoExportSheet(
                 }
                 null -> {
                     DsButton(
-                        text = "开始导出",
+                        text = stringResource(R.string.video_export_start),
                         onClick = { onStartExport(interpolate) },
                         kind = DsButtonKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),

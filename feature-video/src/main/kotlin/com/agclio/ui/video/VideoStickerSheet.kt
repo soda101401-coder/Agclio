@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import com.agclio.theme.AppColors
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -76,7 +78,7 @@ internal fun VideoStickerSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "在线贴纸库", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_sticker_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -91,13 +93,13 @@ internal fun VideoStickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "MIT 3D 贴纸按需下载缓存 · 智能体也可直接选用",
+                    text = stringResource(R.string.video_sticker_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 DsButton(
-                    text = "相册选图",
+                    text = stringResource(R.string.video_sticker_pick_gallery),
                     onClick = onPickCustomImageSticker,
                     enabled = !isApplying,
                     kind = DsButtonKind.SECONDARY,
@@ -107,11 +109,11 @@ internal fun VideoStickerSheet(
 
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption<StickerCategory?>(null, "全部"),
-                    DsSegmentOption<StickerCategory?>(StickerCategory.FACE_COVER, "遮脸"),
-                    DsSegmentOption<StickerCategory?>(StickerCategory.NATURE, "花草云朵"),
-                    DsSegmentOption<StickerCategory?>(StickerCategory.PEOPLE, "人物"),
-                    DsSegmentOption<StickerCategory?>(StickerCategory.ACCENT, "标记"),
+                    DsSegmentOption<StickerCategory?>(null, stringResource(R.string.video_sticker_cat_all)),
+                    DsSegmentOption<StickerCategory?>(StickerCategory.FACE_COVER, stringResource(R.string.video_sticker_cat_face_cover)),
+                    DsSegmentOption<StickerCategory?>(StickerCategory.NATURE, stringResource(R.string.video_sticker_cat_nature)),
+                    DsSegmentOption<StickerCategory?>(StickerCategory.PEOPLE, stringResource(R.string.video_sticker_cat_people)),
+                    DsSegmentOption<StickerCategory?>(StickerCategory.ACCENT, stringResource(R.string.video_sticker_cat_accent)),
                 ),
                 selected = selectedCategory,
                 onSelect = { selectedCategory = it },
@@ -224,7 +226,7 @@ private fun StickerGridCell(
                 }
                 loadFailed -> {
                     Text(
-                        text = "重试",
+                        text = stringResource(R.string.video_sticker_retry),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

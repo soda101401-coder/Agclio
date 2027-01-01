@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import com.agclio.ui.designsystem.DsWorkspaceTopBar
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -231,7 +233,7 @@ fun VideoStudioScreen(
                             modifier = Modifier.weight(1f),
                         )
                         DsButton(
-                            text = "关闭",
+                            text = stringResource(R.string.video_studio_close),
                             onClick = controller::clearError,
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
@@ -252,11 +254,11 @@ fun VideoStudioScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     val stageLabel = when (state.ingestStage) {
-                        VideoStudioPipeline.IngestStage.Probing -> "正在读取视频参数…"
-                        VideoStudioPipeline.IngestStage.ExtractingAudio -> "正在提取 16 kHz 音轨…"
-                        VideoStudioPipeline.IngestStage.Transcribing -> "正在分析音轨与文稿…"
-                        VideoStudioPipeline.IngestStage.Planning -> "正在生成剪辑方案…"
-                        null -> "正在处理…"
+                        VideoStudioPipeline.IngestStage.Probing -> stringResource(R.string.video_studio_ingest_probing)
+                        VideoStudioPipeline.IngestStage.ExtractingAudio -> stringResource(R.string.video_studio_ingest_extracting_audio)
+                        VideoStudioPipeline.IngestStage.Transcribing -> stringResource(R.string.video_studio_ingest_transcribing)
+                        VideoStudioPipeline.IngestStage.Planning -> stringResource(R.string.video_studio_ingest_planning)
+                        null -> stringResource(R.string.video_studio_ingest_processing)
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,10 +266,10 @@ fun VideoStudioScreen(
                     ) {
                         DsLoadingState(
                             label = stageLabel,
-                            subtitle = "全程零拷贝读取，不占用额外存储空间",
+                            subtitle = stringResource(R.string.video_studio_ingest_zero_copy_subtitle),
                         )
                         DsButton(
-                            text = "取消导入",
+                            text = stringResource(R.string.video_studio_cancel_import),
                             onClick = controller::cancelIngest,
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
@@ -336,10 +338,10 @@ fun VideoStudioScreen(
                     }
                     DsSlidingSelector(
                         options = listOf(
-                            DsSegmentOption(VideoStudioWorkspaceTab.TRANSCRIPT, "文稿"),
+                            DsSegmentOption(VideoStudioWorkspaceTab.TRANSCRIPT, stringResource(R.string.video_studio_tab_transcript)),
                             DsSegmentOption(
                                 VideoStudioWorkspaceTab.STORYBOARD,
-                                if (shotCount > 0) "分镜 $shotCount" else "分镜",
+                                if (shotCount > 0) stringResource(R.string.video_studio_tab_shots_count, shotCount) else stringResource(R.string.video_studio_tab_shots),
                             ),
                         ),
                         selected = state.workspaceTab,
@@ -488,15 +490,15 @@ fun VideoStudioScreen(
             val activePlan = state.plan
             if (activePlan != null) {
                 val activeBgLabel = when (activePlan.captionStyle?.background?.style) {
-                    CaptionBackgroundStyle.GRADIENT_FADE -> "渐隐底条"
-                    CaptionBackgroundStyle.PER_LINE -> "逐行底条"
-                    CaptionBackgroundStyle.BLOCK -> "整块底框"
-                    CaptionBackgroundStyle.NONE -> "无底色"
-                    null -> if (activePlan.captionPreset == CaptionPreset.OFF) "已关闭" else "默认样式"
+                    CaptionBackgroundStyle.GRADIENT_FADE -> stringResource(R.string.video_studio_caption_bg_gradient)
+                    CaptionBackgroundStyle.PER_LINE -> stringResource(R.string.video_studio_caption_bg_per_line)
+                    CaptionBackgroundStyle.BLOCK -> stringResource(R.string.video_studio_caption_bg_block)
+                    CaptionBackgroundStyle.NONE -> stringResource(R.string.video_studio_caption_bg_none)
+                    null -> if (activePlan.captionPreset == CaptionPreset.OFF) stringResource(R.string.video_studio_caption_bg_off) else stringResource(R.string.video_studio_caption_bg_default)
                 }
                 val activeFontLabel = state.importedFonts
                     .firstOrNull { it.fontId == activePlan.captionFontId }
-                    ?.displayName ?: "系统默认"
+                    ?.displayName ?: stringResource(R.string.video_studio_font_system_default)
                 VideoPackagingSheet(
                     plan = activePlan,
                     request = state.request,
@@ -713,9 +715,9 @@ fun VideoStudioScreen(
                 onShareFile = { file ->
                     controller.buildShareIntent(file)?.let { intent ->
                         runCatching {
-                            context.startActivity(Intent.createChooser(intent, "分享视频"))
+                            context.startActivity(Intent.createChooser(intent, context.getString(R.string.video_studio_share_video)))
                         }.onFailure {
-                            AppToastHelper.showToast("无法分享视频", ChatToastType.ERROR)
+                            AppToastHelper.showToast(context.getString(R.string.video_studio_share_video_failed), ChatToastType.ERROR)
                         }
                     }
                 },
@@ -750,7 +752,7 @@ fun VideoStudioScreen(
                 onExtractBgm = { uri ->
                     controller.importPersonalBgm(
                         uri = uri,
-                        sourceLabel = "链接提取",
+                        sourceLabel = context.getString(R.string.video_studio_source_link_extract),
                         deleteTempSourceFile = true,
                     )
                 },
@@ -767,7 +769,7 @@ fun VideoStudioScreen(
                 onExtractBgm = { uri ->
                     controller.importPersonalBgm(
                         uri = uri,
-                        sourceLabel = "链接提取",
+                        sourceLabel = context.getString(R.string.video_studio_source_link_extract),
                         deleteTempSourceFile = true,
                     )
                 },
@@ -782,7 +784,7 @@ fun VideoStudioScreen(
                 AspectRatio.PORTRAIT_9X16 -> "9:16"
                 AspectRatio.LANDSCAPE_16X9 -> "16:9"
                 AspectRatio.SQUARE_1X1 -> "1:1"
-                AspectRatio.ORIGINAL -> "原比例"
+                AspectRatio.ORIGINAL -> stringResource(R.string.video_studio_aspect_original)
             }
             val hasTranscript = activePlan?.tokens?.any {
                 it.kind != TokenKind.SILENCE && it.text.isNotBlank()
@@ -866,7 +868,7 @@ private fun VideoStudioTopBar(
         navigationIcon = {
             DsTopBarIconButton(
                 icon = DsRoundedIcons.Back,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.video_studio_back),
                 onClick = onBack,
             )
         },
@@ -880,7 +882,7 @@ private fun VideoStudioTopBar(
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 ) {
                     Text(
-                        text = "视频剪辑",
+                        text = stringResource(R.string.video_studio_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -899,7 +901,7 @@ private fun VideoStudioTopBar(
                     val out = VideoStudioUiLogic.formatShortDuration(plan.stats.outputDurationMs)
                     val savedPct = (plan.stats.savedRatio * 100f).toInt()
                     Text(
-                        text = "$src → $out · 省 $savedPct% · v${plan.version}",
+                        text = stringResource(R.string.video_studio_plan_stats, src, out, savedPct, plan.version),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -917,26 +919,26 @@ private fun VideoStudioTopBar(
                 if (state.recentSessions.isNotEmpty()) {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Folder,
-                        contentDescription = "草稿箱",
+                        contentDescription = stringResource(R.string.video_studio_drafts),
                         onClick = onOpenDrafts,
                     )
                 }
 
                 DsTopBarIconButton(
                     icon = DsRoundedIcons.Search,
-                    contentDescription = "热点浏览器",
+                    contentDescription = stringResource(R.string.video_studio_trend_browser),
                     onClick = onOpenTrendBrowser,
                 )
 
                 if (state.plan != null) {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Undo,
-                        contentDescription = "撤销",
+                        contentDescription = stringResource(R.string.video_studio_undo),
                         enabled = state.canUndo && !state.isApplyingPatch,
                         onClick = onUndo,
                     )
                     DsButton(
-                        text = "导出",
+                        text = stringResource(R.string.video_studio_export),
                         onClick = onOpenExport,
                         kind = DsButtonKind.PRIMARY,
                         size = DsButtonSize.COMPACT,
@@ -985,41 +987,41 @@ private fun VideoEmptyImportStage(
             )
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
             Text(
-                text = "导入视频开始精剪",
+                text = stringResource(R.string.video_studio_empty_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "支持自动删停顿、去口癖与重录、景别推近、字幕排版及硬件单次导出，也可直接让智能体协同精修。",
+                text = stringResource(R.string.video_studio_empty_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
             DsButton(
-                text = "选择视频",
+                text = stringResource(R.string.video_studio_pick_video),
                 onClick = onPickVideo,
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
-                text = "从链接导入",
+                text = stringResource(R.string.video_studio_import_from_link),
                 onClick = onOpenLinkImport,
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Link,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
-                text = "热点浏览器",
+                text = stringResource(R.string.video_studio_trend_browser),
                 onClick = onOpenTrendBrowser,
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Search,
                 modifier = Modifier.fillMaxWidth(),
             )
             val asrStatusLabel = when {
-                preferCloudAsr && cloudAsrConfigured -> "语音转写：云端优先"
-                localAsrReady -> "语音转写：本地 SenseVoice 已就绪"
-                cloudAsrConfigured -> "语音转写：云端接口已配置"
-                else -> "配置语音转写"
+                preferCloudAsr && cloudAsrConfigured -> stringResource(R.string.video_studio_asr_cloud_preferred)
+                localAsrReady -> stringResource(R.string.video_studio_asr_local_ready)
+                cloudAsrConfigured -> stringResource(R.string.video_studio_asr_cloud_configured)
+                else -> stringResource(R.string.video_studio_asr_configure)
             }
             DsButton(
                 text = asrStatusLabel,
@@ -1036,10 +1038,10 @@ private fun VideoEmptyImportStage(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 DsSectionHeader(
-                    title = "继续上次工程",
+                    title = stringResource(R.string.video_studio_continue_recent),
                     trailingAction = {
                         DsButton(
-                            text = "全部草稿 (${recentSessions.size})",
+                            text = stringResource(R.string.video_studio_all_drafts_count, recentSessions.size),
                             onClick = onOpenDrafts,
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
@@ -1050,7 +1052,7 @@ private fun VideoEmptyImportStage(
                     DsSettingsGroup(count = resumable.size) { index ->
                         val item = resumable[index]
                         val out = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
-                        val subtitle = "v${item.activeVersion} · $out · ${item.segmentCount} 段"
+                        val subtitle = stringResource(R.string.video_studio_recent_subtitle, item.activeVersion, out, item.segmentCount)
                         DsSettingsRow(
                             title = item.displayTitle,
                             subtitle = subtitle,

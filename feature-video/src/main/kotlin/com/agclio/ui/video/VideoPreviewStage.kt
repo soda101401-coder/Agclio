@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.graphics.Matrix
 import com.agclio.core.video.AssetKind
 import com.agclio.core.video.VideoPlanSources
@@ -177,7 +179,7 @@ internal fun VideoPreviewContent(
             throw cancel
         } catch (error: Exception) {
             player.pause()
-            sourceError = error.message ?: "预览素材不可用"
+            sourceError = error.message ?: context.getString(R.string.video_preview_source_unavailable)
         }
     }
     val segmentTopology = remember(plan.keptSegments, assetUris) {
@@ -649,7 +651,7 @@ internal fun VideoPreviewContent(
                 ) {
                     Icon(
                         imageVector = DsRoundedIcons.Play,
-                        contentDescription = "播放",
+                        contentDescription = stringResource(R.string.video_preview_play),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),
                     )
@@ -669,7 +671,7 @@ internal fun VideoPreviewContent(
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = "原片",
+                    text = stringResource(R.string.video_preview_original_badge),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                 )

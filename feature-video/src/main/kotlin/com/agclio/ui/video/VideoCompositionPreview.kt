@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.net.Uri
 import android.view.SurfaceView
 import androidx.annotation.OptIn
@@ -96,7 +98,7 @@ internal fun VideoCompositionPreviewStage(
                 repeatMode = Player.REPEAT_MODE_OFF
             }
         }.onFailure { err ->
-            latestFallback(err.message ?: "CompositionPlayer 初始化失败")
+            latestFallback(err.message ?: context.getString(R.string.video_preview_composition_init_failed))
         }.getOrNull()
     }
 
@@ -172,7 +174,7 @@ internal fun VideoCompositionPreviewStage(
             }
         }
         val comp = result.getOrElse { err ->
-            latestFallback(err.message ?: "构建同源预览管线失败")
+            latestFallback(err.message ?: context.getString(R.string.video_preview_composition_build_failed))
             return@LaunchedEffect
         }
         runCatching {
@@ -184,7 +186,7 @@ internal fun VideoCompositionPreviewStage(
             if (wasPlaying) compositionPlayer.play() else compositionPlayer.pause()
             publishPosition()
         }.onFailure { err ->
-            latestFallback(err.message ?: "加载同源预览失败")
+            latestFallback(err.message ?: context.getString(R.string.video_preview_composition_load_failed))
         }
     }
 
@@ -282,7 +284,7 @@ internal fun VideoCompositionPreviewStage(
                 ) {
                     Icon(
                         imageVector = DsRoundedIcons.Play,
-                        contentDescription = "播放",
+                        contentDescription = stringResource(R.string.video_preview_play),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),
                     )
@@ -302,7 +304,7 @@ internal fun VideoCompositionPreviewStage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "同源 GPU · ${formatMsShort(liveOutMs)}",
+                text = stringResource(R.string.video_preview_gpu_badge, formatMsShort(liveOutMs)),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = Color.White.copy(alpha = 0.90f),
             )

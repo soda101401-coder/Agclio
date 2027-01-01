@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -129,7 +131,7 @@ internal fun VideoSfxSheet(
         heightPolicy = DsSheetHeightPolicy.STANDARD,
     ) { _ ->
         DsSheetHeader(
-            title = "内置音效",
+            title = stringResource(R.string.video_sfx_title),
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
                 end = AgclioDesign.spacing.screenHorizontal,
@@ -144,7 +146,7 @@ internal fun VideoSfxSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             val options = remember {
-                listOf(DsSegmentOption<SfxCategory?>(null, "全部")) +
+                listOf(DsSegmentOption<SfxCategory?>(null, stringResource(R.string.video_sticker_cat_all))) +
                     SfxCategory.entries.map { DsSegmentOption<SfxCategory?>(it, it.labelZh) }
             }
             DsSlidingSelector(
@@ -210,13 +212,13 @@ internal fun VideoSfxSheet(
                             )
                         }
                         DsButton(
-                            text = if (isPlaying) "停止" else "试听",
+                            text = if (isPlaying) stringResource(R.string.video_sfx_stop) else stringResource(R.string.video_sfx_preview),
                             onClick = { audition(sfx) },
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
                         )
                         DsButton(
-                            text = "添加",
+                            text = stringResource(R.string.video_sfx_add),
                             onClick = {
                                 stopPreview()
                                 onAddSfx(sfx)

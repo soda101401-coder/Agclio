@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.media.MediaPlayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -99,7 +101,7 @@ internal fun VideoBgmLibrarySheet(
         },
     ) { _ ->
         DsSheetHeader(
-            title = "我的 BGM 曲库",
+            title = stringResource(R.string.video_bgm_title),
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
                 end = AgclioDesign.spacing.screenHorizontal,
@@ -121,7 +123,7 @@ internal fun VideoBgmLibrarySheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 DsButton(
-                    text = "从链接抽 BGM",
+                    text = stringResource(R.string.video_bgm_extract_from_link),
                     onClick = {
                         stopAudition()
                         onImportFromLink()
@@ -132,7 +134,7 @@ internal fun VideoBgmLibrarySheet(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 DsButton(
-                    text = "相册视频 / 音频",
+                    text = stringResource(R.string.video_bgm_pick_media),
                     onClick = {
                         stopAudition()
                         onImportFromMediaFile()
@@ -152,7 +154,7 @@ internal fun VideoBgmLibrarySheet(
                 ) {
                     DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
                     Text(
-                        text = "正在提取音频并分析 BPM 与高潮点…",
+                        text = stringResource(R.string.video_bgm_analyzing),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -165,19 +167,19 @@ internal fun VideoBgmLibrarySheet(
                     contentPadding = PaddingValues(AgclioDesign.spacing.md),
                 ) {
                     Text(
-                        text = "还没有收藏的 BGM",
+                        text = stringResource(R.string.video_bgm_empty_title),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "粘贴抖音/小红书分享链接，或选相册视频一键抽音入库；保存后智能体也能直接按 BPM 和高潮点帮你配乐。",
+                        text = stringResource(R.string.video_bgm_empty_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             } else {
-                DsSectionHeader("已收藏曲目（${items.size}）")
+                DsSectionHeader(stringResource(R.string.video_bgm_saved_header, items.size))
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -190,7 +192,7 @@ internal fun VideoBgmLibrarySheet(
                         val metaParts = buildList {
                             if (entry.durationMs > 0L) add(VideoStudioUiLogic.formatShortDuration(entry.durationMs))
                             entry.bpm?.let { add("${it.roundToInt()} BPM") }
-                            firstPeakMs?.let { add("高潮 ${VideoStudioUiLogic.formatTimecode(it)}") }
+                            firstPeakMs?.let { add(stringResource(R.string.video_bgm_peak_time, VideoStudioUiLogic.formatTimecode(it))) }
                             entry.sourceLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
                         }
                         DsCard(
@@ -222,14 +224,14 @@ internal fun VideoBgmLibrarySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     DsButton(
-                                        text = if (isPlaying) "停止" else "试听",
+                                        text = if (isPlaying) stringResource(R.string.video_sfx_stop) else stringResource(R.string.video_sfx_preview),
                                         onClick = { toggleAudition(entry) },
                                         kind = DsButtonKind.SECONDARY,
                                         size = DsButtonSize.COMPACT,
                                     )
                                     if (hasActiveSession) {
                                         DsButton(
-                                            text = "设为 BGM",
+                                            text = stringResource(R.string.video_bgm_set_bgm),
                                             onClick = {
                                                 stopAudition()
                                                 onMountBgm(entry, false)
@@ -239,7 +241,7 @@ internal fun VideoBgmLibrarySheet(
                                         )
                                         if (firstPeakMs != null && firstPeakMs > 1500L) {
                                             DsButton(
-                                                text = "高潮进",
+                                                text = stringResource(R.string.video_bgm_start_at_peak),
                                                 onClick = {
                                                     stopAudition()
                                                     onMountBgm(entry, true)
@@ -250,7 +252,7 @@ internal fun VideoBgmLibrarySheet(
                                         }
                                     }
                                     DsButton(
-                                        text = "删除",
+                                        text = stringResource(R.string.video_bgm_delete),
                                         onClick = {
                                             if (isPlaying) stopAudition()
                                             onDeleteBgm(entry.assetId)

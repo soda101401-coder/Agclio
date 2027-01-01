@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
@@ -153,7 +154,7 @@ internal fun VideoLinkImportSheet(
                 throw cancelled
             } catch (err: Exception) {
                 sniffHandled.set(false)
-                phase = LinkImportPhase.Failed(err.message ?: "视频下载失败，请检查链接或重试")
+                phase = LinkImportPhase.Failed(err.message ?: context.getString(R.string.video_link_download_failed))
             }
         }
     }
@@ -161,11 +162,11 @@ internal fun VideoLinkImportSheet(
     fun triggerImport() {
         val url = LinkMediaImporter.extractFirstUrl(rawInput)
         if (url == null) {
-            phase = LinkImportPhase.Failed("未识别到有效链接，请粘贴包含 http 或 https 的分享文案")
+            phase = LinkImportPhase.Failed(context.getString(R.string.video_link_invalid_url))
             return
         }
         if (LinkMediaImporter.isUnsupportedStreamingManifest(url)) {
-            phase = LinkImportPhase.Failed("当前链接是分段流媒体（HLS/DASH），暂不支持直链保存，请先下载 MP4 或从相册导入")
+            phase = LinkImportPhase.Failed(context.getString(R.string.video_link_streaming_unsupported))
             return
         }
         sniffHandled.set(false)
@@ -183,7 +184,7 @@ internal fun VideoLinkImportSheet(
         dismissible = !isWorking,
     ) { _ ->
         DsSheetHeader(
-            title = if (bgmOnlyMode) "从链接提取 BGM" else "从链接导入",
+            title = if (bgmOnlyMode) stringResource(R.string.video_link_title_bgm) else stringResource(R.string.video_studio_import_from_link),
             showDefaultClose = !isWorking,
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
@@ -202,8 +203,8 @@ internal fun VideoLinkImportSheet(
             if (onExtractBgm != null) {
                 DsSlidingSelector(
                     options = listOf(
-                        DsSegmentOption(false, "导入视频"),
-                        DsSegmentOption(true, "仅存为 BGM"),
+                        DsSegmentOption(false, stringResource(R.string.video_link_mode_video)),
+                        DsSegmentOption(true, stringResource(R.string.video_link_mode_bgm)),
                     ),
                     selected = bgmOnlyMode,
                     onSelect = { if (!isWorking) bgmOnlyMode = it },
@@ -222,12 +223,12 @@ internal fun VideoLinkImportSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "视频链接或分享文案",
+                        text = stringResource(R.string.video_link_input_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     DsButton(
-                        text = "粘贴",
+                        text = stringResource(R.string.video_link_paste),
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -245,7 +246,7 @@ internal fun VideoLinkImportSheet(
                 ) {
                     if (rawInput.isEmpty()) {
                         Text(
-                            text = "直接粘贴分享链接，自动识别并本地下载",
+                            text = stringResource(R.string.video_link_input_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                         )
@@ -283,13 +284,13 @@ internal fun VideoLinkImportSheet(
                                 blockCount = 5,
                             )
                             Text(
-                                text = "正在页面中解析视频流…",
+                                text = stringResource(R.string.video_link_sniffing),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         DsButton(
-                            text = if (expandWebView) "收起页面" else "需要验证点此展开",
+                            text = if (expandWebView) stringResource(R.string.video_link_collapse_page) else stringResource(R.string.video_link_expand_page),
                             onClick = { expandWebView = !expandWebView },
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
@@ -410,7 +411,7 @@ internal fun VideoLinkImportSheet(
                     }
 
                     DsButton(
-                        text = "取消解析",
+                        text = stringResource(R.string.video_link_cancel_sniff),
                         onClick = { phase = LinkImportPhase.Idle },
                         kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -421,7 +422,7 @@ internal fun VideoLinkImportSheet(
                     if (current.progress != null) {
                         DsProgress(
                             progress = current.progress,
-                            label = "正在下载到本地…",
+                            label = stringResource(R.string.video_link_downloading_local),
                             showPercent = true,
                         )
                     } else {
@@ -434,14 +435,14 @@ internal fun VideoLinkImportSheet(
                                 blockCount = 5,
                             )
                             Text(
-                                text = "正在流式下载视频…",
+                                text = stringResource(R.string.video_link_downloading_stream),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                     DsButton(
-                        text = "取消下载",
+                        text = stringResource(R.string.video_link_cancel_download),
                         onClick = ::cancelDownload,
                         kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -455,7 +456,7 @@ internal fun VideoLinkImportSheet(
                         color = MaterialTheme.colorScheme.error,
                     )
                     DsButton(
-                        text = "重新解析并导入",
+                        text = stringResource(R.string.video_link_retry_parse),
                         onClick = { triggerImport() },
                         kind = DsButtonKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -464,7 +465,7 @@ internal fun VideoLinkImportSheet(
 
                 LinkImportPhase.Idle -> {
                     DsButton(
-                        text = "解析并导入",
+                        text = stringResource(R.string.video_link_parse_and_import),
                         onClick = { triggerImport() },
                         kind = DsButtonKind.PRIMARY,
                         enabled = rawInput.isNotBlank(),

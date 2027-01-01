@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,32 +53,32 @@ internal fun VideoStudioBottomDock(
     ) {
         DockActionItem(
             icon = DsRoundedIcons.Reasoning,
-            label = "智能剪辑",
+            label = stringResource(R.string.video_dock_ai_edit),
             onClick = onOpenAiEdit,
             highlighted = true,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
             icon = DsRoundedIcons.Image,
-            label = "构图",
+            label = stringResource(R.string.video_dock_framing),
             onClick = onOpenAspect,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
             icon = DsRoundedIcons.Palette,
-            label = "包装",
+            label = stringResource(R.string.video_dock_packaging),
             onClick = onOpenPackaging,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
             icon = DsRoundedIcons.Appearance,
-            label = "节奏",
+            label = stringResource(R.string.video_dock_pacing),
             onClick = onOpenPacing,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
             icon = DsRoundedIcons.FolderOpen,
-            label = "素材",
+            label = stringResource(R.string.video_dock_assets),
             onClick = onOpenAssets,
             modifier = Modifier.weight(1f),
         )
