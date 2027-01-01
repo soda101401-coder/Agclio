@@ -1,5 +1,6 @@
 package com.agclio.data.automation
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +27,15 @@ class PhoneToolCatalogTest {
                 assertFalse(name, props.has("include_final_snapshot"))
             }
         }
+    }
+
+    @Test fun badDoubleTapsCannotBecomeSingleTaps() {
+        assertEquals(TapMode.SINGLE, tapMode(JSONObject()))
+        assertEquals(TapMode.LONG, tapMode(JSONObject().put("long_press", true)))
+        val args = JSONObject().put("double_tap", true)
+        assertEquals(TapMode.DOUBLE, tapMode(args))
+        assertTrue(runCatching { tapMode(args.put("long_press", true)) }.isFailure)
+        assertTrue(runCatching { tapMode(JSONObject().put("double_tap", 2)) }.isFailure)
     }
 
     @Test fun batchDescribesStepArgumentsAndGuards() {

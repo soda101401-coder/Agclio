@@ -19,13 +19,17 @@ internal object MainDisplayActions {
         refusalMessage(PhoneRefusal.STALE_ELEMENT, "Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
     )
 
-    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean, doubleTap: Boolean): GestureOutcome =
-        svc.gestureEngine.tapAwait(x, y, longPress = long, doubleTap = doubleTap)
+    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, mode: TapMode): JSONObject? {
+        val outcome = svc.gestureEngine.tapAwait(x, y, longPress = mode == TapMode.LONG, doubleTap = mode == TapMode.DOUBLE)
+        if (outcome == GestureOutcome.COMPLETED) return null
+        if (mode == TapMode.DOUBLE && outcome == GestureOutcome.REJECTED) return error("Double tap unconfirmed. Inspect the display. Do not replay.")
+        return gestureFailure(outcome, "Tap")
+    }
 
     suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val long = args.optBoolean("long_press")
-        val doubleTap = args.optBoolean("double_tap")
-        if (long && doubleTap) return error("Choose either double_tap or long_press.")
+        val mode = tapMode(args)
+        val long = mode == TapMode.LONG
+        val doubleTap = mode == TapMode.DOUBLE
         val (id, node) = element(svc, args)
         val what: String
         if (id != null) {
@@ -38,8 +42,7 @@ internal object MainDisplayActions {
                 svc.overlay.showPointer(r.exactCenterX(), r.exactCenterY(), pulse = true)
             } else {
                 // Not clickable through accessibility (custom views, games): touch its center instead
-                val outcome = tapAt(svc, r.exactCenterX(), r.exactCenterY(), long, doubleTap)
-                if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap on $id")
+                tapAt(svc, r.exactCenterX(), r.exactCenterY(), mode)?.let { return it }
             }
             what = id
         } else {
@@ -56,8 +59,7 @@ internal object MainDisplayActions {
             )
             if (resolved is CoordResolution.Refused) return error(resolved.message)
             val pt = resolved as CoordResolution.Valid
-            val outcome = tapAt(svc, pt.x, pt.y, long, doubleTap)
-            if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
+            tapAt(svc, pt.x, pt.y, mode)?.let { return it }
             what = "${pt.x.toInt()},${pt.y.toInt()}"
         }
         svc.awaitIdle()

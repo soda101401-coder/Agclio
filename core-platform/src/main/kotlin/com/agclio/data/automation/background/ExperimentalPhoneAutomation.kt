@@ -18,6 +18,8 @@ import com.agclio.data.automation.GestureOutcome
 import com.agclio.data.automation.PhoneAppMemory
 import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.ScrollClaim
+import com.agclio.data.automation.TapMode
+import com.agclio.data.automation.tapMode
 import com.agclio.data.automation.awaitGuiCondition
 import com.agclio.data.automation.awaitDisplaySettle
 import com.agclio.data.automation.refusalMessage
@@ -299,9 +301,9 @@ internal object ExperimentalPhoneAutomation {
         service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, activeRoot: () -> AccessibilityNodeInfo?,
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
-        val long = args.optBoolean("long_press")
-        val doubleTap = args.optBoolean("double_tap")
-        if (long && doubleTap) return error("Choose either double_tap or long_press.")
+        val mode = tapMode(args)
+        val long = mode == TapMode.LONG
+        val doubleTap = mode == TapMode.DOUBLE
         val id = args.optString("element_id").trim()
         val node = if (id.isNotBlank()) {
             val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
@@ -353,6 +355,7 @@ internal object ExperimentalPhoneAutomation {
         }
         checkActive()
         val outcome = gestureEngineFor(service, scope).tapAwait(x, y, longPress = long, doubleTap = doubleTap)
+        if (doubleTap && outcome == GestureOutcome.REJECTED) return error("Double tap unconfirmed. Inspect the display. Do not replay.")
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
         return text("${if (doubleTap) "Double-tapped" else "Tapped"} independent display at ${x.toInt()},${y.toInt()}.")
     }

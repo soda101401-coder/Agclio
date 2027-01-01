@@ -308,7 +308,7 @@ class AutomationOverlay(private val svc: AccessibilityService) {
                 val boxW = wrap + 2 * padX
                 val boxH = layout.height + 2 * padY
                 val left = (pixels[0] - padX).coerceIn(padX.toFloat(), (w - boxW - padX).coerceAtLeast(padX).toFloat())
-                val top = (pixels[1] - padY).coerceIn(44f * d, (h - boxH - padY).coerceAtLeast(44).toFloat())
+                val top = (pixels[1] - padY).coerceIn(44f * d, (h - boxH - padY).toFloat().coerceAtLeast(44f * d))
                 val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = if (Color.luminance(tint) < 0.18f) 0xF2FFFFFF.toInt() else 0xDE141820.toInt()
                 }

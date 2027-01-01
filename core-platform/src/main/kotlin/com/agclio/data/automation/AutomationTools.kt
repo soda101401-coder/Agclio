@@ -3,6 +3,20 @@ package com.agclio.data.automation
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal enum class TapMode { SINGLE, LONG, DOUBLE }
+
+internal fun tapMode(args: JSONObject): TapMode {
+    val doubleTap = args.opt("double_tap") ?: false
+    require(doubleTap is Boolean) { "double_tap must be a boolean." }
+    val longPress = args.optBoolean("long_press")
+    require(!doubleTap || !longPress) { "Choose either double_tap or long_press." }
+    return when {
+        doubleTap -> TapMode.DOUBLE
+        longPress -> TapMode.LONG
+        else -> TapMode.SINGLE
+    }
+}
+
 internal object AutomationTools {
     val verifiable = setOf("android_tap", "android_type_text", "android_scroll", "android_swipe",
         "android_launch_app", "android_open_intent", "android_global_action", "android_press_key")
