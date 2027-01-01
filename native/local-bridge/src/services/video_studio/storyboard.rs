@@ -431,15 +431,8 @@ pub(super) async fn get_storyboard_http(
     State(state): State<VideoStudioState>,
     AxumPath(plan_id): AxumPath<String>,
 ) -> Response {
-    match required_record(&state, &plan_id).await {
-        Ok(record) => Json(json!({
-            "planId": record.plan_id,
-            "activeVersion": record.active_version,
-            "shotCards": record.shot_cards,
-            "shotSheet": record.shot_sheet,
-            "contactSheetCount": record.contact_sheets.len(),
-        }))
-        .into_response(),
+    match session_store::read_projection::required_storyboard(&state, &plan_id).await {
+        Ok(projection) => Json(projection).into_response(),
         Err(err) => edit_error_response(err),
     }
 }

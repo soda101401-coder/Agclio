@@ -110,8 +110,7 @@ impl SessionRecord {
     }
 
     fn parent(&self, version: u32) -> Option<u32> {
-        if version <= 1 { return None; }
-        self.parent_versions.get((version - 1) as usize).copied().flatten().or(Some(version - 1))
+        parent_at(&self.parent_versions, version)
     }
 
     fn active_plan(&self) -> Option<&EditPlan> {
@@ -466,16 +465,29 @@ struct PlanSnapshot {
     plan: EditPlan,
 }
 
+fn parent_at(parents: &[Option<u32>], version: u32) -> Option<u32> {
+    if version <= 1 { return None; }
+    parents.get((version - 1) as usize).copied().flatten().or(Some(version - 1))
+}
+impl PlanSnapshot {
+    fn from_selected(id: &str, active: u32, version_count: usize, parents: &[Option<u32>], redo: &[u32],
+        plan: EditPlan, request: EditRequest) -> Self {
+        let version = plan.version;
+        Self {
+            success: true, plan_id: id.to_owned(), active_version: version,
+            redo_version: redo.last().copied().filter(|v| active == version && parent_at(parents, *v) == Some(version)),
+            version_count, parent_version: parent_at(parents, version), request, plan,
+        }
+    }
+}
+
 fn snapshot(record: &SessionRecord, version: u32) -> Result<PlanSnapshot, EditError> {
     let plan = record.plan(version).cloned()
         .ok_or_else(|| edit_error(StatusCode::NOT_FOUND, format!("Version not found: {version}")))?;
     let request = record.requests.get(version.saturating_sub(1) as usize).cloned()
         .ok_or_else(|| edit_error(StatusCode::INTERNAL_SERVER_ERROR, "Version request not found"))?;
-    Ok(PlanSnapshot {
-        success: true, plan_id: record.plan_id.clone(), active_version: version,
-        redo_version: record.redo_versions.last().copied().filter(|v| record.active_version==version && record.parent(*v)==Some(version)),
-        version_count: record.versions.len(), parent_version: record.parent(version), request, plan,
-    })
+    Ok(PlanSnapshot::from_selected(&record.plan_id, record.active_version, record.versions.len(),
+        &record.parent_versions, &record.redo_versions, plan, request))
 }
 
 async fn required_record(state: &VideoStudioState, id: &str) -> Result<SessionRecord, EditError> {
@@ -745,7 +757,7 @@ async fn add_session_asset(
 }
 
 async fn get_session(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>) -> Response {
-    match required_shared_record(&state, &plan_id).await.and_then(|r| snapshot(&r,r.active_version)) {
+    match session_store::read_projection::required_snapshot(&state, &plan_id, None).await {
         Ok(snap) => {
             let (phase, running) = state.activities.current(&plan_id);
             let mut value = json!(snap);
@@ -778,7 +790,7 @@ async fn delete_session(
 }
 
 async fn get_version(State(state): State<VideoStudioState>, AxumPath((plan_id, version)): AxumPath<(String,u32)>) -> Response {
-    match required_shared_record(&state, &plan_id).await.and_then(|r| snapshot(&r,version)) {
+    match session_store::read_projection::required_snapshot(&state, &plan_id, Some(version)).await {
         Ok(snap) => Json(snap).into_response(),
         Err(e) => edit_error_response(e),
     }
