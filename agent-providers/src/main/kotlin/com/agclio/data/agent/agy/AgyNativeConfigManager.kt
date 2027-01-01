@@ -344,8 +344,17 @@ fun nativeAgyConfigEntries(kind: AgyNativeConfigKind, text: String): List<AgyNat
     }
     if (kind != AgyNativeConfigKind.MCP && kind != AgyNativeConfigKind.SETTINGS) return emptyList()
     if (kind == AgyNativeConfigKind.MCP) {
-        return (root["mcpServers"] as? JsonObject).orEmpty().map { (name, raw) ->
+        return (root["mcpServers"] as? JsonObject).orEmpty().mapNotNull { (name, raw) ->
             val server = raw as JsonObject
+            val serverUrl = (server["serverUrl"] as? JsonPrimitive)?.contentOrNull
+                ?: (server["url"] as? JsonPrimitive)?.contentOrNull
+                ?: ""
+            val headers = (server["headers"] as? JsonObject).orEmpty()
+                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+                .toMap()
+            if (com.agclio.data.agent.extensions.isAppManagedBuiltinMcp(name, serverUrl, headers = headers)) {
+                return@mapNotNull null
+            }
             val disabled = (server["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
             val transport = when {
                 server["command"] is JsonPrimitive -> "stdio"

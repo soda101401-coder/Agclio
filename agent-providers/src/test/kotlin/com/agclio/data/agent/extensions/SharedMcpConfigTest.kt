@@ -68,6 +68,7 @@ class SharedMcpConfigTest {
         assertTrue(SharedMcpDefinition("web_preview_mcp", url = "http://127.0.0.1:8769/web-preview", id = WEB_PREVIEW_BUILTIN_ID).isAppManagedBuiltin)
         assertTrue(SharedMcpDefinition("agclio-novel-memory", url = "http://127.0.0.1:12121/api/mcp/novel-memory", id = NOVEL_BUILTIN_ID).isAppManagedBuiltin)
         assertTrue(SharedMcpDefinition("agclio-video", url = "http://127.0.0.1:12121/api/mcp/video", id = VIDEO_BUILTIN_ID).isAppManagedBuiltin)
+        assertTrue(SharedMcpDefinition("agclio-memory", url = "http://127.0.0.1:12121/api/mcp/memory", id = MEMORY_BUILTIN_ID).isAppManagedBuiltin)
         assertFalse(SharedMcpDefinition("github", url = "https://api.githubcopilot.com/mcp/").isAppManagedBuiltin)
     }
 
@@ -76,12 +77,14 @@ class SharedMcpConfigTest {
             Triple("web_preview_mcp", "/web-preview", WEB_PREVIEW_BUILTIN_ID),
             Triple("agclio-video", "/api/mcp/video", VIDEO_BUILTIN_ID),
             Triple("agclio-novel-memory", "/api/mcp/novel-memory", NOVEL_BUILTIN_ID),
+            Triple("agclio-memory", "/api/mcp/memory", MEMORY_BUILTIN_ID),
         )) {
             val local = "http://127.0.0.1:8769" + path
             assertTrue(isAppManagedBuiltinMcp(name, local, id, emptyMap()))
-            assertFalse(SharedMcpDefinition(name, url = local, id = "abcdefabcdefabcdefabcdefabcdefab").isAppManagedBuiltin)
+            assertTrue(SharedMcpDefinition(name, url = local, id = "abcdefabcdefabcdefabcdefabcdefab").isAppManagedBuiltin)
+            assertTrue(isAppManagedBuiltinMcp(name, "http://localhost:8769" + path, id = "", headers = emptyMap()))
+            assertTrue(isAppManagedBuiltinMcp(name, local + "?scope=1", id, emptyMap()))
             assertFalse(isAppManagedBuiltinMcp(name, "https://example.invalid" + path, id, emptyMap()))
-            assertFalse(isAppManagedBuiltinMcp(name, local + "?other=1", id, emptyMap()))
             assertFalse(SharedMcpDefinition(name, url = "https://example.invalid" + path).isAppManagedBuiltin)
             assertFalse(SharedMcpDefinition(name, command = listOf("custom")).isAppManagedBuiltin)
             // Native inventory has no catalog id. Exact known name and endpoint

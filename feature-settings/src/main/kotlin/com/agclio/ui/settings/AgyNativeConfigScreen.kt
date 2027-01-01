@@ -183,9 +183,12 @@ internal fun AgyNativeConfigScreen(
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
                         if (kind == AgyNativeConfigKind.MCP) {
-                            DsSettingsRow(title = entry.name, subtitle = entry.detail, onClick = {
-                                selectedServer = entry.name
-                            })
+                            DsSettingsRow(
+                                title = entry.name,
+                                subtitle = entry.detail,
+                                icon = DsRoundedIcons.Mcp,
+                                onClick = { selectedServer = entry.name },
+                            )
                         } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {

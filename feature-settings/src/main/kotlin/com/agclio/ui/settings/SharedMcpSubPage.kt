@@ -245,6 +245,7 @@ internal fun SharedMcpContent(
                         displayName = def.name,
                         logoUrls = logoUrls,
                         fallbackSeed = def.id,
+                        fallbackIcon = DsRoundedIcons.Mcp,
                         size = 34.dp,
                         cornerRadius = 10.dp,
                     )

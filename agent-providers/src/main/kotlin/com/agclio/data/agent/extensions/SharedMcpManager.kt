@@ -41,6 +41,7 @@ data class SharedMcpImportResult(val completed:List<Pair<String,SharedMcpBatchRe
 internal const val WEB_PREVIEW_BUILTIN_ID = "f418162530144069bc0b5933a3247ea2"
 internal const val VIDEO_BUILTIN_ID = "faa251600787472fa5d342fbbf9c9643"
 internal const val NOVEL_BUILTIN_ID = "00158c259e5743aeb1b6a8dccce0509f"
+internal const val MEMORY_BUILTIN_ID = "00000000000000000000000000000000"
 internal fun workflowBuiltinName(id:String,name:String):String? = when {
     id == VIDEO_BUILTIN_ID && name == "agclio-video" -> name
     id == NOVEL_BUILTIN_ID && name == "agclio-novel-memory" -> name
@@ -48,9 +49,9 @@ internal fun workflowBuiltinName(id:String,name:String):String? = when {
 }
 
 /**
- * Presentation ownership follows the existing catalog's reserved identity and exact local endpoint.
- * A matching name alone is not provenance; never hide a separately configured third-party server.
- * Native inventory may omit the catalog id, so match the real projected native name and path there.
+ * Presentation ownership follows the app's exact local loopback transport path and reserved name.
+ * A matching name alone (e.g. a remote URL or custom stdio command) is never hidden, while legacy
+ * loopback catalog entries with older random UUIDs or query parameters are still recognized as built-ins.
  */
 fun isAppManagedBuiltinMcp(
     name: String,
@@ -62,20 +63,28 @@ fun isAppManagedBuiltinMcp(
         com.agclio.data.remote.AndroidAutomationMcpPreset.isAppPreset(url, headers)
     ) return true
     val endpoint = runCatching { URI(url) }.getOrNull() ?: return false
-    if (endpoint.scheme != "http" || endpoint.host != "127.0.0.1" ||
+    val host = endpoint.host?.lowercase()
+    if (endpoint.scheme != "http" || (host != "127.0.0.1" && host != "localhost") ||
         endpoint.port !in 1..65535 || endpoint.userInfo != null ||
-        endpoint.rawQuery != null || endpoint.rawFragment != null
+        endpoint.rawFragment != null
     ) return false
-    val (builtinName, builtinId) = when (endpoint.rawPath) {
+    val (builtinName, builtinId) = when (endpoint.rawPath?.trimEnd('/')) {
         "/web-preview" -> WEB_PREVIEW_MCP_NAME to WEB_PREVIEW_BUILTIN_ID
         "/api/mcp/novel-memory" -> AGCLIO_NOVEL_MEMORY_MCP_NAME to NOVEL_BUILTIN_ID
         "/api/mcp/video" -> AGCLIO_VIDEO_MCP_NAME to VIDEO_BUILTIN_ID
+        "/api/mcp/memory" -> AGCLIO_MEMORY_MCP_NAME to MEMORY_BUILTIN_ID
         else -> return false
     }
-    if (id.isNotEmpty()) return id == builtinId && name == builtinName
+    if (id.isNotEmpty() && id == builtinId && name == builtinName) return true
     val nativeName = "agclio_" + builtinName.take(12) + "_" + builtinId.take(12)
     val legacyName = "agclio_" + builtinName.take(32) + "_" + builtinId.take(12)
-    return name == builtinName || name == nativeName || name == legacyName
+    val legacyShortPrefix = "agclio_" + builtinName.take(12) + "_"
+    val legacyFullPrefix = "agclio_" + builtinName.take(32) + "_"
+    return name == builtinName ||
+        name == nativeName ||
+        name == legacyName ||
+        name.startsWith(legacyShortPrefix) ||
+        name.startsWith(legacyFullPrefix)
 }
 
 @Serializable

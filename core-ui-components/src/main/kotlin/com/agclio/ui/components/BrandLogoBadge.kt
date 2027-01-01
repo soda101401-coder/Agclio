@@ -3,6 +3,7 @@ package com.agclio.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -247,13 +249,14 @@ fun BrandMonogramBadge(
 }
 
 /**
- * Real brand icon container with automatic multi-URL fallback (official SVG/PNG -> favicons -> monogram).
+ * Real brand icon container with automatic multi-URL fallback (official SVG/PNG -> favicons -> vector icon or monogram).
  */
 @Composable
 fun BrandLogoBadge(
     displayName: String,
     logoUrls: List<String>,
     fallbackSeed: String = displayName,
+    fallbackIcon: ImageVector? = null,
     size: Dp = 36.dp,
     cornerRadius: Dp = 10.dp,
     modifier: Modifier = Modifier,
@@ -287,6 +290,18 @@ fun BrandLogoBadge(
                 modifier = Modifier
                     .size(innerSize)
                     .clip(DsSquircleShape(innerCorner)),
+            )
+        }
+    } else if (fallbackIcon != null) {
+        Box(
+            modifier = modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp),
             )
         }
     } else {
