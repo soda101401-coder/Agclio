@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, sync::LazyLock};
+use std::{collections::{BTreeMap,HashSet}, sync::LazyLock};
 
 const MAX_AUTO_RESPONDERS: usize = 3;
 const MAX_CONCURRENT_PEERS: usize = 4;
@@ -139,6 +139,14 @@ pub(super) struct WaveProgress {
     // Only bounded hashes of confirmed public replies, not another transcript.
     #[serde(default)]
     seen_public_replies: HashSet<String>,
+    // Each ordinary WORK continuation carries only the evidence it forwards.
+    #[serde(default)]
+    work_evidence: BTreeMap<String, Vec<WorkEvidence>>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct WorkEvidence {
+    pub(super) source_member: String,
+    pub(super) text_digest: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,11 +182,15 @@ impl WaveProgress {
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
             responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
-            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,work_mode:!*pure_chat,may_continue,autonomous_chat,seen_public_replies:HashSet::new()};
+            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,work_mode:!*pure_chat,may_continue,autonomous_chat,seen_public_replies:HashSet::new(),work_evidence:BTreeMap::new()};
         let batch=progress.batch(&planned.targets.iter().map(|v|(*v).to_owned()).collect::<Vec<_>>(),false);
         Some((progress,batch))
     }
     pub(super) fn is_autonomous_chat(&self)->bool {self.autonomous_chat}
+    pub(super) fn is_work(&self)->bool {self.work_mode}
+    pub(super) fn ordinary_work_evidence(&self, target:&str)->Vec<WorkEvidence>{
+        self.work_evidence.get(target).cloned().unwrap_or_default()
+    }
     pub(super) fn is_autonomous_followup(&self)->bool {self.autonomous_chat && self.step>0}
     pub(super) fn attempt_id(&self, member:&str)->String {format!("wave-{}:{member}",self.step)}
     fn batch(&self, targets:&[String], peer_followup:bool)->Value{
@@ -233,12 +245,20 @@ impl WaveProgress {
         let unique_owner_reply=replies.iter().copied().filter(|reply|
             eligible(reply)&&self.peer_work_handoff(&reply.member_id)).count()==1;
         let mut had_explicit=false;
+        let mut evidence:BTreeMap<String,Vec<WorkEvidence>>=BTreeMap::new();
         for reply in replies.iter().copied().filter(|reply| eligible(reply)) {
-            for target in mentions(&reply.text,&self.members) {
+            let addressed=if self.work_mode {direct_mentions(&reply.text,&self.members,false)}
+                else {mentions(&reply.text,&self.members)};
+            for target in addressed {
                 if target.id!=reply.member_id { had_explicit=true; }
                 if target.id!=reply.member_id&&!already_delivered(&reply.member_id,&target.id,&reply.text) {
                     if seen.insert(target.id.as_str()){next.push(target.id.clone());}
-
+                    if self.work_mode {
+                        let origin=WorkEvidence{source_member:reply.member_id.clone(),
+                            text_digest:format!("{:x}",Sha256::digest(reply.text.trim().as_bytes()))};
+                        let origins=evidence.entry(target.id.clone()).or_default();
+                        if !origins.contains(&origin){origins.push(origin);}
+                    }
                 }
             }
             if unique_owner_reply && self.peer_work_handoff(&reply.member_id) {
@@ -270,6 +290,7 @@ impl WaveProgress {
         }
         if next.is_empty(){return None}
         self.step+=1;
+        self.work_evidence=evidence;
         self.current_members=next.clone();
         self.speaker=next.first().cloned();
         self.responders=if self.work_mode {handoff.iter().map(|(_,target,_)|target.clone()).collect()} else {next.clone()};

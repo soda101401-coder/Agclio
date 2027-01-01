@@ -1,6 +1,6 @@
 //! Group dispatch lifecycle, stored with the Dot history transaction. A claim is not native delivery.
 
-use super::chat_routing::{Request, Pace, WaveProgress, WaveReply};
+use super::chat_routing::{Request, Pace, WaveProgress, WaveReply, WorkEvidence};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -42,6 +42,18 @@ struct Attempt {
     native: Option<GroupNativeBinding>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     peer: Option<PeerOrigin>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    work_evidence: Vec<WorkEvidence>,
+}
+impl Attempt {
+    fn contains_work_evidence(&self, source:&str, text_digest:&str)->bool {
+        self.peer.as_ref().is_some_and(|p|p.source_member==source&&p.text_digest==text_digest)
+            || self.work_evidence.iter().any(|p|p.source_member==source&&p.text_digest==text_digest)
+    }
+    fn delivered_work_evidence(&self, source:&str, text_digest:&str)->bool {
+        self.native.is_some() && matches!(self.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Unknown) &&
+            self.contains_work_evidence(source,text_digest)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -286,12 +298,14 @@ impl GroupQueue {
                                     reply
                                 }).collect();
                             let autonomous=progress.is_autonomous_chat();
+                            let work=progress.is_work();
                             batch=progress.advance(&verified.iter().collect::<Vec<_>>(),interjected,|speaker,target,text| wave.attempts.values().any(|a|
                                 a.member_id==target && (
                                     // Never stack another casual round on an unresolved native delivery.
                                     (autonomous && a.peer.is_none() && a.state!=AttemptState::Completed)
-                                    || (matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Unknown)
-                                        && a.native.is_some() && a.peer.as_ref().is_some_and(|p|p.source_member==speaker&&p.text_digest==digest(text))))));
+                                    || (if work {a.delivered_work_evidence(speaker,&digest(text))}
+                                      else {matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Unknown)
+                                        && a.native.is_some() && a.peer.as_ref().is_some_and(|p|p.source_member==speaker&&p.text_digest==digest(text))}))));
                             if batch.is_some(){wave.reserve_batch(&progress);}
                             changed=true;
                         }
@@ -305,7 +319,7 @@ impl GroupQueue {
                 if let Some(wave) = self.claim_mut(&worker, &claim_id).filter(|w|w.progress.is_none()) {
                     // An ambiguous reservation response is never authorization to deliver twice.
                     if !wave.attempts.contains_key(&attempt_id) {
-                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None, peer: None });
+                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None, peer: None, work_evidence:Vec::new() });
                         reserved = true;
                         changed = true;
                     }
@@ -333,8 +347,13 @@ impl GroupQueue {
                                             if targets.len()>=capacity {break}
                                             let attempt_id=format!("peer:{}",digest(&format!("{}:{id}{}",id.len(),target)));
                                             if wave.attempts.contains_key(&attempt_id) {continue}
+                                            let text_digest=digest(text);
+                                            if progress.is_work() && wave.attempts.values().any(|a|a.member_id==target &&
+                                                (a.delivered_work_evidence(sender,&text_digest) ||
+                                                 (matches!(a.state,AttemptState::Reserved|AttemptState::Dispatched|AttemptState::Accepted) &&
+                                                    a.contains_work_evidence(sender,&text_digest)))) {continue}
                                             wave.attempts.insert(attempt_id.clone(),Attempt{member_id:target.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,
-                                                peer:Some(PeerOrigin{source_member:sender.to_owned(),message_id:id.to_owned(),text_digest:digest(text)})});
+                                                peer:Some(PeerOrigin{source_member:sender.to_owned(),message_id:id.to_owned(),text_digest}),work_evidence:Vec::new()});
                                             targets.insert(target,attempt_id);
                                             changed=true;
                                         }
@@ -415,7 +434,7 @@ impl Wave {
     }
     fn reserve_batch(&mut self,progress:&WaveProgress){
         for member in &progress.current_members{
-            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,peer:None});
+            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,peer:None,work_evidence:progress.ordinary_work_evidence(member)});
         }
     }
     fn settle_unfinished(&mut self) {
@@ -805,6 +824,36 @@ mod tests {
         assert_eq!(second["targets"],json!(["outside"]));
         assert_eq!(second["peerFollowUp"],true);
         assert_eq!(second["mayContinue"],true);
+    }
+
+    #[test]
+    fn work_public_broadcast_is_not_a_new_assignment_and_exact_evidence_is_not_replayed() {
+        fn begin_work(q:&mut GroupQueue)->Value {
+            q.enqueue("user".into());claim(q,"worker","claim");
+            command(q,json!({"operation":"begin_wave","worker":"worker","claim_id":"claim",
+                "request":{"phase":"wave","members":[
+                    {"id":"a","displayName":"A","handle":"a","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false},
+                    {"id":"b","displayName":"B","handle":"b","roleTitle":"","persona":"","activity":"MODERATE","mentionOnly":false}
+                ],"text":"@a work","hasAttachments":false,"policy":"AUTONOMOUS","pureChat":false,"maxRelayRounds":5},"pace":"BALANCED"}))["batch"].clone()
+        }
+        fn next(q:&mut GroupQueue,batch:&Value,member:&str,text:&str)->Value {
+            command(q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":batch["step"],
+                "replies":[{"memberId":member,"attemptId":batch["attempts"][member],"text":text,"stop":false,"silent":false}]}))["batch"].clone()
+        }
+        let mut q=GroupQueue::default();
+        let first=begin_work(&mut q);
+        assert_eq!(first["deliveries"],json!(["a","b"]));
+        finish_batch(&mut q,&first,"user");
+        assert!(next(&mut q,&first,"a","@all finished review").is_null());
+
+        let mut q=GroupQueue::default();
+        let first=begin_work(&mut q);finish_batch(&mut q,&first,"user");
+        let second=next(&mut q,&first,"a","@b evidence");
+        assert_eq!(second["deliveries"],json!(["b"]));assert_eq!(second["targets"],json!([]));
+        finish_batch(&mut q,&second,"user");
+        let third=next(&mut q,&second,"b","@a review opinion");
+        assert_eq!(third["deliveries"],json!(["a"]));finish_batch(&mut q,&third,"user");
+        assert!(next(&mut q,&third,"a","@b evidence").is_null());
     }
 
     #[test]
