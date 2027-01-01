@@ -31,13 +31,13 @@ class DshComposerBalanceTest {
     }
     @Test fun newerVerifiedReceiptWinsAndKeepsItsObservationTime() {
         val auth = ProviderAuthStatus(ProviderId.DSH, "p", phase = AuthPhase.SIGNED_IN,
-            runtimeId = "ubuntu", updatedAtMs = 100L, balance = Json.parseToJsonElement("""{"currency":"CNY","totalBalance":12.34}"""))
+            runtimeId = "ubuntu", updatedAtMs = 100L, balanceObservedAtMs = 100L, balance = Json.parseToJsonElement("""{"currency":"CNY","totalBalance":12.34}"""))
         val state = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_IN,
             balance = DshAccountBalance(recharge = listOf(DshAccountWallet("CNY", "4.25"))),
             balanceObservedAtMs = 200L)
         val live = projectDshComposerBalance(auth, state)!!
         assertEquals("¥4.25", live.totalText); assertEquals(200L, live.observedAtMs)
-        val cached = projectDshComposerBalance(auth.copy(updatedAtMs = 300L), state)!!
+        val cached = projectDshComposerBalance(auth.copy(updatedAtMs = 300L, balanceObservedAtMs = 300L), state)!!
         assertEquals("¥12.34", cached.totalText); assertEquals(300L, cached.observedAtMs)
     }
 }

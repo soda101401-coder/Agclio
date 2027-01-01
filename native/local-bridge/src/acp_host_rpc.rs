@@ -1,21 +1,26 @@
 use super::{AsyncWriteExt, Host, LiveChannel, RpcId, Value, io, oneshot, timeout};
 use crate::protocols::acp::encode_request;
-use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering}}, time::Duration};
+use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering}}, time::{Duration,Instant}};
+use crate::session_runtime::first_visible_timing::{FirstVisibleClock,FirstVisibleReceipt};
 use tokio::io::AsyncWrite;
 
 pub(super) struct StdinFrame {
     pub(super) line: String,
     pub(super) written: Option<oneshot::Sender<()>>,
     pub(super) phone: Option<super::phone::PhoneStart>,
+    pub(super) timing: Option<Arc<FirstVisibleClock>>,
 }
 
 impl StdinFrame {
     pub(super) async fn write(self, stdin: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
-        timeout(Duration::from_secs(30), async {
+        // Start at actual dispatch, never when a request is merely queued.
+        if let Some(timing)=&self.timing{timing.start();}
+        let result=timeout(Duration::from_secs(30), async {
             stdin.write_all(self.line.as_bytes()).await?;
             stdin.write_all(b"\n").await
-        })
-        .await??;
+        }).await;
+        if !matches!(&result,Ok(Ok(()))){if let Some(timing)=&self.timing{timing.invalidate();}}
+        result??;
         if let Some(phone) = &self.phone { phone.written(); }
         if let Some(written) = self.written {
             let _ = written.send(());
@@ -38,6 +43,7 @@ impl FixtureStdin {
     }
 
     fn written(frame: StdinFrame) -> String {
+        if let Some(timing)=&frame.timing{timing.start();}
         if let Some(phone) = &frame.phone { phone.written(); }
         if let Some(written) = frame.written {
             let _ = written.send(());
@@ -69,17 +75,25 @@ pub(super) struct PromptBatch {
     state: Mutex<(bool, usize)>, // primary response seen, outstanding steers
     settled: tokio::sync::Notify,
     priority: Mutex<Option<PriorityPrompt>>,
+    epoch:u64,
+    timing:Arc<FirstVisibleClock>,
 }
 impl PromptBatch {
-    fn new(turn_id: &str) -> Self {
-        Self { turn_id: turn_id.to_owned(), state: Mutex::new((false, 0)), settled: Default::default(), priority: Default::default() }
+    fn new(turn_id: &str,epoch:u64) -> Self {
+        Self { turn_id: turn_id.to_owned(), state: Mutex::new((false, 0)), settled: Default::default(), priority: Default::default(),epoch,timing:Arc::default() }
     }
+    pub(super) fn observe_text(&self,turn:&str,epoch:u64,text:&str,at:Instant){
+        if self.turn_id==turn&&self.epoch==epoch{self.timing.observe(text,at);}
+    }
+    pub(super) fn invalidate_timing(&self){self.timing.invalidate();}
+    fn first_text_receipt(&self)->Option<FirstVisibleReceipt>{self.timing.receipt(self.epoch)}
     fn admit(self: &Arc<Self>, turn_id: &str) -> io::Result<SteerPrompt> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.0 || self.turn_id != turn_id {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active prompt changed"));
         }
         state.1 += 1;
+        self.invalidate_timing();
         Ok(SteerPrompt(self.clone()))
     }
     fn reserve_priority(&self, turn_id: &str, priority: PriorityPrompt) -> io::Result<()> {
@@ -89,6 +103,7 @@ impl PromptBatch {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active priority prompt changed"));
         }
         *queued = Some(priority);
+        self.invalidate_timing();
         Ok(())
     }
     fn has_priority(&self) -> bool {
@@ -174,7 +189,7 @@ impl Host {
             None,
             None,
         )
-        .await
+        .await.map(|(execution,result,_)|(execution,result))
     }
 
     pub(crate) async fn rpc_request_with_receipt(
@@ -187,7 +202,7 @@ impl Host {
         timeout_dur: Duration,
         written: Option<oneshot::Sender<()>>,
         turn_id: Option<&str>,
-    ) -> io::Result<(String, Value)> {
+    ) -> io::Result<(String, Value,Option<FirstVisibleReceipt>)> {
         self.rpc_request_inner(profile, session_id, execution_id, method, params, timeout_dur,
             written, turn_id, None, None).await
     }
@@ -197,7 +212,7 @@ impl Host {
         params: Value, timeout_dur: Duration, written: Option<oneshot::Sender<()>>, parent_turn: &str,
     ) -> io::Result<(String, Value)> {
         self.rpc_request_inner(profile, Some(session_id), execution_id, "session/prompt", params,
-            timeout_dur, written, None, Some(parent_turn), None).await
+            timeout_dur, written, None, Some(parent_turn), None).await.map(|(execution,result,_)|(execution,result))
     }
 
     /// DOT user priority for a native ACP owner that cannot steer. Queue one
@@ -258,7 +273,7 @@ impl Host {
         &self, profile: &str, session_id: Option<&str>, execution_id: Option<&str>, method: &str,
         mut params: Value, timeout_dur: Duration, mut written: Option<oneshot::Sender<()>>,
         turn_id: Option<&str>, steer_parent: Option<&str>, continuation: Option<&Arc<PromptBatch>>,
-    ) -> io::Result<(String, Value)> {
+    ) -> io::Result<(String, Value,Option<FirstVisibleReceipt>)> {
         let channel = self.resolve_channel(profile, session_id, execution_id)?;
         let native_prompt_steering = session_id.is_some_and(|session|
             self.native_prompt_steering(profile, session, Some(&channel.execution_id)));
@@ -330,7 +345,9 @@ impl Host {
                 steer = Some(batch.admit(parent)?);
             } else if native_owner.is_some() && method == "session/prompt" {
                 if let Some((session, turn_id)) = session_id.zip(turn_id).filter(|(session, turn)| active(session, turn)) {
-                    let batch = Arc::new(PromptBatch::new(turn_id));
+                    let epoch=self.session_store.read().unwrap_or_else(|e|e.into_inner()).as_ref()
+                        .map(|store|store.bridge_epoch()).ok_or_else(||io::Error::other("ACP session owner unavailable"))?;
+                    let batch = Arc::new(PromptBatch::new(turn_id,epoch));
                     let mut batches = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner());
                     if batches.contains_key(session) {
                         return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP primary prompt is still active"));
@@ -350,8 +367,16 @@ impl Host {
                 })
             } else { None };
             let phone = turn.as_ref().map(|scope| scope.start());
+            if method=="_session/steering"{
+                if let Some(session)=session_id{
+                    if let Some(batch)=channel.prompt_batches.lock().unwrap_or_else(|e|e.into_inner()).get(session){
+                        batch.invalidate_timing();
+                    }
+                }
+            }
+            let timing=primary.as_ref().map(|primary|primary.batch.timing.clone());
             let line = serde_json::to_string(&encode_request(id_num, method, params)).map_err(io::Error::other)?;
-            channel.queue_stdin(StdinFrame { line, written, phone })?;
+            channel.queue_stdin(StdinFrame { line, written, phone,timing })?;
             (turn, primary, steer, continuation_reply)
         };
         let native_outcome = timeout(timeout_dur, rx).await;
@@ -396,13 +421,14 @@ impl Host {
                         drop(_pending);
                         return match Box::pin(self.rpc_request_inner(profile,session_id,Some(&channel.execution_id),
                             "session/prompt",Value::Null,timeout_dur,None,turn_id,None,Some(batch))).await {
-                            Err(error) if error.kind()==io::ErrorKind::NotFound => Ok((channel.execution_id.clone(),result)),
+                            Err(error) if error.kind()==io::ErrorKind::NotFound => Ok((channel.execution_id.clone(),result,None)),
                             next => next,
                         };
                     }
                     batch.cancel_priority();
                 }
-                Ok((channel.execution_id.clone(), result))
+                let timing=if result["stopReason"]=="end_turn"{batch.and_then(|b|b.first_text_receipt())}else{None};
+                Ok((channel.execution_id.clone(), result,timing))
             }
             Err(error) => {
                 let code = error["code"].as_i64().unwrap_or(-32603);

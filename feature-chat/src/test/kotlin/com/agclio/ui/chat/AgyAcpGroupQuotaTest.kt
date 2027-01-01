@@ -7,7 +7,7 @@ import org.junit.Test
 
 class AgyAcpGroupQuotaTest {
     private val auth = ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
-        email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L,
+        email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,
         nativeExt = buildJsonObject {
             put("generation", 9)
             put("agyQuotaSummary", buildJsonObject {

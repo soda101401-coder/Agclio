@@ -245,11 +245,15 @@ impl AcpDriver {
             )
             .await
         {
-            Ok((execution, result)) => {
+            Ok((execution, result,timing)) => {
                 if result["stopReason"].as_str().is_some_and(|reason| !reason.is_empty()) {
                     let duration = observed_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
                     super::agy_usage::project_terminal(&self.store,key,&turn_id,&execution,&result,duration);
                     host.capture_acp_usage(&execution, &ctx.profile, &key.conversation_id, &result);
+                    if let Some(timing)=timing{
+                        crate::session_runtime::first_visible_timing::attach_acp_terminal(
+                            &self.store,key,&execution,&turn_id,timing);
+                    }
                 }
                 host.finish_usage_turn(&ctx.profile, &key.conversation_id, Some(&execution), &turn_id);
                 self.note_adopted_draft_written(key);

@@ -69,6 +69,9 @@ impl Host {
     pub(super) fn cancel_session_turn_locked(
         &self, channel: &LiveChannel, key: &SessionKey, store: &SessionStore,
     ) -> io::Result<()> {
+        if let Some(batch)=channel.prompt_batches.lock().unwrap_or_else(|e|e.into_inner()).get(&key.conversation_id){
+            batch.invalidate_timing();
+        }
         channel.cancel_phone_turn(&key.conversation_id);
         send(&channel, encode_notification("session/cancel", json!({"sessionId": key.conversation_id})))?;
         if let Some(run_state) = store.inspect_snapshot(key, |snapshot| snapshot.run_state.clone())

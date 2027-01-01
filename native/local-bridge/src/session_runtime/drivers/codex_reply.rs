@@ -610,7 +610,7 @@ mod tests {
         assert_eq!(tu["cacheCreationTokens"], 200);
         assert_eq!(tu["durationMs"], 5000);
         assert_eq!(tu["model"], "gpt-5.4");
-        assert!(tu["tokensPerSecond"].as_f64().unwrap() > 100.0);
+        assert!(tu.get("tokensPerSecond").is_none(), "whole-turn wall time is not generation duration");
         assert!(tu.get("requestCount").is_none());
 
         // Terminal replay must not add the duration twice.

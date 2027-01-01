@@ -21,11 +21,11 @@ class RustAccountQuotaProjectionTest {
     @Test
     fun cachedQuotaOnlySuppressesReadWhileActualReceiptIsFresh() {
         val now = 100_000L
-        val fresh = receipt.copy(updatedAtMs = now - 1)
+        val fresh = receipt.copy(updatedAtMs = now, quotas = listOf(receipt.quotas.single().copy(observedAtMs = now-1)))
         assertTrue(nativeQuotaReceiptFresh(fresh, now))
         assertFalse(nativeQuotaReceiptFresh(fresh.copy(phase = AuthPhase.UNKNOWN), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(updatedAtMs = 0), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(updatedAtMs = now + 1), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(fresh.quotas.single().copy(observedAtMs = 0))), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(fresh.quotas.single().copy(observedAtMs = now+1))), now))
         assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = emptyList()), now))
         assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(
             fresh.quotas.single().copy(resetsAtMs = now),
@@ -40,7 +40,7 @@ class RustAccountQuotaProjectionTest {
         assertEquals(0.725f, window.remaining, 0.00001f)
         assertEquals(2.5, requireNotNull(window.accountDeltaUsedPercent), 0.0)
         assertEquals(0L,window.observedAtMs!!)
-        assertEquals(23L,quotaWindowsFromRustAuth(receipt.copy(updatedAtMs=23L)).single().observedAtMs!!)
+        assertEquals(23L,quotaWindowsFromRustAuth(receipt.copy(updatedAtMs=100L, quotas=listOf(receipt.quotas.single().copy(observedAtMs=23L)))).single().observedAtMs!!)
         assertNull(quotaWindowsFromRustAuth(receipt.copy(
             quotas = listOf(receipt.quotas.single().copy(deltaUsedPercent = null)),
         )).single().accountDeltaUsedPercent)

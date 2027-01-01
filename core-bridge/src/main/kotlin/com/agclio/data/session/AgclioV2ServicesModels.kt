@@ -32,6 +32,7 @@ data class QuotaWindow(
     val windowDurationMins: Long? = null,
     val resetsAtMs: Long? = null,
     val deltaUsedPercent: Double? = null,
+    val observedAtMs: Long? = null,
 )
 
 data class NormalizedBalanceSummary(
@@ -57,6 +58,8 @@ data class ProviderAuthStatus(
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
     val runtimeId: String? = null,
+    val quotaObservedAtMs: Long? = null,
+    val balanceObservedAtMs: Long? = null,
 ) {
     val isRetryable: Boolean?
         get() = ((nativeExt as? JsonObject)?.get("retryable") as? JsonPrimitive)?.booleanOrNull

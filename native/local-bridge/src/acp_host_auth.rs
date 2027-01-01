@@ -304,7 +304,7 @@ fn parse_quota_windows(pools: &[Value]) -> Vec<QuotaWindow> {
                 remaining_percent,
                 window_duration_mins,
                 resets_at_ms,
-                delta_used_percent: None,
+                delta_used_percent:None,observed_at_ms:None,
             });
         }
     }

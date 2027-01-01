@@ -118,10 +118,38 @@ pub(super) fn project(
         // Do not assign an aggregate to the currently selected model, fabricate
         // request counts, estimate account debit or borrow Hub quota. The
         // native receipt does not report those facts.
-        let observed_model = raw["model"]
-            .as_str()
-            .map(str::to_owned)
-            .filter(|s| !s.is_empty());
+        // The extension reports cumulative counts across model calls, not a
+        // model split. Identity can survive an identical echo, or growth with
+        // matching explicit labels, but cannot be recovered after an unlabeled
+        // contribution or conflicting model. Do not borrow the current selection.
+        let raw_model = raw["model"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let previous_model = previous["model"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let mut prior = old.clone();
+        prior.total_duration_ms = 0;
+        let identical = prior == measured;
+        let ambiguous = same_turn && (
+            previous["modelAmbiguous"] == true
+                || matches!((previous_model, raw_model), (Some(a), Some(b)) if a != b)
+                || (!identical && (previous_model.is_none() || raw_model.is_none()))
+        );
+        let observed_model = if ambiguous { None } else if same_turn && identical {
+            raw_model.or(previous_model).map(str::to_owned)
+        } else {
+            raw_model.map(str::to_owned)
+        };
+        let receipt_model = observed_model.clone();
+        if snap.native_ext["acpAbsoluteUsage"] != true {
+            // These are fallback aggregate projections, not absolute native
+            // model-partitioned totals. Recompute from the replaced receipts
+            // instead of retaining an estimate for a previous set of counters.
+            snap.usage.equivalent_cost_usd = None;
+            snap.usage.equivalent_cost_cny = None;
+            if snap.usage.cost_estimated {
+                snap.usage.cost_usd = None;
+                snap.usage.cost_currency = None;
+                snap.usage.cost_estimated = false;
+            }
+        }
         let usage = TurnUsageInput {
             input_tokens: next.input_tokens,
             output_tokens: next.output_tokens,
@@ -155,7 +183,7 @@ pub(super) fn project(
                 }
             }
             let message = &mut snap.messages[index];
-            let mut wire = build_turn_usage_json(None, ProviderId::Agy, &usage);
+            let mut wire = build_turn_usage_json(store.pricing_service(), ProviderId::Agy, &usage);
             // Android's generic historical fallback must not reprice based on
             // the current UI model when this aggregate has no native model split.
             wire["acpPartitionedPricing"] = json!(true);
@@ -163,7 +191,7 @@ pub(super) fn project(
             message.meta["acpAgyUsageTurn"] = json!(turn);
         }
         snap.native_ext["acpAgyTurnUsageReceipt"] = json!({
-            "turnId": turn, "executionId": execution, "usage": next
+            "turnId": turn, "executionId": execution, "usage": next, "model": receipt_model, "modelAmbiguous": ambiguous
         });
         let revision = snap.revision;
         if store
@@ -202,7 +230,7 @@ pub(super) fn project_terminal(
         Some(json!({
             "inputTokens":usage.input_tokens,"outputTokens":usage.output_tokens.checked_add(usage.reasoning_tokens)?,
             "cachedReadTokens":usage.cached_input_tokens,"cachedWriteTokens":usage.cache_write_input_tokens,
-            "thoughtTokens":usage.reasoning_tokens,"totalTokens":usage.total_tokens
+            "thoughtTokens":usage.reasoning_tokens,"totalTokens":usage.total_tokens,"model":receipt["model"]
         }))
     }).flatten() {
         project(store,key,turn,Some(execution),&raw,Some(duration_ms));
@@ -323,9 +351,9 @@ mod tests {
         let turn = "acp-prompt-multi";
         begin(&store, &key, turn);
         let initial = json!({"inputTokens":103,"outputTokens":24,"cachedReadTokens":20,
-            "cachedWriteTokens":0,"thoughtTokens":7,"totalTokens":147});
+            "cachedWriteTokens":0,"thoughtTokens":7,"totalTokens":147,"model":"native-model"});
         let cumulative = json!({"inputTokens":206,"outputTokens":48,"cachedReadTokens":40,
-            "cachedWriteTokens":0,"thoughtTokens":14,"totalTokens":294});
+            "cachedWriteTokens":0,"thoughtTokens":14,"totalTokens":294,"model":"native-model"});
         let event = |raw: Value| {
             json!({"sessionUpdate":"usage_update","used":147,"size":1048576,
             "_meta":{"antigravity":{"turnUsage":raw}}})
@@ -364,6 +392,7 @@ mod tests {
         assert!(snap.messages[0].meta["turnUsage"].is_null());
         assert_eq!(snap.messages[1].meta["turnUsage"]["totalTokens"], 294);
         assert_eq!(snap.messages[1].meta["turnUsage"]["durationMs"], 1200);
+        assert_eq!(snap.messages[1].meta["turnUsage"]["model"], "native-model");
         assert_eq!(
             snap.messages
                 .iter()
@@ -372,4 +401,56 @@ mod tests {
             294
         );
     }
+    #[test]
+    fn agy_aggregate_conflicting_or_missing_contribution_stays_unpriced() {
+        for (first, second, third, identical_second, expected) in [
+            (Some("a"), Some("b"), Some("b"), false, None),
+            (None, Some("a"), Some("a"), false, None),
+            (Some("a"), None, Some("a"), false, None),
+            (Some("a"), Some("a"), Some("a"), false, Some("a")),
+            (Some("a"), None, Some("a"), true, Some("a")),
+            (Some("a"), Some("b"), Some("a"), true, None),
+        ] {
+            let store = SessionStore::new();
+            let key = SessionKey::validated("default", ProviderId::Acp, "agy-model-aggregate").unwrap();
+            store.apply_delta(&key, SessionDelta::NativeExtPatched {
+                patch:json!({"executionId":"native-exec","acpProvider":"agy"}),
+            });
+            let turn = "acp-prompt";
+            begin(&store, &key, turn);
+            let raw = |multiple: u64, model: Option<&str>| json!({
+                "inputTokens":103*multiple,"outputTokens":24*multiple,
+                "cachedReadTokens":20*multiple,"cachedWriteTokens":0,
+                "thoughtTokens":7*multiple,"totalTokens":147*multiple,"model":model
+            });
+            project(&store, &key, turn, Some("native-exec"), &raw(1, first), None);
+            // Previous fallback totals must not survive a changed receipt.
+            let mut snap = store.snapshot(&key).unwrap();
+            snap.usage.equivalent_cost_usd = Some(1.0);
+            snap.usage.equivalent_cost_cny = Some(7.0);
+            snap.usage.cost_usd = Some(1.0);
+            snap.usage.cost_estimated = true;
+            store.replace_snapshot(snap);
+            project(&store, &key, turn, Some("native-exec"),
+                &raw(if identical_second {1} else {2}, second), None);
+            project(&store, &key, turn, Some("native-exec"), &raw(3, third), None);
+            project_terminal(&store, &key, turn, "native-exec", &json!({}), 500);
+            let snap = store.snapshot(&key).unwrap();
+            assert_eq!(snap.usage.total_tokens, 441);
+            assert_eq!(snap.messages[0].meta["turnUsage"]["model"].as_str(), expected);
+            assert_eq!(snap.native_ext["acpAgyTurnUsageReceipt"]["modelAmbiguous"], expected.is_none());
+            assert!(snap.usage.equivalent_cost_usd.is_none());
+            assert!(snap.usage.equivalent_cost_cny.is_none());
+            assert!(snap.usage.cost_usd.is_none());
+            assert!(snap.messages[0].meta["turnUsage"]["equivalentCostUsd"].is_null());
+
+            // A different native turn does not inherit the former ambiguity.
+            begin(&store, &key, "next");
+            project(&store, &key, "next", Some("native-exec"), &raw(1, Some("c")), None);
+            let snap = store.snapshot(&key).unwrap();
+            assert_eq!(snap.native_ext["acpAgyTurnUsageReceipt"]["model"], "c");
+            assert_eq!(snap.native_ext["acpAgyTurnUsageReceipt"]["modelAmbiguous"], false);
+        }
+    }
+
 }

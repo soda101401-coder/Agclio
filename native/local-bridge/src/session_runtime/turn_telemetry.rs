@@ -80,7 +80,11 @@ pub(crate) fn build_turn_usage_json(
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
 
-    if cost_usd.is_none() && input.has_tokens() {
+    let disjoint = input.input_tokens.saturating_add(input.output_tokens)
+        .saturating_add(input.reasoning_tokens).saturating_add(input.cached_tokens)
+        .saturating_add(input.cache_creation_tokens);
+    let has_priceable_partition = disjoint > 0 && disjoint == total_tokens;
+    if cost_usd.is_none() && has_priceable_partition {
         if let Some(svc) = pricing {
             if let Some(est) = svc.estimate_cost_usd(
                 provider.as_str(),
@@ -104,12 +108,8 @@ pub(crate) fn build_turn_usage_json(
         }
     }
 
-    let total_output_for_tps = input.output_tokens.saturating_add(input.reasoning_tokens);
-    let tokens_per_second = input
-        .duration_ms
-        .filter(|&ms| ms >= 200 && total_output_for_tps > 0)
-        .map(|ms| (total_output_for_tps as f64) / (ms as f64 / 1000.0))
-        .filter(|v| v.is_finite() && *v > 0.0);
+    // Whole-turn duration includes tool execution, network, and idle time.
+    // Do not present output / wall-clock duration as native generation speed.
 
     let mut obj = Map::new();
     obj.insert("inputTokens".to_owned(), json!(input.input_tokens));
@@ -133,9 +133,6 @@ pub(crate) fn build_turn_usage_json(
     if let Some(ms) = input.duration_ms.filter(|&v| v > 0) {
         obj.insert("durationMs".to_owned(), json!(ms));
     }
-    if let Some(tps) = tokens_per_second {
-        obj.insert("tokensPerSecond".to_owned(), json!((tps * 10.0).round() / 10.0));
-    }
     if input.request_count > 0 {
         obj.insert("requestCount".to_owned(), json!(input.request_count));
     }
@@ -143,10 +140,7 @@ pub(crate) fn build_turn_usage_json(
         obj.insert("costUsd".to_owned(), json!(cost));
     }
     if let Some(svc) = pricing {
-        let disjoint = input.input_tokens.saturating_add(input.output_tokens)
-            .saturating_add(input.reasoning_tokens).saturating_add(input.cached_tokens)
-            .saturating_add(input.cache_creation_tokens);
-        if disjoint == total_tokens && disjoint > 0 {
+        if has_priceable_partition {
             if let Some(usd) = svc.estimate_cost_usd(provider.as_str(), model, input.input_tokens,
                 input.output_tokens, input.reasoning_tokens, input.cached_tokens, input.cache_creation_tokens) {
                 obj.insert("equivalentCostUsd".to_owned(), json!(usd));
@@ -337,10 +331,37 @@ pub(crate) fn enrich_context_state(
 /// Older DSH display snapshots stored an official CNY price-table estimate in
 /// the generic cost field without a provenance flag. Recover only receipts
 /// with that exact marker; do not assume an historical exchange rate.
+// Older DSH builds wrote the peak/off-peak estimate before checking
+// whether the token buckets reconciled. Never present that partial charge as
+// a complete accounting receipt. The wire only omits zero cache/reasoning
+// buckets; current DSH rows additionally carry a strict native-field marker.
+fn dsh_partition_is_complete(tu:&Value)->bool{
+    if tu["dshPartitionComplete"]==false{return false;}
+    let Some(total)=tu["totalTokens"].as_u64()else{return false;};
+    let Some(input)=tu["inputTokens"].as_u64()else{return false;};
+    let Some(output)=tu["outputTokens"].as_u64()else{return false;};
+    input.checked_add(output)
+        .and_then(|n|n.checked_add(tu["cachedTokens"].as_u64().unwrap_or(0)))
+        .and_then(|n|n.checked_add(tu["cacheCreationInputTokens"].as_u64().or_else(||tu["cacheCreationTokens"].as_u64()).unwrap_or(0)))
+        .and_then(|n|n.checked_add(tu["reasoningTokens"].as_u64().unwrap_or(0)))==Some(total)
+}
+
+fn dsh_invalid_priced_receipt(tu:&Value)->bool{
+    let evidence=tu["totalTokens"].as_u64().is_some_and(|n|n>0)||
+        ["costUsd","equivalentCostUsd","equivalentCostCny"].into_iter().any(|field|tu[field].as_f64().is_some());
+    evidence&&!dsh_partition_is_complete(tu)
+}
+
 pub(crate) fn normalize_legacy_dsh_prices(snapshot:&mut SessionSnapshot) {
     if snapshot.key.provider != ProviderId::Dsh { return; }
+    let mut invalid_metered=false;
     for msg in &mut snapshot.messages {
         let Some(tu)=msg.meta.get_mut("turnUsage") else {continue;};
+        if dsh_invalid_priced_receipt(tu){
+            invalid_metered=true;
+            if let Some(fields)=tu.as_object_mut(){for field in ["costUsd","equivalentCostUsd","equivalentCostCny","costCurrency","costDetail","costEstimated"]{fields.remove(field);}}
+            continue;
+        }
         if tu["costCurrency"]=="CNY" && matches!(tu["costDetail"].as_str(),Some("DeepSeek 标准时段"|"DeepSeek 优惠时段")) {
             if let Some(cny)=tu["costUsd"].as_f64().filter(|v|v.is_finite()&&*v>=0.0) {
                 tu["costEstimated"]=json!(true);
@@ -348,7 +369,13 @@ pub(crate) fn normalize_legacy_dsh_prices(snapshot:&mut SessionSnapshot) {
             }
         }
     }
-    if snapshot.usage.cost_usd.is_some() { snapshot.usage.cost_estimated=true; }
+    if invalid_metered{
+        snapshot.usage.cost_usd=None;
+        snapshot.usage.cost_currency=None;
+        snapshot.usage.cost_estimated=false;
+        snapshot.usage.equivalent_cost_usd=None;
+        snapshot.usage.equivalent_cost_cny=None;
+    }else if snapshot.usage.cost_usd.is_some(){snapshot.usage.cost_estimated=true;}
 }
 
 /// Fills missing cumulative cost / duration / requests on `UsageSummary` from per-turn
@@ -369,6 +396,7 @@ pub(crate) fn enrich_usage_summary(
     let mut mixed_currency = false;
     let (mut equivalent_usd, mut equivalent_cny) = (0.0, 0.0);
     let (mut all_usd, mut all_cny, mut metered_rows) = (true, true, 0usize);
+    let mut invalid_dsh_metered=false;
 
     for msg in &snapshot.messages {
         if msg.role != "assistant" {
@@ -382,6 +410,8 @@ pub(crate) fn enrich_usage_summary(
             sum_duration_ms = sum_duration_ms.saturating_add(ms);
         }
         if tu.is_object() {
+            let invalid_dsh=snapshot.key.provider==ProviderId::Dsh&&dsh_invalid_priced_receipt(tu);
+            if invalid_dsh{invalid_dsh_metered=true;}
             if tu["totalTokens"].as_u64().is_some_and(|n| n > 0) {
                 metered_rows += 1;
                 // Restored per-message native counters can be priced here
@@ -397,8 +427,8 @@ pub(crate) fn enrich_usage_summary(
                     if matches!(snapshot.key.provider,ProviderId::Dsh|ProviderId::Acp) { return None; } // use only proved native receipt-specific partition prices
                     svc.estimate_cost_usd(snapshot.key.provider.as_str(),tu["model"].as_str(),input,output,reasoning,cached,write)
                 });
-                let usd = tu["equivalentCostUsd"].as_f64().or(recovered);
-                let cny = tu["equivalentCostCny"].as_f64().or_else(|| {
+                let usd = if invalid_dsh{None}else{tu["equivalentCostUsd"].as_f64().or(recovered)};
+                let cny = (!invalid_dsh).then(||tu["equivalentCostCny"].as_f64()).flatten().or_else(|| {
                     if snapshot.key.provider==ProviderId::Dsh{return None;}
                     usd.zip(pricing.and_then(|svc|svc.usd_to_cny())).map(|(usd,fx)|usd*fx)
                 });
@@ -406,7 +436,7 @@ pub(crate) fn enrich_usage_summary(
                 if let Some(cny)=cny { equivalent_cny += cny; } else { all_cny = false; }
             }
             sum_requests = sum_requests.saturating_add(tu["requestCount"].as_u64().unwrap_or(0) as u32);
-            if let Some(c) = tu["costUsd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+            if let Some(c) = tu["costUsd"].as_f64().filter(|v| !invalid_dsh && v.is_finite() && *v >= 0.0) {
                 sum_cost_usd += c;
                 any_cost = true;
                 if tu["totalTokens"].as_u64().is_some_and(|n|n>0) {cost_rows+=1;}
@@ -449,7 +479,10 @@ pub(crate) fn enrich_usage_summary(
             usage.cost_estimated = true;
         }
     }
-    if matches!(snapshot.key.provider, ProviderId::Dsh) && usage.cost_usd.is_some() {
+    if invalid_dsh_metered{
+        usage.cost_usd=None;usage.cost_currency=None;usage.cost_estimated=false;
+        usage.equivalent_cost_usd=None;usage.equivalent_cost_cny=None;
+    }else if matches!(snapshot.key.provider, ProviderId::Dsh) && usage.cost_usd.is_some() {
         usage.cost_estimated = true;
     }
     if usage.quota_delta_label.is_none() {

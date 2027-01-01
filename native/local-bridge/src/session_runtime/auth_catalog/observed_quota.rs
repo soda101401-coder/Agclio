@@ -33,6 +33,10 @@ impl AuthCatalog {
         let mut guard=self.entries.write().unwrap_or_else(|e|e.into_inner());
         let current=guard.get_mut(&key)?;
         if current != expected || !self.current_status(current) {return None}
+        let observed = now_ms();
+        let mut quotas = quotas;
+        for window in &mut quotas { window.observed_at_ms = Some(observed); }
+        current.quota_observed_at_ms = Some(observed);
         current.quotas=merge_quota_deltas(&current.quotas,quotas);
         if current.provider == ProviderId::Agy {
             if let Some(summary) = agy_summary {
@@ -58,7 +62,7 @@ mod tests {
         let mut a=ProviderAuthStatus::unknown("default",ProviderId::Codex);
         a.email=Some("same@example.invalid".into());a.phase=AuthPhase::SignedIn;
         a.native_ext=json!({"codexQuotaOwner":"owner-a"});
-        a.quotas=vec![QuotaWindow{id:"codex:primary".into(),label:None,used_percent:Some(20.0),remaining_percent:Some(80.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None}];
+        a.quotas=vec![QuotaWindow{id:"codex:primary".into(),label:None,used_percent:Some(20.0),remaining_percent:Some(80.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None,observed_at_ms:None,}];
         catalog.upsert(a.clone());
         a.native_ext=json!({"codexQuotaOwner":"owner-b"});a.quotas.clear();
         assert!(catalog.upsert(a).quotas.is_empty());
@@ -70,7 +74,7 @@ mod tests {
         let mut a=ProviderAuthStatus::unknown("default",ProviderId::Agy);
         a.runtime_id=Some("linux".into());a.email=Some("one@example.invalid".into());a.phase=AuthPhase::SignedIn;
         let before=catalog.upsert(a.clone());
-        let q=QuotaWindow{id:"daily".into(),label:None,used_percent:Some(25.0),remaining_percent:Some(75.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None};
+        let q=QuotaWindow{id:"daily".into(),label:None,used_percent:Some(25.0),remaining_percent:Some(75.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None,observed_at_ms:None,};
         let summary=json!({"groups":[{"groupId":"old","weekly":{"remainingFraction":0.75}}]});
         let saved=catalog.update_observed_quotas_with_summary(&before,vec![q.clone()],Some(summary.clone())).unwrap();
         assert_eq!(saved.native_ext["agyQuotaSummary"],summary);

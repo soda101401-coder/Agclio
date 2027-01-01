@@ -12,6 +12,44 @@ import org.junit.Test
 
 class SessionTelemetryMapperTest {
 
+    @Test fun timingOnlyTurnReceiptKeepsActualFirstTextAndNativeRate() {
+        val message = SessionMessage(id = "timed", role = "assistant", text = "reply", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject {
+                put("firstTokenLatencyMs", 0L)
+                put("firstTokenLatencySource", "bridge-observed-native-dispatch")
+                put("durationMs", 120L)
+                put("requestCount", 1)
+                put("tokensPerSecond", 25.0)
+                put("tokensPerSecondSource", "native")
+            })
+        })
+        val usage = requireNotNull(message.extractTurnUsage())
+        assertEquals(0L, usage.firstTokenLatencyMs)
+        assertEquals(25.0, requireNotNull(usage.tokensPerSecond), 0.0)
+        assertEquals(120L, usage.durationMs)
+        assertEquals(1, usage.requestCount)
+        assertEquals(0, usage.totalTokens)
+    }
+
+    @Test fun partialHistoryWithoutNativeTotalCannotBecomeSessionPrice() {
+        val snap = SessionSnapshot(SessionKey("default", ProviderId.CODEX, "paged"),
+            historyWindow = HistoryWindow(1, "visible"),
+            messages = listOf(SessionMessage(id = "visible", role = "assistant", text = "reply", meta = buildJsonObject {
+                put("turnUsage", buildJsonObject {
+                    put("outputTokens", 12)
+                    put("totalTokens", 12)
+                    put("costUsd", 0.02)
+                    put("costCurrency", "USD")
+                    put("equivalentCostUsd", 0.02)
+                    put("equivalentCostCny", 0.14)
+                })
+            })))
+        val summary = snap.toSessionUsageSummary()
+        assertEquals(null, summary.totalCostUsd)
+        assertEquals(null, summary.equivalentCostUsd)
+        assertEquals(null, summary.equivalentCostCny)
+    }
+
     @Test fun durationAndRequestReceiptsAreNotDiscardedWithoutTokenCounters() {
         val key = SessionKey("default", ProviderId.AGY, "observed")
         val duration = SessionSnapshot(key, usage = UsageSummary(totalDurationMs = 1234L)).toSessionUsageSummary()
@@ -44,6 +82,7 @@ class SessionTelemetryMapperTest {
                     put("model", "gpt-5.4")
                     put("durationMs", 12_500L)
                     put("tokensPerSecond", 92.0)
+                    put("tokensPerSecondSource", "native")
                     put("requestCount", 2)
                     put("costUsd", 0.0425)
                     put("costCurrency", "USD")

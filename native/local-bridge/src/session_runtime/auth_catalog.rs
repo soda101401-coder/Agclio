@@ -9,10 +9,10 @@ pub(super) mod stream;
 
 use super::inventory_receipt::{self, Revision};
 use super::{
-    at_rest_catalog::scope_filename,
+    at_rest_catalog::{scope_filename, db},
     types::{now_ms, valid_profile, ProviderId},
 };
-use crate::services::storage::{resolve_profile, write_json_atomic};
+use crate::services::storage::resolve_profile;
 use axum::{
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
@@ -29,7 +29,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
     path::PathBuf,
     sync::{Arc, RwLock},
     time::{Duration, Instant},
@@ -65,6 +64,8 @@ pub struct QuotaWindow {
     pub resets_at_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta_used_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at_ms: Option<i64>,
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -97,6 +98,24 @@ pub struct ProviderAuthStatus {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub native_ext: Value,
     pub updated_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_observed_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance_observed_at_ms: Option<i64>,
+}
+
+impl db::Row for ProviderAuthStatus {
+    const KIND: &'static str = "at_rest_auth";
+    fn profile(&self) -> &str { &self.profile }
+    fn provider(&self) -> ProviderId { self.provider }
+    fn runtime(&self) -> Option<&str> { self.runtime_id.as_deref() }
+    fn scope(&self) -> Option<&str> { None }
+    fn legacy_filename(&self) -> String { format!("{}.json", scope_filename(self.provider, self.runtime())) }
+    fn scrub(&mut self) {
+        self.login_url = None;
+        self.native_ext = scrub_native_ext(std::mem::take(&mut self.native_ext));
+        self.balance = self.balance.take().map(scrub_native_ext);
+    }
 }
 
 impl ProviderAuthStatus {
@@ -117,6 +136,8 @@ impl ProviderAuthStatus {
             error: None,
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
+            quota_observed_at_ms: None,
+            balance_observed_at_ms: None,
         }
     }
 }
@@ -156,7 +177,7 @@ type AuthKey = (String, ProviderId, Option<String>);
 
 /// Profile-isolated persistent catalog of provider auth & quota snapshots.
 ///
-/// Hydrates durable snapshots from `<home>/agent-data/profiles/<profile>/at_rest_auth/*.json`
+/// Hydrates durable snapshots from per-profile app.sqlite3 (legacy JSON imported once)
 /// on startup (zero CLI processes) and atomically persists non-transient updates without ever
 /// storing raw credentials.
 #[derive(Clone)]
@@ -233,39 +254,12 @@ impl AuthCatalog {
 
     pub fn with_home_dir(home_dir: PathBuf) -> Self {
         let mut loaded = HashMap::new();
-        let profiles_root = home_dir.join("agent-data").join("profiles");
-        if let Ok(profiles) = fs::read_dir(&profiles_root) {
-            for profile_entry in profiles.flatten() {
-                let auth_dir = profile_entry.path().join("at_rest_auth");
-                let Ok(files) = fs::read_dir(&auth_dir) else {
-                    continue;
-                };
-                for file_entry in files.flatten() {
-                    let path = file_entry.path();
-                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                        continue;
-                    }
-                    let Ok(bytes) = fs::read(&path) else {
-                        continue;
-                    };
-                    let Ok(mut status) = serde_json::from_slice::<ProviderAuthStatus>(&bytes) else {
-                        continue;
-                    };
-                    if !valid_profile(&status.profile)
-                        || status.phase == AuthPhase::Unknown
-                        || status.phase == AuthPhase::SigningIn
-                    {
-                        continue;
-                    }
-                    status.native_ext = scrub_native_ext(status.native_ext);
-                    let key = (
-                        status.profile.clone(),
-                        status.provider,
-                        status.runtime_id.clone(),
-                    );
-                    loaded.insert(key, status);
-                }
-            }
+        for mut status in db::load_profiles::<ProviderAuthStatus>(&home_dir) {
+            if matches!(status.phase, AuthPhase::Unknown | AuthPhase::SigningIn) { continue; }
+            status.native_ext = scrub_native_ext(status.native_ext);
+            status.login_url = None;
+            let key = (status.profile.clone(), status.provider, status.runtime_id.clone());
+            loaded.insert(key, status);
         }
         Self {
             entries: Arc::new(RwLock::new(loaded)),
@@ -281,19 +275,11 @@ impl AuthCatalog {
             return;
         };
         if !valid_profile(&status.profile)
-            || (status.phase == AuthPhase::Unknown && status.native_ext["codexAccountInvalidated"] != true)
             || status.phase == AuthPhase::SigningIn
         {
             return;
         }
-        let filename = scope_filename(status.provider, status.runtime_id.as_deref());
-        let path = home
-            .join("agent-data")
-            .join("profiles")
-            .join(&status.profile)
-            .join("at_rest_auth")
-            .join(format!("{filename}.json"));
-        let _ = write_json_atomic(&path, status);
+        if let Err(e) = db::upsert(home, status) { eprintln!("at-rest auth persistence failed: {e}"); }
     }
 
     pub(crate) fn inventory_revision(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Revision {
@@ -396,6 +382,24 @@ impl AuthCatalog {
             status.updated_at_ms = now_ms();
         }
         status.native_ext = scrub_native_ext(status.native_ext);
+        if matches!(status.phase, AuthPhase::Unknown | AuthPhase::SignedOut) {
+            status.quotas.clear(); status.balance = None;
+            status.quota_observed_at_ms = None; status.balance_observed_at_ms = None;
+        } else {
+            // New full probes carry fresh windows. CAS updates carry per-window native times.
+            if expected.is_none() {
+                for window in &mut status.quotas {
+                    if window.observed_at_ms.is_none() { window.observed_at_ms = Some(status.updated_at_ms); }
+                }
+            }
+            if !status.quotas.is_empty() {
+                status.quota_observed_at_ms = status.quotas.iter().map(|w|w.observed_at_ms)
+                    .collect::<Option<Vec<_>>>().and_then(|times| times.into_iter().min());
+            }
+            if status.balance.as_ref().is_some_and(|v|!v.is_null()) && status.balance_observed_at_ms.is_none() {
+                status.balance_observed_at_ms = Some(status.updated_at_ms);
+            }
+        }
         if status.provider == ProviderId::Dsh {
             if let Some(ref mut v) = status.balance {
                 normalize_dsh_balance(v);
@@ -434,6 +438,14 @@ impl AuthCatalog {
                     if !account_changed && !observed_quota::codex_owner_changed(previous, &status) {
                         if status.quotas.is_empty() && !previous.quotas.is_empty() {
                             status.quotas = previous.quotas.clone();
+                            status.quota_observed_at_ms = previous.quota_observed_at_ms;
+                            if status.provider == ProviderId::Agy && status.email.as_deref().zip(previous.email.as_deref())
+                                .is_some_and(|(a,b)|a.eq_ignore_ascii_case(b)) &&
+                                !status.native_ext["generation"].is_null() &&
+                                status.native_ext["generation"] == previous.native_ext["generation"] &&
+                                status.native_ext["agyQuotaSummary"].is_null() {
+                                status.native_ext["agyQuotaSummary"] = previous.native_ext["agyQuotaSummary"].clone();
+                            }
                         } else if !status.quotas.is_empty() {
                             status.quotas = merge_quota_deltas(&previous.quotas, status.quotas);
                         }
@@ -441,6 +453,7 @@ impl AuthCatalog {
                             && previous.balance.is_some()
                         {
                             status.balance = previous.balance.clone();
+                            status.balance_observed_at_ms = previous.balance_observed_at_ms;
                         }
                         if status.provider == ProviderId::Codex && status.native_ext.is_object()
                             && status.native_ext["codexQuotaGeneration"].as_u64().zip(previous.native_ext["codexQuotaGeneration"].as_u64()).is_some_and(|(a,b)|a==b)
@@ -512,6 +525,8 @@ impl AuthCatalog {
                     entry.plan = None;
                     entry.balance = None;
                     entry.quotas.clear();
+                    entry.quota_observed_at_ms = None;
+                    entry.balance_observed_at_ms = None;
                     entry.auth_mode = None;
                     entry.login_url = None;
                     entry.error = None;
@@ -541,8 +556,9 @@ impl AuthCatalog {
                         .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
                 });
         if account_changed {
-            entry.balance = None;
-            entry.quotas.clear();
+            entry.balance = None; entry.quotas.clear();
+            entry.balance_observed_at_ms = None; entry.quota_observed_at_ms = None;
+            if let Some(ext) = entry.native_ext.as_object_mut() { ext.remove("agyQuotaSummary"); }
         }
         if let Some(v) = next_account_label { entry.account_label = v; }
         if let Some(v) = next_email { entry.email = v; }
@@ -553,12 +569,17 @@ impl AuthCatalog {
                     normalize_dsh_balance(&mut v);
                 }
                 entry.balance = Some(v);
+                entry.balance_observed_at_ms = Some(now_ms());
             } else if entry.phase == AuthPhase::SignedOut || inventory_changed || account_changed {
                 entry.balance = None;
+                entry.balance_observed_at_ms = None;
             }
         }
-        if let Some(v) = update.quotas {
+        if let Some(mut v) = update.quotas {
             if !v.is_empty() {
+                let observed = now_ms();
+                for window in &mut v { window.observed_at_ms = Some(observed); }
+                entry.quota_observed_at_ms = Some(observed);
                 entry.quotas = merge_quota_deltas(&entry.quotas, v);
             } else if update.phase.is_none()
                 || entry.phase == AuthPhase::SignedOut
@@ -566,7 +587,12 @@ impl AuthCatalog {
                 || account_changed
             {
                 entry.quotas.clear();
+                entry.quota_observed_at_ms = None;
             }
+        }
+        if matches!(entry.phase, AuthPhase::Unknown | AuthPhase::SignedOut) {
+            entry.quotas.clear(); entry.balance = None;
+            entry.quota_observed_at_ms = None; entry.balance_observed_at_ms = None;
         }
         if let Some(v) = update.auth_mode { entry.auth_mode = non_empty(v); }
         if let Some(v) = update.login_url { entry.login_url = non_empty(v); }
@@ -1088,7 +1114,7 @@ mod inventory_auth_tests {
                     remaining_percent: Some(80.0),
                     window_duration_mins: Some(300),
                     resets_at_ms: Some(1_700_000_000_000),
-                    delta_used_percent: None,
+                    delta_used_percent:None,observed_at_ms:None,
                 }]),
                 auth_mode: None,
                 login_url: None,
@@ -1140,7 +1166,7 @@ mod inventory_auth_tests {
                     remaining_percent: Some(72.5),
                     window_duration_mins: Some(300),
                     resets_at_ms: Some(1_700_000_000_000),
-                    delta_used_percent: None,
+                    delta_used_percent:None,observed_at_ms:None,
                 }]),
                 auth_mode: None,
                 login_url: None,
@@ -1211,7 +1237,7 @@ mod inventory_auth_tests {
             remaining_percent: Some(70.0),
             window_duration_mins: Some(300),
             resets_at_ms: Some(1_700_000_000_000),
-            delta_used_percent: None,
+            delta_used_percent:None,observed_at_ms:None,
         }];
         catalog.upsert(probed);
 
@@ -1232,9 +1258,33 @@ mod inventory_auth_tests {
             remaining_percent: Some(57.5),
             window_duration_mins: Some(300),
             resets_at_ms: Some(1_700_000_000_000),
-            delta_used_percent: None,
+            delta_used_percent:None,observed_at_ms:None,
         }];
         let with_delta = catalog.upsert(next_probe);
         assert_eq!(with_delta.quotas[0].delta_used_percent, Some(12.5));
     }
+    #[test]
+    fn auth_refresh_does_not_renew_measurements_and_unknown_survives_restart() {
+        let dir=tempfile::tempdir().unwrap();
+        let catalog=AuthCatalog::with_home_dir(dir.path().to_path_buf());
+        let mut first=ProviderAuthStatus::unknown("default",ProviderId::Acp);
+        first.phase=AuthPhase::SignedIn; first.updated_at_ms=10;
+        first.email=Some("owner@example.invalid".into());
+        first.quotas=vec![QuotaWindow{id:"a".into(),label:None,used_percent:Some(10.0),
+            remaining_percent:Some(90.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None,observed_at_ms:None}];
+        first.balance=Some(json!({"currency":"USD","totalBalance":1}));
+        let saved=catalog.upsert(first);
+        let mut refresh=ProviderAuthStatus::unknown("default",ProviderId::Acp);
+        refresh.phase=AuthPhase::SignedIn; refresh.email=saved.email.clone(); refresh.updated_at_ms=100;
+        let saved=catalog.upsert(refresh);
+        assert_eq!(saved.updated_at_ms,100);
+        assert_eq!(saved.quota_observed_at_ms,Some(10));
+        assert_eq!(saved.balance_observed_at_ms,Some(10));
+        assert_eq!(saved.quotas[0].observed_at_ms,Some(10));
+        let cold=AuthCatalog::with_home_dir(dir.path().to_path_buf());
+        assert_eq!(cold.get("default",ProviderId::Acp).unwrap().quota_observed_at_ms,Some(10));
+        cold.clear_ambiguous_acp("default");
+        assert!(AuthCatalog::with_home_dir(dir.path().to_path_buf()).get("default",ProviderId::Acp).is_none());
+    }
+
 }

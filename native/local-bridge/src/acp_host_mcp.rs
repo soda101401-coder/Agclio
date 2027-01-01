@@ -145,7 +145,7 @@ impl Host {
                 let line=if line.len()>MESSAGE_LIMIT {
                     encode_response_err(&id,-32603,"ACP MCP response exceeds the stdio message limit").to_string()
                 } else { line };
-                let frame = StdinFrame { line, written:None, phone:None };
+                let frame = StdinFrame { line, written:None, phone:None,timing:None };
                 let _=timeout(WS_SEND_TIMEOUT,channel.stdin_tx.send(frame)).await;
             }
             channel.host_mcp.1.lock().unwrap_or_else(|e|e.into_inner()).remove(&id);

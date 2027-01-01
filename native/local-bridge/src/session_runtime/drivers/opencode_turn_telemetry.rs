@@ -57,8 +57,15 @@ pub(super) fn sum_message_usage(messages: &[SessionMessage]) -> UsageSummary {
     total
 }
 
+fn confirmed_message_model(msg:&SessionMessage)->Option<String>{
+    msg.meta["opencodeNativeModel"].as_str().or_else(||msg.meta["turnUsage"]["model"].as_str())
+        .filter(|id|!id.trim().is_empty()).map(str::to_owned)
+}
+
 fn save_usage(msg:&mut SessionMessage, row:UsageSummary, model_id:Option<String>, pricing:Option<&crate::services::pricing_catalog::PricingService>) {
     if !msg.meta.is_object() { msg.meta=json!({}); }
+    let model_id=model_id.or_else(||confirmed_message_model(msg));
+    if let Some(model)=model_id.as_ref(){msg.meta["opencodeNativeModel"]=json!(model);}
     msg.meta["opencodeUsage"]=json!(row);
     let input=TurnUsageInput {
         input_tokens:row.input_tokens, output_tokens:row.output_tokens, reasoning_tokens:row.reasoning_tokens,
@@ -135,9 +142,30 @@ pub(super) fn project_message_usage(store:&SessionStore,key:&SessionKey,info:&Va
     let Some(id)=info["id"].as_str()else{return;};
     project_context(store,key,&info["tokens"],info);
     let Some(mut msg)=store.inspect_snapshot(key,|s|s.messages.iter().find(|m|m.id==id&&m.role=="assistant").cloned()).flatten()else{return;};
-    if msg.meta["opencodeUsageParts"].is_object(){return;}
+    let observed=model(info);
+    if msg.meta["opencodeUsageParts"].is_object(){
+        // Step-finish receipts already own these counters. A later native
+        // message.updated may be the first event carrying the exact model.
+        // Rebind the existing part sum rather than replacing/adding it with
+        // the (possibly aggregate) message-level counters.
+        if let (Some(observed),Ok(usage))=(observed,serde_json::from_value::<UsageSummary>(msg.meta["opencodeUsage"].clone())){
+            if confirmed_message_model(&msg).as_deref()!=Some(observed.as_str()){
+                save_usage(&mut msg,usage,Some(observed),store.pricing_service());
+                publish(store,key,msg);
+            }
+        }
+        return;
+    }
     if let Some(usage)=read_usage(&info["tokens"],info){
-        save_usage(&mut msg,usage,model(info),store.pricing_service());publish(store,key,msg);
+        save_usage(&mut msg,usage,observed,store.pricing_service());publish(store,key,msg);
+    } else if let Some(observed)=observed{
+        // A real message identity can arrive before the first token receipt.
+        // Store it on that exact message, not the current UI-selected model.
+        if confirmed_message_model(&msg).as_deref()!=Some(observed.as_str()){
+            if !msg.meta.is_object(){msg.meta=json!({});}
+            msg.meta["opencodeNativeModel"]=json!(observed);
+            store.apply_delta(key,SessionDelta::MessageUpsert{message:msg});
+        }
     }
 }
 
@@ -145,7 +173,7 @@ pub(super) fn project_part_usage(store:&SessionStore,key:&SessionKey,part:&Value
     let Some(id)=part["messageID"].as_str()else{return;};
     project_context(store,key,&part["tokens"],part);
     let Some(mut msg)=store.inspect_snapshot(key,|s|s.messages.iter().find(|m|m.id==id&&m.role=="assistant").cloned()).flatten()else{return;};
-    let model_id=msg.meta["turnUsage"]["model"].as_str().map(str::to_owned);
+    let model_id=model(part).or_else(||confirmed_message_model(&msg));
     if let Some(usage)=record_part(&mut msg,part){
         save_usage(&mut msg,usage,model_id,store.pricing_service());publish(store,key,msg);
     }
@@ -159,7 +187,7 @@ pub(super) fn project_step_usage(store:&SessionStore,key:&SessionKey,props:&Valu
         usage.total_requests=1;
         let model_id=model(props).or_else(||store.inspect_snapshot(key,|s|{
             (s.run_state.active_turn_id.as_deref()==Some(id)).then(||model(&s.native_ext["step"])).flatten()
-        }).flatten()).or_else(|| msg.meta["turnUsage"]["model"].as_str().map(str::to_owned));
+        }).flatten()).or_else(|| confirmed_message_model(&msg));
         save_usage(&mut msg,usage,model_id,store.pricing_service());publish(store,key,msg);
     }
 }

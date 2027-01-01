@@ -1,21 +1,21 @@
 //! Profile-isolated, Rust-owned persistent At-Rest control catalog.
 //!
 //! Stores non-secret `ProviderControlCatalog` snapshots (models, config options,
-//! modes, permission profiles, service tiers) atomically on disk under:
-//! `<home>/agent-data/profiles/<profile>/at_rest_controls/<scope_key>.json`
+//! modes, permission profiles, service tiers) in the profile app.sqlite3.
+//! Legacy at_rest_controls JSON is imported once and never rewritten.
 //!
 //! Enables instant 0-process UI rendering and configuration when CLI runtimes
 //! are cold/asleep, while tracking freshness (`fresh` vs `cached`) and optional
-//! binary fingerprints for targeted invalidation. Zero SQLite.
+//! binary fingerprints for targeted invalidation.
 
 use super::inventory_receipt::{self, Revision};
 use super::types::{now_ms, valid_profile, ConfigOption, ModelControlMeta, ProviderControlCatalog, ProviderId};
 use serde_json::Value;
-use crate::services::storage::write_json_atomic;
+#[path = "at_rest_db.rs"]
+pub(super) mod db;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{hash_map::DefaultHasher, HashMap},
-    fs,
     hash::{Hash, Hasher},
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -196,36 +196,9 @@ impl AtRestControlCatalog {
     /// Spawns zero CLI processes.
     pub fn with_home_dir(home_dir: PathBuf) -> Self {
         let mut loaded = HashMap::new();
-        let profiles_root = home_dir.join("agent-data").join("profiles");
-        if let Ok(profiles) = fs::read_dir(&profiles_root) {
-            for profile_entry in profiles.flatten() {
-                let controls_dir = profile_entry.path().join("at_rest_controls");
-                let Ok(files) = fs::read_dir(&controls_dir) else {
-                    continue;
-                };
-                for file_entry in files.flatten() {
-                    let path = file_entry.path();
-                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                        continue;
-                    }
-                    let Ok(bytes) = fs::read(&path) else {
-                        continue;
-                    };
-                    let Ok(entry) = serde_json::from_slice::<PersistedControlEntry>(&bytes) else {
-                        continue;
-                    };
-                    if entry.schema_version != SCHEMA_VERSION || !valid_profile(&entry.profile) {
-                        continue;
-                    }
-                    let key = (
-                        entry.profile.clone(),
-                        entry.provider,
-                        entry.runtime_id.clone(),
-                        entry.scope.clone(),
-                    );
-                    loaded.insert(key, entry);
-                }
-            }
+        for entry in db::load_profiles::<PersistedControlEntry>(&home_dir) {
+            let key = (entry.profile.clone(), entry.provider, entry.runtime_id.clone(), entry.scope.clone());
+            loaded.insert(key, entry);
         }
         Self {
             entries: Arc::new(RwLock::new(loaded)),
@@ -257,14 +230,9 @@ impl AtRestControlCatalog {
                 return (hit.inventory_revision == revision).then(|| hit.clone());
             }
         }
-        // Lazy disk fallback in case a file was written externally or after startup.
-        let path = self.entry_path(profile, provider, runtime_id, scope)?;
-        let bytes = fs::read(path).ok()?;
-        let entry = serde_json::from_slice::<PersistedControlEntry>(&bytes).ok()?;
-        if entry.schema_version != SCHEMA_VERSION || entry.profile != profile || entry.provider != provider
-            || entry.runtime_id.as_deref() != runtime_id || entry.scope.as_deref() != scope || entry.inventory_revision != revision {
-            return None;
-        }
+        // Exact SQLite point lookup, never a legacy fallback after migration.
+        let entry = db::read_row::<PersistedControlEntry>(self.home_dir.as_ref()?, profile, provider, runtime_id, scope).ok()??;
+        if entry.inventory_revision != revision { return None; }
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.insert(key, entry.clone());
         Some(entry)
@@ -315,8 +283,8 @@ impl AtRestControlCatalog {
             }
             guard.insert(key, entry.clone());
             // Serialise persistence with the observation update so an older write cannot replace a newer one.
-            if let Some(path) = self.entry_path(profile, entry.provider, runtime_id, scope) {
-                let _ = write_json_atomic(&path, &entry);
+            if let Some(home) = self.home_dir.as_ref() {
+                if let Err(e) = db::upsert(home, &entry) { eprintln!("at-rest control persistence failed: {e}"); }
             }
         }
         (self.inventory_revision(profile, entry.provider, runtime_id) == Ok(entry.inventory_revision.clone())).then_some(entry)
@@ -325,41 +293,26 @@ impl AtRestControlCatalog {
     pub fn invalidate(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) {
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.retain(|(p, id, rt, _), _| p != profile || *id != provider || rt.as_deref() != runtime_id);
-        if let Some(base) = self.entry_path(profile, provider, runtime_id, None) {
-            let _ = fs::remove_file(&base);
-            if let (Some(dir), Some(stem)) = (base.parent(), base.file_stem().and_then(|s| s.to_str())) {
-                if let Ok(files) = fs::read_dir(dir) {
-                    let prefix = format!("{stem}.scope-");
-                    for file in files.flatten() {
-                        if file.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json")) {
-                            let _ = fs::remove_file(file.path());
-                        }
-                    }
-                }
+        if let Some(home) = self.home_dir.as_ref() {
+            if let Err(e) = db::invalidate::<PersistedControlEntry>(home, profile, provider, runtime_id) {
+                eprintln!("at-rest control invalidation failed: {e}");
             }
         }
     }
 
-    fn entry_path(
-        &self,
-        profile: &str,
-        provider: ProviderId,
-        runtime_id: Option<&str>,
-        scope: Option<&str>,
-    ) -> Option<PathBuf> {
-        let home = self.home_dir.as_ref()?;
-        if !valid_profile(profile) {
-            return None;
-        }
-        let mut filename = scope_filename(provider, runtime_id);
-        if let Some(scope) = scope { filename.push_str(&format!(".scope-{scope}")); }
-        Some(
-            home.join("agent-data")
-                .join("profiles")
-                .join(profile)
-                .join("at_rest_controls")
-                .join(format!("{filename}.json")),
-        )
+}
+
+impl db::Row for PersistedControlEntry {
+    const KIND: &'static str = "at_rest_controls";
+    fn profile(&self) -> &str { &self.profile }
+    fn provider(&self) -> ProviderId { self.provider }
+    fn runtime(&self) -> Option<&str> { self.runtime_id.as_deref() }
+    fn scope(&self) -> Option<&str> { self.scope.as_deref() }
+    fn valid(&self) -> bool { self.schema_version == SCHEMA_VERSION && self.catalog.provider == self.provider }
+    fn legacy_filename(&self) -> String {
+        let mut name = scope_filename(self.provider, self.runtime());
+        if let Some(scope) = self.scope() { name.push_str(&format!(".scope-{scope}")); }
+        format!("{name}.json")
     }
 }
 

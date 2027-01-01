@@ -41,7 +41,7 @@ internal fun panelQuotas(
 ): PanelQuotas {
     return sections.map { (group, windows) ->
         group to windows.map { window ->
-            val observed = (window.observedAtMs ?: status?.observedAtMs ?: now).takeIf { it in 1..now } ?: 0L
+            val observed = (window.observedAtMs ?: status?.observedAtMs ?: 0L).takeIf { it in 1..now } ?: 0L
             val limit = if (observed == 0L) 0L else observed + AgentQuotaStatus.NATIVE_FRESHNESS_MS
             val reset = window.resetIso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             val seconds = status?.nativeBuckets?.firstOrNull {

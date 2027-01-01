@@ -316,7 +316,7 @@ mod tests {
             remaining_percent: Some(100.0 - used),
             window_duration_mins: mins,
             resets_at_ms: reset,
-            delta_used_percent: None,
+            delta_used_percent:None,observed_at_ms:None,
         }
     }
 

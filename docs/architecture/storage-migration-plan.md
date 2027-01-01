@@ -22,3 +22,11 @@
   4. 原生会话的可见历史投影改成 lightweight 引用与必要 sanitized override，避免正文重复；孤立/独立产品历史继续 materialized。公开消息才可跨模型引用，隐藏工具、expanded prompt、私有字段不可进入共享上下文。
 - 安装包/缓存和实体文件、原生 CLI、低频设置、Keystore、日志及执行器热状态不强迁。其他低频目录只有实际写放大或检索收益才继续迁移。
 - 每阶段单独编译、直接运行回归并检查真机；不同时运行多个重编译，不把编译通过等同设备可用或性能提升。
+
+## 性能验证与后续收口
+
+- 已收口的目录更新使用主键 point query，history identity 使用两个实际命中索引的查询；附件普通 mutation 只返回确认，GC 才读取完整引用。2000 行合成 SQLite 指令计数验证从全量目录读取 16026→42、旧 OR 历史查找 14029→30；这不是 Android 耗时倍数。
+- 下一步先缩短每次操作打开连接的数量、记录 transaction/open/close/commit 开销，使用 [SQLite 查询计划](https://sqlite.org/eqp.html) 验证实际索引。WAL 页面可复用，保留明确的 FULL 持久语义；不无意义反复 VACUUM 或盲加连接池。[SQLite WAL](https://sqlite.org/wal.html)。
+- 目录/Catalog、历史、Team、DOT 仍可能在内存中全量编码；下一步只提交真实 dirty 行，保持原生 receipt、writer 序号及终态一致。参考 [T3 Code #57494](https://github.com/pingdotgg/t3code/pull/57494) 的独立更新时间列、[重复写入问题](https://github.com/pingdotgg/t3code/issues/63054)；不要用每条流式事件的全快照写入替代旧 JSON。
+- 冷启动性能采用实际瀑布计时：发送→bridge receipt/context→CLI spawn/init/load→native dispatch→首可见文本→Rust revision→客户端首帧，区分本地开销与原生/API等待。真实设备按同模型/同设置、冷热和长短历史记录 P50/P95；不保存正文，不增加后台计时轮询。可参考 [Verre 的原始测量方法](https://github.com/EveningStudy/verre/blob/24099b2ae45948be0b120fb033d72e63e8d4ba44/docs/native/performance.md)。
+- 迁移后的旧 JSON 仅恢复备份，后续版本逐模块确认覆盖后回收；用户明确删除时按 owner 精确清除已迁移的旧副本。独立活跃的统计周期记录、群公告目录等不是废代码，另评估是否有足够收益。

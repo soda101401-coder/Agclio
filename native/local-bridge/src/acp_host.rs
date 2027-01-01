@@ -103,7 +103,7 @@ impl LiveChannel {
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
-        self.queue_stdin(StdinFrame { line, written: None, phone: None })
+        self.queue_stdin(StdinFrame { line, written: None, phone: None,timing:None })
     }
 
     fn queue_stdin(&self, frame: StdinFrame) -> io::Result<()> {
@@ -477,6 +477,18 @@ impl Host {
                 let Some(store) = self.session_store.read().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
                 if let Ok(key) = SessionKey::validated(profile, ProviderId::Acp, session_id) {
                     let turn=store.inspect_snapshot(&key,|s|if s.native_ext["executionId"].as_str()==Some(execution_id){s.run_state.active_turn_id.clone().filter(|id|id.starts_with("acp-prompt-"))}else{None}).flatten();
+                    if let Some(text)=params["update"]["content"]["text"].as_str().filter(|text|!text.trim().is_empty()){
+                        if params["update"]["sessionUpdate"]=="agent_message_chunk"&&params["update"]["content"]["type"]=="text" {
+                            if let Some(turn_id)=turn.as_deref(){
+                                let observed=std::time::Instant::now();
+                                if let Ok(channel)=self.resolve_channel(profile,Some(session_id),Some(execution_id)){
+                                    if let Some(batch)=channel.prompt_batches.lock().unwrap_or_else(|e|e.into_inner()).get(session_id){
+                                        batch.observe_text(turn_id,store.bridge_epoch(),text,observed);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     crate::session_runtime::drivers::acp::project_acp_update_turn_owned(&store, &key, &params["update"],turn.as_deref(),Some(execution_id));
                 }
                 self.capture_acp_usage(execution_id, profile, session_id, &params["update"]);

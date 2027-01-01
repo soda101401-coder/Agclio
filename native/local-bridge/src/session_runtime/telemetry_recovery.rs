@@ -91,6 +91,13 @@ pub(super) fn retain_reply_receipt(previous: &SessionMessage, incoming: &mut Ses
         for field in ["quotaDeltaLabel", "durationMs"] {
             copy_omitted(new_usage, field, &previous.meta["turnUsage"][field]);
         }
+        let old=&previous.meta["turnUsage"];
+        if !new_usage.contains_key("firstTokenLatencyMs")&&!new_usage.contains_key("firstTokenLatencySource")
+            && old["firstTokenLatencySource"]==super::first_visible_timing::SOURCE
+            && old["firstTokenLatencyMs"].as_u64().is_some(){
+            copy_omitted(new_usage,"firstTokenLatencyMs",&old["firstTokenLatencyMs"]);
+            copy_omitted(new_usage,"firstTokenLatencySource",&old["firstTokenLatencySource"]);
+        }
     } else {
         copy_omitted(meta, "turnUsage", &previous.meta["turnUsage"]);
     }

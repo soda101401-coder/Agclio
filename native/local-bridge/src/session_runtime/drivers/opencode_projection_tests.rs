@@ -371,3 +371,30 @@ fn replay_native_opencode_denial_inbox_and_reconnect() {
         _ => panic!("wrong-epoch cursor must not receive stale deltas"),
     }
 }
+
+#[test]
+fn native_model_info_before_or_after_step_receipt_preserves_exact_usage(){
+    for model_first in [true,false]{
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Opencode,"ses-model").unwrap();
+        let send=|event:Value|project_opencode_sse_event(&store,"default",&event);
+        send(json!({"type":"message.part.updated","properties":{"part":{"sessionID":"ses-model","messageID":"reply","id":"text","type":"text","text":"reply"}}}));
+        let info=json!({"type":"message.updated","properties":{"info":{"sessionID":"ses-model","id":"reply","role":"assistant","providerID":"openai","modelID":"gpt-5.4"}}});
+        let step=json!({"type":"message.part.updated","properties":{"part":{"sessionID":"ses-model","messageID":"reply","id":"step","type":"step-finish","tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":30,"write":10}},"cost":0.01}}});
+        if model_first{send(info.clone());}
+        send(step.clone());
+        if !model_first{
+            assert!(store.snapshot(&key).unwrap().messages[0].meta["turnUsage"]["model"].is_null());
+            // Different message-level totals must not replace the step sum.
+            let mut late=info.clone();late["properties"]["info"]["tokens"]=json!({"input":999,"output":999});
+            send(late);
+        }
+        send(info.clone());send(step);
+        let snapshot=store.snapshot(&key).unwrap();
+        let usage=&snapshot.messages[0].meta["turnUsage"];
+        assert_eq!(usage["model"],"openai/gpt-5.4");
+        assert_eq!(usage["totalTokens"],165);
+        assert_eq!(snapshot.usage.total_tokens,165);
+        assert_eq!(snapshot.usage.total_requests,1);
+    }
+}

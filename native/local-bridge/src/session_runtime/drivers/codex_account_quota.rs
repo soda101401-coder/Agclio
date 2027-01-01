@@ -18,6 +18,7 @@ fn merge_bucket(quotas: &mut Vec<QuotaWindow>, prefix: &str, limits: &Value) {
             window_duration_mins: w["windowDurationMins"].as_i64().or_else(|| prior.and_then(|q| q.window_duration_mins)),
             resets_at_ms: w["resetsAt"].as_i64().and_then(|s| s.checked_mul(1000)).or_else(|| prior.and_then(|q| q.resets_at_ms)),
             delta_used_percent: None,
+            observed_at_ms: Some(now_ms()),
         };
         if let Some(i) = previous {
             let old = &mut quotas[i];
@@ -240,7 +241,19 @@ mod tests {
         let a=quotas.iter().find(|q|q.id=="codex:primary").unwrap();
         assert_eq!((a.used_percent,a.resets_at_ms,a.window_duration_mins,a.label.as_deref()),(Some(15.0),Some(42000),Some(300),Some("Codex")));
         assert_eq!(quotas.iter().find(|q|q.id=="extra:primary").unwrap().used_percent,Some(30.0));
-        let old=quotas.clone();merge_bucket(&mut quotas,"codex",&json!({"primary":{"usedPercent":15}}));assert_eq!(quotas,old);
+        // A real repeated observation refreshes only the reported window.
+        // Equal values do not permit extending any unreported window's lifetime.
+        for q in &mut quotas { q.observed_at_ms = Some(1); }
+        let old=quotas.clone();
+        merge_bucket(&mut quotas,"codex",&json!({"primary":{"usedPercent":15}}));
+        let mut values=quotas.clone();
+        let primary=values.iter_mut().find(|q|q.id=="codex:primary").unwrap();
+        assert!(primary.observed_at_ms.is_some_and(|t|t>1));
+        primary.observed_at_ms=Some(1);
+        assert_eq!(values,old);
+        let unchanged=quotas.clone();
+        merge_bucket(&mut quotas,"codex",&json!({"primary":{"usedPercent":null}}));
+        assert_eq!(quotas,unchanged);
     }
 
     #[test]

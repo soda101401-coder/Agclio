@@ -53,13 +53,20 @@ internal fun SessionMessage.extractTurnUsage(): TokenUsage? {
     val model = tu.str("model") ?: metaObj.str("model")
     val requestCount = tu.int("requestCount")?.coerceAtLeast(0) ?: 0
     val stepCount = tu.int("stepCount")?.takeIf { it > 0 }
-    val ttft = tu.long("firstTokenLatencyMs")?.takeIf { it > 0L }
-    val tps = tu.double("tokensPerSecond")?.takeIf { it > 0.0 }
+    val ttft = tu.long("firstTokenLatencyMs")?.takeIf {
+        it >= 0L && tu.str("firstTokenLatencySource") in setOf("native", "bridge-observed-native-dispatch")
+    }
+    // Old bridge receipts divided output by the entire turn including tools.
+    // Only a native/verified generation-rate receipt can populate this field.
+    val tps = tu.double("tokensPerSecond")?.takeIf {
+        it > 0.0 && tu.str("tokensPerSecondSource") in setOf("native", "generation-duration")
+    }
     val updatedAt = tu.long("updatedAtMs")?.takeIf { it > 0L } ?: updatedAtMs
 
     val hasAny = total > 0L || input > 0L || output > 0L || reasoning > 0L ||
         cached > 0L || cacheWrite > 0L || costUsd != null || equivalentUsd != null ||
-        equivalentCny != null || !quotaDeltaLabel.isNullOrBlank()
+        equivalentCny != null || !quotaDeltaLabel.isNullOrBlank() || durationMs > 0L ||
+        requestCount > 0 || stepCount != null || ttft != null || tps != null
     if (!hasAny) return null
 
     return TokenUsage(
@@ -219,8 +226,8 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         ScopedUsageCost(it, usage.costCurrency ?: "USD", usage.costEstimated)
     } ?: extCostAmount?.let { ScopedUsageCost(it, extCostCurrency ?: "USD", false) }
     // A paginated/truncated transcript cannot price the unobserved history.
-    val completeTurnScope = usage.totalTokens <= 0L ||
-        turnUsages.sumOf { it.totalTokens.toLong() } == usage.totalTokens
+    val completeTurnScope = (historyWindow?.beforeCount ?: 0) == 0 &&
+        (usage.totalTokens <= 0L || turnUsages.sumOf { it.totalTokens.toLong() } == usage.totalTokens)
     val cost = authoritativeCost ?: completeTurnCost(turnUsages).takeIf { completeTurnScope }
     val totalCostUsd = cost?.amount
     val equivalentUsd = usage.equivalentCostUsd?.takeIf { it.isFinite() && it >= 0.0 }

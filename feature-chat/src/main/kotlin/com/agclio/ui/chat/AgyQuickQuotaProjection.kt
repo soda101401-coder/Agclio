@@ -43,5 +43,5 @@ internal fun agyQuickModelWindows(
     // hidden Claude bucket as another model's allowance.
     val matching = AgyQuotaGroups.groupOf(model, all, overrides) ?: return emptyList()
     if (agyQuickQuotaGroups(exact).none { it == matching }) return emptyList()
-    return matching.headerWindows.map { it.copy(observedAtMs = status?.updatedAtMs ?: 0L) }
+    return matching.headerWindows.map { it.copy(observedAtMs = status?.quotaObservedAtMs ?: 0L) }
 }

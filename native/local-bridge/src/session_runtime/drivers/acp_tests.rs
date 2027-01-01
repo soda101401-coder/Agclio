@@ -1486,3 +1486,52 @@ async fn acp_native_directory_uses_same_cursor_and_iso_time_boundary() {
     assert_eq!(rows.len(),2);
     assert!(rows.iter().all(|row|row.updated_at_ms==1700000000000));
 }
+
+#[tokio::test]
+async fn native_acp_first_visible_latency_is_published_only_for_successful_visible_turn(){
+    for (visible,stop,expect_timing) in [(true,"end_turn",true),(false,"end_turn",false),(true,"cancelled",false)] {
+        let store=SessionStore::new();
+        let (_tx,rx)=watch::channel(false);
+        let host=acp_host::Host::new(PathBuf::from("runtime-core"),rx);
+        host.attach_session_store(store.clone());
+        let owner="timing-native";
+        let mut wire=host.attach_test_native_channel(owner,"work",Some("session"),
+            crate::session_runtime::provider_capabilities::acp());
+        let driver=AcpDriver::with_host(host.clone(),store.clone());
+        let ctx=DriverContext{profile:"work".into(),instance_id:Some(owner.into()),..Default::default()};
+        let key=SessionKey::validated("work",ProviderId::Acp,"session").unwrap();
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"executionId":owner})});
+        let (initial,request)=tokio::join!(
+            driver.submit_turn(&ctx,&key,json!("answer"),vec![],json!({}),Some(5000)),wire.recv()
+        );
+        let initial=initial.unwrap();
+        let turn=initial["turnId"].as_str().unwrap();
+        let request:Value=serde_json::from_str(&request.unwrap()).unwrap();
+        assert_eq!(request["method"],"session/prompt");
+        let notify=|update:Value|{
+            // Ordinary projected ACP notifications remain forwardable.
+            host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","method":"session/update",
+                "params":{"sessionId":"session","update":update}}).to_string());
+        };
+        notify(json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking"}}));
+        notify(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" "}}));
+        if visible{
+            notify(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"first visible"}}));
+            notify(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" later"}}));
+        }
+        notify(json!({"sessionUpdate":"token_usage","model":"gpt-5.4","usage":{
+            "inputTokens":100,"outputTokens":20,"cachedReadTokens":0,"cachedWriteTokens":0,"thoughtTokens":0,"totalTokens":120
+        }}));
+        assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","id":request["id"],
+            "result":{"stopReason":stop}}).to_string()));
+        tokio::time::timeout(Duration::from_secs(2),async {
+            while store.snapshot(&key).unwrap().run_state.phase!=RunPhase::Idle{tokio::task::yield_now().await;}
+        }).await.unwrap();
+        let snapshot=store.snapshot(&key).unwrap();
+        let message=snapshot.messages.iter().find(|m|m.turn_id.as_deref()==Some(turn)&&m.meta["turnUsage"].is_object()).unwrap();
+        assert_eq!(message.meta["turnUsage"]["totalTokens"],120);
+        assert_eq!(message.meta["turnUsage"]["firstTokenLatencyMs"].as_u64().is_some(),expect_timing);
+        assert_eq!(message.meta["turnUsage"]["firstTokenLatencySource"]==crate::session_runtime::first_visible_timing::SOURCE,expect_timing);
+        assert!(message.meta["turnUsage"]["tokensPerSecond"].is_null());
+    }
+}

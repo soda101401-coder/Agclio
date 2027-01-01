@@ -218,7 +218,7 @@ internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWi
         }
         QuotaWindowUi(
             label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true,
-            observedAtMs = status.updatedAtMs,
+            observedAtMs = w.observedAtMs ?: 0L,
             accountDeltaUsedPercent = w.deltaUsedPercent?.takeIf {
                 status?.phase == AuthPhase.SIGNED_IN && it.isFinite() && kotlin.math.abs(it) in 0.01..100.0
             },
@@ -411,7 +411,7 @@ internal fun projectDshComposerBalance(
         }.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
             .let { totals -> totals.entries.firstOrNull { it.key == "CNY" } ?: totals.entries.sortedBy { it.key }.firstOrNull() }
     }
-    val preferLive = live != null && (bal == null || (state?.balanceObservedAtMs ?: 0L) > (matchingAuth?.updatedAtMs ?: 0L))
+    val preferLive = live != null && (bal == null || (state?.balanceObservedAtMs ?: 0L) > (matchingAuth?.balanceObservedAtMs ?: 0L))
     val chosen = bal.takeUnless { preferLive }
     val currency = chosen?.currency ?: live?.key ?: return actions
     val total = chosen?.totalBalance ?: live!!.value
@@ -421,7 +421,7 @@ internal fun projectDshComposerBalance(
         else -> String.format(java.util.Locale.US, "%.2f %s", total, currency)
     }
     return actions.copy(totalText = formatted, isLow = chosen?.isLow ?: (total < 5.0),
-        observedAtMs = if (chosen != null) matchingAuth?.updatedAtMs ?: 0L else state?.balanceObservedAtMs ?: 0L)
+        observedAtMs = if (chosen != null) matchingAuth?.balanceObservedAtMs ?: 0L else state?.balanceObservedAtMs ?: 0L)
 }
 
 private suspend fun ChatViewModel.refreshDshComposerBalance(conversation: Conversation?) {
@@ -489,10 +489,12 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
 }
 
 internal fun nativeQuotaReceiptFresh(status: ProviderAuthStatus?, now: Long): Boolean {
-    if (status == null || status.phase != AuthPhase.SIGNED_IN || status.quotas.isEmpty() ||
-        status.updatedAtMs <= 0L || now < status.updatedAtMs ||
-        now - status.updatedAtMs >= com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS) return false
-    return status.quotas.none { it.resetsAtMs?.let { reset -> reset > 0L && reset <= now } == true }
+    if (status == null || status.phase != AuthPhase.SIGNED_IN || status.quotas.isEmpty()) return false
+    return status.quotas.all { window ->
+        val observed = window.observedAtMs ?: 0L
+        observed in 1..now && now - observed < com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS &&
+            window.resetsAtMs?.let { reset -> reset > 0L && reset <= now } != true
+    }
 }
 
 internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {

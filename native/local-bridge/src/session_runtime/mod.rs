@@ -36,6 +36,7 @@ mod voice_worker_link;
 mod turn_receipts;
 mod turn_submission;
 pub(crate) mod turn_telemetry;
+pub(crate) mod first_visible_timing;
 mod telemetry_recovery;
 mod title_generation;
 mod memory_jobs;

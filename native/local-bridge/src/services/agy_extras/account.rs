@@ -238,7 +238,7 @@ pub(crate) fn project_quota_windows(quota: &Value) -> Vec<QuotaWindow> {
                     else if marker.contains("7d") || marker.contains("week") { Some(10080) }
                     else { None },
                 resets_at_ms: reset_ms,
-                delta_used_percent: None,
+                delta_used_percent:None,observed_at_ms:None,
             });
         }
     }

@@ -38,7 +38,7 @@ internal fun projectAgyAcpGroupQuota(
             .takeIf { it.isNotEmpty() }?.let { AgentQuotaGroup(group.title, it) }
     }
     return groups.takeIf { it.isNotEmpty() }?.let {
-        AgentQuotaStatus(groups = it, observedAtMs = status.updatedAtMs,
+        AgentQuotaStatus(groups = it, observedAtMs = status.quotaObservedAtMs ?: 0L,
             nativeBuckets = it.flatMap { group -> group.windows.mapIndexed { index, window ->
                 AgentNativeQuotaBucket(group.label, "${group.label}:$index", window.label,
                     window.remaining, null, window.resetIso, null, null)
@@ -108,7 +108,7 @@ internal fun ChatViewModel.observeAgyAcpGroupQuota(conversationId: String?) = fl
     // Hub is not the ACP executor; only refresh an already connected native
     // account service. Never start a Hub solely to populate this panel.
     if (current() && LocalServerManager.currentAgyHubRpcBinding(runtime) != null &&
-        (status == null || System.currentTimeMillis() - status.updatedAtMs > 30_000L)) {
+        (status == null || System.currentTimeMillis() - (status.quotaObservedAtMs ?: 0L) > 30_000L)) {
         RustBridgeControlStore.readScopedAuthStatus(ProviderId.AGY, runtime, profile,
             probe = true, mayPublish = ::current)
     }

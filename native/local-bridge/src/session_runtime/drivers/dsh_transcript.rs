@@ -13,6 +13,12 @@ pub(super) fn user_authored(event: &Value) -> bool {
 
 fn source_message(data:&Value)->&Value { data.get("message").filter(|m|m.is_object()).unwrap_or(data) }
 
+fn receipt_model(event:&Value)->Option<String>{
+    let data=event.get("data").unwrap_or(event);
+    source_message(data)["source"]["model"].as_str().or_else(||data["model"].as_str())
+        .map(str::trim).filter(|m|!m.is_empty()).map(str::to_owned)
+}
+
 fn turn_step(data:&Value)->Option<(u64,u64)>{Some((data["turn"].as_u64()?,data["step"].as_u64()?))}
 fn reply_id(turn:u64,step:u64)->String{format!("dsh-reply-{turn}-{step}")}
 fn timestamp(value:&Value)->i64{value["time"].as_i64().or_else(||value["timestamp"].as_i64()).unwrap_or_else(now_ms)}
@@ -51,6 +57,10 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
         .or_else(||event["seq"].as_i64().map(|s|format!("seq-{s}")))
         .unwrap_or_else(||next_id(if user{"user"}else{"asst"}));
     let turn_id=data["turn"].as_u64().map(|n|n.to_string()).or_else(||store.inspect_snapshot(key,|s|s.run_state.active_turn_id.clone()).flatten());
+    let prior_meta=(!user).then(||store.inspect_snapshot(key,|s|
+        s.messages.iter().find(|m|m.id==id&&m.role=="assistant").map(|m|m.meta.clone())
+    ).flatten()).flatten();
+    let prior_usage=prior_meta.as_ref().and_then(|meta|meta.get("turnUsage")).filter(|value|value.is_object()).cloned();
     let mut meta=event.clone();
     if user {
         if let Some(source_id)=message["source"]["rpcId"].as_str().or_else(||data["source"]["rpcId"].as_str())
@@ -66,24 +76,34 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
         let visible_output = gross_output.saturating_sub(reasoning);
         let total = usage_obj.get("totalTokens").and_then(Value::as_u64)
             .unwrap_or_else(|| input.saturating_add(cached).saturating_add(cache_write).saturating_add(gross_output));
-        if total > 0 || input > 0 || gross_output > 0 {
-            let model = message["source"]["model"]
-                .as_str()
-                .or_else(|| data["model"].as_str())
-                .map(str::to_owned)
-                .or_else(|| {
-                    store
-                        .inspect_snapshot(key, crate::session_runtime::turn_telemetry::active_model_from_snapshot)
-                        .flatten()
-                });
+        // Native input excludes cache buckets and output includes reasoning.
+        // Do not infer missing/malformed fields from the UI compatibility
+        // zeros or synthesize an official tariff for an inconsistent total.
+        let partition_complete=["inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","reasoningTokens","totalTokens"]
+            .into_iter().all(|field|usage_obj.get(field).and_then(Value::as_u64).is_some())
+            && reasoning<=gross_output
+            && input.checked_add(cached).and_then(|v|v.checked_add(cache_write)).and_then(|v|v.checked_add(gross_output))==Some(total);
+        if total > 0 || input > 0 || gross_output > 0 || partition_complete {
+            // Only a model reported by this native journal event (or its
+            // earlier exact message revision) identifies its consumed tokens.
+            // A later UI selection is not historical accounting evidence.
+            let model=receipt_model(event).or_else(||prior_meta.as_ref()
+                .and_then(|meta|receipt_model(meta).or_else(||meta["dshReceiptModel"].as_str().map(str::to_owned))));
+            if let Some(model)=model.as_ref(){meta["dshReceiptModel"]=json!(model);}
             let ts_ms = timestamp(event);
-            // Try official DeepSeek peak/off-peak CNY pricing first; fall back to PricingService.
+            let tariff_time=event["time"].as_i64().or_else(||event["timestamp"].as_i64()).or_else(||
+                prior_meta.as_ref().and_then(|meta|meta["time"].as_i64().or_else(||meta["timestamp"].as_i64()).or_else(||meta["dshReceiptTimeMs"].as_i64())));
+            if let Some(time)=tariff_time{meta["dshReceiptTimeMs"]=json!(time);}
+            // Official peak/off-peak prices need the actual journal timestamp
+            // as well as a complete native partition. Missing times cannot be
+            // silently replaced by the current wall clock on historical replay.
             let (native_cost, cost_currency, cost_detail) = model
-                .as_deref()
+                .as_deref().filter(|_|partition_complete)
                 .and_then(|m| {
+                    let tariff_time=tariff_time?;
                     let est = super::estimate_deepseek_token_pricing(&json!({
                         "modelId": m,
-                        "timestampMs": ts_ms,
+                        "timestampMs": tariff_time,
                         "currency": "USD",
                         "promptTokens": input,
                         "cachedTokens": cached,
@@ -91,7 +111,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                         "outputTokens": gross_output,
                     }))
                     .ok()?;
-                    let cost = est["cost"].as_f64().filter(|v| v.is_finite() && *v > 0.0)?;
+                    let cost = est["cost"].as_f64().filter(|v| v.is_finite() && *v >= 0.0)?;
                     let cur = est["currency"].as_str().unwrap_or("USD").to_owned();
                     let detail = if est["isPeak"].as_bool() == Some(true) {
                         "DeepSeek 标准时段"
@@ -117,10 +137,11 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                 ..Default::default()
             };
             let mut tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
-                store.pricing_service(),
+                if partition_complete && tariff_time.is_some(){store.pricing_service()}else{None},
                 ProviderId::Dsh,
                 &turn_input,
             );
+            tu["dshPartitionComplete"]=json!(partition_complete);
             if let Some(usd) = native_cost {
                 // The official peak/off-peak *price table* is not a billing receipt.
                 tu["costEstimated"] = json!(true);
@@ -130,7 +151,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
                 // FX conversion of an already-denominated local tariff.
                 if let Some(cny) = turn_input.model.as_deref().and_then(|m| {
                     let est = super::estimate_deepseek_token_pricing(&json!({
-                        "modelId":m,"timestampMs":ts_ms,"currency":"CNY",
+                        "modelId":m,"timestampMs":tariff_time?,"currency":"CNY",
                         "promptTokens":input,"cachedTokens":cached,
                         "cacheCreationTokens":cache_write,"outputTokens":gross_output
                     })).ok()?;
@@ -142,37 +163,53 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
             crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(&mut meta, tu);
         }
     }
-    let already_recorded = !user && store.inspect_snapshot(key, |s| {
-        s.messages.iter().any(|m| m.id == id && m.meta["turnUsage"].is_object())
-    }).unwrap_or(false);
-    let added_tu = (!user && !already_recorded && meta["turnUsage"].is_object()).then(|| meta["turnUsage"].clone());
+    // An update omitting usage is not an authoritative zero receipt.
+    if !user&&!meta["turnUsage"].is_object(){
+        if let Some(prior)=prior_usage.as_ref(){meta["turnUsage"]=prior.clone();}
+        if let Some(model)=prior_meta.as_ref().and_then(|value|receipt_model(value).or_else(||value["dshReceiptModel"].as_str().map(str::to_owned))){
+            meta["dshReceiptModel"]=json!(model);
+        }
+    }
+    let next_usage=(!user&&meta["turnUsage"].is_object()).then(||meta["turnUsage"].clone());
     store.apply_delta(key,SessionDelta::MessageUpsert{message:SessionMessage{
         id,role:if user{"user"}else{"assistant"}.into(),text,thought,blocks,tool_calls:Vec::new(),
         turn_id,streaming:false,meta,updated_at_ms:timestamp(event),content_rev:0,
     }});
-    if let Some(tu) = added_tu {
-        let prev = store.inspect_snapshot(key, |s| s.usage.clone()).unwrap_or_default();
-        let next = crate::session_runtime::types::UsageSummary {
-            input_tokens: prev.input_tokens.saturating_add(tu["inputTokens"].as_u64().unwrap_or(0)),
-            output_tokens: prev.output_tokens.saturating_add(tu["outputTokens"].as_u64().unwrap_or(0)),
-            cached_input_tokens: prev.cached_input_tokens.saturating_add(tu["cachedTokens"].as_u64().unwrap_or(0)),
-            total_tokens: prev.total_tokens.saturating_add(tu["totalTokens"].as_u64().unwrap_or(0)),
-            cache_write_input_tokens: prev.cache_write_input_tokens.saturating_add(tu["cacheCreationTokens"].as_u64().unwrap_or(0)),
-            reasoning_tokens: prev.reasoning_tokens.saturating_add(tu["reasoningTokens"].as_u64().unwrap_or(0)),
-            total_duration_ms: prev.total_duration_ms,
-            total_requests: prev.total_requests.saturating_add(1),
-            cost_usd: match (prev.cost_usd.filter(|_| prev.cost_currency.as_deref().unwrap_or("USD")=="USD"), tu["costUsd"].as_f64()) {
-                (Some(a), Some(b)) => Some(a + b),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            },
-            cost_currency: tu["costCurrency"].as_str().map(str::to_owned).or(prev.cost_currency),
-            cost_estimated: prev.cost_estimated || tu["costEstimated"].as_bool().unwrap_or(false),
-            quota_delta_label: prev.quota_delta_label,
-            ..crate::session_runtime::types::UsageSummary::default()
+    if let Some(tu)=next_usage.filter(|next|prior_usage.as_ref()!=Some(next)){
+        let prev=store.inspect_snapshot(key,|s|s.usage.clone()).unwrap_or_default();
+        let old=prior_usage.as_ref().unwrap_or(&Value::Null);
+        let replace=|value:u64,field:&str|value.saturating_sub(old[field].as_u64().unwrap_or(0))
+            .saturating_add(tu[field].as_u64().unwrap_or(0));
+        // Do not fabricate a complete estimate from an earlier incomplete
+        // aggregate. If all observed rows reconcile, the common enrichment
+        // can recover the complete equivalent price from their own receipts.
+        let money=|previous:Option<f64>,field:&str|{
+            let current=tu[field].as_f64()?;
+            if prior_usage.is_some()&&old["dshPartitionComplete"]!=true{return None;}
+            let old_zero=old["dshPartitionComplete"]==true && old["totalTokens"].as_u64()==Some(0);
+            let old_value=if prior_usage.is_none()||old_zero{0.0}else{old[field].as_f64()?};
+            let base=if prev.total_tokens==0&&(prior_usage.is_none()||old_zero){0.0}else{previous?};
+            let adjusted=base-old_value+current;
+            (adjusted.is_finite()&&adjusted>=0.0).then_some(adjusted)
         };
-        store.apply_delta(key, SessionDelta::UsageUpdated { usage: next });
+        let equivalent_cost_usd=money(prev.equivalent_cost_usd,"equivalentCostUsd");
+        let equivalent_cost_cny=money(prev.equivalent_cost_cny,"equivalentCostCny");
+        let next=crate::session_runtime::types::UsageSummary{
+            input_tokens:replace(prev.input_tokens,"inputTokens"),
+            output_tokens:replace(prev.output_tokens,"outputTokens"),
+            cached_input_tokens:replace(prev.cached_input_tokens,"cachedTokens"),
+            total_tokens:replace(prev.total_tokens,"totalTokens"),
+            cache_write_input_tokens:replace(prev.cache_write_input_tokens,"cacheCreationTokens"),
+            reasoning_tokens:replace(prev.reasoning_tokens,"reasoningTokens"),
+            total_duration_ms:prev.total_duration_ms,
+            total_requests:prev.total_requests.saturating_add(u32::from(prior_usage.is_none())),
+            cost_usd:equivalent_cost_usd,
+            cost_currency:equivalent_cost_usd.map(|_|"USD".to_owned()),
+            cost_estimated:equivalent_cost_usd.is_some(),
+            quota_delta_label:prev.quota_delta_label,
+            equivalent_cost_usd,equivalent_cost_cny,
+        };
+        store.apply_delta(key,SessionDelta::UsageUpdated{usage:next});
     }
 }
 
@@ -436,4 +473,77 @@ mod telemetry_price_tests {
             assert_eq!(snapshot.usage.equivalent_cost_cny,row["equivalentCostCny"].as_f64());
         }
     }
+    #[test]
+    fn native_revision_binds_price_without_current_selection_or_duplicate_usage(){
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Dsh,"native-revisions").unwrap();
+        // UI-selected model is not evidence used by the historical native turn.
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"modelId":"deepseek-account:deepseek-flash"})});
+        let time=chrono::DateTime::parse_from_rfc3339("2026-08-18T10:30:00+08:00").unwrap().timestamp_millis();
+        let mut row=json!({"type":"assistant/message","seq":1,"time":time,"data":{
+            "turn":1,"step":1,"message":{"content":[{"type":"text","text":"done"}]},
+            "usage":{"inputTokens":1000000,"outputTokens":1000000,"cacheReadTokens":1000000,"cacheWriteTokens":1000000,"reasoningTokens":500000,"totalTokens":4000000}
+        }});
+        project_message(&store,&key,&row,false);
+        let first=store.snapshot(&key).unwrap();
+        assert!(first.messages[0].meta["turnUsage"]["model"].is_null());
+        assert!(first.usage.equivalent_cost_usd.is_none());
+        row["data"]["message"]["source"]=json!({"model":"deepseek-account:deepseek-flash"});
+        row["data"]["usage"]["inputTokens"]=json!(2000000);
+        row["data"]["usage"]["totalTokens"]=json!(5000000);
+        for _ in 0..2{project_message(&store,&key,&row,false);}
+        let corrected=store.snapshot(&key).unwrap();
+        assert_eq!(corrected.messages.len(),1);
+        assert_eq!(corrected.usage.total_tokens,5000000);
+        assert_eq!(corrected.usage.input_tokens,2000000);
+        assert_eq!(corrected.usage.total_requests,1);
+        assert_eq!(corrected.usage.equivalent_cost_usd,corrected.messages[0].meta["turnUsage"]["equivalentCostUsd"].as_f64());
+        assert!(corrected.usage.equivalent_cost_usd.is_some());
+        let mut without_usage=row.clone();without_usage["data"].as_object_mut().unwrap().remove("usage");
+        project_message(&store,&key,&without_usage,false);
+        let retained=store.snapshot(&key).unwrap();
+        assert_eq!(retained.usage,corrected.usage);
+        assert_eq!(retained.messages[0].meta["turnUsage"],corrected.messages[0].meta["turnUsage"]);
+    }
+
+    #[test]
+    fn incomplete_native_usage_is_never_priced_and_explicit_zero_is_not_unknown(){
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Dsh,"partition-pricing").unwrap();
+        let ts=chrono::DateTime::parse_from_rfc3339("2026-08-18T10:30:00+08:00").unwrap().timestamp_millis();
+        let row=|step:u64,usage:Value|json!({"type":"assistant/message","seq":step,"time":ts,"data":{
+            "turn":1,"step":step,"message":{"source":{"model":"deepseek-account:deepseek-flash"},"content":[{"type":"text","text":"done"}]},"usage":usage
+        }});
+        let incomplete=json!({"inputTokens":10,"outputTokens":5,"cacheReadTokens":2,"cacheWriteTokens":0,"reasoningTokens":1,"totalTokens":999});
+        project_message(&store,&key,&row(1,incomplete),false);
+        let first=store.snapshot(&key).unwrap();
+        assert!(first.messages[0].meta["turnUsage"]["equivalentCostUsd"].is_null());
+        assert!(first.messages[0].meta["turnUsage"]["costUsd"].is_null());
+        // An old snapshot may actually contain a price for the bad bucket.
+        // Neither current aggregation nor cold recovery may publish it.
+        let mut legacy=first.clone();
+        legacy.messages[0].meta["turnUsage"].as_object_mut().unwrap().remove("dshPartitionComplete");
+        legacy.messages[0].meta["turnUsage"]["equivalentCostUsd"]=json!(99.0);
+        legacy.messages[0].meta["turnUsage"]["costUsd"]=json!(99.0);
+        legacy.usage.equivalent_cost_usd=Some(99.0);
+        legacy.usage.cost_usd=Some(99.0);
+        let mut aggregate=legacy.usage.clone();
+        crate::session_runtime::turn_telemetry::enrich_usage_summary(&mut aggregate,&legacy,None);
+        assert!(aggregate.equivalent_cost_usd.is_none()&&aggregate.cost_usd.is_none());
+        crate::session_runtime::turn_telemetry::normalize_legacy_dsh_prices(&mut legacy);
+        assert!(legacy.messages[0].meta["turnUsage"]["costUsd"].is_null());
+        assert!(legacy.usage.equivalent_cost_usd.is_none());
+        let repaired=json!({"inputTokens":10,"outputTokens":5,"cacheReadTokens":2,"cacheWriteTokens":0,"reasoningTokens":1,"totalTokens":17});
+        project_message(&store,&key,&row(1,repaired),false);
+        let repaired=store.snapshot(&key).unwrap();
+        assert_eq!(repaired.usage.total_tokens,17);
+        assert!(repaired.usage.equivalent_cost_usd.is_some());
+        let zero=json!({"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"reasoningTokens":0,"totalTokens":0});
+        project_message(&store,&key,&row(2,zero),false);
+        let completed=store.snapshot(&key).unwrap();
+        assert_eq!(completed.messages[1].meta["turnUsage"]["equivalentCostUsd"].as_f64(),Some(0.0));
+        assert_eq!(completed.usage.equivalent_cost_usd,repaired.usage.equivalent_cost_usd);
+        assert_eq!(completed.usage.total_tokens,17);
+    }
+
 }
