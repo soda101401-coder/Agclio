@@ -1,0 +1,122 @@
+name: Runtime SQLite wave 2 targeted regression
+on:
+  push:
+    branches:
+      - 'ci/runtime-sqlite-wave2'
+permissions:
+  contents: read
+concurrency:
+  group: runtime-sqlite-wave2
+  cancel-in-progress: false
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      RUST_TEST_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Record runner resources and add bounded ephemeral swap if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          free -h
+          df -h / /mnt "$RUNNER_TEMP"
+          mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          swap_kib=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)
+          if (( mem_kib < 12582912 && swap_kib < 6291456 )); then
+            # Only this disposable hosted runner. Preserve at least 10 GiB
+            # on the chosen filesystem for dependencies and compiler output.
+            for dir in /mnt "$RUNNER_TEMP"; do
+              [[ -d "$dir" ]] || continue
+              avail=$(df -Pk "$dir" | awk 'NR==2 {print $4}')
+              if (( avail >= 18874368 )); then
+                swapfile="$dir/agclio-wave2-extra.swap"
+                if sudo fallocate -l 8G "$swapfile" && sudo chmod 600 "$swapfile" && sudo mkswap "$swapfile" && sudo swapon "$swapfile"; then
+                  echo "Enabled 8 GiB temporary swap on the hosted runner"
+                  break
+                else
+                  sudo rm -f "$swapfile"
+                  echo "::warning::Additional swap unavailable at $dir"
+                fi
+              fi
+            done
+          fi
+          free -h
+          swapon --show
+          df -h / /mnt "$RUNNER_TEMP"
+      - name: Install exact repository Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          printf 'RUSTUP_TOOLCHAIN=%s\n' "$toolchain" >> "$GITHUB_ENV"
+          rustup run "$toolchain" rustc --version
+          rustup run "$toolchain" cargo --version
+      - name: Compile one real bridge test executable
+        working-directory: native
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p agclio-local-bridge --bin agclio-local-bridge --locked -j1 --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/agclio-wave2-build.jsonl"
+          free -h
+          df -h .
+      - name: Execute exact wave 2 tests on that binary without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          build = pathlib.Path(os.environ["RUNNER_TEMP"]) / "agclio-wave2-build.jsonl"
+          executables = set()
+          for line in build.read_text().splitlines():
+              try:
+                  row = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              if (row.get("reason") == "compiler-artifact"
+                  and row.get("target", {}).get("name") == "agclio-local-bridge"
+                  and row.get("profile", {}).get("test")
+                  and row.get("executable")):
+                  executables.add(row["executable"])
+          if len(executables) != 1:
+              raise SystemExit(f"Expected exactly one compiled test executable, got {executables}")
+          exe = executables.pop()
+          subprocess.run(["sha256sum", exe], check=True)
+          listing = subprocess.check_output([exe, "--list"], text=True)
+          names = [line[:-6] for line in listing.splitlines() if line.endswith(": test")]
+          filters = [
+              "session_runtime::store::sqlite_rows::tests::",
+              "session_runtime::store::checkpoint_tests::",
+              "session_runtime::store::cold_history::tests::",
+              "session_runtime::tests::store_tests::",
+              "services::unified_history::search::tests::",
+              "session_runtime::store::provider_presentation::tests::",
+              "session_runtime::run_directory::tests::",
+              "fold_claude_subagent_digests_tags_children_and_preserves_orphans",
+              "repeated_team_policy_is_not_a_new_persisted_session_revision",
+              "profile_components_cannot_alias_the_parent_database",
+              "terminal_export_receipt_survives_bridge_restart_without_replaying_unknown",
+              "deleted_and_recreated_project_cannot_inherit_late_export_receipts",
+              "export_receipt_commit_failure_keeps_native_work_and_can_retry_same_result",
+              "cancellation_and_receipt_race_preserves_canonical_result",
+              "video_export_wait_seconds_returns_completed_artifact_in_one_call",
+          ]
+          for f in filters:
+              if not any(f in name for name in names):
+                  raise SystemExit("Required test or group missing: " + f)
+          selected = [name for name in names if any(f in name for f in filters)]
+          if len(selected) <= 20:
+              raise SystemExit("Unexpectedly small regression group")
+          print(f"Selected {len(selected)} exact tests from the newly compiled binary", flush=True)
+          print("\n".join(selected), flush=True)
+          subprocess.run([exe, "--test-threads=2", "--exact", *selected], check=True)
+          PY

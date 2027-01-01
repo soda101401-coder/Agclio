@@ -141,7 +141,7 @@ pub(super) fn commit_existing(conn:&mut Connection,batch:&Checkpoint)->io::Resul
         .map(|(i,_)|*i).ne((old_count..*count).rev()) {return Err(invalid("runtime SQL uncaptured appended rows"));}
     let mut writes=Writes::default();
     {
-        let mut stmt=tx.prepare_cached("INSERT INTO runtime_message(profile,provider,conversation,ordinal,payload) VALUES(?1,?2,?3,?4,?5)
+        let mut stmt=tx.prepare("INSERT INTO runtime_message(profile,provider,conversation,ordinal,payload) VALUES(?1,?2,?3,?4,?5)
           ON CONFLICT(profile,provider,conversation,ordinal) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload").map_err(sql)?;
         for (i,payload) in rows {
             writes.message_payload_bytes+=payload.len();
