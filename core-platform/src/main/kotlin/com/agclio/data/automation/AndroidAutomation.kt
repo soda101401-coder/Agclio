@@ -178,6 +178,8 @@ object AndroidAutomation {
                     waitFor(svc, args, checkActive)
                 } else if (name == "android_screenshot") {
                     phoneScreenshot(context, svc, args, binaryImage, checkActive)
+                } else if (name == "android_annotate") {
+                    annotatePhone(context, svc, args, checkActive)
                 } else if (name == "android_drag") {
                     runAutomationDrag(
                         args, { svc.gestureEngine }, frameGuard, { screenSize(context) },

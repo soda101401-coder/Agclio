@@ -156,6 +156,8 @@ Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启�
 
 主副屏 `android_screenshot` 的可选 `region` 是缩放前的显示器像素矩形 `[x,y,width,height]`。系统仍采集该屏，编码前一次裁剪和缩放，只传选区。区域越界或屏幕尺寸变化时拒绝返回。使用返回的 frame_id 和 image_coordinates=true 时，点击、拖拽等统一按选区偏移及缩放还原坐标。动作的 `since_snapshot` 可传上一份精简树令牌，复用同范围差异回读。主屏未传时保持完整精简回读，副屏未传时保留同一回合自动差异。传输差异不会跳过读树和生成新 ID。
 
+主副屏 `android_tap` 可选 `double_tap=true`。用一个指向所选显示器的系统手势提交两个短触点，不能与长按组合，不在两次触点之间回读或重发。连续拖动仍使用 `android_drag`。主屏 `android_annotate` 利用原有无障碍画布指示、圈选、画线、标注文字、提示或清除。画布不接收触摸，不派发输入，切窗、用户触碰、停用或最后一次标注 8 秒后清除。副屏不向主屏投射标记。
+
 主副屏共享应用操作记忆 `PhoneAppMemory`（`android_app_note` 工具，支持 `save`/`list`/`delete`）：按包名内存缓存并落盘至私有 JSON（每包上限 10 条语义路径/直达 Intent/避坑笔记，记录当时应用版本号）。调用 `android_launch_app`、`android_open_intent` 或本回合首次读到该包 UI 树时自动将笔记拼入回执，不增加额外工具轮次或磁盘阻塞。
 
 普通文字请求由当前对话里的 Agent 直接调用已挂载的手机工具，沿用本回合模型和推理档位，结果随原对话返回。独立语音执行会话的档位规则见 [语音架构](voice-architecture.md)。

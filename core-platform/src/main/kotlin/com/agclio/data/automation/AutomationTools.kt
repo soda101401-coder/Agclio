@@ -94,12 +94,26 @@ internal object AutomationTools {
             "max_width" to prop("integer", "Scale down to at most this width in pixels (default 720)"),
             "quality" to prop("integer", "JPEG quality 10-100 (default 60)")
         ))
-        put(tool("android_tap", "Tap or long-press an element by id or screen pixels. Returns the updated compact snapshot by default.", emptyList(),
+        put(tool("android_annotate", "Main display only. Mark a control without touching it. Marks clear on window change, touch or after 8 seconds.",
+            listOf("action"),
+            "action" to prop("string", "Use element_id or x,y for circle, pointer or label.", listOf("circle","pointer","draw","label","announce","clear")),
+            elementId,
+            "x" to prop("number", "Horizontal pixel coordinate"),
+            "y" to prop("number", "Vertical pixel coordinate"),
+            "radius" to prop("number", "Circle radius in display pixels"),
+            "points" to prop("array", "Draw a path [x1,y1,x2,y2,...]").put("items", JSONObject().put("type","number")).put("minItems",4).put("maxItems",512),
+            "text" to prop("string", "Required for label and announce").put("maxLength",160),
+            "color" to prop("string", "Ink color, e.g. red, yellow, blue"),
+            "frame_id" to prop("string", "Frame from android_screenshot"),
+            "image_coordinates" to prop("boolean", "Map image pixels using frame_id")
+        ))
+        put(tool("android_tap", "Tap, double-tap or long-press an element by id or screen pixels. Returns the updated compact snapshot by default.", emptyList(),
             elementId,
             "x" to prop("number", "Screen x in pixels (or image x when image_coordinates=true)"),
             "y" to prop("number", "Screen y in pixels (or image y when image_coordinates=true)"),
             "frame_id" to prop("string", "Optional frame id from android_screenshot to verify the screen has not changed"),
             "image_coordinates" to prop("boolean", "When true with frame_id, treat x/y as screenshot image pixels and auto-scale to display pixels"),
+            "double_tap" to prop("boolean", "Two taps in one gesture. Cannot be combined with long_press."),
             "long_press" to prop("boolean", "Hold for a long press")
         ))
         put(tool("android_type_text", "Type into an element or focused text field (replaces text unless append is true). Returns the updated compact snapshot by default.",

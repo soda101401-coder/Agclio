@@ -82,6 +82,7 @@ class AutomationAccessibilityService : AccessibilityService() {
     internal fun bumpWindowGeneration(): Long {
         val next = windowGenerationCounter.incrementAndGet()
         AndroidAutomation.frameGuard.invalidate()
+        clearGuidance()
         return next
     }
 
@@ -93,7 +94,11 @@ class AutomationAccessibilityService : AccessibilityService() {
         return next
     }
 
-    val overlay: AutomationOverlay by lazy { AutomationOverlay(this) }
+    private val overlayDelegate = lazy { AutomationOverlay(this) }
+    val overlay: AutomationOverlay by overlayDelegate
+    internal fun clearGuidance() {
+        if (overlayDelegate.isInitialized()) overlay.clearGuidance()
+    }
     val gestureEngine: AutomationGestureEngine by lazy { AutomationGestureEngine(this, overlay) }
 
     fun addObserver(observer: SessionObserver) {

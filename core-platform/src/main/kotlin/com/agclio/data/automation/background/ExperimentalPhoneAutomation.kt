@@ -300,6 +300,8 @@ internal object ExperimentalPhoneAutomation {
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val long = args.optBoolean("long_press")
+        val doubleTap = args.optBoolean("double_tap")
+        if (long && doubleTap) return error("Choose either double_tap or long_press.")
         val id = args.optString("element_id").trim()
         val node = if (id.isNotBlank()) {
             val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
@@ -310,7 +312,10 @@ internal object ExperimentalPhoneAutomation {
             elements.verifyElement(id, found)?.let { return error(it) }
             found
         } else null
-        val target = node?.let { generateSequence(it) { n -> n.parent }.firstOrNull { n -> if (long) n.isLongClickable else n.isClickable } }
+        val target = if (doubleTap) null else node?.let { generateSequence(it) { n -> n.parent }.firstOrNull { n -> if (long) n.isLongClickable else n.isClickable } }
+        if (doubleTap && node != null && !ExperimentalPhoneWindows.owns(node, scope.displayId)) {
+            return error("The target moved out of the independent display.")
+        }
         if (target != null) {
             checkActive()
             check(ExperimentalPhoneWindows.owns(target, scope.displayId)) { "The target moved out of the independent display." }
@@ -347,9 +352,9 @@ internal object ExperimentalPhoneAutomation {
             pt.x to pt.y
         }
         checkActive()
-        val outcome = gestureEngineFor(service, scope).tapAwait(x, y, longPress = long)
+        val outcome = gestureEngineFor(service, scope).tapAwait(x, y, longPress = long, doubleTap = doubleTap)
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
-        return text("Tapped independent display at ${x.toInt()},${y.toInt()}.")
+        return text("${if (doubleTap) "Double-tapped" else "Tapped"} independent display at ${x.toInt()},${y.toInt()}.")
     }
 
     private suspend fun swipe(

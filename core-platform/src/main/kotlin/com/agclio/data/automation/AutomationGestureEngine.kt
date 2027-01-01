@@ -114,17 +114,20 @@ class AutomationGestureEngine(
         x: Float,
         y: Float,
         longPress: Boolean = false,
+        doubleTap: Boolean = false,
         done: (GestureOutcome) -> Unit,
     ) {
         runOnMain {
             val epoch = cancelEpoch.get()
             val bounds = screenBounds()
-            if (held != null || !bounds.contains(x.toInt(), y.toInt())) {
+            if (held != null || (longPress && doubleTap) || !bounds.contains(x.toInt(), y.toInt())) {
                 done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
             overlay?.showPointer(x, y, pulse = true)
-            dispatchStroke(StrokeDescription(pointPath(x, y), 0, if (longPress) 600L else 45L)) { ok ->
+            // Both taps belong to one gesture on one display, with no network round-trip in between.
+            val second = if (doubleTap) StrokeDescription(pointPath(x, y), 145L, 45L) else null
+            dispatchStroke(StrokeDescription(pointPath(x, y), 0, if (longPress) 600L else 45L), second) { ok ->
                 done(
                     when {
                         cancelEpoch.get() != epoch -> GestureOutcome.INTERRUPTED
@@ -136,9 +139,9 @@ class AutomationGestureEngine(
         }
     }
 
-    suspend fun tapAwait(x: Float, y: Float, longPress: Boolean = false): GestureOutcome =
+    suspend fun tapAwait(x: Float, y: Float, longPress: Boolean = false, doubleTap: Boolean = false): GestureOutcome =
         suspendCancellableCoroutine { cont ->
-            tapWithOutcome(x, y, longPress) { outcome ->
+            tapWithOutcome(x, y, longPress, doubleTap) { outcome ->
                 if (cont.isActive) cont.resume(outcome)
             }
         }
@@ -305,8 +308,13 @@ class AutomationGestureEngine(
         }
     }
 
-    private fun dispatchStroke(stroke: StrokeDescription, done: (Boolean) -> Unit) {
-        val gesture = GestureDescription.Builder().setDisplayId(displayId).addStroke(stroke).build()
+    private fun dispatchStroke(stroke: StrokeDescription, done: (Boolean) -> Unit) =
+        dispatchStroke(stroke, null, done)
+
+    private fun dispatchStroke(stroke: StrokeDescription, second: StrokeDescription?, done: (Boolean) -> Unit) {
+        val builder = GestureDescription.Builder().setDisplayId(displayId).addStroke(stroke)
+        if (second != null) builder.addStroke(second)
+        val gesture = builder.build()
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(description: GestureDescription?) = done(true)
             override fun onCancelled(description: GestureDescription?) = done(false)

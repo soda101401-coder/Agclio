@@ -36,6 +36,32 @@ class AutomationOverlay(private val svc: AccessibilityService) {
     private var view: OverlayCanvasView? = null
     private var attached = false
 
+    private var guiding = false
+    private val guideTimeout = Runnable { clearGuidance() }
+
+    // ui-native: the accessibility overlay shares the existing touch-transparent pointer canvas.
+    internal fun guide(action: String, points: IntArray, w: Int, h: Int, color: String, label: String): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val canvas = ensureAttached() ?: return false
+        when (action) {
+            "announce" -> canvas.showAnnouncement(label, DEFAULT_ANNOUNCE_MS)
+            "pointer" -> canvas.movePointer(points[0].toFloat(), points[1].toFloat(), false, 110L)
+            "label" -> canvas.addInk(points, w, h, color, 40f, label)
+            else -> canvas.addInk(points, w, h, color, 6f, null)
+        }
+        guiding = true
+        main.removeCallbacks(guideTimeout)
+        main.postDelayed(guideTimeout, 8_000L)
+        return true
+    }
+
+    internal fun clearGuidance(): Unit = runOnMain {
+        if (!guiding) return@runOnMain
+        guiding = false
+        main.removeCallbacks(guideTimeout)
+        view?.clearGuidance()
+    }
+
     fun showPointer(x: Float, y: Float, pulse: Boolean = false, glideMs: Long = 110L) {
         runOnMain {
             val canvas = ensureAttached() ?: return@runOnMain
@@ -77,6 +103,7 @@ class AutomationOverlay(private val svc: AccessibilityService) {
 
     fun close() {
         runOnMain {
+            clearGuidance()
             val current = view ?: return@runOnMain
             view = null
             if (attached) {
@@ -206,6 +233,13 @@ class AutomationOverlay(private val svc: AccessibilityService) {
             removeCallbacks(bubbleFade)
             postDelayed(bubbleFade, durationMs.coerceIn(1000L, 12_000L))
             invalidate()
+        }
+
+        fun clearGuidance() {
+            removeCallbacks(bubbleFade)
+            announcement = null
+            hidePointer()
+            clearInk()
         }
 
         fun clearInk() {

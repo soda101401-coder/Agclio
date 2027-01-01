@@ -177,12 +177,22 @@ class AutomationFrameGuardTest {
         assertEquals("前x后", editorReplacement("前😀后", "x", replaceExisting = false, selStart = 1, selEnd = 3, noNodeText = false))
     }
 
+    @Test fun annotationCircleClosesAndUsesTheRequestedCenterAndRadius() {
+        val path = circlePath(120f, 240f, 50.0)
+        assertEquals(listOf(170, 240), path.take(2))
+        assertEquals(listOf(120, 290), path.drop(24).take(2))
+        assertEquals(path.take(2), path.takeLast(2))
+    }
+
     @Test fun toolCatalogExposesDragAndFrameGuardInstructions() {
         val tools = AndroidAutomation.phoneTools()
         val byName = (0 until tools.length()).associate { i ->
             val obj = tools.getJSONObject(i)
             obj.getString("name") to obj
         }
+        val annotation = byName.getValue("android_annotate").getJSONObject("inputSchema")
+        assertEquals("action", annotation.getJSONArray("required").getString(0))
+        assertFalse(annotation.getJSONObject("properties").has("include_final_snapshot"))
         val drag = byName.getValue("android_drag")
         val dragProps = drag.getJSONObject("inputSchema").getJSONObject("properties")
         val phaseEnum = dragProps.getJSONObject("phase").getJSONArray("enum")
@@ -199,6 +209,8 @@ class AutomationFrameGuardTest {
         val compatibilityTools = AndroidAutomation.tools()
         assertTrue((0 until compatibilityTools.length()).any { compatibilityTools.getJSONObject(it).getString("name") == "android_drag" })
         val tapProps = byName.getValue("android_tap").getJSONObject("inputSchema").getJSONObject("properties")
+        assertEquals("boolean", tapProps.getJSONObject("double_tap").getString("type"))
+        assertEquals("string", tapProps.getJSONObject("since_snapshot").getString("type"))
         assertEquals("boolean", tapProps.getJSONObject("include_final_screenshot").getString("type"))
         assertTrue(AndroidAutomation.INSTRUCTIONS.contains("include_final_screenshot=true"))
         assertTrue(AndroidAutomation.INSTRUCTIONS.contains("android_drag"))
