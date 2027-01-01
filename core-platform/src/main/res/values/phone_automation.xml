@@ -16,4 +16,9 @@
     <string name="phone_notice_key">System action</string>
     <string name="phone_notice_check">Check device</string>
     <string name="phone_notice_batch">Phone actions</string>
+    <string name="phone_notice_secondary_running">Independent display is running</string>
+    <string name="phone_notice_secondary_releasing">Closing independent display…</string>
+    <string name="phone_notice_secondary_unconfirmed">Android has not confirmed that the independent display closed</string>
+    <string name="phone_notice_secondary_stop">Close display</string>
+    <string name="phone_notice_secondary_chip">Display</string>
 </resources>

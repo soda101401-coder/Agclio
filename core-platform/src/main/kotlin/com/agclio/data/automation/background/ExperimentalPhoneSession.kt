@@ -24,6 +24,7 @@ import com.agclio.data.adb.ShizukuBackgroundDisplayClient
 import com.agclio.data.adb.ShizukuBackgroundDisplayService
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -57,6 +58,22 @@ object ExperimentalPhoneSession {
         data class Failed(val message: String) : State
     }
 
+    enum class DisplayNoticePhase { RUNNING, RELEASING, RELEASE_UNCONFIRMED }
+    data class DisplayNotice(
+        val displayId: Int, val generation: Long, val token: String, val owner: String,
+        val phase: DisplayNoticePhase = DisplayNoticePhase.RUNNING,
+    ) {
+        fun matches(displayId: Int, generation: Long, token: String, owner: String): Boolean =
+            this.displayId == displayId && this.generation == generation &&
+                this.token == token && this.owner == owner
+    }
+    private val mutableDisplayNotice = MutableStateFlow<DisplayNotice?>(null)
+    val displayNotice: StateFlow<DisplayNotice?> = mutableDisplayNotice.asStateFlow()
+    @Volatile var onForegroundRequested: ((Context) -> Unit)? = null
+
+    fun hasForegroundWork(): Boolean = state.value == State.Starting ||
+        displayNotice.value?.phase in setOf(DisplayNoticePhase.RUNNING, DisplayNoticePhase.RELEASING)
+
     private val mutableEnabled = MutableStateFlow(false)
     val enabledState: StateFlow<Boolean> = mutableEnabled.asStateFlow()
     val enabled: Boolean get() = mutableEnabled.value
@@ -85,6 +102,7 @@ object ExperimentalPhoneSession {
         val bridge: ShizukuBackgroundDisplayClient,
         val manager: DisplayManager,
     ) {
+        val noticeToken = UUID.randomUUID().toString()
         val closed = AtomicBoolean()
         val frames = BackgroundDisplayFrames()
         val frameReader = BackgroundPhoneFrameReader()
@@ -198,6 +216,7 @@ object ExperimentalPhoneSession {
         val id = epoch.incrementAndGet()
         mutableEnabled.value = true
         val old = detach(State.Starting)
+        runCatching { onForegroundRequested?.invoke(context.applicationContext) }
         try {
             if (old != null) release(old)
             releaseFence.withLock { }
@@ -251,6 +270,8 @@ object ExperimentalPhoneSession {
             }
             val initial = Scope(displayId, id, spec.width, spec.height, app.packageName, "", true)
             run.display = display
+            AutomationControl.initialize(app)
+            mutableDisplayNotice.value = DisplayNotice(displayId, id, run.noticeToken, app.packageName)
             run.scope = initial
             run.captureScope = initial
             run.reader.setOnImageAvailableListener({ readFrame(run) }, run.frameHandler)
@@ -374,6 +395,19 @@ object ExperimentalPhoneSession {
         releaseFence.withLock { }
     }
 
+    /** Notification actions are valid only for the exact still-active native display. */
+    suspend fun stopIfCurrent(displayId: Int, generation: Long, token: String, owner: String): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            val run = active ?: return@withContext false
+            val notice = displayNotice.value ?: return@withContext false
+            if (notice.phase != DisplayNoticePhase.RUNNING ||
+                !notice.matches(displayId, generation, token, owner) ||
+                run.generation != generation || run.noticeToken != token ||
+                run.display?.displayId != displayId || run.closed.get()) return@withContext false
+            exit()
+            true
+        }
+
     private suspend fun exit() = withContext(Dispatchers.Main.immediate) {
         val next = epoch.incrementAndGet()
         val old = detach(State.Idle)
@@ -446,6 +480,11 @@ object ExperimentalPhoneSession {
             override fun onDisplayRemoved(displayId: Int) {
                 if (run.display?.displayId == displayId) {
                     run.displayRemoved.complete(Unit)
+                    if (mutableDisplayNotice.value?.token == run.noticeToken) mutableDisplayNotice.value = null
+                    if (unconfirmedDisplay === run.display) unconfirmedDisplay = null
+                    if (run.closed.get()) {
+                        run.displayListener?.let { runCatching { run.manager.unregisterDisplayListener(it) } }
+                    }
                     lose(run.generation, "Android removed the independent display.")
                 }
             }
@@ -519,6 +558,9 @@ object ExperimentalPhoneSession {
             return@withContext
         }
         try {
+            mutableDisplayNotice.value?.takeIf { it.token == run.noticeToken }?.let {
+                mutableDisplayNotice.value = it.copy(phase = DisplayNoticePhase.RELEASING)
+            }
             // Detached displays can remain alive while native cleanup is pending.
             // Record this before suspending even when lock/loss, not the toggle,
             // triggered the release.
@@ -540,10 +582,23 @@ object ExperimentalPhoneSession {
                         if (active == null) mutableState.value = State.Failed("Android has not confirmed release of the previous display.")
                     }
                 }
-                run.displayListener?.let { runCatching { run.manager.unregisterDisplayListener(it) } }
+                if (display?.isValid == true) {
+                    // Keep the existing listener until a late real display-removal event.
+                    mutableDisplayNotice.value?.takeIf { it.token == run.noticeToken }?.let {
+                        mutableDisplayNotice.value = it.copy(phase = DisplayNoticePhase.RELEASE_UNCONFIRMED)
+                    }
+                } else {
+                    if (mutableDisplayNotice.value?.token == run.noticeToken) mutableDisplayNotice.value = null
+                    run.displayListener?.let { runCatching { run.manager.unregisterDisplayListener(it) } }
+                }
                 run.frameReader.closeOnWorker(run.reader, run.worker)
             }
         } finally {
+            mutableDisplayNotice.value?.takeIf { it.token == run.noticeToken &&
+                it.phase == DisplayNoticePhase.RELEASING }?.let {
+                mutableDisplayNotice.value = if (run.display?.isValid == true)
+                    it.copy(phase = DisplayNoticePhase.RELEASE_UNCONFIRMED) else null
+            }
             run.released.complete(Unit)
             recoverPendingAudio(run.context)
         }

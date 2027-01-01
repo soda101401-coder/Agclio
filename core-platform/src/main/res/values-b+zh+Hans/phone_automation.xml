@@ -16,4 +16,9 @@
     <string name="phone_notice_key">系统操作</string>
     <string name="phone_notice_check">检查设备状态</string>
     <string name="phone_notice_batch">批量手机操作</string>
+    <string name="phone_notice_secondary_running">副屏运行中</string>
+    <string name="phone_notice_secondary_releasing">正在关闭副屏…</string>
+    <string name="phone_notice_secondary_unconfirmed">Android 尚未确认副屏已关闭</string>
+    <string name="phone_notice_secondary_stop">关闭副屏</string>
+    <string name="phone_notice_secondary_chip">副屏</string>
 </resources>

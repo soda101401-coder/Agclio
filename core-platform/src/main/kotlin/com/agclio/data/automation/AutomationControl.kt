@@ -3,9 +3,12 @@ package com.agclio.data.automation
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.PowerManager
+import com.agclio.data.automation.background.ExperimentalPhoneSession
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -36,7 +39,12 @@ object AutomationControl {
             shell = p.getBoolean("shell", false)
         )
         initialized = true
-        AutomationNotice.render(context, mutable.value)
+        val app = context.applicationContext
+        AutomationNotice.render(app, mutable.value)
+        scope.launch {
+            ExperimentalPhoneSession.displayNotice.combine(accessible) { _, _ -> Unit }
+                .collect { AutomationNotice.render(app, mutable.value) }
+        }
     }
 
     @Synchronized fun configure(context: Context, state: State? = null, shell: Boolean? = null) {

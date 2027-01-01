@@ -108,7 +108,8 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return manualWakeLockRequested || downloadActive || mainProcessAgentWork() || retainChatTurn || automationActive ||
             LocalAutomationScheduler.runningTaskId.value != null ||
             BackgroundChatTurn.receipt.value?.phase == BackgroundTurnPhase.RETAINING ||
-            currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null
+            currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null ||
+            com.agclio.data.automation.background.ExperimentalPhoneSession.hasForegroundWork()
     }
 
     private fun mayReviewSleep(): Boolean = exitJob?.isActive != true && hostMode.value.canSleep(
@@ -162,7 +163,9 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         serviceScope.launch {
             listOf<Flow<*>>(hostMode, LocalAgentLifecycleSignal.window,
                 LocalAgentLifecycleSignal.revision, RuntimeBindingInventory.pendingApprovalsActive,
-                ExternalMcpGateway.state, LocalServerManager.rustHostStatus, RuntimeHostClient.snapshot)
+                ExternalMcpGateway.state, LocalServerManager.rustHostStatus, RuntimeHostClient.snapshot,
+                com.agclio.data.automation.background.ExperimentalPhoneSession.state,
+                com.agclio.data.automation.background.ExperimentalPhoneSession.displayNotice)
                 .map { it.map { Unit } }.merge().collect {
                     syncWakeLockState(userInitiated = false)
                     reviewSleep()

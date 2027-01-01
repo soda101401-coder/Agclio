@@ -196,6 +196,11 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             }
             LocalAutomationWorker.enqueue(ctx, done)
         }
+        com.agclio.data.automation.background.ExperimentalPhoneSession.onForegroundRequested = { ctx ->
+            if (!com.agclio.data.service.AgclioService.isRunning) {
+                com.agclio.data.service.AgclioService.startAutomationWake(ctx)
+            }
+        }
         com.agclio.data.automation.LocalAutomationHooks.ensureForeground =
             com.agclio.data.service.AgclioService.Companion::awaitAutomationForeground
         com.agclio.data.agent.BackgroundChatTurn.ensureForeground = { context ->
