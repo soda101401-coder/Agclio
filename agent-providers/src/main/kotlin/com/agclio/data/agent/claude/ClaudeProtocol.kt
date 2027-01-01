@@ -256,6 +256,8 @@ data class ClaudeUsageInfo(
     val rate_limits: ClaudeRateLimits? = null,
     @kotlinx.serialization.SerialName("quotaGroups")
     val quotaGroups: List<com.agclio.data.session.ClaudeQuotaGroupV2>? = null,
+    /** Local arrival time of the confirmed native account usage receipt. */
+    @kotlinx.serialization.Transient val observedAtMs: Long = 0L,
 )
 
 @Serializable

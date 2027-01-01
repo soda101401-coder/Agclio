@@ -17,7 +17,12 @@ object ClaudeQuotaGroups {
      * The groups for the plan, or none when there are no plan limits (API billing, not loaded yet).
      */
     fun groupsForUsage(usage: ClaudeUsageInfo?): List<QuotaGroup> =
-        usage?.quotaGroups?.let(::fromNative).orEmpty()
+        usage?.quotaGroups?.let(::fromNative).orEmpty().map { group ->
+            group.copy(
+                fiveHour = group.fiveHour?.copy(observedAtMs = usage?.observedAtMs ?: 0L),
+                weekly = group.weekly.map { it.copy(observedAtMs = usage?.observedAtMs ?: 0L) },
+            )
+        }
 
     fun fromNative(groups: List<com.agclio.data.session.ClaudeQuotaGroupV2>): List<QuotaGroup> =
         groups.map { group ->

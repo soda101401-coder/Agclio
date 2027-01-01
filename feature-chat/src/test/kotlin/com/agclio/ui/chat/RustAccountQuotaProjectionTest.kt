@@ -39,6 +39,8 @@ class RustAccountQuotaProjectionTest {
         assertEquals("5h", window.label)
         assertEquals(0.725f, window.remaining, 0.00001f)
         assertEquals(2.5, requireNotNull(window.accountDeltaUsedPercent), 0.0)
+        assertEquals(0L,window.observedAtMs!!)
+        assertEquals(23L,quotaWindowsFromRustAuth(receipt.copy(updatedAtMs=23L)).single().observedAtMs!!)
         assertNull(quotaWindowsFromRustAuth(receipt.copy(
             quotas = listOf(receipt.quotas.single().copy(deltaUsedPercent = null)),
         )).single().accountDeltaUsedPercent)
@@ -47,8 +49,8 @@ class RustAccountQuotaProjectionTest {
     @Test
     fun invalidOrUnconfirmedDifferencesDoNotBecomeAccountChanges() {
         val window = receipt.quotas.single()
-        assertNull(quotaWindowsFromRustAuth(receipt.copy(phase = AuthPhase.UNKNOWN))
-            .single().accountDeltaUsedPercent)
+        assertTrue(quotaWindowsFromRustAuth(receipt.copy(phase = AuthPhase.UNKNOWN)).isEmpty())
+        assertTrue(quotaWindowsFromRustAuth(receipt.copy(phase = AuthPhase.SIGNED_OUT)).isEmpty())
         assertNull(quotaWindowsFromRustAuth(receipt.copy(
             quotas = listOf(window.copy(deltaUsedPercent = Double.NaN)),
         )).single().accountDeltaUsedPercent)

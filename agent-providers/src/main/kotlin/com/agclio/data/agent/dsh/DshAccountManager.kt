@@ -56,7 +56,8 @@ class DshAccountManager(
         val balance: DshAccountBalance? = null,
         val links: DshAccountLinks? = null,
         val error: String? = null,
-        val connected: Boolean = false
+        val connected: Boolean = false,
+        val balanceObservedAtMs: Long = 0L,
     ) {
         val signedIn: Boolean get() = phase == Phase.SIGNED_IN
         val signingIn: Boolean get() = phase == Phase.SIGNING_IN
@@ -231,6 +232,7 @@ class DshAccountManager(
             _state.value = _state.value.copy(
                 profile = profile ?: _state.value.profile,
                 balance = balance ?: _state.value.balance,
+                balanceObservedAtMs = if (balance != null) System.currentTimeMillis() else _state.value.balanceObservedAtMs,
             )
         }
     }
@@ -244,7 +246,7 @@ class DshAccountManager(
         val balance = runCatching { client.getAccountBalance() }.getOrNull() ?: return null
         return synchronized(accountGate) {
             if (!currentSignedIn(client, generation)) return@synchronized null
-            _state.value = _state.value.copy(balance = balance)
+            _state.value = _state.value.copy(balance = balance, balanceObservedAtMs = System.currentTimeMillis())
             balance
         }
     }
@@ -348,6 +350,7 @@ class DshAccountManager(
                 authorizeUrl = attempt.authorizeUrl,
                 profile = null,
                 balance = null,
+                balanceObservedAtMs = 0L,
                 links = view.links ?: current.links,
                 error = null,
                 connected = true,
@@ -370,6 +373,7 @@ class DshAccountManager(
             browserRequest = null,
             profile = null,
             balance = null,
+            balanceObservedAtMs = 0L,
             links = view.links ?: current.links,
             error = failureText,
             connected = true

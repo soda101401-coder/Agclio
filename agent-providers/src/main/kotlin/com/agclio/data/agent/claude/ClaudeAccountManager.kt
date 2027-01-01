@@ -78,7 +78,9 @@ class ClaudeAccountManager(
                 status = cli, error = status.exceptionOrNull()?.message ?: cli?.auth_error)
             if (state != ClaudeStatus.READY) return@launch
             val receipt = client.usage(force, sessionId, runtimeId).getOrNull()
-            if (current()) _sessionAccount.value = _sessionAccount.value?.copy(usage = confirmedQuotaUsage(cli?.auth, receipt))
+            if (current()) _sessionAccount.value = _sessionAccount.value?.copy(
+                usage = confirmedQuotaUsage(cli?.auth, receipt)?.copy(observedAtMs = System.currentTimeMillis()),
+            )
         }
     }
 
@@ -246,8 +248,9 @@ class ClaudeAccountManager(
                         val observed = confirmedQuotaUsage(auth, resp)
                         if (observed != null) {
                             usageOwner = origin to client.quotaHostGeneration()
-                            _usage.value = observed
-                            _usageUpdatedAt.value = System.currentTimeMillis()
+                            val timestamp = System.currentTimeMillis()
+                            _usage.value = observed.copy(observedAtMs = timestamp)
+                            _usageUpdatedAt.value = timestamp
                         } else {
                             _usageError.value = resp.error ?: "Claude Code 没有返回已确认的用量信息"
                         }

@@ -43,6 +43,24 @@ class AgyAcpGroupQuotaTest {
         val quota = projectAgyAcpGroupQuota(auth.copy(nativeExt=ext),"work","linux-a","owner@example.invalid","9")!!
         assertEquals(0f, quota.displayGroups(123_001L).single().windows.single().remaining, 0f)
     }
+    @Test fun quickPanelHidesClaudeGroupAndDoesNotFabricateMissingNativeWindow() {
+        val ext = Json.parseToJsonElement("""{"generation":9,"agyQuotaSummary":{"groups":[
+            {"groupId":"claude_gpt","groupName":"Claude / GPT","fiveHour":{"remainingFraction":0.99}},
+            {"groupId":"gemini","groupName":"Gemini","fiveHour":{"remainingFraction":0.0},"weekly":{"resetTime":"2030-01-01T12:00:00Z"}},
+            {"groupId":"argon","groupName":"Argon","fiveHour":{"remainingFraction":0.25}}
+        ]}}""")
+        val row = auth.copy(nativeExt=ext)
+        val quota = projectAgyAcpGroupQuota(row,"work","linux-a","owner@example.invalid","9")!!
+        assertEquals(listOf("Gemini","Argon"),quota.displayGroups(123_001L).map { it.label })
+        assertEquals(3,projectScopedAgyQuotaSummary(row,"9",null,null)?.groups?.size)
+        val gemini = com.agclio.domain.model.AiModel("gemini","Gemini")
+        val windows = agyQuickModelWindows(row,"9",gemini,emptyMap())
+        assertEquals(1,windows.size); assertEquals(0f,windows.single().remaining,0f)
+        assertEquals(123_000L, windows.single().observedAtMs!!)
+        assertTrue(agyQuickModelWindows(row,"9",com.agclio.domain.model.AiModel("claude","Claude"),emptyMap()).isEmpty())
+        assertTrue(agyQuickModelWindows(row,"9",com.agclio.domain.model.AiModel("unknown","Unknown"),emptyMap()).isEmpty())
+        assertTrue(agyQuickModelWindows(row,"10",gemini,emptyMap()).isEmpty())
+    }
     @Test fun acpAccountSelectionNeverGuessesAmongMultipleIdentities() {
         fun status(accounts:String)=Json.parseToJsonElement("""{"state":"authenticated","accounts":$accounts}""")
         assertEquals("b@example.invalid",nativeAcpAccountEmail(status("""[{"email":"a@example.invalid"},{"email":"b@example.invalid","active":true}]""")))

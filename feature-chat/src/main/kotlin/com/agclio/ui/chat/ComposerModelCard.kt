@@ -506,16 +506,21 @@ private fun ComposerQuotaRows(sections: PanelQuotas) {
         val hasReset = quotaMetrics.hasReset
         val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
             gap * (if (hasReset) 3 else 2) + 48.dp
+        // Select one layout for the whole panel, not independently per quota group.
+        // Mixed single/paired groups otherwise render full-width and half-width tracks together.
+        val twoColumns = composerQuotaUsesTwoColumns(
+            rows.map { it.second.size },
+            allRows.all { entry ->
+                (quotaMetrics.labelWidths[entry.window.label] ?: 0.dp) + gap +
+                    (quotaMetrics.headlineWidths[entry.percent] ?: 0.dp) <= half &&
+                    (quotaMetrics.resetWidths[entry.reset] ?: 0.dp) <= half
+            },
+        )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val secondaryColor = composerPanelSecondaryTextColor()
             rows.forEach { (title, entries) ->
                 if (title.isNotBlank()) {
                     Text(title, style = resetStyle, color = secondaryColor)
-                }
-                val twoColumns = entries.size == 2 && entries.all { entry ->
-                    (quotaMetrics.labelWidths[entry.window.label] ?: 0.dp) + gap +
-                        (quotaMetrics.headlineWidths[entry.percent] ?: 0.dp) <= half &&
-                        (quotaMetrics.resetWidths[entry.reset] ?: 0.dp) <= half
                 }
                 if (twoColumns) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
@@ -570,6 +575,9 @@ private fun ComposerQuotaRows(sections: PanelQuotas) {
         }
     }
 }
+
+internal fun composerQuotaUsesTwoColumns(groupSizes: List<Int>, allRowsFit: Boolean): Boolean =
+    allRowsFit && groupSizes.any { it == 2 } && groupSizes.all { it == 0 || it == 2 }
 
 @Composable
 private fun ComposerQuotaTrack(window: QuotaWindowUi, expired: Boolean, modifier: Modifier) {

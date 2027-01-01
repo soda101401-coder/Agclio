@@ -39,10 +39,10 @@ internal fun panelQuotas(
     status: AgentQuotaStatus?,
     now: Long,
 ): PanelQuotas {
-    val observed = status?.observedAtMs ?: now
-    val limit = observed + AgentQuotaStatus.NATIVE_FRESHNESS_MS
     return sections.map { (group, windows) ->
         group to windows.map { window ->
+            val observed = (window.observedAtMs ?: status?.observedAtMs ?: now).takeIf { it in 1..now } ?: 0L
+            val limit = if (observed == 0L) 0L else observed + AgentQuotaStatus.NATIVE_FRESHNESS_MS
             val reset = window.resetIso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             val seconds = status?.nativeBuckets?.firstOrNull {
                 it.group == group && it.label == window.label
@@ -168,7 +168,8 @@ internal fun ComposerPanelSnapshot.withPrevious(
         model = visibleModel,
         persistent = visiblePersistent,
         groups = if (pendingChoices["effort"] == "persistent") merged.filterNot { it.id == "effort" } else merged,
-        quotas = if (showQuota) mergePanelQuotas(prior?.quotas.orEmpty(), quotas) else emptyList(),
+        quotas = if (showQuota) mergePanelQuotas(prior?.quotas.orEmpty(),
+            if (model.id == visibleModel.id) quotas else emptyList()) else emptyList(),
         balanceDeadline = if (balance == null && prior != null) prior.balanceDeadline else balanceDeadline,
         balance = if (showQuota) balance ?: prior?.balance else null,
     )

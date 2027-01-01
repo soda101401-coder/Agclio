@@ -45,6 +45,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -286,7 +291,7 @@ fun ModelChoiceGroupLabel(
                     .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                windows.forEach { QuotaMeter(it) }
+                QuotaMeters(windows)
                 if (windows.isNotEmpty() && footer != null) {
                     DsHairlineDivider()
                 }
@@ -405,42 +410,78 @@ fun localizedQuotaWindowLabel(label: String): String = when (label.trim()) {
 
 /** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
 @Composable
-fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
-    val pctText = quotaPercentText(window.remaining, window.oneDecimal)
-    val color = quotaLeftColor(window.remaining)
-    val time = formatCleanCountdown(window.resetIso, window.countdown)
+fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) =
+    QuotaMeters(listOf(window), modifier)
+
+private data class QuotaMeterText(
+    val window: QuotaWindowUi, val label: String, val percent: String, val reset: String,
+)
+
+@Composable
+private fun QuotaMeters(windows: List<QuotaWindowUi>, modifier: Modifier = Modifier) {
+    if (windows.isEmpty()) return
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = localizedQuotaWindowLabel(window.label),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = muted,
-            modifier = Modifier.widthIn(min = 26.dp),
-            softWrap = false
+    val labelStyle = LocalTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    val percentStyle = LocalTextStyle.current.copy(fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold)
+    val resetStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
+    val rows = windows.map { window ->
+        QuotaMeterText(window, localizedQuotaWindowLabel(window.label),
+            quotaPercentText(window.remaining, window.oneDecimal),
+            formatCleanCountdown(window.resetIso, window.countdown))
+    }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val metrics = remember(rows, density, measurer, labelStyle, percentStyle, resetStyle) {
+        fun width(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
+            measurer.measure(AnnotatedString(text), style = style, softWrap = false, maxLines = 1).size.width.toDp()
+        }
+        Triple(
+            maxOf(26.dp, rows.maxOf { width(it.label, labelStyle) }),
+            rows.maxOf { width(it.percent, percentStyle) },
+            rows.maxOf { width(it.reset, resetStyle) },
         )
-        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), color = color)
-        Text(
-            text = pctText,
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = onSurface,
-            softWrap = false
-        )
-        if (time.isNotBlank()) {
-            Text(
-                text = time,
-                fontSize = 12.sp,
-                color = muted,
-                maxLines = 1,
-                softWrap = false
-            )
+    }
+    val (labelWidth, percentWidth, resetWidth) = metrics
+    val hasReset = rows.any { it.reset.isNotBlank() }
+    val gap = 10.dp
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val horizontal = maxWidth >= labelWidth + percentWidth + (if (hasReset) resetWidth else 0.dp) +
+            gap * (if (hasReset) 3 else 2) + 48.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            rows.forEach { row ->
+                if (horizontal) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        Text(row.label, Modifier.width(labelWidth), style = labelStyle, color = muted, softWrap = false)
+                        DsProgress(progress = row.window.remaining, modifier = Modifier.weight(1f),
+                            color = quotaLeftColor(row.window.remaining))
+                        Text(row.percent, Modifier.width(percentWidth), style = percentStyle, color = onSurface,
+                            textAlign = TextAlign.End, softWrap = false)
+                        if (hasReset) {
+                            Text(row.reset, Modifier.width(resetWidth), style = resetStyle, color = muted,
+                                textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+                        }
+                    }
+                } else {
+                    // Accessibility-sized text and narrow sheets keep all values;
+                    // every row still gets the same full-width track.
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.label, Modifier.weight(1f), style = labelStyle, color = muted)
+                            Text(row.percent, style = percentStyle, color = onSurface)
+                        }
+                        DsProgress(progress = row.window.remaining, modifier = Modifier.fillMaxWidth(),
+                            color = quotaLeftColor(row.window.remaining))
+                        if (row.reset.isNotBlank()) Text(row.reset, style = resetStyle, color = muted)
+                    }
+                }
+            }
         }
     }
 }

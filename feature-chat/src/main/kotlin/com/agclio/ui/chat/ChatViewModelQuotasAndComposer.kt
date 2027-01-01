@@ -203,7 +203,8 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
 
 /** Account observations, never a receipt for a message or session. */
 internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWindowUi> {
-    val raw = if (status?.provider == ProviderId.CODEX) codexDefaultQuotaWindows(status) else status?.quotas.orEmpty()
+    if (status?.phase != AuthPhase.SIGNED_IN) return emptyList()
+    val raw = if (status.provider == ProviderId.CODEX) codexDefaultQuotaWindows(status) else status.quotas
     if (raw.isEmpty()) return emptyList()
     return raw.mapNotNull { w ->
         val remaining = w.remainingQuotaFraction() ?: return@mapNotNull null
@@ -217,6 +218,7 @@ internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWi
         }
         QuotaWindowUi(
             label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true,
+            observedAtMs = status.updatedAtMs,
             accountDeltaUsedPercent = w.deltaUsedPercent?.takeIf {
                 status?.phase == AuthPhase.SIGNED_IN && it.isFinite() && kotlin.math.abs(it) in 0.01..100.0
             },
@@ -238,9 +240,10 @@ private fun ChatViewModel.quotaAccountRow(
         com.agclio.data.local.RuntimeEnvironments.current(getApplication<Application>()).id
     }
     val runtime = boundRuntime ?: defaultRuntime.takeIf { matching == null || backend.isDraft(matching.id) }
-    val exact = RustBridgeControlStore.currentAuthRow(catalog, provider, profile, runtime)
-    if (exact != null || runtime == null) return exact
-    return if (runtime == defaultRuntime) RustBridgeControlStore.currentAuthRow(catalog, provider, profile) else null
+    // A confirmed conversation without a runtime binding is not a profile-wide
+    // account. For a selected runtime, an unscoped row is not its quota receipt.
+    if (runtime == null) return null
+    return RustBridgeControlStore.currentAuthRow(catalog, provider, profile, runtime)
 }
 
 /** Reactive quota status for routed/ACP composer popovers, with RustBridgeControlStore pre-message fallback. */
@@ -254,20 +257,21 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
         com.agclio.data.agent.acp.AcpPreferences.get(getApplication<Application>()).selection(AgentKind.AGY) == "acp")
     if (agyAcp) return observeAgyAcpGroupQuota(conversationId)
     val controlFlow = conversation?.let { backendRegistry.controlBackend(it)?.quotas(it.id) } ?: flowOf(null)
-    val provider = primaryAgent?.toProviderId() ?: conversation?.toProviderId()
+    val provider = conversation?.toProviderId() ?: primaryAgent?.toProviderId()
     if (provider == ProviderId.CLAUDE && focusedClaudeId(conversation) != null) {
         return combine(claudeChatUsage, claudeBackend.selectedModelId) { usage, modelId ->
             if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine null
             if (focusedClaudeId(store.currentConversation.value) != conversationId) return@combine null
             val groups = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage).map { group ->
                 com.agclio.data.agent.AgentQuotaGroup(group.title, group.headerWindows.map { window ->
-                    com.agclio.data.agent.AgentQuotaWindow(window.label, window.remaining, window.resetIso)
+                    com.agclio.data.agent.AgentQuotaWindow(window.label, window.remaining, window.resetIso,
+                        observedAtMs = window.observedAtMs)
                 })
             }
             groups.takeIf { it.isNotEmpty() }?.let { com.agclio.data.agent.AgentQuotaStatus(groups = it) }
         }.distinctUntilChanged()
     }
-    val rustFallbackFlow = if (provider == null || provider == ProviderId.CLAUDE) flowOf(null) else {
+    val rustFallbackFlow = if (provider == null || provider == ProviderId.CLAUDE || provider == ProviderId.AGY || provider == ProviderId.ACP) flowOf(null) else {
         combine(
             RustBridgeControlStore.scopedAuthCatalog,
             com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
@@ -275,7 +279,7 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
         ) { catalog, _, _ ->
             val auth = quotaAccountRow(catalog, provider, conversation) ?: return@combine null
             val windows = quotaWindowsFromRustAuth(auth).map { w ->
-                com.agclio.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso, w.accountDeltaUsedPercent)
+                com.agclio.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso, w.accountDeltaUsedPercent, w.observedAtMs)
             }
             if (windows.isEmpty()) null else com.agclio.data.agent.AgentQuotaStatus(
                 groups = listOf(com.agclio.data.agent.AgentQuotaGroup(auth.plan?.takeIf { it.isNotBlank() } ?: provider.wire.uppercase(), windows)),
@@ -295,8 +299,6 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
     val application = getApplication<Application>()
     ModelGroupPrefs.init(application)
-    fun scopedAuthFor(catalog: ScopedRustAuthCatalog, provider: ProviderId) =
-        quotaAccountRow(catalog, provider, store.currentConversation.value)
     return when (backend) {
         claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
@@ -312,20 +314,32 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             RustBridgeControlStore.scopedAuthCatalog, store.currentConversation,
             com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application), runtimeSelection,
         ) { catalog, conversation, _, _ ->
-            quotaWindowsFromRustAuth(quotaAccountRow(catalog, ProviderId.CODEX, conversation)?.takeIf { it.phase == AuthPhase.SIGNED_IN })
+            if (conversation != null && conversation.toProviderId() != ProviderId.CODEX) return@combine emptyList()
+            quotaWindowsFromRustAuth(quotaAccountRow(catalog, ProviderId.CODEX, conversation))
         }.distinctUntilChanged()
-        agyBackend -> combine(
-            agyBackend.quotaSummary,
-            ModelGroupPrefs.overrides(QuotaAgent.AGY),
-            RustBridgeControlStore.scopedAuthCatalog,
-        ) { summary, overrides, rustCatalog ->
-            val groups = com.agclio.domain.model.AgyQuotaGroups.groups(summary)
-            val grouped = com.agclio.domain.model.AgyQuotaGroups.groupOf(model, groups, overrides)
-                ?.headerWindows.orEmpty()
-            grouped.ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.AGY)) }
-        }.distinctUntilChanged()
-        openCodeBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
-            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.OPENCODE))
+        agyBackend -> {
+            val selectedOwner = combine(
+                store.currentConversation, com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application),
+                runtimeSelection, agyBackend.rustBackend.nativeExt,
+            ) { conversation, _, _, ext -> conversation to ext }
+            combine(RustBridgeControlStore.scopedAuthCatalog, selectedOwner, ModelGroupPrefs.overrides(QuotaAgent.AGY)) { catalog, owner, overrides ->
+                val (conversation, ext) = owner
+                if (conversation != null && conversation.toProviderId() != ProviderId.AGY) return@combine emptyList()
+                val status = quotaAccountRow(catalog, ProviderId.AGY, conversation) ?: return@combine emptyList()
+                val hub = (ext as? kotlinx.serialization.json.JsonObject)?.get("agyHub") as? kotlinx.serialization.json.JsonObject
+                val boundGeneration = (hub?.get("generation") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    ?.takeIf { conversation != null && !agyBackend.rustBackend.isDraft(conversation.id) &&
+                        (hub?.get("runtimeId") as? kotlinx.serialization.json.JsonPrimitive)?.content == status.runtimeId }
+                val generation = boundGeneration ?: status.runtimeId?.let(com.agclio.data.local.LocalServerManager::currentAgyHubRpcBinding)?.generation?.toString()
+                agyQuickModelWindows(status, generation, model, overrides)
+            }.distinctUntilChanged()
+        }
+        openCodeBackend -> combine(
+            RustBridgeControlStore.scopedAuthCatalog, store.currentConversation,
+            com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application), runtimeSelection,
+        ) { catalog, conversation, _, _ ->
+            if (conversation != null && conversation.toProviderId() != ProviderId.OPENCODE) return@combine emptyList()
+            quotaWindowsFromRustAuth(quotaAccountRow(catalog, ProviderId.OPENCODE, conversation))
         }.distinctUntilChanged()
         else -> flowOf(emptyList())
     }
@@ -381,7 +395,12 @@ internal fun projectDshComposerBalance(
         topUpUrl = state?.links?.topUpUrl?.takeIf { it.isNotBlank() },
         usageUrl = state?.links?.usageUrl?.takeIf { it.isNotBlank() }
     )
-    val bal = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }?.normalizedBalance
+    val signedAuth = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }
+    val currentAccount = state?.takeIf { it.signedIn }?.profile?.id?.takeIf { it.isNotBlank() }
+    val receiptAccount = ((signedAuth?.nativeExt as? kotlinx.serialization.json.JsonObject)
+        ?.get("accountId") as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+    val matchingAuth = signedAuth?.takeUnless { currentAccount != null && receiptAccount != null && currentAccount != receiptAccount }
+    val bal = matchingAuth?.normalizedBalance
     // Direct native routes do not persist an unscoped auth row. Use their checked
     // account/getBalance receipt, combining only wallets with matching currency.
     val live = state?.takeIf { it.signedIn }?.balance?.let { receipt ->
@@ -392,14 +411,17 @@ internal fun projectDshComposerBalance(
         }.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
             .let { totals -> totals.entries.firstOrNull { it.key == "CNY" } ?: totals.entries.sortedBy { it.key }.firstOrNull() }
     }
-    val currency = bal?.currency ?: live?.key ?: return actions
-    val total = bal?.totalBalance ?: live!!.value
+    val preferLive = live != null && (bal == null || (state?.balanceObservedAtMs ?: 0L) > (matchingAuth?.updatedAtMs ?: 0L))
+    val chosen = bal.takeUnless { preferLive }
+    val currency = chosen?.currency ?: live?.key ?: return actions
+    val total = chosen?.totalBalance ?: live!!.value
     val formatted = when (currency.uppercase(java.util.Locale.US)) {
         "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", total)
         "USD" -> String.format(java.util.Locale.US, "$%.2f", total)
         else -> String.format(java.util.Locale.US, "%.2f %s", total, currency)
     }
-    return actions.copy(totalText = formatted, isLow = bal?.isLow ?: (total < 5.0))
+    return actions.copy(totalText = formatted, isLow = chosen?.isLow ?: (total < 5.0),
+        observedAtMs = if (chosen != null) matchingAuth?.updatedAtMs ?: 0L else state?.balanceObservedAtMs ?: 0L)
 }
 
 private suspend fun ChatViewModel.refreshDshComposerBalance(conversation: Conversation?) {

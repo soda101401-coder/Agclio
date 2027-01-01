@@ -21,6 +21,8 @@ data class QuotaWindowUi(
     val oneDecimal: Boolean = false,
     /** The last Rust account-window change, in percentage points, not a turn charge. */
     val accountDeltaUsedPercent: Double? = null,
+    /** Native receipt timestamp, not when this card happened to open. */
+    val observedAtMs: Long? = null,
 )
 
 /** "48.8%" / "49%" for a share left; the model picker and the chat pill both use this, so they always match. */

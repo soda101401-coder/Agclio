@@ -277,7 +277,8 @@ private fun readComposerPanel(
         groups = visibleGroups,
         quotas = windows.takeIf { state.showModelQuota }.orEmpty(),
         balance = sections.accountBalance.takeIf { state.showModelQuota },
-        balanceDeadline = remember(sections.accountBalance) { System.currentTimeMillis() + AgentQuotaStatus.NATIVE_FRESHNESS_MS },
+        balanceDeadline = sections.accountBalance?.observedAtMs?.takeIf { it in 1..System.currentTimeMillis() }
+            ?.let { it + AgentQuotaStatus.NATIVE_FRESHNESS_MS } ?: 0L,
         persistent = persistent,
         retiredControlIds = if (rustSession) currentConv?.let {
             viewModel.backendRegistry.rustBackendFor(it)?.confirmedUnsupportedControls(it.id)
@@ -296,7 +297,7 @@ private data class ComposerCardSections(
 private fun AgentQuotaStatus.groupQuotaSections(now: Long): List<Pair<String, List<QuotaWindowUi>>> =
     displayGroups(now).map { group -> group.label to group.windows.map { window ->
         QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true,
-            accountDeltaUsedPercent = window.accountDeltaUsedPercent)
+            accountDeltaUsedPercent = window.accountDeltaUsedPercent, observedAtMs = window.observedAtMs)
     } }
 
 @Composable

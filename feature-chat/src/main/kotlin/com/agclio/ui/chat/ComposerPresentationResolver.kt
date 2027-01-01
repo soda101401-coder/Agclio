@@ -220,6 +220,7 @@ internal data class ComposerBalanceUi(
     val topUpUrl: String? = null,
     val usageUrl: String? = null,
     val isLow: Boolean = false,
+    val observedAtMs: Long = 0L,
 )
 
 internal data class ComposerOptionGroup(

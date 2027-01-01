@@ -167,6 +167,15 @@ class ComposerPanelSnapshotTest {
         assertEquals(merged, mergePanelQuotas(merged, emptyList()))
     }
 
+    @Test fun accountReceiptAgeNeverRestartsOnPanelOpen() {
+        val window = QuotaWindowUi("5h", .25f, observedAtMs = 100L)
+        val before = panelQuotas(listOf("" to listOf(window)), null, 1_000L).single().second.single()
+        val reopen = panelQuotas(listOf("" to listOf(window)), null, 900_000L).single().second.single()
+        assertEquals(before.deadline, reopen.deadline)
+        assertEquals(100L + com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS, reopen.deadline)
+        val unobserved = panelQuotas(listOf("" to listOf(window.copy(observedAtMs=0L))), null, 1_000L)
+        assertEquals(0L, unobserved.single().second.single().deadline)
+    }
     @Test fun explicitNativeUnsupportedRemovesPreviouslyPaintedEffortButNotIndependentThinking() {
         val fresh = empty.copy(retiredControlIds = setOf("effort"), groups = listOf(toggle))
         val result = fresh.withPrevious(cached, true)

@@ -109,6 +109,7 @@ data class AgentQuotaWindow(
     val remaining: Float,
     val resetIso: String?,
     val accountDeltaUsedPercent: Double? = null,
+    val observedAtMs: Long? = null,
 )
 data class AgentQuotaGroup(val label: String, val windows: List<AgentQuotaWindow>)
 /** Provider-native buckets include amounts and disabled/unknown windows, not just percentage meters. */

@@ -17,7 +17,6 @@ import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.domain.model.AgentKind
-import com.agclio.domain.model.AgyQuotaGroups
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -32,19 +31,8 @@ internal fun projectAgyAcpGroupQuota(
     if (accountEmail.isNullOrBlank() || status?.provider != ProviderId.AGY ||
         status.phase != AuthPhase.SIGNED_IN || status.profile != profile.removePrefix("shared:") ||
         status.runtimeId != runtime || !accountEmail.equals(status.email, ignoreCase = true)) return null
-    val summary = projectScopedAgyQuotaSummary(status, generation, null, null) ?: return null
-    // QuotaWindowInfo historically has a default of 100%. Only real native
-    // fractions participate; an omitted window/fraction is not a full quota.
-    val rawGroups = ((status.nativeExt as? JsonObject)?.get("agyQuotaSummary") as? JsonObject)
-        ?.get("groups") as? JsonArray ?: return null
-    val confirmed = summary.copy(groups = summary.groups.mapIndexedNotNull { index, group ->
-        val raw = rawGroups.getOrNull(index) as? JsonObject ?: return@mapIndexedNotNull null
-        fun observed(window: String): Boolean = (((raw[window] as? JsonObject)?.get("remainingFraction") as? JsonPrimitive)
-            ?.floatOrNull)?.let { it.isFinite() && it in 0f..1f } == true
-        group.copy(fiveHour = group.fiveHour.takeIf { observed("fiveHour") },
-            weekly = group.weekly.takeIf { observed("weekly") })
-    })
-    val groups = AgyQuotaGroups.groups(confirmed).mapNotNull { group ->
+    val confirmed = confirmedAgyQuickSummary(status, generation) ?: return null
+    val groups = agyQuickQuotaGroups(confirmed).mapNotNull { group ->
         group.headerWindows.filter { it.remaining.isFinite() && it.remaining in 0f..1f }
             .map { AgentQuotaWindow(it.label, it.remaining, it.resetIso) }
             .takeIf { it.isNotEmpty() }?.let { AgentQuotaGroup(group.title, it) }
