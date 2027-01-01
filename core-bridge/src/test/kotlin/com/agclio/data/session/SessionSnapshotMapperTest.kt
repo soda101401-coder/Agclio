@@ -69,19 +69,36 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
-    fun nativeTerminalReceiptRequiresExactOwnerAndRealStatus() {
-        val ext = kotlinx.serialization.json.Json.parseToJsonElement(
+    fun nativeTerminalReceiptUsesCanonicalMetaAndIgnoresLegacyRawNativeExt() {
+        val legacyExt = kotlinx.serialization.json.Json.parseToJsonElement(
             """{"codexOwner":{"runtimeId":"r","generation":7},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
         )
-        val snap = SessionSnapshot(key = SessionKey("default", ProviderId.CODEX, "c"),
-            runState = RunState(phase = RunPhase.IDLE), nativeExt = ext)
-        assertEquals(AgentRunPhase.COMPLETED, snap.toAgentRunSnapshot().nativeTerminalReceipt?.phase)
-        val stale = kotlinx.serialization.json.Json.parseToJsonElement(
-            """{"codexOwner":{"runtimeId":"r","generation":8},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
+        val legacyOnly = SessionSnapshot(key = SessionKey("default", ProviderId.CODEX, "c"),
+            runState = RunState(phase = RunPhase.IDLE), nativeExt = legacyExt)
+        assertEquals(null, legacyOnly.toAgentRunSnapshot().nativeTerminalReceipt)
+
+        val canonical = legacyOnly.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                terminalReceipt = CanonicalTerminalReceipt(
+                    identity = "1:r|1:7|0:|4:turn",
+                    turnId = "turn",
+                    phase = "COMPLETED",
+                ),
+            ),
         )
-        assertEquals(null, snap.copy(nativeExt = stale).toAgentRunSnapshot().nativeTerminalReceipt)
-        val agy = SessionSnapshot(key = SessionKey("default", ProviderId.AGY, "c"), nativeExt =
-            kotlinx.serialization.json.Json.parseToJsonElement("""{"fullyIdle":false}"""))
+        assertEquals(AgentRunPhase.COMPLETED, canonical.toAgentRunSnapshot().nativeTerminalReceipt?.phase)
+        assertEquals("turn", canonical.toAgentRunSnapshot().nativeTerminalReceipt?.turnId)
+
+        val agy = SessionSnapshot(
+            key = SessionKey("default", ProviderId.AGY, "c"),
+            canonicalMeta = SessionCanonicalMeta(
+                runProjection = CanonicalRunProjection(
+                    phase = "GENERATING",
+                    foregroundActive = false,
+                    allTasksIdle = false,
+                ),
+            ),
+        )
         assertTrue(agy.toAgentRunSnapshot().phase.isActive)
         assertEquals(false, agy.toAgentRunSnapshot().foregroundActive)
     }

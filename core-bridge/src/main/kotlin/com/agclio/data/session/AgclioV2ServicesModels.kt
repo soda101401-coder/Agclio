@@ -49,6 +49,7 @@ data class AuthCanonicalMeta(
     val serverId: String? = null,
     val generation: String? = null,
     val codexQuotaDefaultLimitId: String? = null,
+    val avatarUrl: String? = null,
 )
 
 @Serializable
@@ -72,25 +73,19 @@ data class ProviderAuthStatus(
     val canonicalMeta: AuthCanonicalMeta? = null,
 ) {
     val isRetryable: Boolean?
-        get() = canonicalMeta?.let { it.retryable }
-            ?: ((nativeExt as? JsonObject)?.get("retryable") as? JsonPrimitive)?.booleanOrNull
+        get() = canonicalMeta?.retryable
 
     val resolvedAccountId: String?
-        get() = canonicalMeta?.let { it.accountId }
-            ?: ((nativeExt as? JsonObject)?.get("accountId") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+        get() = canonicalMeta?.accountId
 
     val resolvedAccountOrServerId: String?
         get() = canonicalMeta?.let { it.accountId ?: it.serverId }
-            ?: (((nativeExt as? JsonObject)?.get("accountId") ?: (nativeExt as? JsonObject)?.get("serverId")) as? JsonPrimitive)
-                ?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
 
     val resolvedGeneration: String?
-        get() = canonicalMeta?.let { it.generation }
-            ?: ((nativeExt as? JsonObject)?.get("generation") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+        get() = canonicalMeta?.generation
 
     val resolvedCodexQuotaDefaultLimitId: String?
-        get() = canonicalMeta?.let { it.codexQuotaDefaultLimitId }
-            ?: ((nativeExt as? JsonObject)?.get("codexQuotaDefaultLimitId") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+        get() = canonicalMeta?.codexQuotaDefaultLimitId
 
     val isRevokedOrNonRetryable: Boolean
         get() = isRetryable == false

@@ -322,6 +322,15 @@ data class SessionCanonicalMeta(
     val controlTransitions: List<CanonicalControlTransition>? = null,
     val chatChrome: CanonicalChatChrome? = null,
     val usageProjection: CanonicalUsageProjection? = null,
+    val terminalReceipt: CanonicalTerminalReceipt? = null,
+)
+
+/** Authoritative owner-verified terminal turn receipt projected by Rust. */
+@Serializable
+data class CanonicalTerminalReceipt(
+    val identity: String,
+    val turnId: String,
+    val phase: String,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */

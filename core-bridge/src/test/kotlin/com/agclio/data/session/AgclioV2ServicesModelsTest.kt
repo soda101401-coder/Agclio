@@ -146,9 +146,16 @@ class AgclioV2ServicesModelsTest {
 
     @Test
     fun providerAuthStatusWave24RetryableAndTimeoutHelpers() {
+        val legacyOnly = SessionRuntimeJson.decodeFromString(
+            ProviderAuthStatus.serializer(),
+            """{"provider":"codex","profile":"default","phase":"expired","error":"OAuth error: invalid_grant","nativeExt":{"retryable":false,"accountId":"stale"}}""",
+        )
+        assertEquals(null, legacyOnly.isRetryable)
+        assertEquals(null, legacyOnly.resolvedAccountId)
+
         val revoked = SessionRuntimeJson.decodeFromString(
             ProviderAuthStatus.serializer(),
-            """{"provider":"codex","profile":"default","phase":"expired","error":"OAuth error: invalid_grant","nativeExt":{"retryable":false}}""",
+            """{"provider":"codex","profile":"default","phase":"expired","error":"OAuth error: invalid_grant","canonicalMeta":{"retryable":false}}""",
         )
         assertEquals(false, revoked.isRetryable)
         assertTrue(revoked.isRevokedOrNonRetryable)

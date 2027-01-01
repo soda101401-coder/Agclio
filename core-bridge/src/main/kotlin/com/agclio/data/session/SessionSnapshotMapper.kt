@@ -604,47 +604,11 @@ fun SessionSnapshot.agyHasBackgroundActivity(): Boolean =
 
 fun SessionSnapshot.isCompacting(): Boolean = canonicalMeta.compacting
 
-/** Existing Rust terminal receipt, checked against the same native owner; it may precede idle. */
+/** Authoritative owner-verified terminal receipt projected by Rust; it may precede idle. */
 internal fun SessionSnapshot.nativeTerminalReceipt(): com.agclio.domain.model.AgentNativeTerminalReceipt? {
-    val ext = nativeExt.objOrNull() ?: return null
-    val receipt = ext["teamTurnReceipt"]?.objOrNull() ?: return null
-    val turn = receipt.str("turnId")?.takeIf(String::isNotBlank) ?: return null
-    val phase = when (receipt.str("status")) {
-        "COMPLETED" -> AgentRunPhase.COMPLETED
-        "FAILED" -> AgentRunPhase.FAILED
-        "CANCELLED" -> AgentRunPhase.CANCELED
-        else -> return null
-    }
-    // Numeric Hub/CLI generations and string transport generations share the same wire identity.
-    fun value(obj: JsonObject?, name: String): String? = (obj?.get(name) as? JsonPrimitive)?.contentOrNull
-    val runtime = value(receipt, "runtimeId")
-    val generation = value(receipt, "generation")
-    val execution = value(receipt, "executionId")
-    fun sameOwner(owner: JsonObject?) = owner != null && runtime != null && generation != null &&
-        runtime == value(owner, "runtimeId") && generation == value(owner, "generation")
-    val owned = when (key.provider) {
-        ProviderId.AGY -> sameOwner(ext["agyHub"]?.objOrNull())
-        ProviderId.CODEX -> sameOwner(ext["codexOwner"]?.objOrNull())
-        ProviderId.CLAUDE -> sameOwner(ext["claudeOwner"]?.objOrNull())
-        ProviderId.DSH -> {
-            val owner = ext["dshOwner"]?.objOrNull()
-            generation != null && generation == value(owner, "generation") &&
-                ((value(owner, "kind") == "hosted" && runtime != null && runtime == value(owner, "runtimeId")) ||
-                    (value(owner, "kind") == "direct" && runtime == null))
-        }
-        ProviderId.OPENCODE -> runtime != null && generation != null &&
-            runtime == value(ext, "openCodeRuntimeId") &&
-            generation == value(ext["openCodeTerminal"]?.objOrNull(), "generation") &&
-            turn == value(ext["openCodeTerminal"]?.objOrNull(), "executionId")
-        ProviderId.ACP -> runtime != null && execution != null &&
-            runtime == value(ext, "runtimeId") && execution == value(ext, "executionId")
-        ProviderId.PASEO -> false
-    }
-    if (!owned) return null
-    return com.agclio.domain.model.AgentNativeTerminalReceipt(
-        listOf(runtime.orEmpty(), generation.orEmpty(), execution.orEmpty(), turn).joinToString("|") { "${it.length}:$it" },
-        turn, phase,
-    )
+    val receipt = canonicalMeta.terminalReceipt ?: return null
+    val phase = runCatching { AgentRunPhase.valueOf(receipt.phase) }.getOrNull() ?: return null
+    return com.agclio.domain.model.AgentNativeTerminalReceipt(receipt.identity, receipt.turnId, phase)
 }
 
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {

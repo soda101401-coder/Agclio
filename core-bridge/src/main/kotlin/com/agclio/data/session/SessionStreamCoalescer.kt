@@ -34,7 +34,6 @@ internal fun isUrgentSessionSnapshotTransition(
     if (previous.historyWindow != next.historyWindow) return true
     if (previous.runState.phase != next.runState.phase ||
         previous.runState.activeTurnId != next.runState.activeTurnId) return true
-    if (previous.nativeExt !== next.nativeExt && previous.nativeTerminalReceipt() != next.nativeTerminalReceipt()) return true
     if (previous.runState.error != next.runState.error) return true
     if (previous.pendingApprovals != next.pendingApprovals) return true
     if (previous.plans != next.plans) return true

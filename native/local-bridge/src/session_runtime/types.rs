@@ -606,6 +606,17 @@ pub struct SessionCanonicalMeta {
     pub chat_chrome: Option<CanonicalChatChrome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_projection: Option<CanonicalUsageProjection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_receipt: Option<CanonicalTerminalReceipt>,
+}
+
+/// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalTerminalReceipt {
+    pub identity: String,
+    pub turn_id: String,
+    pub phase: String,
 }
 
 impl SessionCanonicalMeta {
@@ -626,6 +637,7 @@ impl SessionCanonicalMeta {
             && self.control_transitions.is_none()
             && self.chat_chrome.is_none()
             && self.usage_projection.is_none()
+            && self.terminal_receipt.is_none()
     }
 }
 

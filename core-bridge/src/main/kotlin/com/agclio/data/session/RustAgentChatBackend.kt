@@ -2615,8 +2615,7 @@ class RustAgentChatBackend(
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
         val compactingChanged = isFreshScope ||
-            ((previous.canonicalMeta !== snap.canonicalMeta || previous.nativeExt !== snap.nativeExt) &&
-                previous.isCompacting() != snap.isCompacting())
+            previous.canonicalMeta.compacting != snap.canonicalMeta.compacting
         if (requiresTranscriptProjection(previous, snap)) {
             if (prepared != null) {
                 transcriptProjection = prepared.projection
@@ -2629,8 +2628,8 @@ class RustAgentChatBackend(
         if (isFreshScope || previous.runState !== snap.runState ||
             approvalsChanged || compactingChanged ||
             previous.canonicalMeta.runProjection != snap.canonicalMeta.runProjection ||
-            (previous.nativeExt !== snap.nativeExt && (previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
-                previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()))) {
+            previous.canonicalMeta.terminalReceipt != snap.canonicalMeta.terminalReceipt ||
+            previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive
@@ -2706,11 +2705,8 @@ class RustAgentChatBackend(
                 it.withAgyCloudSnapshot(snap.nativeExt)
             }
         }
-        if (canonicalMetaChanged || nativeExtChanged) {
-            val extPlanActive = ((snap.nativeExt as? JsonObject)?.get("plan") as? JsonObject)
-                ?.get("active")
-                ?.let { (it as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) } == true
-            _planModeActive.value = snap.canonicalMeta.planMode || extPlanActive
+        if (canonicalMetaChanged) {
+            _planModeActive.value = snap.canonicalMeta.planMode
             snap.acpSessionTitle()?.let { updatedTitle ->
                 val current = store.currentConversation.value
                 if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {

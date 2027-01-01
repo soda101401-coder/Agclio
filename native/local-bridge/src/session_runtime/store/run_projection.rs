@@ -1,6 +1,7 @@
 //! Pure UI projection for run phase, blocking attention IDs, MCP tool progress,
 //! and legacy slash-command hydration. Native provider records remain authoritative.
 use crate::session_runtime::types::{
+    CanonicalTerminalReceipt,
     ApprovalItem, CanonicalMcpToolProgress, CanonicalRunProjection, ProviderId, RunPhase,
     SessionSnapshot, SlashCommand,
 };
@@ -295,6 +296,95 @@ pub(super) fn hydrate_slash_commands(snapshot: &mut SessionSnapshot) {
     }
 }
 
+
+fn primitive_str(obj: Option<&serde_json::Map<String, Value>>, key: &str) -> Option<String> {
+    match obj?.get(key)? {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// Derives an owner-verified terminal turn receipt from `native_ext["teamTurnReceipt"]`.
+pub(super) fn derive_terminal_receipt(
+    provider: ProviderId,
+    ext: &Value,
+) -> Option<CanonicalTerminalReceipt> {
+    let ext_obj = ext.as_object()?;
+    let receipt = ext_obj.get("teamTurnReceipt")?.as_object()?;
+    let turn_id = receipt
+        .get("turnId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())?
+        .to_owned();
+    let phase = match receipt.get("status").and_then(Value::as_str) {
+        Some("COMPLETED") => "COMPLETED",
+        Some("FAILED") => "FAILED",
+        Some("CANCELLED") => "CANCELED",
+        _ => return None,
+    };
+    let runtime = primitive_str(Some(receipt), "runtimeId");
+    let generation = primitive_str(Some(receipt), "generation");
+    let execution = primitive_str(Some(receipt), "executionId");
+    let same_owner = |owner_key: &str| {
+        let owner = ext_obj.get(owner_key).and_then(Value::as_object);
+        owner.is_some()
+            && runtime.is_some()
+            && generation.is_some()
+            && runtime == primitive_str(owner, "runtimeId")
+            && generation == primitive_str(owner, "generation")
+    };
+    let owned = match provider {
+        ProviderId::Agy => same_owner("agyHub"),
+        ProviderId::Codex => same_owner("codexOwner"),
+        ProviderId::Claude => same_owner("claudeOwner"),
+        ProviderId::Dsh => {
+            let owner = ext_obj.get("dshOwner").and_then(Value::as_object);
+            generation.is_some()
+                && generation == primitive_str(owner, "generation")
+                && ((primitive_str(owner, "kind").as_deref() == Some("hosted")
+                    && runtime.is_some()
+                    && runtime == primitive_str(owner, "runtimeId"))
+                    || (primitive_str(owner, "kind").as_deref() == Some("direct")
+                        && runtime.is_none()))
+        }
+        ProviderId::Opencode => {
+            let term = ext_obj.get("openCodeTerminal").and_then(Value::as_object);
+            runtime.is_some()
+                && generation.is_some()
+                && runtime == primitive_str(Some(ext_obj), "openCodeRuntimeId")
+                && generation == primitive_str(term, "generation")
+                && Some(turn_id.as_str()) == primitive_str(term, "executionId").as_deref()
+        }
+        ProviderId::Acp => {
+            runtime.is_some()
+                && execution.is_some()
+                && runtime == primitive_str(Some(ext_obj), "runtimeId")
+                && execution == primitive_str(Some(ext_obj), "executionId")
+        }
+    };
+    if !owned {
+        return None;
+    }
+    let parts = [
+        runtime.as_deref().unwrap_or(""),
+        generation.as_deref().unwrap_or(""),
+        execution.as_deref().unwrap_or(""),
+        turn_id.as_str(),
+    ];
+    let identity = parts
+        .iter()
+        .map(|part| format!("{}:{}", part.len(), part))
+        .collect::<Vec<_>>()
+        .join("|");
+    Some(CanonicalTerminalReceipt {
+        identity,
+        turn_id,
+        phase: phase.to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,5 +646,42 @@ mod tests {
         );
         let cleared = store.snapshot(&k).unwrap();
         assert_eq!(cleared.canonical_meta.mcp_tool_progress, Some(Vec::new()));
+    }
+
+    #[test]
+    fn terminal_receipt_and_plan_active_project_into_canonical_meta() {
+        let store = SessionStore::new();
+        let k = SessionKey::validated("default", ProviderId::Codex, "term-1").unwrap();
+        store.apply_delta(
+            &k,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "codexOwner": { "runtimeId": "r", "generation": 7 },
+                    "teamTurnReceipt": {
+                        "runtimeId": "r",
+                        "generation": "7",
+                        "turnId": "turn-1",
+                        "status": "COMPLETED"
+                    },
+                    "plan": { "active": true }
+                }),
+            },
+        );
+        let snap = store.snapshot(&k).unwrap();
+        assert!(snap.canonical_meta.plan_mode);
+        let receipt = snap.canonical_meta.terminal_receipt.as_ref().unwrap();
+        assert_eq!(receipt.turn_id, "turn-1");
+        assert_eq!(receipt.phase, "COMPLETED");
+        assert_eq!(receipt.identity, "1:r|1:7|0:|6:turn-1");
+
+        // Owner generation bump invalidates the stale receipt.
+        store.apply_delta(
+            &k,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "codexOwner": { "runtimeId": "r", "generation": 8 } }),
+            },
+        );
+        let stale = store.snapshot(&k).unwrap();
+        assert!(stale.canonical_meta.terminal_receipt.is_none());
     }
 }
