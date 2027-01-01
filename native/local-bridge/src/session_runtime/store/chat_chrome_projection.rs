@@ -173,6 +173,48 @@ pub(super) fn derive(
         None
     };
 
+    let claude_owner_signal = if snapshot.key.provider == ProviderId::Claude {
+        ext.get("claudeOwner")
+            .filter(|v| !v.is_null())
+            .and_then(|v| serde_json::to_string(v).ok())
+    } else {
+        None
+    };
+
+    let dsh_active_permission = if snapshot.key.provider == ProviderId::Dsh {
+        ext.get("permissions")
+            .and_then(Value::as_object)
+            .and_then(|p| scalar_string(p.get("currentValue")))
+    } else {
+        None
+    };
+
+    let dsh_reasoning_effort = if snapshot.key.provider == ProviderId::Dsh {
+        ext.get("modelSelection")
+            .and_then(Value::as_object)
+            .and_then(|ms| ms.get("next"))
+            .and_then(Value::as_object)
+            .and_then(|n| scalar_string(n.get("reasoningEffort")))
+    } else {
+        None
+    };
+
+    let dsh_owner_runtime_id = if snapshot.key.provider == ProviderId::Dsh {
+        ext.get("dshOwner")
+            .and_then(Value::as_object)
+            .and_then(|o| scalar_string(o.get("runtimeId")))
+    } else {
+        None
+    };
+
+    let dsh_owner_generation = if snapshot.key.provider == ProviderId::Dsh {
+        ext.get("dshOwner")
+            .and_then(Value::as_object)
+            .and_then(|o| scalar_string(o.get("generation")))
+    } else {
+        None
+    };
+
     CanonicalChatChrome {
         can_resume_dsh_queue,
         dsh_internal_subagent_ids,
@@ -183,6 +225,11 @@ pub(super) fn derive(
         agy_hub_owner,
         agy_quota_refresh,
         claude_quota_signal,
+        claude_owner_signal,
+        dsh_active_permission,
+        dsh_reasoning_effort,
+        dsh_owner_runtime_id,
+        dsh_owner_generation,
     }
 }
 
@@ -293,6 +340,11 @@ mod tests {
             agy_hub_owner: None,
             agy_quota_refresh: None,
             claude_quota_signal: None,
+            claude_owner_signal: None,
+            dsh_active_permission: None,
+            dsh_reasoning_effort: None,
+            dsh_owner_runtime_id: None,
+            dsh_owner_generation: None,
         });
         let ev = store.apply_delta(
             &k,
@@ -391,5 +443,36 @@ mod tests {
         );
         let sig2 = store.snapshot(&claude).unwrap().canonical_meta.chat_chrome.unwrap().claude_quota_signal;
         assert_ne!(sig1, sig2);
+    }
+
+    #[test]
+    fn facade_dsh_and_claude_owner_fields_project_cleanly() {
+        let store = SessionStore::new();
+        let dsh = key(ProviderId::Dsh, "dsh-facade");
+        store.apply_delta(
+            &dsh,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "permissions": { "currentValue": "auto" },
+                    "modelSelection": { "next": { "reasoningEffort": "high" } },
+                    "dshOwner": { "runtimeId": "rt-dsh", "generation": 12 }
+                }),
+            },
+        );
+        let dsh_chrome = store.snapshot(&dsh).unwrap().canonical_meta.chat_chrome.unwrap();
+        assert_eq!(dsh_chrome.dsh_active_permission.as_deref(), Some("auto"));
+        assert_eq!(dsh_chrome.dsh_reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(dsh_chrome.dsh_owner_runtime_id.as_deref(), Some("rt-dsh"));
+        assert_eq!(dsh_chrome.dsh_owner_generation.as_deref(), Some("12"));
+
+        let claude = key(ProviderId::Claude, "claude-facade");
+        store.apply_delta(
+            &claude,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "claudeOwner": { "runtimeId": "rt-c", "generation": 3 } }),
+            },
+        );
+        let claude_chrome = store.snapshot(&claude).unwrap().canonical_meta.chat_chrome.unwrap();
+        assert!(claude_chrome.claude_owner_signal.as_deref().is_some_and(|s| s.contains("rt-c")));
     }
 }

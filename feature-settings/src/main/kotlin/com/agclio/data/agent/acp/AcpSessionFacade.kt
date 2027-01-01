@@ -334,7 +334,7 @@ class AcpSessionFacade private constructor(
             }
             _agyLoginUrl.value=null
             val observed=pinned.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=receipt.runtimeId,mayDispatch=::current).getOrThrow()
-            val generation=((observed.nativeExt as? JsonObject)?.get("generation") as? JsonPrimitive)?.longOrNull
+            val generation=observed.resolvedGeneration?.toLongOrNull()
             check(current()&&observed.runtimeId==receipt.runtimeId&&observed.profile==profile.removePrefix("shared:")&&generation==receipt.generation){"AGY authentication owner changed"}
             val confirmed=projectAgyAcpAccount(owner.copy(runtimeId=receipt.runtimeId),observed)
             _agyAcpAccount.value=confirmed

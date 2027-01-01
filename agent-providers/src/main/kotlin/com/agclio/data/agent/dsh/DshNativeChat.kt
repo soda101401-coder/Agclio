@@ -70,9 +70,9 @@ class DshNativeChat(
     val modelCatalog: StateFlow<DshModelCatalog> = catalog.asStateFlow()
     val permissionPresets = permissions.asStateFlow()
     val agentPresets = agents.asStateFlow()
-    val activePermission = backend.nativeExt.map { it.obj("permissions").str("currentValue").orEmpty() }
+    val activePermission = backend.observeDshActivePermission()
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
-    val reasoning = backend.nativeExt.map { it.obj("modelSelection").obj("next").str("reasoningEffort").orEmpty() }
+    val reasoning = backend.observeDshReasoningEffort()
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val commands: StateFlow<List<SlashCommandItem>> = _commands.asStateFlow()
@@ -182,7 +182,7 @@ class DshNativeChat(
 
     fun runtimeOf(id: String): String? = backend.currentConversation.value?.takeIf {
         it.id == id && backend.dshFocusToken(id) != null
-    }?.let { backend.nativeExt.value.obj("dshOwner").str("runtimeId") }
+    }?.let { backend.currentDshOwnerRuntimeId() }
 
     private fun key(id: String) = SessionKey(profile(), ProviderId.DSH, id)
     private fun header(id: String?) = id?.let { mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to it) }.orEmpty()
@@ -675,7 +675,7 @@ class DshNativeChat(
         val scopeProfile = profile()
         return client.snapshot(key(id), extraHeaders = header(runtime())).getOrNull()?.takeIf {
             it.key.profile == scopeProfile && profile() == scopeProfile &&
-                (remoteRoute?.configured() != true || it.nativeExt.obj("dshOwner").str("generation") == remoteRoute?.instance())
+                (remoteRoute?.configured() != true || (it.canonicalMeta.chatChrome?.let { c -> c.dshOwnerGeneration } ?: it.nativeExt.obj("dshOwner").str("generation")) == remoteRoute?.instance())
         }
             ?.messages?.map { it.toChatMessage(id) }.orEmpty()
     }

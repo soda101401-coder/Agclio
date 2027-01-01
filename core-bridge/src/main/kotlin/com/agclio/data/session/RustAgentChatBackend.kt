@@ -542,6 +542,32 @@ class RustAgentChatBackend(
         ext?.get("claudeOwner") to ext?.get("rateLimit")
     }.distinctUntilChanged()
 
+    fun currentClaudeOwnerSignal(): Any? {
+        val snap = lastSnapshot.value
+        snap?.canonicalMeta?.chatChrome?.let { return it.claudeOwnerSignal }
+        return (snap?.nativeExt as? JsonObject)?.get("claudeOwner")
+    }
+
+    fun observeDshActivePermission(): Flow<String> = lastSnapshot.map { snap ->
+        snap?.canonicalMeta?.chatChrome?.let { return@map it.dshActivePermission.orEmpty() }
+        val perms = (snap?.nativeExt as? JsonObject)?.get("permissions") as? JsonObject
+        (perms?.get("currentValue") as? JsonPrimitive)?.contentOrNull.orEmpty()
+    }.distinctUntilChanged()
+
+    fun observeDshReasoningEffort(): Flow<String> = lastSnapshot.map { snap ->
+        snap?.canonicalMeta?.chatChrome?.let { return@map it.dshReasoningEffort.orEmpty() }
+        val ms = (snap?.nativeExt as? JsonObject)?.get("modelSelection") as? JsonObject
+        val next = ms?.get("next") as? JsonObject
+        (next?.get("reasoningEffort") as? JsonPrimitive)?.contentOrNull.orEmpty()
+    }.distinctUntilChanged()
+
+    fun currentDshOwnerRuntimeId(): String? {
+        val snap = lastSnapshot.value
+        snap?.canonicalMeta?.chatChrome?.let { return it.dshOwnerRuntimeId }
+        val owner = (snap?.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject
+        return (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+    }
+
     private fun retirePromotedControl(key: SessionKey, optionId: String?) {
         val promotion = draftPanelPromotion?.takeIf { it.nativeKey == key && isDraftControlPromotion(it.owner, key.conversationId) } ?: return
         val staged = _draftControlSelection.value?.takeIf { it.owner == promotion.owner } ?: return

@@ -346,6 +346,11 @@ data class CanonicalChatChrome(
     val agyHubOwner: CanonicalAgyHubOwner? = null,
     val agyQuotaRefresh: CanonicalAgyQuotaRefresh? = null,
     val claudeQuotaSignal: String? = null,
+    val claudeOwnerSignal: String? = null,
+    val dshActivePermission: String? = null,
+    val dshReasoningEffort: String? = null,
+    val dshOwnerRuntimeId: String? = null,
+    val dshOwnerGeneration: String? = null,
 )
 
 @Serializable

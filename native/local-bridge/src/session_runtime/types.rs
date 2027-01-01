@@ -540,6 +540,16 @@ pub struct CanonicalChatChrome {
     pub agy_quota_refresh: Option<CanonicalAgyQuotaRefresh>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_quota_signal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_owner_signal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_active_permission: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_owner_runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_owner_generation: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

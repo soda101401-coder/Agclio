@@ -245,7 +245,7 @@ class ClaudeSessionFacade(
     fun requiresNativeAccount(id: String): Boolean = !rustBackend.isDraft(id)
 
     fun quotaSessionOwner(id: String): Any? = rustBackend.claudeInteractionOwner(id)?.let {
-        it to (rustBackend.nativeExt.value as? JsonObject)?.get("claudeOwner")
+        it to rustBackend.currentClaudeOwnerSignal()
     }
 
     suspend fun refreshSessions() {
