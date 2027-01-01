@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
  */
 object ComponentTasks {
     internal val lock = Any()
+    internal fun cliTaskId(runtimeId: String, toolId: String): String = "cli:$runtimeId:$toolId"
+    // DSH's visible install progress is a single slot; preserve its existing serialization.
+    internal const val DSH_INSTALL_TASK_GROUP = "dsh-install"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class Task(val job: Job, val group: String?)
     private val tasks = mutableMapOf<String, Task>()

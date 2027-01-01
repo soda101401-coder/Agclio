@@ -263,8 +263,10 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionAgent.DSH -> "DeepSeek DSH"
             RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
         }
-        val phase = if (row.agent == RuntimeExecutionAgent.AGY &&
-            row.phase == NativeServicePhase.STARTING && row.generation == hubStatus.generation) {
+        val sameHub = row.agent == RuntimeExecutionAgent.AGY && hostGeneration == hubStatus.hostGeneration &&
+            row.generation != null && row.generation == hubStatus.generation &&
+            row.runtimeId != null && row.runtimeId == hubStatus.runtimeId
+        val phase = if (sameHub && row.phase == NativeServicePhase.STARTING) {
             when (hubStatus.phase) {
                 LocalServerManager.AgyHubPreviewPhase.READY -> NativeServicePhase.LIVE
                 LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> NativeServicePhase.UNKNOWN
@@ -274,7 +276,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         val label = stringResource(phase.toVisualStatus().labelRes)
         DsSettingsRow(title = name,
             subtitle = listOfNotNull(
-                if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,
+                hubStatus.runtimeLabel.takeIf { sameHub } ?: row.runtimeId,
                 label,
                 row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
                 row.exitCode?.takeIf { AppBuildConfig.isDebug }?.let { "exit=$it" }

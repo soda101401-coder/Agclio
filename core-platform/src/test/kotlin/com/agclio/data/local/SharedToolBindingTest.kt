@@ -10,6 +10,28 @@ import org.junit.rules.TemporaryFolder
 class SharedToolBindingTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun managedVersionReceiptMatchesOnlyItsResolvedGeneration() {
+        val runtime = "app:linux:ubuntu"
+        val old = "/root/.local/share/agclio/cli/codex/v1/01234567-1234-1234-1234-012345678901/package/bin/codex"
+        val next = "/root/.local/share/agclio/cli/codex/v2/01234567-1234-1234-1234-012345678902/package/bin/codex"
+        val row = SharedTools.EnvToolStatus(runtime, "codex", true, old, "v1", true, true, "/host$old")
+        fun view(r: SharedTools.EnvToolStatus = row) = SharedEnvironmentView(runtime, listOf(r), SharedTools.Binding(emptyList()))
+        val pinned = view()
+        val afterUpdate = view(row.copy(path = next, version = "v2", hostPath = "/host$next"))
+        assertEquals("v1", pinned.exactManagedVersion(runtime, "codex", old))
+        assertEquals("v2", afterUpdate.exactManagedVersion(runtime, "codex", next))
+        assertNull(pinned.exactManagedVersion(runtime, "codex", next))
+        assertNull(afterUpdate.exactManagedVersion(runtime, "codex", old))
+        assertNull(pinned.exactManagedVersion("app:linux:debian", "codex", old))
+        assertNull(pinned.exactManagedVersion(runtime, "claude", old))
+        assertNull(view(row.copy(environmentId = "app:linux:debian")).exactManagedVersion(runtime, "codex", old))
+        assertNull(view(row.copy(installed = false)).exactManagedVersion(runtime, "codex", old))
+        assertNull(view(row.copy(compatible = false)).exactManagedVersion(runtime, "codex", old))
+        assertNull(view(row.copy(managedImport = false)).exactManagedVersion(runtime, "codex", old))
+        assertNull(view(row.copy(hostPath = null)).exactManagedVersion(runtime, "codex", old))
+        assertNull(view(row.copy(version = null)).exactManagedVersion(runtime, "codex", old))
+    }
+
     private fun release(store: File, version: String): File {
         val target = File(store, "node/linux-arm64")
         val root = File(target, version)

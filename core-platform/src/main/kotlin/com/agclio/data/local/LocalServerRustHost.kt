@@ -66,6 +66,7 @@ internal suspend fun LocalServerManager.nativeServiceInventoryImpl(): NativeServ
                 NativeServiceEntry(RuntimeExecutionAgent.CLAUDE, NativeServicePhase.UNKNOWN),
                 NativeServiceEntry(RuntimeExecutionAgent.AGY, NativeServicePhase.UNKNOWN),
                 NativeServiceEntry(RuntimeExecutionAgent.OPENCODE, NativeServicePhase.UNKNOWN),
+                NativeServiceEntry(RuntimeExecutionAgent.DSH, NativeServicePhase.UNKNOWN),
             )
         }
         if (isCurrentRustHost(host)) NativeServiceInventory(host.generation, rows)

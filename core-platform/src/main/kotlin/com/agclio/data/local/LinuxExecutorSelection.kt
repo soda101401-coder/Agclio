@@ -33,6 +33,13 @@ data class LinuxExecutorAvailability(
         LinuxExecutor.ROOT -> rootPackaged
     }
 }
+data class LinuxExecutorSettingsOption(val packaged: Boolean, val available: Boolean, val requiresMigration: Boolean)
+
+data class LinuxExecutorSettingsSnapshot(
+    val options: Map<LinuxExecutorPreference, LinuxExecutorSettingsOption>,
+    val openPolicy: LinuxExecPolicy?,
+)
+
 data class LinuxExecutorSelection(
     val preference: LinuxExecutorPreference, val requirements: LinuxExecutorRequirements,
     val availability: LinuxExecutorAvailability, val attempts: List<LinuxExecutorAttempt>
@@ -98,6 +105,32 @@ internal object LinuxExecutorSelector {
         preference == LinuxExecutorPreference.ROOT -> listOf(LinuxExecutor.ROOT)
         else -> error("Unsupported Linux executor preference: $preference")
     }
+
+    fun settingsFormatAvailable(metadata: String, owner: String?, preference: LinuxExecutorPreference): Boolean =
+        if (preference == LinuxExecutorPreference.AUTO) {
+            owner != "PROOT" && metadata in setOf("CLEAR", "AGCLIO_RT", "CREST", "BURROW")
+        } else acceptsFormat(metadata, owner, candidates(preference, owner, metadata).single())
+
+    fun settingsFormatRequiresMigration(metadata: String, preference: LinuxExecutorPreference): Boolean =
+        when (metadata) {
+            "CREST" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.BURROW, LinuxExecutorPreference.ROOT)
+            "BURROW" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.CREST, LinuxExecutorPreference.ROOT)
+            "LEGACY" -> true
+            else -> false
+        }
+
+    fun settingsOptions(availability: LinuxExecutorAvailability, installed: Boolean):
+        Map<LinuxExecutorPreference, LinuxExecutorSettingsOption> =
+        LinuxExecutorPreference.entries.associateWith { preference ->
+            val packaged = availability.arm64 && availability.rustPackaged &&
+                if (preference == LinuxExecutorPreference.AUTO) {
+                    LinuxExecutor.entries.any(availability::packaged)
+                } else availability.packaged(candidates(preference, availability.executorOwner).single())
+            val available = packaged && (!installed ||
+                settingsFormatAvailable(availability.hardlinkMetadata, availability.executorOwner, preference))
+            LinuxExecutorSettingsOption(packaged, available, !available && packaged && installed &&
+                settingsFormatRequiresMigration(availability.hardlinkMetadata, preference))
+        }
 
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
