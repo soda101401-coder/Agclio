@@ -8,6 +8,7 @@ use agclio_rt::auxv::read_pagesz_from_stack;
 use agclio_rt::domain::MountKind;
 use agclio_rt::elf::loader::{capture_host_auxv, ul_exec};
 use agclio_rt::fmt::{cstr_eq, format_probe_status, format_u64};
+use agclio_rt::startup_env::take_guest_env;
 use agclio_rt::path::{guest_to_host, normalize_guest_path, PATH_MAX};
 use agclio_rt::sigsys::{agclio_sigsys_entry, install_seccomp_and_handler, RUNTIME_CFG};
 use agclio_rt::sys::{
@@ -83,7 +84,7 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
 
     let argc = unsafe { *sp };
     let argv = unsafe { sp.add(1) as *const *const u8 };
-    let envp = unsafe {
+    let mut envp = unsafe {
         let mut p = sp.add(1 + argc + 1);
         let start = p as *const *const u8;
         let _ = &mut p;
@@ -112,6 +113,22 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
         }
         if unsafe { cstr_eq(arg, b"--probe") } {
             run_probe(sp);
+        }
+        if s == b"--guest-env" {
+            // Host argv is writable kernel startup memory. The explicit guest
+            // environment occupies its own terminated pointer vector, and
+            // the host envp / trailing command argv remain unchanged.
+            match unsafe { take_guest_env(argv.cast_mut(), argc, i + 1) } {
+                Some((command, guest_env)) => {
+                    cmd_idx = Some(command);
+                    envp = guest_env;
+                    break;
+                }
+                None => {
+                    write_all(2, b"agclio-rt: invalid --guest-env entries or missing command\n");
+                    exit_group(2);
+                }
+            }
         }
         if s == b"--" {
             if i + 1 < argc {
@@ -163,7 +180,7 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
     }
 
     let Some(ci) = cmd_idx else {
-        write_all(2, b"agclio-rt: missing guest command (usage: agclio-rt -r <rootfs> [-w <cwd>] [-b <h>:<g>] [-u] -- <cmd> [args...])\n");
+        write_all(2, b"agclio-rt: missing guest command (usage: agclio-rt -r <rootfs> [-w <cwd>] [-b <h>:<g>] [-u] [--guest-env NAME=VALUE ...] -- <cmd> [args...])\n");
         exit_group(2);
     };
     if !has_root {

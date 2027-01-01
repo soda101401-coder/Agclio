@@ -34,10 +34,7 @@ internal fun LinuxEnvironmentManager.agclioRtPlan(
             browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
             readOnlyMounts.forEach { addAll(listOf("-b", "${it.source}:${it.guest}:ro")) }
         }
-        addAll(listOf("-w", guestCwd, "--", "/usr/bin/env", "-i"))
-        addAll(guestEnv.map { (key, value) -> "$key=$value" })
-        addAll(listOf("/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
-        addAll(argv)
+        appendAgclioRtGuestCommand(guestCwd, guestEnv, argv)
     }
     val hostEnvironment = AndroidHostRuntime.environment(context) + ("TMPDIR" to scratch.absolutePath)
     return LocalPtyLaunch(
@@ -46,4 +43,15 @@ internal fun LinuxEnvironmentManager.agclioRtPlan(
         args.toTypedArray(),
         hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray(),
     )
+}
+
+// The freestanding RT passes this isolated vector directly to its first guest
+// image. Keep the original guest shell's PATH, umask and exec/script semantics.
+internal fun MutableList<String>.appendAgclioRtGuestCommand(
+    guestCwd: String, guestEnv: Map<String, String>, argv: List<String>,
+) {
+    addAll(listOf("-w", guestCwd, "--guest-env"))
+    guestEnv.forEach { (key, value) -> add("$key=$value") }
+    addAll(listOf("--", "/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
+    addAll(argv)
 }
