@@ -234,7 +234,7 @@ pub mod loader {
         AT_BASE, AT_ENTRY, AT_EXECFN, AT_NULL, AT_PAGESZ, AT_PHDR, AT_PHENT, AT_PHNUM, AT_RANDOM,
     };
     use crate::path::{normalize_guest_path, parse_decimal_u64, RuntimeConfig, PATH_MAX};
-    use crate::sigsys::resolve_guest_path_to_host;
+    use crate::sigsys::resolve_guest_path_with_work;
     use crate::exec_reclaim::{self, ImageRx};
     use crate::sys::{
         flush_icache, syscall1, syscall2, syscall3, syscall4, syscall6, AT_FDCWD, E2BIG, EACCES,
@@ -295,6 +295,63 @@ pub mod loader {
         interp_len: usize,
     }
 
+    // One anonymous work area per exec attempt; integer-only fields are
+    // valid in the kernel's zero-filled mapping. No shared buffer, guest
+    // altstack ownership, or per-path syscall interception is needed.
+    pub(crate) struct TrapExecPaths {
+        pub raw: [u8; PATH_MAX],
+        pub cwd: [u8; PATH_MAX],
+        pub guest: [u8; PATH_MAX],
+        pub execfn: [u8; PATH_MAX + 32],
+    }
+    struct MapWork {
+        phdrs: [Elf64Phdr; 64],
+        segs: [(u64,u64,u32); 64],
+        intervals: [(u64,u64,u32); 128],
+        file_ranges: [(u64,u64);64],
+    }
+    pub(crate) struct LoaderWork {
+        cur_guest: [u8;PATH_MAX],
+        resolved_guest: [u8;PATH_MAX],
+        orig_script_guest: [u8;PATH_MAX],
+        host_buf: [u8;PATH_MAX],
+        interp_guest: [u8;PATH_MAX],
+        interp_host: [u8;PATH_MAX],
+        pub(crate) resolve_rem:[u8;PATH_MAX],
+        pub(crate) resolve_link:[u8;PATH_MAX],
+        close_fds:[usize;128],
+        main: MappedImage,
+        interp: MappedImage,
+        mapper: MapWork,
+    }
+    struct ExecWork { paths: TrapExecPaths, loader: LoaderWork }
+    pub(crate) struct ExecWorkGuard { addr: usize }
+    impl ExecWorkGuard {
+        pub(crate) fn acquire()->Result<Self,isize>{
+            let addr=unsafe{syscall6(SYS_MMAP,0,size_of::<ExecWork>(),PROT_READ|PROT_WRITE,
+                MAP_PRIVATE|MAP_ANONYMOUS,usize::MAX,0)};
+            if addr<0 && addr>-4096{return Err(addr);}
+            Ok(Self{addr:addr as usize})
+        }
+        pub(crate) fn addr(&self)->usize{self.addr}
+        pub(crate) fn parts(&mut self)->(&mut TrapExecPaths,&mut LoaderWork){
+            let w=unsafe{&mut *(self.addr as *mut ExecWork)};
+            (&mut w.paths,&mut w.loader)
+        }
+    }
+    impl Drop for ExecWorkGuard {
+        fn drop(&mut self){unsafe{
+            // On an error, drop only private pending ET_DYN reservations
+            // recorded by the two image owners, then release the workspace.
+            core::ptr::drop_in_place(self.addr as *mut ExecWork);
+            release_exec_work(self.addr);
+        }}
+    }
+    #[inline]
+    unsafe fn release_exec_work(addr:usize){unsafe{
+        let _=syscall2(SYS_MUNMAP,addr,size_of::<ExecWork>());
+    }}
+
     fn elf_flags_to_prot(flags: u32) -> usize {
         let mut p = 0usize;
         if (flags & PF_R) != 0 {
@@ -330,7 +387,7 @@ pub mod loader {
         Ok(())
     }
 
-    fn map_elf_fd(fd: usize, pagesz: u64) -> Result<MappedImage, isize> {
+    fn map_elf_fd(fd: usize, pagesz: u64, work:&mut MapWork, image:&mut MappedImage) -> Result<(), isize> {
         let mut eh_bytes = [0u8; size_of::<Elf64Ehdr>()];
         pread_exact(fd, &mut eh_bytes, 0)?;
         let eh: Elf64Ehdr =
@@ -340,16 +397,7 @@ pub mod loader {
         }
 
         let ph_count = eh.e_phnum as usize;
-        let mut phdrs = [Elf64Phdr {
-            p_type: 0,
-            p_flags: 0,
-            p_offset: 0,
-            p_vaddr: 0,
-            p_paddr: 0,
-            p_filesz: 0,
-            p_memsz: 0,
-            p_align: 0,
-        }; 64];
+        let phdrs=&mut work.phdrs;
         let ph_bytes = unsafe {
             core::slice::from_raw_parts_mut(
                 phdrs.as_mut_ptr() as *mut u8,
@@ -372,7 +420,7 @@ pub mod loader {
 
         let mut min_vaddr = u64::MAX;
         let mut max_vaddr = 0u64;
-        let mut interp = [0u8; 256];
+        let interp = &mut image.interp;
         let mut interp_len = 0usize;
         let mut pt_phdr_vaddr: Option<u64> = None;
 
@@ -428,7 +476,7 @@ pub mod loader {
 
         let mut phdr_vaddr = pt_phdr_vaddr.map(|v| load_bias.wrapping_add(v)).unwrap_or(0);
 
-        let mut segs = [(0u64, 0u64, 0u32); 64];
+        let segs = &mut work.segs;
         let mut seg_count = 0usize;
         for ph in &phdrs[..ph_count] {
             if ph.p_type == PT_LOAD && ph.p_memsz > 0 && seg_count < segs.len() {
@@ -436,8 +484,8 @@ pub mod loader {
                 seg_count += 1;
             }
         }
-        let mut intervals = [(0u64, 0u64, 0u32); 128];
-        let iv_count = compute_load_intervals(&segs[..seg_count], pagesz, &mut intervals);
+        let intervals = &mut work.intervals;
+        let iv_count = compute_load_intervals(&segs[..seg_count], pagesz, intervals);
 
         // Pass 1: Map each covered host-page interval RW exactly once (prevents 16 KiB page
         // clobbering when two 4 KiB-aligned guest PT_LOAD segments share a host page).
@@ -463,9 +511,9 @@ pub mod loader {
         // Pass 2: Map whole, non-overlapping immutable pages from their original
         // file; copy only the partial pages and any segment not safe to file-map.
         // The kernel's actual mapping error is returned; no alternate permission path.
-        let mut file_ranges = [(0u64, 0u64); 64];
+        let file_ranges = &mut work.file_ranges;
         let mut file_count = 0usize;
-        let mut rx = [ImageRx::EMPTY;64];
+        let rx = &mut image.rx;
         let mut rx_count=0usize;
         for ph in &phdrs[..ph_count] {
             if ph.p_type != PT_LOAD || ph.p_memsz == 0 {
@@ -537,18 +585,16 @@ pub mod loader {
             }
         }
 
-        Ok(MappedImage {
-            _pending_span: pending_span,
-            load_span:(load_bias.wrapping_add(min_vaddr) as usize,load_bias.wrapping_add(max_vaddr) as usize),
-            rx,rx_count,
-            entry: load_bias.wrapping_add(eh.e_entry),
-            base: load_bias,
-            phdr_vaddr,
-            phent: eh.e_phentsize as u64,
-            phnum: eh.e_phnum as u64,
-            interp,
-            interp_len,
-        })
+        image._pending_span=pending_span;
+        image.load_span=(load_bias.wrapping_add(min_vaddr) as usize,load_bias.wrapping_add(max_vaddr) as usize);
+        image.rx_count=rx_count;
+        image.entry=load_bias.wrapping_add(eh.e_entry);
+        image.base=load_bias;
+        image.phdr_vaddr=phdr_vaddr;
+        image.phent=eh.e_phentsize as u64;
+        image.phnum=eh.e_phnum as u64;
+        image.interp_len=interp_len;
+        Ok(())
     }
 
     /// Capture host `AT_HWCAP` / `AT_HWCAP2` / `AT_CLKTCK` from initial `_start` stack.
@@ -579,7 +625,7 @@ pub mod loader {
     /// to the newly mapped ELF image. Uses `/proc/self/fd` to handle high fd numbers
     /// (such as libuv/V8 epoll/pipe fds) without O(RLIMIT_NOFILE) scanning.
     #[inline(never)]
-    unsafe fn close_on_exec_fds() { unsafe {
+    unsafe fn close_on_exec_fds(buf:&mut [u8;4096],to_close:&mut [usize;128]) { unsafe {
         const PROC_FD: &[u8] = b"/proc/self/fd\0";
         for _ in 0..64 {
             let dir_fd = syscall4(
@@ -599,8 +645,6 @@ pub mod loader {
                 return;
             }
             let dir_fd_u = dir_fd as usize;
-            let mut buf = [0u8; 4096];
-            let mut to_close = [0usize; 128];
             let mut count = 0usize;
             loop {
                 let n = syscall3(SYS_GETDENTS64, dir_fd_u, buf.as_mut_ptr() as usize, buf.len());
@@ -685,14 +729,25 @@ pub mod loader {
         envp_ptrs: *const *const u8,
         initial: bool,
     ) -> Result<core::convert::Infallible, isize> { unsafe {
-        ul_exec_inner(cfg,cwd,guest_path,argv_ptrs,envp_ptrs,initial,None)
+        if initial {exec_reclaim::record_monitor_floor();}
+        let mut work=ExecWorkGuard::acquire()?;
+        let addr=work.addr();
+        let (_,loader)=work.parts();
+        ul_exec_inner(cfg,cwd,guest_path,argv_ptrs,envp_ptrs,initial,None,loader,addr)
+    }}
+
+    pub(crate) unsafe fn ul_exec_trapped(
+        cfg:&RuntimeConfig,cwd:&[u8],guest_path:&[u8],argv_ptrs:*const *const u8,
+        envp_ptrs:*const *const u8,loader:&mut LoaderWork,addr:usize
+    )->Result<core::convert::Infallible,isize>{unsafe{
+        ul_exec_inner(cfg,cwd,guest_path,argv_ptrs,envp_ptrs,false,None,loader,addr)
     }}
 
     /// Consume an opened, readable execution descriptor. The guest name is
     /// metadata only; its first image is always read and mapped from this fd.
     /// Descriptor-relative scripts need separate /dev/fd interpreter state
     /// and are intentionally not claimed here.
-    pub unsafe fn ul_exec_opened(
+    pub(crate) unsafe fn ul_exec_opened(
         cfg: &RuntimeConfig,
         guest_path: &[u8],
         execfn: &[u8],
@@ -700,9 +755,10 @@ pub mod loader {
         envp_ptrs: *const *const u8,
         fd: isize,
         allow_script: bool,
+        loader:&mut LoaderWork,addr:usize,
     ) -> Result<core::convert::Infallible,isize> { unsafe {
         ul_exec_inner(cfg,b"/",guest_path,argv_ptrs,envp_ptrs,false,
-            Some(OpenedExec{fd:Some(fd),execfn,allow_script}))
+            Some(OpenedExec{fd:Some(fd),execfn,allow_script}),loader,addr)
     }}
 
     unsafe fn ul_exec_inner(
@@ -713,12 +769,12 @@ pub mod loader {
         envp_ptrs: *const *const u8,
         initial: bool,
         mut supplied_exec:Option<OpenedExec<'_>>,
+        work:&mut LoaderWork,work_addr:usize,
     ) -> Result<core::convert::Infallible, isize> { unsafe {
-        if initial {exec_reclaim::record_monitor_floor();}
         // Resolve up to 4 shebang indirections cleanly, chasing guest symlinks at each hop.
-        let mut cur_guest = [0u8; PATH_MAX];
-        let mut cur_len = normalize_guest_path(cwd, guest_path, &mut cur_guest).ok_or(-ENOENT)?;
-        let mut resolved_guest = [0u8; PATH_MAX];
+        let cur_guest = &mut work.cur_guest;
+        let mut cur_len = normalize_guest_path(cwd, guest_path, cur_guest).ok_or(-ENOENT)?;
+        let resolved_guest = &mut work.resolved_guest;
         let mut resolved_len = cur_len;
 
         let mut shebang_interp = [0u8; 256];
@@ -726,7 +782,7 @@ pub mod loader {
         let mut shebang_arg = [0u8; 256];
         let mut shebang_arg_len = 0usize;
         let mut has_shebang = false;
-        let mut orig_script_guest = [0u8; PATH_MAX];
+        let orig_script_guest = &mut work.orig_script_guest;
         let mut orig_script_len = 0usize;
 
         let mut fd: isize = -ENOENT;
@@ -739,14 +795,14 @@ pub mod loader {
                 resolved_len=cur_len;
                 fd
             } else {
-                let mut host_buf = [0u8; PATH_MAX];
-                let (rlen, _, _) = resolve_guest_path_to_host(
+                let host_buf = &mut work.host_buf;
+                let (rlen, _, _) = resolve_guest_path_with_work(
                     cfg,
                     b"/",
                     &cur_guest[..cur_len],
                     true,
-                    &mut resolved_guest,
-                    &mut host_buf,
+                    resolved_guest,
+                    host_buf,&mut work.resolve_rem,&mut work.resolve_link,
                 )?;
                 resolved_len = rlen;
                 syscall4(
@@ -801,7 +857,7 @@ pub mod loader {
                     shebang_arg_len = 0;
                 }
                 cur_len =
-                    normalize_guest_path(b"/", &shebang_interp[..shebang_interp_len], &mut cur_guest)
+                    normalize_guest_path(b"/", &shebang_interp[..shebang_interp_len], cur_guest)
                         .ok_or(-ENOENT)?;
                 continue;
             }
@@ -982,24 +1038,22 @@ pub mod loader {
         }
 
         // Map main ELF image.
-        let main_img = match map_elf_fd(fd as usize, cfg.pagesz) {
-            Ok(img) => img,
-            Err(e) => {
-                let _ = syscall1(SYS_CLOSE, fd as usize);
-                let _ = syscall2(SYS_MUNMAP, stack_base as usize, GUEST_STACK_SIZE);
-                return Err(e);
-            }
-        };
+        if let Err(e)=map_elf_fd(fd as usize,cfg.pagesz,&mut work.mapper,&mut work.main){
+            let _=syscall1(SYS_CLOSE,fd as usize);
+            let _=syscall2(SYS_MUNMAP,stack_base as usize,GUEST_STACK_SIZE);
+            return Err(e);
+        }
+        let main_img=&work.main;
         let _ = syscall1(SYS_CLOSE, fd as usize);
 
         // Map PT_INTERP if dynamically linked (resolving guest symlinks such as `/lib -> /usr/lib`).
-        let _interp_img: Option<MappedImage>;
+        let _interp_img: Option<&MappedImage>;
         let (jump_entry, at_base) = if main_img.interp_len > 0 {
-            let mut interp_guest = [0u8; PATH_MAX];
-            let mut interp_host = [0u8; PATH_MAX];
-            if let Err(e) = resolve_guest_path_to_host(
+            let interp_guest = &mut work.interp_guest;
+            let interp_host = &mut work.interp_host;
+            if let Err(e) = resolve_guest_path_with_work(
                 cfg, b"/", &main_img.interp[..main_img.interp_len], true,
-                &mut interp_guest, &mut interp_host,
+                interp_guest, interp_host,&mut work.resolve_rem,&mut work.resolve_link,
             ) {
                 let _ = syscall2(SYS_MUNMAP, stack_base as usize, GUEST_STACK_SIZE);
                 return Err(e);
@@ -1015,14 +1069,12 @@ pub mod loader {
                 let _ = syscall2(SYS_MUNMAP, stack_base as usize, GUEST_STACK_SIZE);
                 return Err(ifd);
             }
-            let interp_img = match map_elf_fd(ifd as usize, cfg.pagesz) {
-                Ok(img) => img,
-                Err(e) => {
-                    let _ = syscall1(SYS_CLOSE, ifd as usize);
-                    let _ = syscall2(SYS_MUNMAP, stack_base as usize, GUEST_STACK_SIZE);
-                    return Err(e);
-                }
-            };
+            if let Err(e)=map_elf_fd(ifd as usize,cfg.pagesz,&mut work.mapper,&mut work.interp){
+                let _=syscall1(SYS_CLOSE,ifd as usize);
+                let _=syscall2(SYS_MUNMAP,stack_base as usize,GUEST_STACK_SIZE);
+                return Err(e);
+            }
+            let interp_img=&work.interp;
             let _ = syscall1(SYS_CLOSE, ifd as usize);
             let entry_base = (interp_img.entry, interp_img.base);
             _interp_img = Some(interp_img);
@@ -1033,7 +1085,7 @@ pub mod loader {
         };
 
         // Enforce POSIX execve close-on-exec semantics (required by libuv/Node.js error pipes).
-        close_on_exec_fds();
+        close_on_exec_fds(&mut work.host_buf,&mut work.close_fds);
 
         // Record canonical guest exec path for `/proc/self/exe`.
         GUEST_EXEC_PATH[..resolved_len].copy_from_slice(&resolved_guest[..resolved_len]);
@@ -1129,11 +1181,13 @@ pub mod loader {
             let runtime_end=0x70000000usize;
             let protected=[
                 (stack_base as usize,stack_base as usize+GUEST_STACK_SIZE),
-                (0x70000000,runtime_end)];
+                (0x70000000,runtime_end),
+                (work_addr,align_up((work_addr+size_of::<ExecWork>()) as u64,cfg.pagesz) as usize)];
             // Preserve the entire incoming ELF reservations, including RW/BSS
             // and sparse holes. This is separate from exact RX fallback.
             let incoming=[main_img.load_span,_interp_img.as_ref().map(|i|i.load_span).unwrap_or((0,0))];
             if exec_reclaim::prepare(main_rx,interp_rx,&protected,&incoming,cfg.pagesz as usize) {
+                release_exec_work(work_addr);
                 // The following code runs on a stable new stack; the old
                 // SIGSYS frame is not used again and async signals remain masked.
                 asm!("mov sp, x9","mov x0, x9","mov x1, x10","b {commit}",
@@ -1142,6 +1196,7 @@ pub mod loader {
             }
         }
 
+        release_exec_work(work_addr);
         // Ensure SIGSYS is unblocked before jumping to the new guest image.
         let sigsys_bit: u64 = 1u64 << (SIGSYS - 1);
         let _ = syscall4(
