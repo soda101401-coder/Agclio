@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,16 +85,16 @@ internal fun VideoDraftsSheet(
     }
 
     val subtitleText = if (activeTab == DraftsSheetTab.LOCAL) {
-        "本地 ${sessions.size} 个工程"
+        stringResource(R.string.video_drafts_local_count, sessions.size)
     } else if (cloudTarget != null) {
         "${cloudTarget.providerLabel} · ${cloudTarget.locationLabel}"
     } else {
-        "未配置云端存储"
+        stringResource(R.string.video_drafts_cloud_not_configured)
     }
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        title = "草稿箱",
+        title = stringResource(R.string.video_studio_drafts),
         subtitle = subtitleText,
     ) {
         Column(
@@ -101,8 +103,8 @@ internal fun VideoDraftsSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(DraftsSheetTab.LOCAL, "本地草稿"),
-                    DsSegmentOption(DraftsSheetTab.CLOUD, "云端同步"),
+                    DsSegmentOption(DraftsSheetTab.LOCAL, stringResource(R.string.video_drafts_tab_local)),
+                    DsSegmentOption(DraftsSheetTab.CLOUD, stringResource(R.string.video_drafts_tab_cloud)),
                 ),
                 selected = activeTab,
                 onSelect = { activeTab = it },
@@ -157,11 +159,11 @@ internal fun VideoDraftsSheet(
 
     renamingTarget?.let { target ->
         DsInputDialog(
-            title = "重命名草稿",
+            title = stringResource(R.string.video_drafts_rename_title),
             initialValue = target.title?.takeIf { it.isNotBlank() } ?: target.fileName,
-            confirmLabel = "保存",
-            dismissLabel = "取消",
-            placeholder = "输入草稿名称，留空恢复原文件名",
+            confirmLabel = stringResource(R.string.video_drafts_save),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
+            placeholder = stringResource(R.string.video_drafts_rename_placeholder),
             maxLength = 80,
             onConfirm = { newTitle ->
                 onRenameSession(target.planId, newTitle)
@@ -173,10 +175,10 @@ internal fun VideoDraftsSheet(
 
     deletingTarget?.let { target ->
         DsConfirmDialog(
-            title = "删除草稿",
-            message = "将删除“${target.displayTitle}”及已生成的镜头拼图，不影响相册原视频。",
-            confirmLabel = "删除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.video_drafts_delete_title),
+            message = stringResource(R.string.video_drafts_delete_message, target.displayTitle),
+            confirmLabel = stringResource(R.string.video_bgm_delete),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
             destructive = true,
             onConfirm = {
                 onDeleteSession(target.planId)
@@ -198,7 +200,7 @@ internal fun VideoDraftsSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
                     Text(
-                        text = "同步草稿到云端",
+                        text = stringResource(R.string.video_drafts_sync_to_cloud_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -209,15 +211,15 @@ internal fun VideoDraftsSheet(
                     )
                 }
                 Text(
-                    text = "轻工程包仅含时间线、字幕、配音、拼图与配置；完整包连同原视频打包。两种均先以你的口令加密，换机时输入相同口令恢复。",
+                    text = stringResource(R.string.video_drafts_sync_mode_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DsSheetCardGroup(count = 2) { index ->
                     when (index) {
                         0 -> DsSheetActionRow(
-                            title = "上传轻工程包（推荐）",
-                            subtitle = "仅同步时间线、字幕、配音与配置",
+                            title = stringResource(R.string.video_drafts_upload_light_title),
+                            subtitle = stringResource(R.string.video_drafts_upload_light_subtitle),
                             icon = DsRoundedIcons.Cloud,
                             onClick = {
                                 pendingEncryptedUpload = target to false
@@ -225,8 +227,8 @@ internal fun VideoDraftsSheet(
                             },
                         )
                         else -> DsSheetActionRow(
-                            title = "上传完整包（含原视频）",
-                            subtitle = "连同原始视频素材一并加密备份",
+                            title = stringResource(R.string.video_drafts_upload_full_title),
+                            subtitle = stringResource(R.string.video_drafts_upload_full_subtitle),
                             icon = DsRoundedIcons.Upload,
                             onClick = {
                                 pendingEncryptedUpload = target to true
@@ -240,21 +242,22 @@ internal fun VideoDraftsSheet(
     }
 
     pendingEncryptedUpload?.let { (target, full) ->
+        val passTooShortMsg = stringResource(R.string.video_drafts_passphrase_too_short)
         DsInputDialog(
-            title = "设置草稿加密口令",
-            label = "备份口令（至少 8 位）",
-            supportingText = "口令仅用于本次加密，不会保存在设备或上传到云端。请记住口令，换机恢复时需要使用。",
+            title = stringResource(R.string.video_drafts_encrypt_title),
+            label = stringResource(R.string.video_drafts_passphrase_min_label),
+            supportingText = stringResource(R.string.video_drafts_encrypt_hint),
             initialValue = "",
             secret = true,
-            showPasswordDescription = "显示口令",
-            hidePasswordDescription = "隐藏口令",
-            confirmLabel = "加密并上传",
-            dismissLabel = "取消",
+            showPasswordDescription = stringResource(R.string.video_drafts_show_passphrase),
+            hidePasswordDescription = stringResource(R.string.video_drafts_hide_passphrase),
+            confirmLabel = stringResource(R.string.video_drafts_encrypt_upload),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
             onDismiss = { pendingEncryptedUpload = null },
             onConfirm = { value ->
                 val pass = value.trim()
                 if (pass.length < 8) {
-                    com.agclio.ui.components.AppToastHelper.showToast("口令至少需要 8 位字符")
+                    com.agclio.ui.components.AppToastHelper.showToast(passTooShortMsg)
                     return@DsInputDialog
                 }
                 pendingEncryptedUpload = null
@@ -265,16 +268,16 @@ internal fun VideoDraftsSheet(
 
     pendingEncryptedRestore?.let { target ->
         DsInputDialog(
-            title = "输入草稿解密口令",
-            label = "备份口令",
-            supportingText = listOf("使用上传时的口令解密草稿。口令不会被保存。",
+            title = stringResource(R.string.video_drafts_decrypt_title),
+            label = stringResource(R.string.video_drafts_passphrase_label),
+            supportingText = listOf(stringResource(R.string.video_drafts_decrypt_hint),
                 remoteDraftIdentity(target, remoteDrafts)).filter(String::isNotBlank).joinToString("\n"),
             initialValue = "",
             secret = true,
-            showPasswordDescription = "显示口令",
-            hidePasswordDescription = "隐藏口令",
-            confirmLabel = "下载并恢复",
-            dismissLabel = "取消",
+            showPasswordDescription = stringResource(R.string.video_drafts_show_passphrase),
+            hidePasswordDescription = stringResource(R.string.video_drafts_hide_passphrase),
+            confirmLabel = stringResource(R.string.video_drafts_download_restore),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
             onDismiss = { pendingEncryptedRestore = null },
             onConfirm = { value ->
                 pendingEncryptedRestore = null
@@ -285,11 +288,11 @@ internal fun VideoDraftsSheet(
 
     deletingRemoteTarget?.let { target ->
         DsConfirmDialog(
-            title = "删除云端草稿",
-            message = listOf("将从云端存储移除 ${target.planId}（${if (target.mode == "full") "完整包" else "轻工程包"}），不影响本机草稿。",
+            title = stringResource(R.string.video_drafts_delete_remote_title),
+            message = listOf(stringResource(R.string.video_drafts_delete_remote_message, target.planId, if (target.mode == "full") stringResource(R.string.video_drafts_mode_full) else stringResource(R.string.video_drafts_mode_light)),
                 remoteDraftIdentity(target, remoteDrafts)).filter(String::isNotBlank).joinToString("\n"),
-            confirmLabel = "删除",
-            dismissLabel = "取消",
+            confirmLabel = stringResource(R.string.video_bgm_delete),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
             destructive = true,
             onConfirm = {
                 onDeleteRemote(target)
@@ -318,7 +321,7 @@ private fun LocalDraftsList(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = "暂无已保存草稿",
+                text = stringResource(R.string.video_drafts_empty_local),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -339,9 +342,9 @@ private fun LocalDraftsList(
             val hasSource = !item.contentUri.isNullOrBlank()
             val duration = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
             val subtitle = buildString {
-                append("v${item.activeVersion} · $duration · ${item.segmentCount} 段")
-                if (isCurrent) append(" · 当前")
-                if (!hasSource) append(" · 原视频不可用")
+                append(stringResource(R.string.video_studio_recent_subtitle, item.activeVersion, duration, item.segmentCount))
+                if (isCurrent) append(stringResource(R.string.video_drafts_current_badge))
+                if (!hasSource) append(stringResource(R.string.video_drafts_source_unavailable))
             }
 
             DsSettingsRow(
@@ -360,19 +363,19 @@ private fun LocalDraftsList(
                     ) {
                         DsIconButton(
                             icon = DsRoundedIcons.Upload,
-                            label = "同步到云端",
+                            label = stringResource(R.string.video_drafts_action_sync_cloud),
                             enabled = !isBusy,
                             onClick = { onUploadClick(item) },
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Edit,
-                            label = "重命名",
+                            label = stringResource(R.string.video_drafts_action_rename),
                             enabled = !isBusy,
                             onClick = { onRenameClick(item) },
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Delete,
-                            label = "删除",
+                            label = stringResource(R.string.video_bgm_delete),
                             tint = MaterialTheme.colorScheme.error,
                             enabled = !isBusy,
                             onClick = { onDeleteClick(item) },
@@ -405,12 +408,12 @@ private fun CloudDraftsList(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
             Text(
-                text = "尚未配置云端存储",
+                text = stringResource(R.string.video_drafts_cloud_unconfigured_title),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "请前往「设置 → 备份与云端」配置 Cloudflare R2 / S3 或 WebDAV（支持坚果云、NAS 或 Alist 挂载的谷歌云盘），即可零成本跨设备同步视频草稿。",
+                text = stringResource(R.string.video_drafts_cloud_unconfigured_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -423,7 +426,7 @@ private fun CloudDraftsList(
         horizontalArrangement = Arrangement.End,
     ) {
         DsButton(
-            text = if (isCloudSyncing) "同步中…" else "刷新云端",
+            text = if (isCloudSyncing) stringResource(R.string.video_drafts_syncing) else stringResource(R.string.video_drafts_refresh_cloud),
             onClick = onRefresh,
             kind = DsButtonKind.SECONDARY,
             size = DsButtonSize.COMPACT,
@@ -439,7 +442,7 @@ private fun CloudDraftsList(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = if (isCloudSyncing) "正在加载云端草稿…" else "云端暂无草稿，可在「本地草稿」点上传按钮同步",
+                text = if (isCloudSyncing) stringResource(R.string.video_drafts_loading_cloud) else stringResource(R.string.video_drafts_empty_cloud),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -457,14 +460,14 @@ private fun CloudDraftsList(
             items = remoteDrafts,
             key = { _, item -> item.remoteId },
         ) { index, item ->
-            val modeLabel = if (item.mode == "full") "完整包" else "轻工程包"
+            val modeLabel = if (item.mode == "full") stringResource(R.string.video_drafts_mode_full) else stringResource(R.string.video_drafts_mode_light)
             val sizeLabel = if (item.sizeBytes >= 1024 * 1024) {
                 String.format(Locale.US, "%.1f MB", item.sizeBytes / (1024.0 * 1024.0))
             } else {
                 String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
             }
             val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
-            val sub = listOf(modeLabel, if (item.encrypted) "加密后缀（恢复时验证）" else "恢复时识别格式", sizeLabel, timeLabel,
+            val sub = listOf(modeLabel, if (item.encrypted) stringResource(R.string.video_drafts_encrypted_ext_hint) else stringResource(R.string.video_drafts_auto_format_hint), sizeLabel, timeLabel,
                 remoteDraftIdentity(item, remoteDrafts)).filter { it.isNotBlank() }.joinToString(" · ")
 
             DsSettingsRow(
@@ -479,13 +482,13 @@ private fun CloudDraftsList(
                     ) {
                         DsIconButton(
                             icon = DsRoundedIcons.Download,
-                            label = "下载并恢复",
+                            label = stringResource(R.string.video_drafts_download_restore),
                             enabled = !isCloudSyncing,
                             onClick = { onRestore(item) },
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Delete,
-                            label = "删除云端草稿",
+                            label = stringResource(R.string.video_drafts_delete_remote_title),
                             tint = MaterialTheme.colorScheme.error,
                             enabled = !isCloudSyncing,
                             onClick = { onDelete(item) },
@@ -501,5 +504,6 @@ private fun CloudDraftsList(
     }
 }
 
+@Composable
 private fun remoteDraftIdentity(item: VideoDraftCloudSync.RemoteDraftItem, items: List<VideoDraftCloudSync.RemoteDraftItem>): String =
-    if (items.any { it.remoteName == item.remoteName && !it.sameSelection(item) }) "同名草稿 ID：${item.remoteId}" else ""
+    if (items.any { it.remoteName == item.remoteName && !it.sameSelection(item) }) stringResource(R.string.video_drafts_duplicate_id, item.remoteId) else ""

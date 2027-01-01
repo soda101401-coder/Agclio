@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +75,7 @@ internal fun VideoAspectSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "构图与裁切", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_adjust_aspect_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -82,25 +84,25 @@ internal fun VideoAspectSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSectionHeader("输出画幅")
+            DsSectionHeader(stringResource(R.string.video_adjust_output_aspect))
             UniformOptionGrid(
                 options = listOf(
-                    AspectRatio.PORTRAIT_9X16 to "9:16 竖屏",
-                    AspectRatio.LANDSCAPE_16X9 to "16:9 横屏",
-                    AspectRatio.SQUARE_1X1 to "1:1 方形",
-                    AspectRatio.ORIGINAL to "原画幅",
+                    AspectRatio.PORTRAIT_9X16 to stringResource(R.string.video_adjust_aspect_9x16),
+                    AspectRatio.LANDSCAPE_16X9 to stringResource(R.string.video_adjust_aspect_16x9),
+                    AspectRatio.SQUARE_1X1 to stringResource(R.string.video_adjust_aspect_1x1),
+                    AspectRatio.ORIGINAL to stringResource(R.string.video_adjust_aspect_original),
                 ),
                 selected = selected,
                 onSelect = onSelectAspect,
             )
 
-            DsSectionHeader("画面裁切区域")
+            DsSectionHeader(stringResource(R.string.video_adjust_crop_region))
             UniformOptionGrid(
                 options = listOf(
-                    CropPreset.FULL to "全画幅",
-                    CropPreset.CENTER_BAND to "仅取中间",
-                    CropPreset.UPPER_SUBJECT to "上半主体",
-                    CropPreset.LOWER_SUBJECT to "下半主体",
+                    CropPreset.FULL to stringResource(R.string.video_adjust_crop_full),
+                    CropPreset.CENTER_BAND to stringResource(R.string.video_adjust_crop_center),
+                    CropPreset.UPPER_SUBJECT to stringResource(R.string.video_adjust_crop_upper),
+                    CropPreset.LOWER_SUBJECT to stringResource(R.string.video_adjust_crop_lower),
                 ),
                 selected = cropPreset,
                 onSelect = onSelectCropPreset,
@@ -108,9 +110,9 @@ internal fun VideoAspectSheet(
 
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(CropFitMode.FILL, "填满"),
-                    DsSegmentOption(CropFitMode.BLUR_BG, "背景模糊"),
-                    DsSegmentOption(CropFitMode.PAD_BLACK, "黑边"),
+                    DsSegmentOption(CropFitMode.FILL, stringResource(R.string.video_adjust_fit_fill)),
+                    DsSegmentOption(CropFitMode.BLUR_BG, stringResource(R.string.video_adjust_fit_blur_bg)),
+                    DsSegmentOption(CropFitMode.PAD_BLACK, stringResource(R.string.video_adjust_fit_pad_black)),
                 ),
                 selected = cropFitMode,
                 onSelect = onSelectCropFitMode,
@@ -140,12 +142,12 @@ internal fun VideoAspectSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "16:9 自动追踪裁切为 9:16",
+                            text = stringResource(R.string.video_adjust_auto_reframe_title),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "本地人脸与主体检测并生成平滑运镜关键帧",
+                            text = stringResource(R.string.video_adjust_auto_reframe_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -157,7 +159,7 @@ internal fun VideoAspectSheet(
                         )
                     } else {
                         Text(
-                            text = "执行",
+                            text = stringResource(R.string.video_adjust_run),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -165,29 +167,29 @@ internal fun VideoAspectSheet(
                 }
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "画面左右镜像（前置自拍矫正）",
+                    title = stringResource(R.string.video_adjust_mirror_horizontal),
                     checked = flipHorizontal,
                     onCheckedChange = onToggleFlipHorizontal,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "画面上下翻转",
+                    title = stringResource(R.string.video_adjust_flip_vertical),
                     checked = flipVertical,
                     onCheckedChange = onToggleFlipVertical,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "安全区参考线",
+                    title = stringResource(R.string.video_adjust_safe_zone_guides),
                     checked = showSafeZone,
                     onCheckedChange = onToggleSafeZone,
                 )
             }
 
-            DsSectionHeader("预览渲染引擎")
+            DsSectionHeader(stringResource(R.string.video_adjust_preview_engine))
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(PreviewRenderEngine.COMPOSITION_WYSIWYG, "同源硬件"),
-                    DsSegmentOption(PreviewRenderEngine.EXOPLAYER_COMPAT, "轻量兼容"),
+                    DsSegmentOption(PreviewRenderEngine.COMPOSITION_WYSIWYG, stringResource(R.string.video_adjust_engine_wysiwyg)),
+                    DsSegmentOption(PreviewRenderEngine.EXOPLAYER_COMPAT, stringResource(R.string.video_adjust_engine_compat)),
                 ),
                 selected = previewEngine,
                 onSelect = onSelectPreviewEngine,
@@ -226,7 +228,7 @@ internal fun VideoPackagingSheet(
     onClearOverlays: () -> Unit,
     onClearPipTracks: () -> Unit,
     onClearAudioTracks: () -> Unit,
-    captionFontSummary: String = "默认样式 · 系统默认",
+    captionFontSummary: String = stringResource(R.string.video_adjust_caption_font_default),
     onOpenCaptionFontSheet: () -> Unit = {},
     hasIntroCover: Boolean = false,
     onOpenCoverSheet: () -> Unit = {},
@@ -240,7 +242,7 @@ internal fun VideoPackagingSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "短视频包装", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_adjust_packaging_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -249,53 +251,53 @@ internal fun VideoPackagingSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSectionHeader("风格预设")
+            DsSectionHeader(stringResource(R.string.video_adjust_style_preset))
             UniformOptionGrid(
                 options = listOf(
-                    ShortFormPreset.NONE to "无预设",
-                    ShortFormPreset.TALKING_HEAD to "口播精剪",
-                    ShortFormPreset.FEED_AD to "信息流广告",
-                    ShortFormPreset.COMMENTARY_MONTAGE to "文案混剪",
+                    ShortFormPreset.NONE to stringResource(R.string.video_adjust_preset_none),
+                    ShortFormPreset.TALKING_HEAD to stringResource(R.string.video_adjust_preset_talking_head),
+                    ShortFormPreset.FEED_AD to stringResource(R.string.video_adjust_preset_feed_ad),
+                    ShortFormPreset.COMMENTARY_MONTAGE to stringResource(R.string.video_adjust_preset_montage),
                 ),
                 selected = plan.shortFormPreset,
                 onSelect = onSelectShortFormPreset,
             )
 
-            DsSectionHeader("字幕样式")
+            DsSectionHeader(stringResource(R.string.video_adjust_caption_style))
             UniformOptionGrid(
                 options = listOf(
-                    CaptionPreset.CLEAN to "口播黑描边",
-                    CaptionPreset.BOLD_CARD to "重点词高亮",
-                    CaptionPreset.MINIMAL to "极简半透明",
-                    CaptionPreset.OFF to "关闭字幕",
+                    CaptionPreset.CLEAN to stringResource(R.string.video_adjust_caption_clean),
+                    CaptionPreset.BOLD_CARD to stringResource(R.string.video_adjust_caption_bold_card),
+                    CaptionPreset.MINIMAL to stringResource(R.string.video_adjust_caption_minimal),
+                    CaptionPreset.OFF to stringResource(R.string.video_adjust_caption_off),
                 ),
                 selected = plan.captionPreset,
                 onSelect = onSelectCaptionPreset,
             )
             DsButton(
-                text = "自定义底色条与本地字体 · $captionFontSummary",
+                text = stringResource(R.string.video_adjust_custom_bg_font, captionFontSummary),
                 onClick = onOpenCaptionFontSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
                 text = if (hasIntroCover) {
-                    "视频封面制作 · 已写入首帧"
+                    stringResource(R.string.video_adjust_cover_embedded)
                 } else {
-                    "制作视频封面（抽帧 / 模板 / 写入首帧）"
+                    stringResource(R.string.video_adjust_cover_create)
                 },
                 onClick = onOpenCoverSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
-                text = "在线贴纸库（遮脸表情 / 花草云朵 / 人物）",
+                text = stringResource(R.string.video_adjust_stickers_entry),
                 onClick = onOpenStickerSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
-                text = "空镜库（B-roll 切镜 / 画中画）",
+                text = stringResource(R.string.video_adjust_broll_entry),
                 onClick = onOpenBrollSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
@@ -320,13 +322,13 @@ internal fun VideoPackagingSheet(
                 contentPadding = PaddingValues(0.dp),
             ) {
                 UniformToggleRow(
-                    title = "人声说话时 BGM 自动闪避",
+                    title = stringResource(R.string.video_adjust_bgm_ducking),
                     checked = request.ducking.enabled,
                     onCheckedChange = onToggleDucking,
                 )
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "人声 AI 降噪（GTCRN 端侧）",
+                    title = stringResource(R.string.video_adjust_vocal_denoise),
                     checked = request.voiceDenoise,
                     onCheckedChange = onToggleVoiceDenoise,
                 )
@@ -335,7 +337,7 @@ internal fun VideoPackagingSheet(
                         mutableFloatStateOf(request.voiceDenoiseStrength.coerceIn(0.2f, 1f))
                     }
                     LabeledSliderRow(
-                        label = "降噪强度",
+                        label = stringResource(R.string.video_adjust_denoise_strength),
                         valueText = "${(draftStrength * 100f).toInt()}%",
                         value = draftStrength,
                         valueRange = 0.2f..1f,
@@ -357,15 +359,15 @@ internal fun VideoPackagingSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "人声与背景音乐分离（Spleeter）",
+                                text = stringResource(R.string.video_adjust_stem_sep_title),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = stemSeparationStatus ?: if (isSpleeterInstalled) {
-                                    "端侧模型已就绪 · 离线拆出纯人声与纯伴奏"
+                                    stringResource(R.string.video_adjust_stem_sep_ready)
                                 } else {
-                                    "按需下载 FP16 模型（约 38 MB），不占安装包体积"
+                                    stringResource(R.string.video_adjust_stem_sep_download_hint)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -376,7 +378,7 @@ internal fun VideoPackagingSheet(
                                 text = if (isDownloadingSpleeter) {
                                     "${spleeterDownloadProgress ?: 0}%"
                                 } else {
-                                    "下载模型"
+                                    stringResource(R.string.video_adjust_download_model)
                                 },
                                 onClick = onDownloadSpleeter,
                                 enabled = !isDownloadingSpleeter,
@@ -385,7 +387,7 @@ internal fun VideoPackagingSheet(
                             )
                         } else if (!isSeparatingStems) {
                             DsButton(
-                                text = "删除模型",
+                                text = stringResource(R.string.video_adjust_delete_model),
                                 onClick = onRemoveSpleeter,
                                 kind = DsButtonKind.SECONDARY,
                                 size = DsButtonSize.COMPACT,
@@ -399,9 +401,9 @@ internal fun VideoPackagingSheet(
                         ) {
                             DsButton(
                                 text = if (isSeparatingStems) {
-                                    "分离中 ${((stemSeparationProgress ?: 0f) * 100f).toInt()}%"
+                                    stringResource(R.string.video_adjust_separating_pct, ((stemSeparationProgress ?: 0f) * 100f).toInt())
                                 } else {
-                                    "只留纯人声"
+                                    stringResource(R.string.video_adjust_vocals_only)
                                 },
                                 onClick = { onSeparateStems(StemApplyMode.KEEP_VOCALS_ONLY) },
                                 enabled = !isSeparatingStems,
@@ -410,7 +412,7 @@ internal fun VideoPackagingSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             DsButton(
-                                text = "只留纯伴奏",
+                                text = stringResource(R.string.video_adjust_accompaniment_only),
                                 onClick = { onSeparateStems(StemApplyMode.KEEP_BGM_ONLY) },
                                 enabled = !isSeparatingStems,
                                 kind = DsButtonKind.SECONDARY,
@@ -418,7 +420,7 @@ internal fun VideoPackagingSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             DsButton(
-                                text = "拆成双轨",
+                                text = stringResource(R.string.video_adjust_split_dual_track),
                                 onClick = { onSeparateStems(StemApplyMode.SPLIT_BOTH_TRACKS) },
                                 enabled = !isSeparatingStems,
                                 kind = DsButtonKind.SECONDARY,
@@ -438,14 +440,14 @@ internal fun VideoPackagingSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "贴图 ${plan.overlays.size} · PiP ${plan.pipTracks.size} · 音轨 ${plan.audioTracks.size}",
+                            text = stringResource(R.string.video_adjust_layers_summary, plan.overlays.size, plan.pipTracks.size, plan.audioTracks.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                             if (plan.overlays.isNotEmpty()) {
                                 DsButton(
-                                    text = "清贴图",
+                                    text = stringResource(R.string.video_adjust_clear_overlays),
                                     onClick = onClearOverlays,
                                     kind = DsButtonKind.TEXT,
                                     size = DsButtonSize.COMPACT,
@@ -453,7 +455,7 @@ internal fun VideoPackagingSheet(
                             }
                             if (plan.pipTracks.isNotEmpty()) {
                                 DsButton(
-                                    text = "清 PiP",
+                                    text = stringResource(R.string.video_adjust_clear_pip),
                                     onClick = onClearPipTracks,
                                     kind = DsButtonKind.TEXT,
                                     size = DsButtonSize.COMPACT,
@@ -461,7 +463,7 @@ internal fun VideoPackagingSheet(
                             }
                             if (plan.audioTracks.isNotEmpty()) {
                                 DsButton(
-                                    text = "清音轨",
+                                    text = stringResource(R.string.video_adjust_clear_audio),
                                     onClick = onClearAudioTracks,
                                     kind = DsButtonKind.TEXT,
                                     size = DsButtonSize.COMPACT,

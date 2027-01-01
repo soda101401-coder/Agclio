@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
@@ -143,7 +145,7 @@ internal fun VideoVoiceoverSheet(
         micError = null
         val res = recorder.start(context)
         if (res.isFailure) {
-            micError = res.exceptionOrNull()?.message ?: "启动录音失败"
+            micError = res.exceptionOrNull()?.message ?: context.getString(R.string.video_vo_start_record_failed)
         }
     }
 
@@ -153,7 +155,7 @@ internal fun VideoVoiceoverSheet(
         if (granted) {
             startMicRecording()
         } else {
-            micError = "未授予麦克风权限，无法直接录音"
+            micError = context.getString(R.string.video_vo_mic_permission_denied)
         }
     }
 
@@ -217,7 +219,7 @@ internal fun VideoVoiceoverSheet(
         dismissible = !isSynthesizing && !recStatus.isRecording && !isStoppingRecording,
     ) { dismiss ->
         SheetHeader(
-            title = if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) "直接录音配音" else "配音与录音",
+            title = if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) stringResource(R.string.video_vo_title_mic) else stringResource(R.string.video_vo_title_default),
             onDone = if (isSynthesizing || recStatus.isRecording || isStoppingRecording) null else dismiss,
         )
         Column(
@@ -230,8 +232,8 @@ internal fun VideoVoiceoverSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(VoiceoverSheetMode.AI_TTS, "AI 配音"),
-                    DsSegmentOption(VoiceoverSheetMode.DIRECT_MIC, "直接录音"),
+                    DsSegmentOption(VoiceoverSheetMode.AI_TTS, stringResource(R.string.video_vo_mode_ai)),
+                    DsSegmentOption(VoiceoverSheetMode.DIRECT_MIC, stringResource(R.string.video_vo_mode_mic)),
                 ),
                 selected = sheetMode,
                 onSelect = {
@@ -253,7 +255,7 @@ internal fun VideoVoiceoverSheet(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         Text(
-                            text = "插入时间轴位置：从 $startSecText 开始挂到配音轨",
+                            text = stringResource(R.string.video_vo_insert_position, startSecText),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -269,9 +271,9 @@ internal fun VideoVoiceoverSheet(
                         ) {
                             Text(
                                 text = when {
-                                    recStatus.isRecording -> "正在录音…"
-                                    recordedClip != null -> "录音已完成，可试听或挂载"
-                                    else -> "准备就绪，点击下方按钮开始口播录音"
+                                    recStatus.isRecording -> stringResource(R.string.video_vo_recording_in_progress)
+                                    recordedClip != null -> stringResource(R.string.video_vo_recording_done)
+                                    else -> stringResource(R.string.video_vo_recording_ready)
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (recStatus.isRecording) {
@@ -306,7 +308,7 @@ internal fun VideoVoiceoverSheet(
                 }
 
                 DsButton(
-                    text = if (recStatus.isRecording) "停止录音" else if (recordedClip != null) "重新录制" else "开始录音",
+                    text = if (recStatus.isRecording) stringResource(R.string.video_vo_stop_recording) else if (recordedClip != null) stringResource(R.string.video_vo_rerecord) else stringResource(R.string.video_vo_start_recording),
                     onClick = {
                         if (isStoppingRecording) return@DsButton
                         if (recStatus.isRecording) {
@@ -316,7 +318,7 @@ internal fun VideoVoiceoverSheet(
                                     recorder.stop().onSuccess { clip ->
                                         onRecordedClip(clip)
                                     }.onFailure { error ->
-                                        micError = error.message ?: "录音失败，请重试"
+                                        micError = error.message ?: context.getString(R.string.video_vo_record_failed_retry)
                                     }
                                 } finally {
                                     isStoppingRecording = false
@@ -346,7 +348,7 @@ internal fun VideoVoiceoverSheet(
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         DsButton(
-                            text = if (isAuditioning) "停止试听" else "试听录音",
+                            text = if (isAuditioning) stringResource(R.string.video_vo_stop_audition) else stringResource(R.string.video_vo_audition_recording),
                             onClick = {
                                 if (isAuditioning) {
                                     stopAudition()
@@ -361,7 +363,7 @@ internal fun VideoVoiceoverSheet(
                                         auditionPlayer = mp
                                         isAuditioning = true
                                     }.onFailure {
-                                        micError = "试听失败：${it.message}"
+                                        micError = context.getString(R.string.video_vo_audition_failed, it.message.orEmpty())
                                     }
                                 }
                             },
@@ -369,7 +371,7 @@ internal fun VideoVoiceoverSheet(
                             modifier = Modifier.weight(1f),
                         )
                         DsButton(
-                            text = if (isSynthesizing) "挂载中…" else "挂载到时间轴",
+                            text = if (isSynthesizing) stringResource(R.string.video_vo_attaching) else stringResource(R.string.video_vo_attach_to_timeline),
                             onClick = {
                                 stopAudition()
                                 onAttachRecordedVoiceover(readyClip)
@@ -380,7 +382,7 @@ internal fun VideoVoiceoverSheet(
                         )
                     }
                     DsButton(
-                        text = "放弃待挂载录音",
+                        text = stringResource(R.string.video_vo_discard_recording),
                         onClick = {
                             stopAudition()
                             micError = null
@@ -395,9 +397,9 @@ internal fun VideoVoiceoverSheet(
             } else {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(VoiceoverProvider.CUSTOM_OPENAI, "通用接口"),
-                    DsSegmentOption(VoiceoverProvider.AZURE, "微软语音"),
-                    DsSegmentOption(VoiceoverProvider.LOCAL_KOKORO, "本地离线"),
+                    DsSegmentOption(VoiceoverProvider.CUSTOM_OPENAI, stringResource(R.string.video_vo_provider_custom)),
+                    DsSegmentOption(VoiceoverProvider.AZURE, stringResource(R.string.video_vo_provider_azure)),
+                    DsSegmentOption(VoiceoverProvider.LOCAL_KOKORO, stringResource(R.string.video_vo_provider_local)),
                 ),
                 selected = selectedProvider,
                 onSelect = { if (!isSynthesizing) selectedProvider = it },
@@ -469,11 +471,11 @@ internal fun VideoVoiceoverSheet(
                 }
             }
 
-            DsSectionHeader("语速")
+            DsSectionHeader(stringResource(R.string.video_vo_speed_section))
             DsSlidingSelector(
                 options = listOf(
                     DsSegmentOption(0.9f, "0.9x"),
-                    DsSegmentOption(1.05f, "1.05x 推荐"),
+                    DsSegmentOption(1.05f, stringResource(R.string.video_vo_speed_recommended)),
                     DsSegmentOption(1.15f, "1.15x"),
                     DsSegmentOption(1.25f, "1.25x"),
                 ),
@@ -485,10 +487,10 @@ internal fun VideoVoiceoverSheet(
             )
 
             DsSectionHeader(
-                title = "配音文案",
+                title = stringResource(R.string.video_vo_script_title),
                 trailingAction = {
                     Text(
-                        text = "$charCount 字",
+                        text = stringResource(R.string.video_vo_char_count, charCount),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -510,7 +512,7 @@ internal fun VideoVoiceoverSheet(
             ) {
                 if (script.isEmpty()) {
                     Text(
-                        text = "输入或粘贴配音文案，按标点自动断句并同步字幕…",
+                        text = stringResource(R.string.video_vo_script_placeholder),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     )
@@ -535,7 +537,7 @@ internal fun VideoVoiceoverSheet(
                 ) {
                     DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
                     Text(
-                        text = "正在合成配音并自动同步字幕上轨…",
+                        text = stringResource(R.string.video_vo_synthesizing_sync),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -543,7 +545,7 @@ internal fun VideoVoiceoverSheet(
             }
 
             DsButton(
-                text = if (isSynthesizing) "正在合成配音…" else "一键生成配音并上轨",
+                text = if (isSynthesizing) stringResource(R.string.video_vo_synthesizing) else stringResource(R.string.video_vo_generate_and_attach),
                 onClick = {
                     onSynthesize(
                         VoiceoverSubmitRequest(
@@ -614,20 +616,20 @@ private fun CustomTtsSection(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = if (isReady) "通用接口已就绪 · ${voice.ifBlank { "default" }}" else "配置自托管或云端兼容接口",
+                    text = if (isReady) stringResource(R.string.video_vo_custom_ready, voice.ifBlank { "default" }) else stringResource(R.string.video_vo_custom_configure),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "支持 Qwen3-TTS / VoxCPM2（vLLM-Omni）及 OpenAI 兼容服务",
+                    text = stringResource(R.string.video_vo_custom_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
-                text = if (showConfigEditor) "收起" else "配置",
+                text = if (showConfigEditor) stringResource(R.string.video_caption_collapse) else stringResource(R.string.video_vo_configure),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -654,30 +656,30 @@ private fun CustomTtsSection(
             }
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "接口地址",
+                label = stringResource(R.string.video_vo_endpoint_label),
                 value = baseUrl,
                 placeholder = "http://192.168.x.x:8000",
                 onValueChange = onBaseUrlChange,
             )
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "模型名称",
+                label = stringResource(R.string.video_vo_model_label),
                 value = model,
                 placeholder = OpenAiCompatibleTtsConfig.DEFAULT_MODEL,
                 onValueChange = onModelChange,
             )
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "音色名称",
+                label = stringResource(R.string.video_vo_voice_label),
                 value = voice,
                 placeholder = "Vivian / alloy",
                 onValueChange = onVoiceChange,
             )
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "API 密钥",
+                label = stringResource(R.string.video_vo_api_key_label),
                 value = apiKey,
-                placeholder = "自托管可留空",
+                placeholder = stringResource(R.string.video_vo_api_key_optional_placeholder),
                 secret = true,
                 onValueChange = onApiKeyChange,
             )
@@ -688,7 +690,7 @@ private fun CustomTtsSection(
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             ) {
                 DsButton(
-                    text = "保存接口配置",
+                    text = stringResource(R.string.video_vo_save_custom_config),
                     onClick = onSaveConfig,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -699,7 +701,7 @@ private fun CustomTtsSection(
         }
     }
 
-    DsSectionHeader("音色与情绪指令（可选）")
+    DsSectionHeader(stringResource(R.string.video_vo_style_instruct_section))
     val instShape = DsSquircleShape(AgclioDesign.radii.md)
     Box(
         modifier = Modifier
@@ -716,7 +718,7 @@ private fun CustomTtsSection(
     ) {
         if (instructions.isEmpty()) {
             Text(
-                text = "如：沉稳温暖的年轻男声，语速轻快，重点词微扬…",
+                text = stringResource(R.string.video_vo_style_instruct_placeholder),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             )
@@ -774,18 +776,18 @@ private fun AzureTtsSection(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = if (isReady) "微软语音已就绪 · ${region.trim()}" else "先配置微软语音服务",
+                    text = if (isReady) stringResource(R.string.video_vo_azure_ready, region.trim()) else stringResource(R.string.video_vo_azure_configure),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "免费层每月 50 万字，支持情绪风格与音调微调",
+                    text = stringResource(R.string.video_vo_azure_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
-                text = if (showConfigEditor) "收起" else "配置",
+                text = if (showConfigEditor) stringResource(R.string.video_caption_collapse) else stringResource(R.string.video_vo_configure),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -794,22 +796,22 @@ private fun AzureTtsSection(
         if (showConfigEditor) {
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "服务区域",
+                label = stringResource(R.string.video_vo_region_label),
                 value = region,
                 placeholder = "eastasia / southeastasia / eastus",
                 onValueChange = onRegionChange,
             )
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "API 密钥",
+                label = stringResource(R.string.video_vo_api_key_label),
                 value = apiKey,
-                placeholder = "输入微软语音服务密钥",
+                placeholder = stringResource(R.string.video_vo_azure_key_placeholder),
                 secret = true,
                 onValueChange = onApiKeyChange,
             )
             SheetRowDivider()
             BorderlessFormFieldRow(
-                label = "音色名称",
+                label = stringResource(R.string.video_vo_voice_label),
                 value = selectedVoice,
                 placeholder = AzureSpeechTtsConfig.DEFAULT_VOICE,
                 onValueChange = onVoiceChange,
@@ -821,7 +823,7 @@ private fun AzureTtsSection(
                     .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             ) {
                 DsButton(
-                    text = "保存微软配置",
+                    text = stringResource(R.string.video_vo_save_azure_config),
                     onClick = onSaveConfig,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -832,26 +834,26 @@ private fun AzureTtsSection(
         }
     }
 
-    DsSectionHeader("选择音色")
+    DsSectionHeader(stringResource(R.string.video_vo_select_voice))
     AzureVoiceGrid(
         selectedVoiceId = selectedVoice,
         enabled = !isSynthesizing,
         onSelect = onVoiceChange,
     )
 
-    DsSectionHeader("情绪风格")
+    DsSectionHeader(stringResource(R.string.video_vo_emotion_style))
     AzureStyleGrid(
         selectedStyleId = selectedStyle,
         enabled = !isSynthesizing,
         onSelect = onStyleChange,
     )
 
-    DsSectionHeader("音调")
+    DsSectionHeader(stringResource(R.string.video_vo_pitch_section))
     DsSlidingSelector(
         options = listOf(
-            DsSegmentOption(-2f, "低沉 -2"),
-            DsSegmentOption(0f, "原声"),
-            DsSegmentOption(2f, "清亮 +2"),
+            DsSegmentOption(-2f, stringResource(R.string.video_vo_pitch_low)),
+            DsSegmentOption(0f, stringResource(R.string.video_vo_pitch_normal)),
+            DsSegmentOption(2f, stringResource(R.string.video_vo_pitch_bright)),
         ),
         selected = when {
             pitchSemitones <= -1f -> -2f
@@ -874,7 +876,7 @@ private fun LocalKokoroSection(
     val chipShape = DsSquircleShape(AgclioDesign.radii.md)
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         Text(
-            text = "纯本地 24kHz 离线合成，无需联网或配置密钥。",
+            text = stringResource(R.string.video_vo_local_kokoro_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

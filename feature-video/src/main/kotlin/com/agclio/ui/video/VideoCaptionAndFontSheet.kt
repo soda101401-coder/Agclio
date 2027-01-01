@@ -1,5 +1,7 @@
 package com.agclio.ui.video
 
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,17 +56,17 @@ import com.agclio.ui.designsystem.dsRowPressHighlight
 import java.util.Locale
 
 private val CAPTION_BG_SWATCHES = listOf(
-    Triple("#000000", "纯黑", "#FFFFFF"),
-    Triple("#FFFFFF", "纯白", "#111215"),
-    Triple("#FFD166", "暖黄", "#111215"),
-    Triple("#D93829", "砖红", "#FFFFFF"),
-    Triple("#1B3A5C", "深靛", "#FFFFFF"),
+    "#000000" to "#FFFFFF",
+    "#FFFFFF" to "#111215",
+    "#FFD166" to "#111215",
+    "#D93829" to "#FFFFFF",
+    "#1B3A5C" to "#FFFFFF",
 )
 
 private val CAPTION_TEXT_SWATCHES = listOf(
-    "#FFFFFF" to "白",
-    "#111215" to "黑",
-    "#FFD166" to "黄",
+    "#FFFFFF",
+    "#111215",
+    "#FFD166",
 )
 
 @Composable
@@ -116,7 +118,7 @@ internal fun VideoCaptionSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "字幕与字体", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_caption_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,13 +130,13 @@ internal fun VideoCaptionSheet(
             studio.plan?.let { plan ->
                 CaptionCalibration(studio, plan, effectiveStyle, onApplyLayout)
             }
-            DsSectionHeader("底色条样式")
+            DsSectionHeader(stringResource(R.string.video_caption_bg_style))
             UniformOptionGrid(
                 options = listOf(
-                    CaptionBackgroundStyle.NONE to "无底色",
-                    CaptionBackgroundStyle.GRADIENT_FADE to "渐隐底条",
-                    CaptionBackgroundStyle.PER_LINE to "逐行底条",
-                    CaptionBackgroundStyle.BLOCK to "整块底框",
+                    CaptionBackgroundStyle.NONE to stringResource(R.string.video_studio_caption_bg_none),
+                    CaptionBackgroundStyle.GRADIENT_FADE to stringResource(R.string.video_studio_caption_bg_gradient),
+                    CaptionBackgroundStyle.PER_LINE to stringResource(R.string.video_studio_caption_bg_per_line),
+                    CaptionBackgroundStyle.BLOCK to stringResource(R.string.video_studio_caption_bg_block),
                 ),
                 selected = bgStyle,
                 onSelect = { nextBgStyle ->
@@ -161,7 +163,7 @@ internal fun VideoCaptionSheet(
                     if (bgStyle != CaptionBackgroundStyle.NONE) {
                         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                             Text(
-                                text = "底色",
+                                text = stringResource(R.string.video_caption_bg_color),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -170,7 +172,7 @@ internal fun VideoCaptionSheet(
                                 if (bgIsCustom) {
                                     ColorSwatchDot(hex = bg.color, selected = true, onClick = {})
                                 }
-                                CAPTION_BG_SWATCHES.forEach { (hex, _, autoText) ->
+                                CAPTION_BG_SWATCHES.forEach { (hex, autoText) ->
                                     ColorSwatchDot(
                                         hex = hex,
                                         selected = bg.color.equals(hex, ignoreCase = true),
@@ -190,16 +192,16 @@ internal fun VideoCaptionSheet(
 
                     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                         Text(
-                            text = "字色",
+                            text = stringResource(R.string.video_caption_text_color),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val textIsCustom = CAPTION_TEXT_SWATCHES.none { it.first.equals(effectiveStyle.textColor, ignoreCase = true) }
+                            val textIsCustom = CAPTION_TEXT_SWATCHES.none { it.equals(effectiveStyle.textColor, ignoreCase = true) }
                             if (textIsCustom) {
                                 ColorSwatchDot(hex = effectiveStyle.textColor, selected = true, onClick = {})
                             }
-                            CAPTION_TEXT_SWATCHES.forEach { (hex, _) ->
+                            CAPTION_TEXT_SWATCHES.forEach { hex ->
                                 ColorSwatchDot(
                                     hex = hex,
                                     selected = effectiveStyle.textColor.equals(hex, ignoreCase = true),
@@ -225,7 +227,7 @@ internal fun VideoCaptionSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "底色不透明度",
+                                text = stringResource(R.string.video_caption_bg_opacity),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -250,7 +252,7 @@ internal fun VideoCaptionSheet(
 
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "文字描边",
+                    title = stringResource(R.string.video_caption_outline),
                     checked = effectiveStyle.outline,
                     onCheckedChange = { onUpdateCaptionStyle(effectiveStyle.copy(outline = it)) },
                 )
@@ -267,7 +269,7 @@ internal fun VideoCaptionSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "描边色",
+                            text = stringResource(R.string.video_caption_outline_color),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -286,7 +288,7 @@ internal fun VideoCaptionSheet(
                         }
                     }
                     LabeledSliderRow(
-                        label = "描边粗细",
+                        label = stringResource(R.string.video_caption_outline_width),
                         valueText = "${(draftOutlineW * 100f).toInt()}%",
                         value = draftOutlineW,
                         valueRange = 0.1f..1f,
@@ -298,7 +300,7 @@ internal fun VideoCaptionSheet(
                 }
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "柔和渐隐进出",
+                    title = stringResource(R.string.video_caption_soft_fade),
                     checked = effectiveStyle.softFadeMs > 0,
                     onCheckedChange = { enabled ->
                         onUpdateCaptionStyle(effectiveStyle.copy(softFadeMs = if (enabled) 120 else 0))
@@ -309,7 +311,7 @@ internal fun VideoCaptionSheet(
                         mutableFloatStateOf(effectiveStyle.softFadeMs.toFloat().coerceIn(40f, 600f))
                     }
                     LabeledSliderRow(
-                        label = "渐隐时长",
+                        label = stringResource(R.string.video_caption_fade_duration),
                         valueText = "${draftFadeMs.toInt()}ms",
                         value = draftFadeMs,
                         valueRange = 40f..600f,
@@ -321,7 +323,7 @@ internal fun VideoCaptionSheet(
                 }
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "逐字高亮（卡拉 OK）",
+                    title = stringResource(R.string.video_caption_karaoke),
                     checked = effectiveStyle.wordHighlight,
                     onCheckedChange = { enabled ->
                         onUpdateCaptionStyle(effectiveStyle.copy(wordHighlight = enabled))
@@ -337,7 +339,7 @@ internal fun VideoCaptionSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "高亮色",
+                            text = stringResource(R.string.video_caption_highlight_color),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -357,7 +359,7 @@ internal fun VideoCaptionSheet(
                     }
                     SheetRowDivider()
                     UniformToggleRow(
-                        title = "当前词弹跳放大",
+                        title = stringResource(R.string.video_caption_pop_active_word),
                         checked = effectiveStyle.wordPop,
                         onCheckedChange = { enabled ->
                             onUpdateCaptionStyle(effectiveStyle.copy(wordPop = enabled))
@@ -366,7 +368,7 @@ internal fun VideoCaptionSheet(
                 }
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "显示字幕",
+                    title = stringResource(R.string.video_caption_show),
                     checked = selectedPreset != CaptionPreset.OFF,
                     onCheckedChange = { enabled ->
                         onSelectPreset(if (enabled) CaptionPreset.CLEAN else CaptionPreset.OFF)
@@ -383,13 +385,13 @@ internal fun VideoCaptionSheet(
                 }
                 mutableStateOf(initial)
             }
-            DsSectionHeader("双语字幕与出海配音")
+            DsSectionHeader(stringResource(R.string.video_caption_bilingual_section))
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(0.dp),
             ) {
                 UniformToggleRow(
-                    title = "显示双语副字幕",
+                    title = stringResource(R.string.video_caption_show_bilingual),
                     checked = showBilingualCaptions,
                     onCheckedChange = onToggleBilingualCaptions,
                 )
@@ -409,18 +411,18 @@ internal fun VideoCaptionSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (translationCount > 0) "编辑双语译文（已配 $translationCount/${captionsList.size} 条）" else "录入双语译文",
+                            text = if (translationCount > 0) stringResource(R.string.video_caption_edit_bilingual_count, translationCount, captionsList.size) else stringResource(R.string.video_caption_add_bilingual),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "按行粘贴译文自动对齐字幕，或直接让智能体自动翻译",
+                            text = stringResource(R.string.video_caption_bilingual_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
-                        text = if (showBilingualEditor) "收起" else "展开",
+                        text = if (showBilingualEditor) stringResource(R.string.video_caption_collapse) else stringResource(R.string.video_caption_expand),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -440,15 +442,15 @@ internal fun VideoCaptionSheet(
                             singleLine = false,
                             minLines = 3,
                             maxLines = 6,
-                            label = "每行对应一条字幕的译文（共 ${captionsList.size} 条）",
-                            placeholder = "第 1 行对应第 1 条字幕，依次类推…",
+                            label = stringResource(R.string.video_caption_bilingual_input_label, captionsList.size),
+                            placeholder = stringResource(R.string.video_caption_bilingual_input_placeholder),
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         ) {
                             DsButton(
-                                text = "应用双语译文",
+                                text = stringResource(R.string.video_caption_apply_bilingual),
                                 onClick = {
                                     val parsed = draftTranslationsText
                                         .lines()
@@ -466,7 +468,7 @@ internal fun VideoCaptionSheet(
                             )
                             if (translationCount > 0) {
                                 DsButton(
-                                    text = "清空",
+                                    text = stringResource(R.string.video_caption_clear),
                                     onClick = {
                                         draftTranslationsText = ""
                                         onClearCaptionTranslations()
@@ -496,18 +498,18 @@ internal fun VideoCaptionSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "用当前译文生成外语配音",
+                                text = stringResource(R.string.video_caption_dub_from_bilingual),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
-                                text = "自动带入译文到配音面板，配合人声分离可保留原 BGM 出海",
+                                text = stringResource(R.string.video_caption_dub_from_bilingual_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Text(
-                            text = "去配音",
+                            text = stringResource(R.string.video_caption_go_voiceover),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -515,7 +517,7 @@ internal fun VideoCaptionSheet(
                 }
             }
 
-            DsSectionHeader("本地字体库")
+            DsSectionHeader(stringResource(R.string.video_caption_local_fonts_section))
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(0.dp),
@@ -537,12 +539,12 @@ internal fun VideoCaptionSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "＋ 导入本地字体",
+                            text = stringResource(R.string.video_caption_import_font),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "支持 .ttf / .otf / .ttc，导入后离线永久可用",
+                            text = stringResource(R.string.video_caption_import_font_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -554,8 +556,8 @@ internal fun VideoCaptionSheet(
 
                 SheetRowDivider()
                 FontOptionRow(
-                    title = "系统默认粗黑",
-                    subtitle = "内置默认",
+                    title = stringResource(R.string.video_caption_system_bold_font),
+                    subtitle = stringResource(R.string.video_caption_builtin_default),
                     sampleFamily = null,
                     selected = selectedFontId.isNullOrBlank(),
                     onSelect = { onSelectFont(null) },
@@ -569,7 +571,7 @@ internal fun VideoCaptionSheet(
                     }
                     FontOptionRow(
                         title = font.displayName,
-                        subtitle = formatFontSize(font.sizeBytes),
+                        subtitle = formatFontSize(font.sizeBytes, stringResource(R.string.video_caption_local_font)),
                         sampleFamily = family,
                         selected = selectedFontId == font.fontId,
                         onSelect = { onSelectFont(font.fontId) },
@@ -579,7 +581,7 @@ internal fun VideoCaptionSheet(
 
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "同时应用于标题与贴字卡片",
+                    title = stringResource(R.string.video_caption_apply_to_titles),
                     checked = applyFontToTitles,
                     onCheckedChange = onToggleApplyFontToTitles,
                 )
@@ -632,7 +634,7 @@ private fun FontOptionRow(
                 )
             }
             Text(
-                text = "短视频口播预览 Abc 123",
+                text = stringResource(R.string.video_caption_font_preview_sample),
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = sampleFamily ?: FontFamily.Default,
                     fontWeight = FontWeight.Bold,
@@ -644,7 +646,7 @@ private fun FontOptionRow(
         }
         if (onDelete != null) {
             DsButton(
-                text = "删除",
+                text = stringResource(R.string.video_bgm_delete),
                 onClick = onDelete,
                 kind = DsButtonKind.TEXT,
                 size = DsButtonSize.COMPACT,
@@ -703,8 +705,8 @@ private fun ColorSwatchDot(
     )
 }
 
-private fun formatFontSize(bytes: Long): String {
-    if (bytes <= 0L) return "本地字体"
+private fun formatFontSize(bytes: Long, fallback: String): String {
+    if (bytes <= 0L) return fallback
     val mb = bytes / (1024.0 * 1024.0)
     return if (mb >= 0.1) {
         String.format(Locale.US, "%.1f MB", mb)
