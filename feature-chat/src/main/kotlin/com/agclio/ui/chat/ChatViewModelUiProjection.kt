@@ -152,7 +152,7 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
         val cached = com.agclio.data.remote.SlashCommandsCache.getCachedSync(
             agyBackend.commandScope(com.agclio.data.preferences.AuthPreferences.currentHubUrl, conv),
         )
-        return UnifiedSlashCommands.mergeBackendCommands(rust, cached)
+        return UnifiedSlashCommands.ownedAgyCommands(rust, cached)
     }
     val transportCatalog = when (mode.nativeAgent) {
         AgentKind.CLAUDE -> claudeBackend.slashCommands.value

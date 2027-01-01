@@ -24,6 +24,16 @@ class UnifiedSlashAndMentionCoordinatorTest {
 
 
     @Test
+    fun confirmedAgyDirectoryDoesNotReviveRetiredSnapshotCommands() {
+        val old = listOf(AgentControlChoice("retired", "Retired"))
+        val current = listOf(SlashCommandItem("skill", "/skill", "native detail",
+            type = "skill", pluginName = "plugin", argumentHint = "<topic>"))
+        assertEquals(listOf("/retired"), UnifiedSlashCommands.ownedAgyCommands(old, null).map { it.command })
+        assertTrue(UnifiedSlashCommands.ownedAgyCommands(old, emptyList()).isEmpty())
+        assertEquals(current, UnifiedSlashCommands.ownedAgyCommands(old, current))
+    }
+
+    @Test
     fun mergeBackendCommands_mergesRustAndLegacyWithoutDuplicates() {
         val legacy = listOf(
             SlashCommandItem(

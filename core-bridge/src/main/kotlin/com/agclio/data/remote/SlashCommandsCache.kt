@@ -119,9 +119,10 @@ object SlashCommandsCache {
     suspend fun refresh(hubUrl: String = AuthPreferences.currentHubUrl, scope: Scope? = null): List<SlashCommandItem> =
         getCommands(hubUrl, forceRefresh = true, scope = scope)
 
-    fun getCachedSync(scope: Scope? = null): List<SlashCommandItem> {
-        val observed = snapshot.value.scope?.takeIf { scope == null || scope == it } ?: return emptyList()
-        val owner = binding(observed) ?: return emptyList()
+    /** Null is unconfirmed; an empty list is an authoritative native directory. */
+    fun getCachedSync(scope: Scope? = null): List<SlashCommandItem>? {
+        val observed = snapshot.value.scope?.takeIf { scope == null || scope == it } ?: return null
+        val owner = binding(observed) ?: return null
         return projection.cached(observed, owner)
     }
 
@@ -161,8 +162,8 @@ internal class SlashCatalogProjection<Owner : Any> {
             now - observed.fetchedAt in 0L until 30_000L) state.value.items else null
     }
 
-    fun cached(scope: SlashCommandsCache.Scope, owner: Owner): List<SlashCommandItem> = synchronized(lock) {
-        state.value.takeIf { it.scope == scope && receipt?.owner == owner }?.items.orEmpty()
+    fun cached(scope: SlashCommandsCache.Scope, owner: Owner): List<SlashCommandItem>? = synchronized(lock) {
+        state.value.takeIf { it.scope == scope && receipt?.owner == owner }?.items
     }
 
     fun publish(request: Request, owner: Owner?, result: SlashCommandsCache.Snapshot, now: Long): List<SlashCommandItem>? =
