@@ -9,7 +9,7 @@ use base64::Engine as _;
 use zip::ZipArchive;
 
 use crate::elf::{ElfRole, verify_elf_file, verify_stripped_copy};
-use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_host_git_dir, verify_termux_jni_dir};
+use crate::executors::{read_lock, verify_agclio_rt_dir, verify_burrow_dir, verify_crest_dir, verify_host_git_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
     sha256_bytes, sha256_file, find_ndk_llvm_bin, install_if_changed, read_pinned_ndk_version,
@@ -335,10 +335,12 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     let termux_so = termux_dir.join("jniLibs/arm64-v8a/libtermux.so");
     let burrow_dir = root.join("app/build/burrow");
     let burrow_so = burrow_dir.join("jniLibs/arm64-v8a/libburrow.so");
+    let agclio_rt_dir = root.join("app/build/agclio-rt");
+    let agclio_rt_so = agclio_rt_dir.join("jniLibs/arm64-v8a/libagclio_rt.so");
 
     let host_git_dir = root.join("app/build/host-git");
     let host_git_so = host_git_dir.join("jniLibs/arm64-v8a/libagclio_git.so");
-    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so, &host_git_so] {
+    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so, &agclio_rt_so, &host_git_so] {
         if !lib.is_file() {
             return Err(format!("Missing ARM64 runtime input: {}", lib.display()));
         }
@@ -350,6 +352,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
     verify_burrow_dir(&lock, &burrow_dir)?;
+    verify_agclio_rt_dir(root, &lock, &agclio_rt_dir)?;
     verify_host_git_dir(&lock, &host_git_dir)?;
     native_timer.finish();
 
@@ -476,6 +479,19 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
             .map_err(|e| format!("Failed to read assets/burrow/{name}: {e}"))?;
         if in_apk != on_disk {
             return Err(format!("APK assets/burrow/{name} differs from verified input"));
+        }
+    }
+    if read_zip_entry(&built_apk, "lib/arm64-v8a/libagclio_rt.so")?
+        != fs::read(&agclio_rt_so).map_err(|e| e.to_string())?
+    {
+        return Err("APK libagclio_rt.so differs from verified input".to_string());
+    }
+    {
+        let in_apk = read_zip_entry(&built_apk, "assets/agclio-rt/source.txt")?;
+        let on_disk = fs::read(agclio_rt_dir.join("assets/agclio-rt/source.txt"))
+            .map_err(|e| format!("Failed to read assets/agclio-rt/source.txt: {e}"))?;
+        if in_apk != on_disk {
+            return Err("APK assets/agclio-rt/source.txt differs from verified input".to_string());
         }
     }
 

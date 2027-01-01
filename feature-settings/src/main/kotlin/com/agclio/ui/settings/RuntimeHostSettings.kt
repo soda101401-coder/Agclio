@@ -45,6 +45,7 @@ import androidx.compose.foundation.selection.selectableGroup
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
     val title: String get() = distro?.let { it.title + " · " + when (policy) {
+        LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
         LinuxExecPolicy.BURROW -> "Burrow"
         LinuxExecPolicy.ROOT -> "Root"
         LinuxExecPolicy.DEFAULT -> "Crest"

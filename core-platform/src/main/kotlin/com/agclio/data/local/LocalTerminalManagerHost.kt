@@ -72,6 +72,7 @@ internal fun LocalTerminalManager.hostedTab(
         RuntimeHostKind.TERMUX_PTY -> HostTerminalTarget.Termux to "Termux"
         RuntimeHostKind.LINUX_PTY -> HostTerminalTarget.Linux(
             checkNotNull(distro), policy = when {
+                record.executor.equals("agclio_rt", true) || record.executor.equals("agclio-rt", true) -> LinuxExecPolicy.AGCLIO_RT
                 record.executor.equals("burrow", true) -> LinuxExecPolicy.BURROW
                 record.executor.equals("root", true) -> LinuxExecPolicy.ROOT
                 else -> LinuxExecPolicy.DEFAULT
@@ -298,11 +299,13 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
         HostTerminalTarget.Termux -> "termux-shell" to "Termux"
         is HostTerminalTarget.Linux -> {
             val suffix = when (target.policy) {
+                LinuxExecPolicy.AGCLIO_RT -> "-agclio-rt"
                 LinuxExecPolicy.BURROW -> "-burrow"
                 LinuxExecPolicy.ROOT -> "-root"
                 LinuxExecPolicy.DEFAULT -> ""
             }
             val title = when (target.policy) {
+                LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
                 LinuxExecPolicy.BURROW -> "Burrow"
                 LinuxExecPolicy.ROOT -> "Root"
                 LinuxExecPolicy.DEFAULT -> "Crest"

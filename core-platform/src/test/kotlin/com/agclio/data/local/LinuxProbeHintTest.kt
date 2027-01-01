@@ -90,6 +90,8 @@ class LinuxProbeHintTest {
         assertEquals("ok", parsed.capabilities["seccomp_filter"])
 
         assertEquals("burrow 0.1 (agclio-patched)", LinuxCompatibility.parseHostVersion(probeOutput))
+        assertEquals("agclio-rt version 0.2.0 (m2-freestanding-aarch64)",
+            LinuxCompatibility.parseHostVersion("agclio-rt version 0.2.0 (m2-freestanding-aarch64)\npagesz=16384\nseccomp_filter=ok"))
         assertEquals("crest-chroot 0.2.0", LinuxCompatibility.parseHostVersion("crest-chroot 0.2.0\n  filter RET_ERRNO    WORKS"))
         assertEquals("version=0.1", LinuxCompatibility.parseHostVersion("version=0.1\npagesz=16384"))
     }

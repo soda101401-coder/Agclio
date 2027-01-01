@@ -451,6 +451,7 @@ internal fun LocalTerminalFloatingTabPill(
                             if (hasIndependent) independent.forEach { distro ->
                                 policies.forEach { policy ->
                                     val executorName = when (policy) {
+                                        LinuxExecPolicy.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT.title
                                         LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
                                         LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
                                         LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT.title

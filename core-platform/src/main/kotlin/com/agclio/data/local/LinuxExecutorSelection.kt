@@ -1,7 +1,7 @@
 package com.agclio.data.local
 
-enum class LinuxExecutorPreference { AUTO, CREST, BURROW, ROOT }
-enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, BURROW_NORMAL, ROOT_NORMAL }
+enum class LinuxExecutorPreference { AUTO, AGCLIO_RT, CREST, BURROW, ROOT }
+enum class LinuxExecutorMode { AGCLIO_RT_NORMAL, CREST_FILE_BACKED, CREST_NORMAL, BURROW_NORMAL, ROOT_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
     EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
@@ -23,9 +23,11 @@ data class LinuxExecutorAvailability(
     val image: String?, val libc: RuntimeLibc,
     val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
     val executorOwner: String? = null,
-    val rootPackaged: Boolean = false
+    val rootPackaged: Boolean = false,
+    val agclioRtPackaged: Boolean = false
 ) {
     fun packaged(executor: LinuxExecutor) = when (executor) {
+        LinuxExecutor.AGCLIO_RT -> agclioRtPackaged
         LinuxExecutor.CREST -> crestPackaged
         LinuxExecutor.BURROW -> burrowPackaged
         LinuxExecutor.ROOT -> rootPackaged
@@ -56,22 +58,25 @@ internal object LinuxExecutorSelector {
     }
 
     fun preference(policy: LinuxExecPolicy) = when (policy) {
+        LinuxExecPolicy.AGCLIO_RT -> LinuxExecutorPreference.AGCLIO_RT
         LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST
         LinuxExecPolicy.BURROW -> LinuxExecutorPreference.BURROW
         LinuxExecPolicy.ROOT -> LinuxExecutorPreference.ROOT
     }
     fun policy(executor: LinuxExecutor) = when (executor) {
+        LinuxExecutor.AGCLIO_RT -> LinuxExecPolicy.AGCLIO_RT
         LinuxExecutor.CREST -> LinuxExecPolicy.DEFAULT
         LinuxExecutor.BURROW -> LinuxExecPolicy.BURROW
         LinuxExecutor.ROOT -> LinuxExecPolicy.ROOT
     }
 
     fun acceptsFormat(metadata: String, owner: String?, executor: LinuxExecutor): Boolean = when (executor) {
-        // Only reject genuine cross-executor .l2s metadata conflicts; let the
-        // native executor handle everything else directly.
-        LinuxExecutor.BURROW -> metadata != "CREST"
-        LinuxExecutor.CREST -> metadata != "BURROW"
-        LinuxExecutor.ROOT -> metadata != "CREST" && metadata != "BURROW"
+        // Only reject genuine cross-executor .l2s / .agclio-l2s metadata conflicts;
+        // let the native executor handle everything else directly.
+        LinuxExecutor.AGCLIO_RT -> metadata != "CREST" && metadata != "BURROW"
+        LinuxExecutor.BURROW -> metadata != "CREST" && metadata != "AGCLIO_RT"
+        LinuxExecutor.CREST -> metadata != "BURROW" && metadata != "AGCLIO_RT"
+        LinuxExecutor.ROOT -> metadata != "CREST" && metadata != "BURROW" && metadata != "AGCLIO_RT"
     }
 
     // Changing an existing owner requires the exclusive settings/maintenance
@@ -83,9 +88,11 @@ internal object LinuxExecutorSelector {
     fun candidates(preference: LinuxExecutorPreference, owner: String?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
         preference == LinuxExecutorPreference.AUTO ->
             LinuxExecutor.entries.firstOrNull { it.name == owner }?.let(::listOf) ?: when (metadata) {
+                "AGCLIO_RT" -> listOf(LinuxExecutor.AGCLIO_RT)
                 "CREST" -> listOf(LinuxExecutor.CREST)
-                else -> listOf(LinuxExecutor.BURROW, LinuxExecutor.CREST)
+                else -> listOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.BURROW, LinuxExecutor.CREST)
             }
+        preference == LinuxExecutorPreference.AGCLIO_RT -> listOf(LinuxExecutor.AGCLIO_RT)
         preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
         preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
         preference == LinuxExecutorPreference.ROOT -> listOf(LinuxExecutor.ROOT)
@@ -105,7 +112,7 @@ internal object LinuxExecutorSelector {
                 !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
-                requirements.nativeHardlinks && executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
+                requirements.nativeHardlinks && executor in setOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
                 else -> null
             }
             val result = if (failure != null) {

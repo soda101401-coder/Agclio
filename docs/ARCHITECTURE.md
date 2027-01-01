@@ -26,6 +26,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - 工具发布与各运行环境部署的最新接单/终态/原生执行验证回执共用组件存储目录的 SQLite，按工具及实际 runtime 归属记录。只在原有持久接单、终态和验证时写入，下载进度与运行日志仍由现有内存流提供；旧安装记录首次事务导入，不双写。安装文件、版本目录、原生部署租约、实际执行回执和宿主待回收仍保留原有事实源，不将安装成功推断为客户端可用。
 - APP 自有 Git 检查点的私有 shadow 仓库使用实际随 APK 分发的 Android 原生 Git（如存在），复用 Runtime Core 的进程监督及原有检查点租约、环境 HOME 和项目存储身份，不迁移记录或改变项目本身。真实项目发现、HEAD 与嵌套仓库枚举仍由原工作树的运行环境处理，保留已有 guest 绝对 gitfile；需要 Git 子程序的 gc 仍由完整 Git 发行版执行。普通共享 Git 工作台通过原绑定的同一真实执行器读取状态，porcelain v2 一次投射分支、上游、未提交与 stash，不再单独启动 repo 检查和 stash 进程。仅普通物理 .git 目录的原始历史 blob 与无上游纯对象可达性读取可复用 APK 原生 Git；已有 gitfile/commondir、replace ref 或原生无法确认的对象沿用原运行环境。工作树状态/差异（可能使用 clean filters）、用户 hooks、写操作、签名、SSH/HTTPS 和远端认证继续由真实原工作树环境执行；没有原生工具时沿用现有读取入口，不冒充原生可用。IDE HEAD 对照只接受 HEAD 或实际提交哈希，读取失败不以当前工作文件替代历史基准。
 
+- 独立 Linux 执行器新增树内原生 freestanding AArch64 seccomp-SIGSYS 运行时 `native/agclio-rt`（打包为 `libagclio_rt.so`，原生 16 KiB 页对齐并使用独立 `.agclio-l2s` 硬链接存储）。`AUTO` 模式下优先选择 `Agclio-RT`，并保留 `Burrow`、`Crest-Chroot` 与 `Root` 作为并行回退与显式选项。
 - Android 原生终端将共享项目的逻辑 Linux 路径映射回同一 APP 物理目录；已授权主存储的 `/mnt/android/sdcard` 路径与 Agent 共享同一文件树，聊天文件链接同样反向映射，无法直接读取时使用既有系统文件选择入口。Guest 私有路径仍按原环境归属处理，不把共享挂载路径误作私有根，也不改变 Agent 默认公共工作目录。
 
 模块与构建清单以 [Gradle settings](../settings.gradle.kts) 和 [Cargo Workspace](../native/Cargo.toml) 为准，不在本文件另维护数量。

@@ -27,8 +27,7 @@ internal fun LinuxEnvironmentManager.executorPreferenceImpl(context: Context, di
     }
     val file = executorPreferenceFile(context, distro)
     val resolved = if (!file.exists()) {
-        if (canExecute(context, LinuxExecPolicy.DEFAULT)) LinuxExecutorPreference.CREST
-        else LinuxExecutorPreference.AUTO
+        LinuxExecutorPreference.AUTO
     } else {
         LinuxExecutorSelector.savedPreference(file.readText().trim())
     }
@@ -69,6 +68,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     }
     val requested = when (preference) {
         LinuxExecutorPreference.AUTO -> null
+        LinuxExecutorPreference.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT
         LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
         LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
         LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT

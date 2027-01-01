@@ -124,5 +124,11 @@
         "sha256": "9e761842b5fdda3a478fee171c672a415ea299994114ce5c71fcf2821c13b4e1"
       }
     ]
+  },
+  "agclio_rt": {
+    "manifest_path": "native/agclio-rt/Cargo.toml",
+    "linker_script": "native/agclio-rt/link-aarch64.ld",
+    "target": "aarch64-unknown-none-softfloat",
+    "binary_name": "libagclio_rt.so"
   }
 }

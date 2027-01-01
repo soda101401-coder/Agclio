@@ -107,14 +107,14 @@ internal object LinuxSystemBindings {
             "XDG_CACHE_HOME" to "$home/.cache") + overrides
     }
 
-    enum class HardlinkMetadata { CLEAR, CREST, PROOT, BURROW, LEGACY, MANAGED, UNKNOWN }
+    enum class HardlinkMetadata { CLEAR, AGCLIO_RT, CREST, PROOT, BURROW, LEGACY, MANAGED, UNKNOWN }
 
     internal fun executorOwnerFile(root: File) = File(requireNotNull(root.parentFile), "executor-format-v1")
 
     internal fun executorOwner(root: File): String? {
         val file = executorOwnerFile(root).toPath()
         if (Files.notExists(file, NOFOLLOW_LINKS)) return null
-        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) in 1L..8L) {
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) in 1L..16L) {
             "Invalid Linux executor format marker"
         }
         val owner = Files.readString(file)
@@ -161,17 +161,24 @@ internal object LinuxSystemBindings {
         if (!Files.isDirectory(parent, NOFOLLOW_LINKS) ||
             !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
         val legacy = File(root, ".l2s").toPath()
+        val agclioStore = File(root, ".agclio-l2s").toPath()
         val store = hardlinkStore(root).toPath()
         val legacyPresent = if (Files.notExists(legacy, NOFOLLOW_LINKS)) false else {
             if (!Files.isDirectory(legacy, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
             Files.newDirectoryStream(legacy).use { it.iterator().hasNext() }
         }
+        val agclioPresent = if (Files.notExists(agclioStore, NOFOLLOW_LINKS)) false else {
+            if (!Files.isDirectory(agclioStore, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
+            Files.newDirectoryStream(agclioStore).use { it.iterator().hasNext() }
+        }
         val owner = executorOwner(root)
         if (Files.notExists(store, NOFOLLOW_LINKS)) {
-            // Crest writes its own persistent link groups into this rootfs.
+            // Executors write their own persistent link groups into this rootfs.
             // A store is created before the first emulated launch; a mere
             // preference change does not create it.
             return@runCatching when {
+                legacyPresent && agclioPresent -> HardlinkMetadata.UNKNOWN
+                agclioPresent -> HardlinkMetadata.AGCLIO_RT
                 owner == LinuxExecutor.CREST.name && legacyPresent -> HardlinkMetadata.CREST
                 owner == "PROOT" && legacyPresent -> HardlinkMetadata.PROOT
                 owner == LinuxExecutor.BURROW.name && legacyPresent -> HardlinkMetadata.BURROW
@@ -182,7 +189,7 @@ internal object LinuxSystemBindings {
         if (!Files.isDirectory(store, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
         val record = store.resolve("format")
         val backing = store.resolve("backing")
-        if (legacyPresent || !Files.isRegularFile(record, NOFOLLOW_LINKS) ||
+        if (legacyPresent || agclioPresent || !Files.isRegularFile(record, NOFOLLOW_LINKS) ||
             !Files.isDirectory(backing, NOFOLLOW_LINKS) || Files.size(record) !in 1..16384 ||
             Files.readString(record) != hardlinkRecord(root)) return@runCatching HardlinkMetadata.UNKNOWN
         // Even an empty, registered store is executor-owned. A crash or stale
@@ -195,10 +202,12 @@ internal object LinuxSystemBindings {
         hardlinkMetadata(root) != HardlinkMetadata.CLEAR
 
     internal fun deleteEmptyL2sStore(root: File) {
-        val legacy = File(root, ".l2s").toPath()
-        if (Files.isDirectory(legacy, NOFOLLOW_LINKS)) {
-            val empty = Files.newDirectoryStream(legacy).use { !it.iterator().hasNext() }
-            if (empty) Files.deleteIfExists(legacy)
+        for (name in listOf(".l2s", ".agclio-l2s")) {
+            val dir = File(root, name).toPath()
+            if (Files.isDirectory(dir, NOFOLLOW_LINKS)) {
+                val empty = Files.newDirectoryStream(dir).use { !it.iterator().hasNext() }
+                if (empty) Files.deleteIfExists(dir)
+            }
         }
     }
 

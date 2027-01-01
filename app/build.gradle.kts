@@ -55,6 +55,7 @@ val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_c
 val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
 val burrowLauncherInput = layout.buildDirectory.file("burrow/jniLibs/arm64-v8a/libburrow.so").get().asFile
+val agclioRtLauncherInput = layout.buildDirectory.file("agclio-rt/jniLibs/arm64-v8a/libagclio_rt.so").get().asFile
 val hostGitInput = layout.buildDirectory.file("host-git/jniLibs/arm64-v8a/libagclio_git.so").get().asFile
 // Task actions read managed inputs, not the enclosing Gradle script.
 abstract class VerifyNativeInputsTask : DefaultTask() {
@@ -62,6 +63,7 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
     @get:Input abstract val bridgePath: Property<String>
     @get:Input abstract val crestPath: Property<String>
     @get:Input abstract val burrowPath: Property<String>
+    @get:Input abstract val agclioRtPath: Property<String>
     @get:Input abstract val hostGitPath: Property<String>
 
     private fun exists(path: String): Boolean = path.isNotEmpty() && File(path).isFile
@@ -77,6 +79,9 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
         require(exists(burrowPath.get())) {
             "ARM64 APK builds require the locked experimental Burrow launcher"
         }
+        require(exists(agclioRtPath.get())) {
+            "ARM64 APK builds require the in-tree Agclio-RT launcher"
+        }
         require(exists(hostGitPath.get())) {
             "ARM64 APK builds require the locked local Android Git executable"
         }
@@ -89,6 +94,7 @@ listOf("Debug", "Release").forEach { variant ->
         bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
         crestPath.set(crestLauncherInput.absolutePath)
         burrowPath.set(burrowLauncherInput.absolutePath)
+        agclioRtPath.set(agclioRtLauncherInput.absolutePath)
         hostGitPath.set(hostGitInput.absolutePath)
     }
     val consumers = setOf("merge${variant}JniLibFolders", "merge${variant}NativeLibs",
@@ -133,6 +139,8 @@ android {
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/jniLibs"))
         assets.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/assets"))
+        jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("agclio-rt/jniLibs"))
+        assets.srcDir(layout.buildDirectory.get().asFile.resolve("agclio-rt/assets"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("host-git/jniLibs"))
         assets.srcDir(layout.buildDirectory.get().asFile.resolve("host-git/assets"))
         rustRuntimeJniDir?.let { jniLibs.srcDir(it) }
@@ -206,7 +214,7 @@ android {
         excludes += "**/libagclio_codex_cloud.so"
         pickFirsts += "lib/arm64-v8a/libtermux.so"
         useLegacyPackaging = true
-        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libburrow.so", "**/libtermux.so", "**/libagclio_git.so")
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libburrow.so", "**/libagclio_rt.so", "**/libtermux.so", "**/libagclio_git.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {

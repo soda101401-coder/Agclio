@@ -37,7 +37,7 @@ internal object LinuxBackupTar {
         name == it || (name.length > it.length && name[it.length] == '/' && name.startsWith(it))
     }
     private fun link2symlink(parts: List<String>) = parts.any {
-        it == ".l2s" || it.startsWith(".l2s.") || it.startsWith(".proot.l2s.")
+        it == ".l2s" || it.startsWith(".l2s.") || it == ".agclio-l2s" || it.startsWith(".agclio-l2s.") || it.startsWith(".proot.l2s.")
     }
 
     internal fun name(raw: String): String {
@@ -121,7 +121,7 @@ internal object LinuxBackupTar {
                     val n = root.relativize(dir).toString()
                     if (excluded(n)) return FileVisitResult.SKIP_SUBTREE
                     // Empty legacy backing is not data; nonempty is rejected by caller.
-                    if (n == ".l2s") return FileVisitResult.SKIP_SUBTREE
+                    if (n == ".l2s" || n == ".agclio-l2s") return FileVisitResult.SKIP_SUBTREE
                     name(n); add()
                     directoryStats[dir] = Os.lstat(dir.toString())
                     put(dir, "$n/", TarConstants.LF_DIR)

@@ -211,6 +211,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             DsSettingsGroup(policies.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val policy = policies[index]
                 val backend = when (policy) {
+                    LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
                     LinuxExecPolicy.BURROW -> "Burrow"
                     LinuxExecPolicy.ROOT -> "Root"
                     LinuxExecPolicy.DEFAULT -> "Crest"

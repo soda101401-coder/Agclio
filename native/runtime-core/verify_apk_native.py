@@ -24,6 +24,7 @@ ROLES = {
     "libagclio_codex_cloud.so": "pie",
     "libcrest_chroot.so": "loader",
     "libburrow.so": "loader",
+    "libagclio_rt.so": "loader",
 }
 REQUIRED = {ROOT + n for n in ROLES if n != "libagclio_codex_cloud.so"}
 RETIRED_BRIDGE_ASSETS = {

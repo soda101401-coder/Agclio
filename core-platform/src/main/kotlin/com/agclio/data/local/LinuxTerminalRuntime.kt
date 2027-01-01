@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 
 enum class LinuxExecutor(val id: String, val title: String) {
+    AGCLIO_RT("agclio_rt", "Agclio-RT"),
     CREST("crest", "Crest-Chroot"),
     BURROW("burrow", "Burrow"),
     ROOT("root", "Root")
@@ -52,6 +53,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
                 LinuxEnvironmentManager.guestArgv(argv.ifEmpty { listOf("/bin/sh", "-l") })
                     .joinToString(" ", transform = ::quoteShellArgument)
             )
+            LinuxExecutor.AGCLIO_RT -> error("Agclio-RT is available only for independent Linux environments")
             LinuxExecutor.BURROW -> error("Burrow is available only for independent Linux environments")
             LinuxExecutor.ROOT -> error("Root Chroot is available only for independent Linux environments")
         }
@@ -91,6 +93,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         fun isLegacyExecutorAvailable(context: Context, executor: LinuxExecutor): Boolean =
             LocalEnvironmentManager.isTermuxInstalled(context) && when (executor) {
                 LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
+                LinuxExecutor.AGCLIO_RT -> false
                 LinuxExecutor.BURROW -> false
                 LinuxExecutor.ROOT -> false
             }

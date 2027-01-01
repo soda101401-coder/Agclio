@@ -171,6 +171,7 @@ internal fun OnboardingStep1Runtime(
                     if (rootAvailable) {
                         add(Triple(LinuxExecutorPreference.ROOT, "Root", R.string.onboarding_executor_root_desc))
                     }
+                    add(Triple(LinuxExecutorPreference.AGCLIO_RT, "Agclio-RT", R.string.onboarding_executor_agclio_rt_desc))
                     add(Triple(LinuxExecutorPreference.CREST, "Crest", R.string.onboarding_executor_crest_desc))
                     add(Triple(LinuxExecutorPreference.BURROW, "Burrow", R.string.onboarding_executor_burrow_desc))
                     add(Triple(LinuxExecutorPreference.AUTO, stringResource(R.string.settings_terminal_shell_auto), R.string.onboarding_executor_auto_desc))
@@ -178,7 +179,7 @@ internal fun OnboardingStep1Runtime(
                 execChoices.forEachIndexed { idx, (pref, title, descRes) ->
                     if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val recommended = (rootAvailable && pref == LinuxExecutorPreference.ROOT) ||
-                        (!rootAvailable && pref == LinuxExecutorPreference.CREST)
+                        (!rootAvailable && pref == LinuxExecutorPreference.AGCLIO_RT)
                     DsChoiceRow(
                         title = title,
                         subtitle = stringResource(descRes),

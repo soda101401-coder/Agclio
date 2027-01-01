@@ -293,6 +293,7 @@ class RuntimeHostService : Service() {
             check(claims.claim(id))
             val entry = Entry(RuntimeHostSession(id, generation, if (termuxPty) "termux" else distro?.container ?: "android",
                 if (termuxPty) "Termux" else if (distro == null) "Android" else when (policy) {
+                    LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
                     LinuxExecPolicy.BURROW -> "Burrow"
                     LinuxExecPolicy.ROOT -> "Root"
                     LinuxExecPolicy.DEFAULT -> "Crest"

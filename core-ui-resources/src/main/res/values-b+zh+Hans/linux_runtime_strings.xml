@@ -103,6 +103,7 @@
     <string name="linux_catalog_current">当前运行环境</string>
     <string name="linux_catalog_unsupported">此发行版需要 ARM64 设备才能安装</string>
     <string name="linux_executor_title">Linux 执行器</string>
+    <string name="linux_executor_agclio_rt_description">原生 AArch64 seccomp-SIGSYS 执行器，支持 16 KB 页大小与独立 .agclio-l2s 硬链接存储。</string>
     <string name="linux_executor_burrow_experimental">Burrow</string>
     <string name="linux_executor_burrow_limitations">无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
     <string name="linux_executor_root_title">Root Chroot</string>

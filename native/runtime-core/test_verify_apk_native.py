@@ -99,6 +99,21 @@ class NativeInventoryTests(unittest.TestCase):
             bad_result = audit(apk)
         self.assertTrue(any(e.startswith(ROOT + "libburrow.so:") for e in bad_result["static_failures"]))
 
+    def test_agclio_rt_is_required_loader_elf(self):
+        self.assertEqual(ROLES.get("libagclio_rt.so"), "loader")
+        self.assertIn(ROOT + "libagclio_rt.so", REQUIRED)
+
+        valid_buf = io.BytesIO()
+        with zipfile.ZipFile(valid_buf, "w", compression=zipfile.ZIP_DEFLATED) as out:
+            out.writestr(ROOT + "libagclio_rt.so", fake(kind=2, interp=None))
+        with zipfile.ZipFile(valid_buf) as apk:
+            valid_result = audit(apk)
+        rt_rows = [r for r in valid_result["members"] if r["path"] == ROOT + "libagclio_rt.so"]
+        self.assertEqual(len(rt_rows), 1)
+        self.assertEqual(rt_rows[0]["role"], "loader")
+        self.assertEqual(rt_rows[0]["geometry_16k"], "pass")
+        self.assertFalse(any("libagclio_rt.so" in e for e in valid_result["static_failures"]))
+
 
 class NativeSymbolEvidenceTests(unittest.TestCase):
     def test_versions_and_weak_imports(self):

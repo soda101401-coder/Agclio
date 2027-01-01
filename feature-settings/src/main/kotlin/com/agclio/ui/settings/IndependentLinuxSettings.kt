@@ -199,6 +199,7 @@ internal fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): S
 @Composable
 internal fun linuxExecutorShortLabel(choice: LinuxExecutorPreference): String = when (choice) {
     LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+    LinuxExecutorPreference.AGCLIO_RT -> "Agclio-RT"
     LinuxExecutorPreference.CREST -> "Crest"
     LinuxExecutorPreference.BURROW -> "Burrow"
     LinuxExecutorPreference.ROOT -> "Root"
@@ -329,6 +330,7 @@ internal fun LinuxExecutorSection(
             val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+                LinuxExecutorPreference.AGCLIO_RT -> "Agclio-RT"
                 LinuxExecutorPreference.CREST -> "Crest"
                 LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                 LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_title)
@@ -350,12 +352,14 @@ internal fun LinuxExecutorSection(
                 stringResource(
                     R.string.linux_executor_auto_resolved,
                     when (openPolicy) {
+                        LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
                         LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                         LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                         else -> "Crest"
                     }
                 )
             else stringResource(R.string.linux_executor_auto_description)
+            preference == LinuxExecutorPreference.AGCLIO_RT -> stringResource(R.string.linux_executor_agclio_rt_description)
             preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
             preference == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
             else -> stringResource(R.string.linux_executor_explicit_description)

@@ -28,6 +28,7 @@ internal object LinuxCompatibility {
         LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
 
     internal data class BurrowObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
+    private val agclioRtModes = ConcurrentHashMap<Key, BurrowObservation>()
     private val burrowModes = ConcurrentHashMap<Key, BurrowObservation>()
     private val rootModes = ConcurrentHashMap<Key, BurrowObservation>()
     private fun burrowKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
@@ -109,7 +110,7 @@ internal object LinuxCompatibility {
         val capabilities: Map<String, String>
     )
 
-    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:crest(?:-chroot)?|burrow|agclio-root-chroot)\s+v?[0-9]+(?:\.[0-9]+)+""")
+    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:agclio-rt|crest(?:-chroot)?|burrow|agclio-root-chroot)(?:\s+version)?\s+v?[0-9]+(?:\.[0-9]+)+""")
     private val BURROW_HOST_CAPABILITY_KEYS = setOf("pagesz", "memfd_create", "no_new_privs", "seccomp_filter")
 
     internal fun parseHostVersion(output: String): String? =
@@ -303,7 +304,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-crest", "host-burrow", "host-root", "crest", "burrow", "root"))
+        require(kind in setOf("host-agclio_rt", "host-crest", "host-burrow", "host-root", "agclio_rt", "crest", "burrow", "root"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -354,7 +355,9 @@ internal object LinuxCompatibility {
      * Unobserved environments use the existing compatibility defaults. */
     fun launchMode(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor): LinuxExecutorMode {
         val binaries = LinuxEnvironmentManager.executorFiles(context, executor)
-        return if (executor == LinuxExecutor.BURROW) {
+        return if (executor == LinuxExecutor.AGCLIO_RT) {
+            LinuxExecutorMode.AGCLIO_RT_NORMAL
+        } else if (executor == LinuxExecutor.BURROW) {
             LinuxExecutorMode.BURROW_NORMAL
         } else if (executor == LinuxExecutor.ROOT) {
             LinuxExecutorMode.ROOT_NORMAL
@@ -411,6 +414,27 @@ internal object LinuxCompatibility {
                 return@computeIfAbsent CrestObservation(mode, emptyMap())
             }
             error("Crest rootfs preflight: " + attempts.joinToString("; "))
+        }
+    }
+
+    fun agclioRtMode(context: Context, root: File, executor: File,
+        distro: LinuxTerminalRuntime? = null,
+        plan: () -> LocalPtyLaunch): BurrowObservation {
+        val key = burrowKey(context, root, executor)
+        return agclioRtModes.computeIfAbsent(key) {
+            readResult(context, distro, "agclio_rt", key)?.let(::decodeBurrowResult)?.let {
+                return@computeIfAbsent it.copy(mode = LinuxExecutorMode.AGCLIO_RT_NORMAL)
+            }
+            val observation = probe(context, plan(), distro, LinuxExecutor.AGCLIO_RT)
+            if (observation.passed) {
+                val decoded = decodeBurrowResult(observation.output)?.copy(mode = LinuxExecutorMode.AGCLIO_RT_NORMAL)
+                if (decoded != null) {
+                    saveResult(context, distro, "agclio_rt", key, observation.output)
+                    return@computeIfAbsent decoded
+                }
+                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.AGCLIO_RT_NORMAL, emptyMap())
+            }
+            error("Agclio-RT rootfs preflight: " + observation.detail())
         }
     }
 

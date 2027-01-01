@@ -27,8 +27,11 @@ fn locks_burrow_revision_and_manifest_archive() {
     );
     assert_eq!(lock.burrow.binary_name, "libburrow.so");
 
+    assert_eq!(lock.agclio_rt.binary_name, "libagclio_rt.so");
+    assert_eq!(lock.agclio_rt.target, "aarch64-unknown-none-softfloat");
+
     let manifest = ExecutorsManifest {
-        schema: 4,
+        schema: 5,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: "f".repeat(64),
@@ -36,9 +39,11 @@ fn locks_burrow_revision_and_manifest_archive() {
         crest_tar_sha256: "c".repeat(64),
         termux_jni_tar_sha256: "t".repeat(64),
         burrow_tar_sha256: "b".repeat(64),
+        agclio_rt_tar_sha256: "a".repeat(64),
         host_git_tar_sha256: "g".repeat(64),
     };
     assert_eq!(manifest.burrow_tar_sha256, "b".repeat(64));
+    assert_eq!(manifest.agclio_rt_tar_sha256, "a".repeat(64));
 }
 
 #[test]
@@ -185,6 +190,9 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
         "native/runtime-core/verify_elf.py",
         "native/xtask/src/executors.rs",
         "native/xtask/src/executors_build.rs",
+        "native/xtask/src/executors_agclio_rt.rs",
+        "native/xtask/src/executors_host_git.rs",
+        "native/host-git/build.sh",
         "native/xtask/src/elf.rs",
         "app/build.gradle.kts",
     ];
@@ -192,6 +200,12 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
         let dst = fake_root.join(rel);
         fs::create_dir_all(dst.parent().unwrap()).unwrap();
         fs::copy(real_root.join(rel), dst).unwrap();
+    }
+    for src_file in agclio_rt_source_files(&real_root, &lock).unwrap() {
+        let rel = src_file.strip_prefix(&real_root).unwrap();
+        let dst = fake_root.join(rel);
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::copy(&src_file, dst).unwrap();
     }
 
     let fp_base = compute_inputs_fingerprint(&fake_root, &lock).unwrap();

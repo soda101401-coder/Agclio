@@ -118,6 +118,7 @@ internal fun IndependentLinuxDiagnostics(
 
 @Composable
 private fun probeBackendLabel(policy: LinuxExecPolicy): String = when (policy) {
+    LinuxExecPolicy.AGCLIO_RT -> "Agclio-RT"
     LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
     LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
     LinuxExecPolicy.DEFAULT -> "Crest"

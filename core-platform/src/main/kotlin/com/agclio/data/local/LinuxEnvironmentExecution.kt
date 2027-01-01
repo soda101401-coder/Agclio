@@ -39,6 +39,7 @@ internal fun buildCrestLaunchArgs(
 
 internal fun LinuxEnvironmentManager.canExecutePreferenceImpl(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
     LinuxExecutorPreference.AUTO -> supported(context)
+    LinuxExecutorPreference.AGCLIO_RT -> canExecute(context, LinuxExecPolicy.AGCLIO_RT)
     LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
     LinuxExecutorPreference.BURROW -> canExecute(context, LinuxExecPolicy.BURROW)
     LinuxExecutorPreference.ROOT -> canExecute(context, LinuxExecPolicy.ROOT)
@@ -50,9 +51,10 @@ internal fun LinuxEnvironmentManager.canSelectExecutorImpl(context: Context, dis
     val root = rootfs(context, distro)
     val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
     if (preference == LinuxExecutorPreference.AUTO) {
-        return LinuxSystemBindings.executorOwner(root) != "PROOT" && metadata in setOf("CLEAR", "CREST", "BURROW")
+        return LinuxSystemBindings.executorOwner(root) != "PROOT" && metadata in setOf("CLEAR", "AGCLIO_RT", "CREST", "BURROW")
     }
     val executor = when (preference) {
+        LinuxExecutorPreference.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT
         LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
         LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
         LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT
@@ -65,8 +67,8 @@ internal fun LinuxEnvironmentManager.requiresHardlinkMigrationImpl(context: Cont
     if (!canExecute(context, preference) || !installed(context, distro)) return false
     val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
     return when (metadata) {
-        LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.BURROW || preference == LinuxExecutorPreference.ROOT
-        LinuxSystemBindings.HardlinkMetadata.BURROW -> preference == LinuxExecutorPreference.CREST || preference == LinuxExecutorPreference.ROOT
+        LinuxSystemBindings.HardlinkMetadata.CREST -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.BURROW, LinuxExecutorPreference.ROOT)
+        LinuxSystemBindings.HardlinkMetadata.BURROW -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.CREST, LinuxExecutorPreference.ROOT)
         LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
         else -> false
     }
@@ -223,6 +225,7 @@ internal fun LinuxEnvironmentManager.resolveGuestExecutables(
 internal fun LinuxEnvironmentManager.executorFiles(context: Context, executor: LinuxExecutor): List<File> {
     val native = File(context.applicationInfo.nativeLibraryDir)
     return when (executor) {
+        LinuxExecutor.AGCLIO_RT -> listOf(File(native, "libagclio_rt.so"))
         LinuxExecutor.CREST -> listOf(File(native, "libcrest_chroot.so"))
         LinuxExecutor.BURROW -> listOf(File(native, "libburrow.so"))
         LinuxExecutor.ROOT -> listOf(File(native, "libagclio_root_chroot.so"))
@@ -233,6 +236,7 @@ internal fun LinuxEnvironmentManager.canExecutePolicyImpl(context: Context, poli
     canInstall() && RustProcessRuntime.packaged(context) &&
         LinuxTerminalRuntime.isExecutorPackaged(context,
             when (policy) {
+                LinuxExecPolicy.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT
                 LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST
                 LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW
                 LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT
@@ -250,7 +254,8 @@ internal fun LinuxEnvironmentManager.executorAvailabilityImpl(context: Context, 
                 LinuxExecutorArtifact(file.name, file.absolutePath, file.length(), file.lastModified())
             }
         }, executorOwner = runCatching { LinuxSystemBindings.executorOwner(rootfs(context, distro)) }.getOrNull(),
-        rootPackaged = LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.ROOT))
+        rootPackaged = LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.ROOT),
+        agclioRtPackaged = LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.AGCLIO_RT))
 }
 
 /** Choose the environment executor. Full compatibility probes belong to diagnostics. */
@@ -305,6 +310,7 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
                 LocalPtyLaunch(program, context.filesDir.absolutePath, execArgs, hostEnvArray)
             } else {
                 val hostArgs = when (executor) {
+                    LinuxExecutor.AGCLIO_RT -> arrayOf(binary.absolutePath, "--probe")
                     LinuxExecutor.CREST -> arrayOf(binary.absolutePath, "--probe")
                     LinuxExecutor.BURROW -> arrayOf(binary.absolutePath, "--probe")
                     LinuxExecutor.ROOT -> error("ROOT handled above")
@@ -319,7 +325,7 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
                     hostEnvArray)
             } else null
             // Query `burrow -V` only when `--probe` output does not include a version header.
-            val versionHostPlan = if (executor == LinuxExecutor.BURROW || executor == LinuxExecutor.ROOT) {
+            val versionHostPlan = if (executor == LinuxExecutor.AGCLIO_RT || executor == LinuxExecutor.BURROW || executor == LinuxExecutor.ROOT) {
                 LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
                     arrayOf(binary.absolutePath, "-V"), hostEnvArray)
             } else null
@@ -346,6 +352,19 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
                     }
                     LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
                         hostEnv.map { it.key + "=" + it.value }.toTypedArray())
+                }
+                capabilities = observed.capabilities
+                observed.mode
+            } else if (executor == LinuxExecutor.AGCLIO_RT) {
+                LinuxSystemBindings.prepareGuestDevices(root)
+                val observed = LinuxCompatibility.agclioRtMode(context, root, binary, distro = distro) {
+                    agclioRtPlan(
+                        context, root,
+                        listOf("/bin/sh", "-ec", LinuxCompatibility.filesystemProbe),
+                        "", "", "/",
+                        mapOf("PATH" to GUEST_PATH, "HOME" to "/root", "TERM" to "xterm-256color"),
+                        isolatedProbe = true,
+                    )
                 }
                 capabilities = observed.capabilities
                 observed.mode
@@ -589,6 +608,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
     // queue a normal launch behind a package install or executor diagnostic.
     val root = rootfs(context, distro)
     val executor = when (mode) {
+        LinuxExecutorMode.AGCLIO_RT_NORMAL -> LinuxExecutor.AGCLIO_RT
         LinuxExecutorMode.BURROW_NORMAL -> LinuxExecutor.BURROW
         LinuxExecutorMode.ROOT_NORMAL -> LinuxExecutor.ROOT
         else -> LinuxExecutor.CREST
@@ -667,6 +687,11 @@ internal fun LinuxEnvironmentManager.launchPlan(
     )
     val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
     val readOnlyMounts = (tools.mounts + tools.sdk?.mounts.orEmpty()).distinctBy { it.guest }
+    if (mode == LinuxExecutorMode.AGCLIO_RT_NORMAL) {
+        return agclioRtPlan(context, root, request.argv, workspace, projects, guestCwd,
+            finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
+            readOnlyMounts = readOnlyMounts, primaryStorage = primaryStorage)
+    }
     if (mode == LinuxExecutorMode.BURROW_NORMAL) {
         return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,

@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "agclio-rt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Freestanding no_std AArch64 in-process SIGSYS Linux runtime for Agclio"
+
+[lib]
+name = "agclio_rt"
+path = "src/lib.rs"
+
+[[bin]]
+name = "agclio-rt"
+path = "src/main.rs"
+required-features = ["freestanding-aarch64"]
+
+[features]
+default = []
+freestanding-aarch64 = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

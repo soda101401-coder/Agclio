@@ -10,12 +10,13 @@ class LinuxExecutorSelectionTest {
 
     private fun availability(crest: Boolean = true, burrow: Boolean = true,
         metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC,
-        root: Boolean = true) =
+        root: Boolean = true, agclioRt: Boolean = false) =
         LinuxExecutorAvailability(installed, true, true, crest, burrow, metadata,
-            "arm64-v8a", 37, "6.12", 16384L, "image", libc, rootPackaged = root)
+            "arm64-v8a", 37, "6.12", 16384L, "image", libc, rootPackaged = root, agclioRtPackaged = agclioRt)
 
     private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
         when (executor) {
+            LinuxExecutor.AGCLIO_RT -> LinuxExecutorMode.AGCLIO_RT_NORMAL
             LinuxExecutor.CREST -> LinuxExecutorMode.CREST_NORMAL
             LinuxExecutor.BURROW -> LinuxExecutorMode.BURROW_NORMAL
             LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
@@ -23,6 +24,7 @@ class LinuxExecutorSelectionTest {
 
     @Test fun oldPoliciesAreStrict() {
         assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
+        assertEquals(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorSelector.preference(LinuxExecPolicy.AGCLIO_RT))
         assertEquals(LinuxExecutorPreference.BURROW, LinuxExecutorSelector.preference(LinuxExecPolicy.BURROW))
         assertEquals(LinuxExecutorPreference.ROOT, LinuxExecutorSelector.preference(LinuxExecPolicy.ROOT))
         val explicit = LinuxExecutorSelector.select(availability(crest = false),
@@ -62,6 +64,30 @@ class LinuxExecutorSelectionTest {
         val result = LinuxExecutorSelector.select(burrowOwned, LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements(), ::success)
         assertEquals(LinuxExecutor.BURROW, result.executor)
+    }
+
+    @Test fun autoPrefersAgclioRtWhenPackagedAndFallsBackToBurrowThenCrest() {
+        val allPackaged = availability(agclioRt = true)
+        val auto = LinuxExecutorSelector.select(allPackaged, LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements(), ::success)
+        assertEquals(LinuxExecutor.AGCLIO_RT, auto.executor)
+        assertEquals(LinuxExecutorMode.AGCLIO_RT_NORMAL, auto.selected?.mode)
+        assertEquals(LinuxExecPolicy.AGCLIO_RT, LinuxExecutorSelector.policy(LinuxExecutor.AGCLIO_RT))
+
+        val seen = mutableListOf<LinuxExecutor>()
+        val fallback = LinuxExecutorSelector.select(allPackaged, LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements()) {
+            seen += it
+            if (it == LinuxExecutor.AGCLIO_RT) LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_FAILED)
+            else success(it)
+        }
+        assertEquals(listOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.BURROW), seen)
+        assertEquals(LinuxExecutor.BURROW, fallback.executor)
+
+        val isolated = LinuxExecutorSelector.select(availability(agclioRt = true, metadata = "AGCLIO_RT"),
+            LinuxExecutorPreference.BURROW, LinuxExecutorRequirements()) { error("unsafe probe") }
+        assertNull(isolated.executor)
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, isolated.attempts.single().failure)
     }
 
     @Test fun explicitBurrowHasItsOwnPolicyAndDoesNotProbeOtherExecutors() {

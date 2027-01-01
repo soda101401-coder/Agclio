@@ -196,6 +196,7 @@ private fun LinuxEnvironmentManager.maintainInternal(context: Context, distro: L
                         if (operation == LinuxMaintenanceOperation.REPAIR) {
                             require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) in setOf(
                                 LinuxSystemBindings.HardlinkMetadata.CLEAR,
+                                LinuxSystemBindings.HardlinkMetadata.AGCLIO_RT,
                                 LinuxSystemBindings.HardlinkMetadata.CREST,
                                 LinuxSystemBindings.HardlinkMetadata.PROOT,
                                 LinuxSystemBindings.HardlinkMetadata.BURROW,
@@ -343,6 +344,7 @@ internal suspend fun LinuxEnvironmentManager.inspectEnvironmentImpl(context: Con
                 ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
                     it !in setOf(
                         LinuxSystemBindings.HardlinkMetadata.CLEAR,
+                        LinuxSystemBindings.HardlinkMetadata.AGCLIO_RT,
                         LinuxSystemBindings.HardlinkMetadata.CREST,
                         LinuxSystemBindings.HardlinkMetadata.PROOT,
                         LinuxSystemBindings.HardlinkMetadata.BURROW,
@@ -403,6 +405,7 @@ private fun LinuxEnvironmentManager.repairManaged(context: Context, distro: Linu
     val root = rootfs(context, distro)
     require(LinuxSystemBindings.hardlinkMetadata(root) in setOf(
         LinuxSystemBindings.HardlinkMetadata.CLEAR,
+        LinuxSystemBindings.HardlinkMetadata.AGCLIO_RT,
         LinuxSystemBindings.HardlinkMetadata.CREST,
         LinuxSystemBindings.HardlinkMetadata.PROOT,
         LinuxSystemBindings.HardlinkMetadata.BURROW,

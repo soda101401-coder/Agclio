@@ -265,6 +265,19 @@ class LinuxSystemBindingsTest {
         }
     }
 
+    @Test fun agclioRtOwnerAndIsolatedStoreAreRecognized() {
+        val parent = Files.createTempDirectory("agclio-rt-owner").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.AGCLIO_RT)
+            assertEquals(LinuxExecutor.AGCLIO_RT.name, LinuxSystemBindings.executorOwner(root))
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+            val store = root.resolve(".agclio-l2s").apply { mkdir() }
+            store.resolve("0001.bin").writeText("inode-data")
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.AGCLIO_RT, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun burrowOwnedL2sStoreIsRecognizedOnRestartWithoutBecomingProot() {
         val parent = Files.createTempDirectory("agclio-burrow-restart").toFile().canonicalFile
         try {
