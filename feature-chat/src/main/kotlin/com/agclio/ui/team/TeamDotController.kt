@@ -410,12 +410,18 @@ internal class TeamDotController(
     }
 
     fun setDotWorkProfile(profile: DotWorkProfile) {
-        if (prefs.config.value.dotWorkProfile == profile) return
-        prefs.setDotWorkProfile(profile)
         val threadId = convStore.activeThreadId.value
-        if (activeMode() == TeamDotMode.GROUP_CHAT && threadId.isNotBlank()) {
-            group.onTopicReset(threadId)
+        val thread = convStore.threads.value.firstOrNull { it.id == threadId }
+        if (thread?.mode != TeamDotMode.GROUP_CHAT) {
+            if (prefs.config.value.soloWorkProfile != profile) prefs.setSoloWorkProfile(profile)
+            return
         }
+        val config = prefs.config.value.forRoomProjection(thread)
+        val requested = effectiveGroupWorkProfile(config.groupPresetId, profile)
+        if (config.dotWorkProfile == requested) return
+        prefs.activateRoom(thread.id, thread.presetId, thread.title, thread.avatarEmoji)
+        prefs.setDotWorkProfile(requested)
+        group.onTopicReset(threadId)
     }
 
     fun setDotBuiltInEnabled(enabled: Boolean) = prefs.setDotBuiltInEnabled(enabled)
@@ -453,7 +459,7 @@ internal class TeamDotController(
         voiceCallOwner?.let { closeVoiceCall(it.id) }
         val owner = TeamDotVoiceCallOwner(UUID.randomUUID().toString(), threadId, targetAgent, targetModel,
             displayName, AgentPersistentStorage.activeProfile(appContext), RuntimeEnvironments.current(appContext).id,
-            config.dotWorkProfile)
+            config.soloWorkProfile)
         voiceCallOwner = owner
         voiceReasoningDirectory = null
         return owner.id

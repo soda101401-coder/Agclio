@@ -233,7 +233,7 @@ object AttachedFiles {
                 base64 = java.util.Base64.getEncoder().encodeToString(shrunk.bytes),
             )
         }
-        if (isNativeMediaMime(attachment.mimeType.orEmpty())) {
+        if (isNativeMediaMime(effectiveMime(attachment.name, attachment.mimeType))) {
             val hydrated = nativeMediaForSend(context, listOf(attachment)).single()
             return hydrated.takeIf { !it.base64.isNullOrBlank() }
         }
@@ -457,16 +457,17 @@ object AttachedFiles {
     fun nativeMediaForSend(context: Context, attachments: List<ChatAttachment>): List<ChatAttachment> {
         var remaining = nativeMediaInlineBudget(attachments)
         return attachments.map { attachment ->
-            val mime = attachment.mimeType.orEmpty()
+            val mime = effectiveMime(attachment.name, attachment.mimeType)
+            val normalized = if (attachment.mimeType == mime) attachment else attachment.copy(mimeType = mime)
             if (remaining <= 0 || !isNativeMediaMime(mime) || !attachment.base64.isNullOrBlank()) {
-                return@map attachment
+                return@map normalized
             }
-            val file = localFile(context, attachment)?.takeIf { it.length() in 1L..minOf(remaining, NATIVE_MEDIA_INLINE_BYTES).toLong() }
-                ?: return@map attachment
+            val file = localFile(context, normalized)?.takeIf { it.length() in 1L..minOf(remaining, NATIVE_MEDIA_INLINE_BYTES).toLong() }
+                ?: return@map normalized
             val bytes = runCatching { file.inputStream().use { readInlineNativeMedia(it, mime, remaining) } }
-                .getOrNull() ?: return@map attachment
+                .getOrNull() ?: return@map normalized
             remaining -= bytes.size
-            attachment.copy(base64 = Base64.getEncoder().encodeToString(bytes))
+            normalized.copy(base64 = Base64.getEncoder().encodeToString(bytes))
         }
     }
 
@@ -571,6 +572,11 @@ object AttachedFiles {
         return path.substringBefore(UPLOADS_MARK) + UPLOADS_MARK + id
     }
 
+    /** Content providers often return a generic MIME for video or audio. Never replace a specific declared type. */
+    fun effectiveMime(name: String, declared: String?): String =
+        declared?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != OCTET && it != "*/*" }
+            ?: mimeOf(name)
+
     fun mimeOf(name: String): String {
         val ext = name.substringAfterLast('/').substringAfterLast('.', "").lowercase()
         return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: OCTET
@@ -613,7 +619,7 @@ object AttachedFiles {
     }
     /** Team messages already retain their selected APP blobs; hand the existing physical keys to native send. */
     fun existingNativeMediaResourceKeys(context:Context,attachments:List<ChatAttachment>):List<String> =
-        attachments.filter { isNativeMediaMime(it.mimeType.orEmpty()) }.mapNotNull { localKey(context,it) }.distinct()
+        attachments.filter { isNativeMediaMime(effectiveMime(it.name, it.mimeType)) }.mapNotNull { localKey(context,it) }.distinct()
     @Synchronized fun acceptedHostCopies(context:Context,attachments:List<ChatAttachment>){attachments.forEach{a->localKey(context,a)?.let{releaseDraftHold(it,a.id)}}}
     @Synchronized fun stageCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","stage").put("txn",txn).put("owner",owner.copy(conversationId=txn).json()).put("keys",org.json.JSONArray(resourceKeys(context,attachments))))}
     /** Durable ownership for an explicitly queued native intent. Do not enqueue

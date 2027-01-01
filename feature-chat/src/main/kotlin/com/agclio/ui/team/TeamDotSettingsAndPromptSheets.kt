@@ -334,23 +334,26 @@ internal fun DotSettingsPage(
             }
         }
 
-        DsSettingsGroup(count = 1) {
-            DsOptionRow(
-                title = stringResource(R.string.team_dot_work_profile_section),
-                options = listOf(
-                    DsSegmentOption(DotWorkProfile.PURE_CHAT, stringResource(R.string.team_dot_work_profile_pure_chat)),
-                    DsSegmentOption(DotWorkProfile.WORK, stringResource(R.string.team_dot_work_profile_work)),
+        if (state.mode != TeamDotMode.GROUP_CHAT ||
+            TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.GENERAL) {
+            DsSettingsGroup(count = 1) {
+                DsOptionRow(
+                    title = stringResource(R.string.team_dot_work_profile_section),
+                    options = listOf(
+                        DsSegmentOption(DotWorkProfile.PURE_CHAT, stringResource(R.string.team_dot_work_profile_pure_chat)),
+                        DsSegmentOption(DotWorkProfile.WORK, stringResource(R.string.team_dot_work_profile_work)),
+                    ),
+                    selected = state.dotWorkProfile,
+                    onSelect = onSetWorkProfile,
+                )
+            }
+            DsSectionFooter(
+                text = stringResource(
+                    if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat_hint
+                    else R.string.team_dot_work_profile_work_hint
                 ),
-                selected = state.dotWorkProfile,
-                onSelect = onSetWorkProfile,
             )
         }
-        DsSectionFooter(
-            text = stringResource(
-                if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat_hint
-                else R.string.team_dot_work_profile_work_hint
-            ),
-        )
 
         DsSettingsGroup(count = 1) {
             DotBubbleStylePickerRow(

@@ -58,6 +58,7 @@ internal data class TeamDotConfig(
     val maxRelayRounds: Int = 3,
     val autonomousChatPace: AutonomousChatPace = AutonomousChatPace.BALANCED,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
+    val soloWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     val dotBuiltInEnabled: Boolean = true,
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
@@ -68,19 +69,34 @@ internal data class TeamDotConfig(
 
 /** combine() may see the next transcript before activateRoom publishes its
  * profile. Resolve that room's own saved metadata, never the previous team's. */
+internal fun effectiveGroupWorkProfile(presetId: String, requested: DotWorkProfile): DotWorkProfile =
+    if (TeamDotGroupPreset.fromId(presetId) != TeamDotGroupPreset.GENERAL) DotWorkProfile.WORK else requested
+
+private fun effectiveRoomPreset(saved: String, threadPreset: String): String =
+    if (TeamDotGroupPreset.fromId(threadPreset) != TeamDotGroupPreset.GENERAL) threadPreset else saved
+
 internal fun TeamDotConfig.forRoomProjection(thread: TeamDotThreadMeta?): TeamDotConfig {
-    if (thread == null || thread.mode != TeamDotMode.GROUP_CHAT ||
-        activeRoomProfileId == thread.id ||
-        (activeRoomProfileId.isBlank() && thread.id == TeamDotConversationStore.GROUP_STREAM_ID)) return this
+    if (thread == null) return this
+    if (thread.mode != TeamDotMode.GROUP_CHAT) {
+        return if (dotWorkProfile == soloWorkProfile) this else copy(dotWorkProfile = soloWorkProfile)
+    }
+    if (activeRoomProfileId == thread.id ||
+        (activeRoomProfileId.isBlank() && thread.id == TeamDotConversationStore.GROUP_STREAM_ID)) {
+        val preset = effectiveRoomPreset(groupPresetId, thread.presetId)
+        val work = effectiveGroupWorkProfile(preset, dotWorkProfile)
+        return if (groupPresetId == preset && dotWorkProfile == work) this
+        else copy(groupPresetId = preset, dotWorkProfile = work)
+    }
     val room = roomProfiles[thread.id] ?: TeamDotRoomProfile(
         groupName = thread.title, groupPresetId = thread.presetId, groupAvatarEmoji = thread.avatarEmoji,
     )
+    val preset = effectiveRoomPreset(room.groupPresetId, thread.presetId)
     return copy(
         activeRoomProfileId = thread.id,
-        groupPresetId = room.groupPresetId, groupName = room.groupName, groupAvatarEmoji = room.groupAvatarEmoji,
+        groupPresetId = preset, groupName = room.groupName, groupAvatarEmoji = room.groupAvatarEmoji,
         groupAnnouncement = room.groupAnnouncement, groupAnnouncementUpdatedAtMs = room.groupAnnouncementUpdatedAtMs,
         pinnedMessages = room.pinnedMessages, groupFiles = room.groupFiles, groupMembers = room.groupMembers,
-        groupRoutingPolicy = room.groupRoutingPolicy, dotWorkProfile = room.dotWorkProfile,
+        groupRoutingPolicy = room.groupRoutingPolicy, dotWorkProfile = effectiveGroupWorkProfile(preset, room.dotWorkProfile),
         autonomousChatPace = room.autonomousChatPace,
         workAdministrator = room.workAdministrator.validFor(room.groupMembers),
     )
@@ -103,7 +119,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     fun update(transform: (TeamDotConfig) -> TeamDotConfig) {
         val changed = transform(_config.value)
-        val raw = changed.copy(workAdministrator = changed.workAdministrator.validFor(changed.groupMembers))
+        val raw = changed.copy(workAdministrator = changed.workAdministrator.validFor(changed.groupMembers),
+            dotWorkProfile = effectiveGroupWorkProfile(changed.groupPresetId, changed.dotWorkProfile))
         val next = syncActiveRoomProfile(raw)
         if (next == _config.value) return
         _config.value = next
@@ -122,7 +139,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         groupRoutingPolicy = cfg.groupRoutingPolicy,
         autonomousChatPace = cfg.autonomousChatPace,
         workAdministrator = cfg.workAdministrator.validFor(cfg.groupMembers),
-        dotWorkProfile = cfg.dotWorkProfile,
+        dotWorkProfile = effectiveGroupWorkProfile(cfg.groupPresetId, cfg.dotWorkProfile),
     )
 
     private fun syncActiveRoomProfile(cfg: TeamDotConfig): TeamDotConfig {
@@ -147,7 +164,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         } else {
             prev.roomProfiles + (TeamDotConversationStore.GROUP_STREAM_ID to extractRoomProfile(prev))
         }
-        val target = savedProfiles[roomId] ?: TeamDotRoomProfile(
+        val savedTarget = savedProfiles[roomId] ?: TeamDotRoomProfile(
             groupPresetId = fallbackPresetId,
             groupName = fallbackName.take(MAX_GROUP_NAME_CHARS),
             groupAvatarEmoji = fallbackAvatar.take(MAX_AVATAR_EMOJI_CHARS),
@@ -162,6 +179,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 TeamDotGroupPreset.GENERAL -> initialGeneralRoomWorkProfile(roomId, prev.dotWorkProfile, initialWorkProfile)
             },
         )
+        val preset = effectiveRoomPreset(savedTarget.groupPresetId, fallbackPresetId)
+        val target = savedTarget.copy(groupPresetId = preset,
+            dotWorkProfile = effectiveGroupWorkProfile(preset, savedTarget.dotWorkProfile))
         val next = prev.copy(
             activeRoomProfileId = roomId,
             roomProfiles = savedProfiles + (roomId to target),
@@ -226,7 +246,11 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     }
 
     fun setDotWorkProfile(profile: DotWorkProfile) {
-        update { prev -> prev.copy(dotWorkProfile = profile) }
+        update { prev -> prev.copy(dotWorkProfile = effectiveGroupWorkProfile(prev.groupPresetId, profile)) }
+    }
+
+    fun setSoloWorkProfile(profile: DotWorkProfile) {
+        update { prev -> prev.copy(soloWorkProfile = profile) }
     }
 
     fun updateDotProfile(nickname: String, avatarEmoji: String) {
@@ -493,7 +517,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     dotWorkProfile = pObj.optString("dotWorkProfile", "").let { raw ->
                         runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
                     },
-                ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers)) }
+                ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers),
+                    dotWorkProfile = effectiveGroupWorkProfile(it.groupPresetId, it.dotWorkProfile)) }
             }
         }
         return runCatching {
@@ -542,6 +567,14 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 dotWorkProfile = obj.optString("dotWorkProfile", "").let { raw ->
                     runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
                 },
+                soloWorkProfile = obj.optString("soloWorkProfile").let { raw ->
+                    runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(
+                        if (obj.optString("activeRoomProfileId").isBlank() &&
+                            TeamDotGroupPreset.fromId(obj.optString("groupPresetId")) == TeamDotGroupPreset.GENERAL)
+                            runCatching { DotWorkProfile.valueOf(obj.optString("dotWorkProfile")) }.getOrDefault(DotWorkProfile.PURE_CHAT)
+                        else DotWorkProfile.PURE_CHAT
+                    )
+                },
                 dotBuiltInEnabled = obj.optBoolean("dotBuiltInEnabled", true),
                 dotBuiltInTemplate = if (obj.has("dotBuiltInTemplate") && !obj.isNull("dotBuiltInTemplate")) {
                     obj.optString("dotBuiltInTemplate", "").take(4_000)
@@ -562,7 +595,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     }
                 }.distinct(),
                 groupMembers = parseMembers(obj.optJSONArray("groupMembers"), obj.optString("groupPresetId", "").trim()),
-            ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers)) }
+            ).let { it.copy(workAdministrator = it.workAdministrator.validFor(it.groupMembers),
+                dotWorkProfile = effectiveGroupWorkProfile(it.groupPresetId, it.dotWorkProfile)) }
         }.getOrDefault(TeamDotConfig())
     }
 
@@ -624,6 +658,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)
                 put("dotWorkProfile", cfg.dotWorkProfile.name)
+                put("soloWorkProfile", cfg.soloWorkProfile.name)
                 put("dotBuiltInEnabled", cfg.dotBuiltInEnabled)
                 if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))
                 put("dotChatStyle", cfg.dotChatStyle.name)

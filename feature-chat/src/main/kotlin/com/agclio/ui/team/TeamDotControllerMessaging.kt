@@ -35,7 +35,6 @@ import com.agclio.ui.components.ChatToastType
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
-import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -115,7 +114,8 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
     val originGeneration = pendingAttachmentGeneration
     val originProfile = AgentPersistentStorage.activeProfile(appContext)
     val originRuntime = RuntimeEnvironments.current(appContext).id
-    val videoRoom = isVideoWorkRoom(activeMode(), prefs.config.value)
+    val originThread = convStore.threads.value.firstOrNull { it.id == originThreadId }
+    val videoRoom = isVideoWorkRoom(originThread?.mode ?: activeMode(), prefs.config.value.forRoomProjection(originThread))
     fun stillCurrent() = pendingAttachmentGeneration == originGeneration &&
         convStore.activeThreadId.value == originThreadId &&
         AgentPersistentStorage.activeProfile(appContext) == originProfile &&
@@ -228,12 +228,7 @@ private suspend fun TeamDotController.stageAttachmentFromUri(
             }
         }
     }
-    val ext = fileName.substringAfterLast('.', "").lowercase()
-    val providerMime = resolver.getType(uri)
-    val mimeType = providerMime?.takeUnless {
-        videoRoomId != null && (it == "application/octet-stream" || it == "*/*")
-    } ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-        ?: AttachedFiles.mimeOf(fileName)
+    val mimeType = AttachedFiles.effectiveMime(fileName, resolver.getType(uri))
 
     if (videoRoomId != null && videoProfile != null) {
         val existing = currentVideoProject(videoRoomId, videoProfile)
@@ -392,12 +387,20 @@ private suspend fun TeamDotController.stageAttachmentFromUri(
             if (uploaded.ok) {
                 uploadedPath = uploaded.path?.takeIf { it.isNotBlank() } ?: target
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
-    val finalPayload = savedLocal.copy(
+    val candidate = savedLocal.copy(
         path = uploadedPath,
         reference = uploadedPath.isNotBlank(),
     )
+    // Only show a ready attachment when a native payload or the actual upload exists.
+    // A content URI is host-owned and cannot serve as a CLI path.
+    val finalPayload = if (uploadedPath.isNotBlank()) candidate else
+        AttachedFiles.nativeMediaForSend(appContext, listOf(candidate)).single()
+    if (finalPayload.path.isBlank() && finalPayload.base64.isNullOrBlank()) {
+        AttachedFiles.discardLocal(appContext, savedLocal)
+        return emptyList()
+    }
     return listOf(
         StagedDotAttachment(
             ui = TeamDotAttachment(
@@ -425,8 +428,9 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
     if (text.isEmpty() && currentPending.isEmpty()) return
     val snapshotUi = currentPending
     val snapshotPayloads = snapshotUi.mapNotNull { pendingPayloads[it.id] }
-    val config = prefs.config.value
     val roomId = convStore.activeThreadId.value
+    val thread = convStore.threads.value.firstOrNull { it.id == roomId }
+    val config = prefs.config.value.forRoomProjection(thread)
     val profile = AgentPersistentStorage.activeProfile(appContext)
     if (snapshotUi.any { it.videoAsset?.let { ref ->
                 !isVideoWorkRoom(activeMode(), config) || ref.roomId != roomId || ref.profile != profile
@@ -534,7 +538,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
 ) {
     if (voiceCall == null) coordinatorAgent.value = activeCoordinator
     val config = prefs.config.value.let { current ->
-        voiceCall?.let { current.copy(dotWorkProfile = it.workProfile) } ?: current
+        current.copy(dotWorkProfile = voiceCall?.workProfile ?: current.soloWorkProfile)
     }
     val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
     val modelId = voiceCall?.modelId ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }

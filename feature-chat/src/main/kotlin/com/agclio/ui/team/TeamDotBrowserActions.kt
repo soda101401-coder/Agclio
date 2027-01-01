@@ -21,7 +21,7 @@ private data class DotBrowserRoom(val room: String, val members: Map<String, Str
 private fun TeamDotController.browserRoom(): DotBrowserRoom? {
     val room = convStore.activeThreadId.value
     val thread = convStore.threads.value.firstOrNull { it.id == room } ?: return null
-    val cfg = prefs.config.value
+    val cfg = prefs.config.value.forRoomProjection(thread)
     if (cfg.dotWorkProfile != DotWorkProfile.WORK) return null
     if (thread.mode == TeamDotMode.GROUP_CHAT) {
         if (cfg.activeRoomProfileId != room) return null

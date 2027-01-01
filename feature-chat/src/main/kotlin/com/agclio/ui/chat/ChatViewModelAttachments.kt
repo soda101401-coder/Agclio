@@ -196,10 +196,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     if (sizeIndex >= 0 && !it.isNull(sizeIndex)) fileSize = it.getLong(sizeIndex)
                 }
             }
-            val ext = fileName.substringAfterLast('.', "").lowercase()
-            contentResolver.getType(uri)
-                ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                ?: "application/octet-stream"
+            com.agclio.data.files.AttachedFiles.effectiveMime(fileName, contentResolver.getType(uri))
         }
 
         if (attachmentFocus() != focus || !sameDestination()) return
