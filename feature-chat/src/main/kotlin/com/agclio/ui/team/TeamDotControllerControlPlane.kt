@@ -230,12 +230,11 @@ internal fun TeamDotController.observeUnifiedState() {
         }
         val groupStateFlow = combine(
             group.running,
-            group.readingMemberIds,
-            group.messageReceipts,
+            convStore.groupRoomPresence,
             pendingAttachments,
             groupActions.isSummarizing,
-        ) { running, readingIds, receipts, pending, summarizing ->
-            GroupStateSlice(running, readingIds, receipts, pending, summarizing)
+        ) { running, roomPresence, pending, summarizing ->
+            GroupStateSlice(running, roomPresence, pending, summarizing)
         }
         combine(controlFlow, convFlow, extrasFlow, groupStateFlow) { ctrl, conv, extras, grp ->
             projectUiState(ctrl, conv, extras, grp)
@@ -267,8 +266,7 @@ internal fun TeamDotController.observeUnifiedState() {
 
 private data class GroupStateSlice(
     val running: Boolean,
-    val readingMemberIds: Set<String>,
-    val receipts: Map<String, Map<String, GroupReadStatus>>,
+    val roomPresence: Map<String, GroupRoomPresence>,
     val pending: List<TeamDotAttachment>,
     val isSummarizing: Boolean,
 )
@@ -279,7 +277,9 @@ private fun TeamDotController.projectUiState(
     extras: UiExtrasSlice,
     grp: GroupStateSlice,
 ): TeamDotUiState {
-    val groupRunning = grp.running && group.ownsRunningRoom(conv.activeThreadId)
+    val roomPresence = grp.roomPresence[conv.activeThreadId] ?: GroupRoomPresence()
+    val groupRunning = (grp.running && group.ownsRunningRoom(conv.activeThreadId)) ||
+        (roomPresence.running && !group.isPaused(conv.activeThreadId))
     val pending = pendingAttachments.value.takeIf { pendingAttachmentRoomId == conv.activeThreadId }.orEmpty()
     val isSummarizingGroup = grp.isSummarizing
     val snap = ctrl.graph ?: TeamControlSnapshot()
@@ -387,8 +387,8 @@ private fun TeamDotController.projectUiState(
         workAdministrator = config.workAdministrator.validFor(config.groupMembers),
         maxRelayRounds = config.maxRelayRounds,
         groupRunning = groupRunning,
-        groupReadingMemberIds = if (groupRunning) grp.readingMemberIds else emptySet(),
-        groupReceipts = grp.receipts.filterKeys { id -> timeline.any { it.id == id } },
+        groupReadingMemberIds = if (groupRunning) roomPresence.readingMemberIds else emptySet(),
+        groupReceipts = roomPresence.receipts.filterKeys { id -> timeline.any { it.id == id } },
         rootSessionId = activeRootId,
         activeThreadId = conv.activeThreadId,
         coordinatorAgent = activeCoord,

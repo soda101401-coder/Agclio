@@ -3,15 +3,36 @@
 use super::chat_routing::{Request, Pace, WaveProgress, WaveReply, WorkEvidence};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use sha2::{Digest,Sha256};
+
+const MAX_RECEIPT_MESSAGES: usize = 40;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum GroupReceiptStatus {
+    Reading,
+    Speaking,
+    Read,
+    Spoke,
+    Passed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct MessageReceipts {
+    message_id: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    members: BTreeMap<String, GroupReceiptStatus>,
+}
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct GroupQueue {
     waves: Vec<Wave>,
     #[serde(default)]
     revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    receipts: Vec<MessageReceipts>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -26,6 +47,8 @@ struct Wave {
     attempts: BTreeMap<String, Attempt>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     progress: Option<WaveProgress>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    reading_members: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +133,17 @@ pub(super) enum Command {
     AdvanceWave { worker: String, claim_id: String, step: u32, replies: Vec<WaveReply> },
     Observe { worker: String, claim_id: String, attempt_id: String, session_id: String },
     Settle { worker: String, claim_id: String, attempt_id: String, state: AttemptState, #[serde(default)] session_id: String },
+    UpdatePresence {
+        worker: String,
+        claim_id: String,
+        member_id: String,
+        #[serde(default)]
+        reading: Option<bool>,
+        #[serde(default)]
+        receipt: Option<GroupReceiptStatus>,
+        #[serde(default)]
+        clear_receipt: bool,
+    },
     Finish { worker: String, claim_id: String, successful: bool, #[serde(default)] abandoned: bool },
 }
 
@@ -129,16 +163,78 @@ impl GroupQueue {
         self.waves.iter().any(|w| w.state == WaveState::Queued)
     }
 
+    pub(super) fn presence_json(&self) -> Value {
+        let mut reading = BTreeSet::new();
+        let mut active_waves = 0usize;
+        for wave in &self.waves {
+            if wave.state == WaveState::Claimed {
+                active_waves += 1;
+                for member in &wave.reading_members {
+                    reading.insert(member.as_str());
+                }
+            }
+        }
+        let mut receipts_map = serde_json::Map::new();
+        for entry in &self.receipts {
+            if !entry.members.is_empty() {
+                receipts_map.insert(entry.message_id.clone(), json!(entry.members));
+            }
+        }
+        json!({
+            "running": active_waves > 0,
+            "readingMemberIds": reading.into_iter().collect::<Vec<_>>(),
+            "receipts": Value::Object(receipts_map),
+        })
+    }
+
+    fn set_receipt(&mut self, message_id: &str, member_id: &str, status: Option<GroupReceiptStatus>) -> bool {
+        if message_id.trim().is_empty() || member_id.trim().is_empty() {
+            return false;
+        }
+        if let Some(pos) = self.receipts.iter().position(|entry| entry.message_id == message_id) {
+            let changed = match status {
+                Some(next) => self.receipts[pos].members.insert(member_id.to_owned(), next) != Some(next),
+                None => self.receipts[pos].members.remove(member_id).is_some(),
+            };
+            if self.receipts[pos].members.is_empty() {
+                self.receipts.remove(pos);
+            }
+            return changed;
+        }
+        let Some(next) = status else { return false; };
+        let mut members = BTreeMap::new();
+        members.insert(member_id.to_owned(), next);
+        self.receipts.push(MessageReceipts {
+            message_id: message_id.to_owned(),
+            members,
+        });
+        while self.receipts.len() > MAX_RECEIPT_MESSAGES {
+            self.receipts.remove(0);
+        }
+        true
+    }
+
+    pub(super) fn clear_receipts(&mut self) {
+        if !self.receipts.is_empty() {
+            self.receipts.clear();
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+
     pub(super) fn enqueue(&mut self, message_id: String) {
         if self.waves.iter().any(|w| w.message_id == message_id) { return; }
         self.revision = self.revision.saturating_add(1);
         self.waves.push(Wave { message_id, state: WaveState::Queued, worker: String::new(),
-            claim_id: String::new(), attempts: BTreeMap::new(), progress: None });
+            claim_id: String::new(), attempts: BTreeMap::new(), progress: None, reading_members: BTreeSet::new() });
     }
 
     pub(super) fn cancel(&mut self) {
         let mut changed = false;
         for wave in &mut self.waves {
+            if !wave.reading_members.is_empty() {
+                wave.reading_members.clear();
+                changed = true;
+            }
             match wave.state {
                 WaveState::Queued => { wave.state = WaveState::Cancelled; changed = true; },
                 WaveState::Claimed => {
@@ -215,6 +311,7 @@ impl GroupQueue {
                 // Older individual reservations remain conservative.
                 for wave in &mut self.waves {
                     if wave.state == WaveState::Claimed && (wave.worker != worker || wave.claim_id != claim_id) {
+                        wave.reading_members.clear();
                         if wave.has_native_risk(){
                             wave.settle_unfinished();wave.state=wave.interrupted_state();wave.progress=None;
                         }else{
@@ -240,6 +337,7 @@ impl GroupQueue {
                 // the current turn. A different process still recovers conservatively.
                 for wave in &mut self.waves {
                     if wave.state == WaveState::Claimed && wave.worker != worker {
+                        wave.reading_members.clear();
                         if wave.has_native_risk() {
                             wave.settle_unfinished();wave.state=wave.interrupted_state();wave.progress=None;
                         } else {
@@ -390,13 +488,57 @@ impl GroupQueue {
                             }
                         }
                         settled=Some(attempt.state);
+                        if matches!(attempt.state, AttemptState::Completed | AttemptState::Failed | AttemptState::Cancelled | AttemptState::Delivered | AttemptState::Unknown) {
+                            let member_id = attempt.member_id.clone();
+                            if wave.reading_members.remove(&member_id) {
+                                changed = true;
+                            }
+                        }
                     }
                 }
                 json!({"attemptState":settled})
             }
+            Command::UpdatePresence { worker, claim_id, member_id, reading, receipt, clear_receipt } => {
+                let mut updated = false;
+                let trimmed = member_id.trim();
+                if !trimmed.is_empty() {
+                    let claimed_message_id = if let Some(wave) = self.claim_mut(&worker, &claim_id) {
+                        updated = true;
+                        match reading {
+                            Some(true) => {
+                                if wave.reading_members.insert(trimmed.to_owned()) {
+                                    changed = true;
+                                }
+                            }
+                            Some(false) => {
+                                if wave.reading_members.remove(trimmed) {
+                                    changed = true;
+                                }
+                            }
+                            None => {}
+                        }
+                        Some(wave.message_id.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(message_id) = claimed_message_id {
+                        if clear_receipt {
+                            if self.set_receipt(&message_id, trimmed, None) {
+                                changed = true;
+                            }
+                        } else if let Some(status) = receipt {
+                            if self.set_receipt(&message_id, trimmed, Some(status)) {
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                json!({"updated": updated})
+            }
             Command::Finish { worker, claim_id, successful, abandoned } => {
                 let mut finished = false;
                 if let Some(wave) = self.claim_mut(&worker, &claim_id) {
+                    wave.reading_members.clear();
                     wave.settle_unfinished();
                     wave.state = if abandoned && !wave.has_native_risk() {
                         wave.attempts.clear();wave.progress=None;WaveState::Queued
@@ -423,6 +565,7 @@ impl GroupQueue {
         result["changed"] = json!(changed);
         result["unknown"] = json!(self.waves.iter().filter(|w| w.state == WaveState::Unknown).map(|w| &w.message_id).collect::<Vec<_>>());
         result["terminalPayloads"] = json!(self.terminal_ids());
+        result["groupPresence"] = self.presence_json();
         Ok(result)
     }
 }
@@ -961,5 +1104,122 @@ mod tests {
         let mut reloaded:GroupQueue=serde_json::from_slice(&raw).unwrap();
         assert_eq!(claim(&mut reloaded,"new-worker","new-claim")["messageId"],"next");
         assert!(reloaded.waves[0].state==WaveState::Unknown);
+    }
+
+    #[test]
+    fn presence_tracks_reading_receipts_eviction_and_clears_on_settle_finish_and_recovery() {
+        let mut q = GroupQueue::default();
+        q.enqueue("msg-1".into());
+        let claimed = claim(&mut q, "worker-a", "claim-1");
+        assert_eq!(claimed["groupPresence"]["running"], true);
+        assert_eq!(claimed["groupPresence"]["readingMemberIds"], json!([]));
+
+        let reading = command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m1",
+            "reading": true
+        }));
+        assert_eq!(reading["updated"], true);
+        assert_eq!(reading["groupPresence"]["readingMemberIds"], json!(["m1"]));
+
+        let speaking = command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m1",
+            "reading": false,
+            "receipt": "SPEAKING"
+        }));
+        assert_eq!(speaking["groupPresence"]["readingMemberIds"], json!([]));
+        assert_eq!(speaking["groupPresence"]["receipts"]["msg-1"]["m1"], "SPEAKING");
+
+        let spoke = command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m1",
+            "receipt": "SPOKE"
+        }));
+        assert_eq!(spoke["groupPresence"]["receipts"]["msg-1"]["m1"], "SPOKE");
+
+        // SupplementAccepted clears receipt without leaving an empty message entry
+        let cleared = command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m1",
+            "clear_receipt": true
+        }));
+        assert_eq!(cleared["groupPresence"]["receipts"], json!({}));
+
+        // Settle clears active reading flag for that member
+        assert_eq!(reserve(&mut q, "worker-a", "claim-1", "att-2", "m2")["reserved"], true);
+        command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m2",
+            "reading": true,
+            "receipt": "PASSED"
+        }));
+        let settled = command(&mut q, json!({
+            "operation": "settle",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "attempt_id": "att-2",
+            "state": "cancelled"
+        }));
+        assert_eq!(settled["groupPresence"]["readingMemberIds"], json!([]));
+        assert_eq!(settled["groupPresence"]["receipts"]["msg-1"]["m2"], "PASSED");
+
+        // Worker crash recovery clears reading_members while preserving settled receipts
+        command(&mut q, json!({
+            "operation": "update_presence",
+            "worker": "worker-a",
+            "claim_id": "claim-1",
+            "member_id": "m3",
+            "reading": true
+        }));
+        let recovered = command(&mut q, json!({
+            "operation": "claim_concurrent",
+            "worker": "worker-b",
+            "claim_id": "claim-2"
+        }));
+        assert_eq!(recovered["groupPresence"]["readingMemberIds"], json!([]));
+        assert_eq!(recovered["groupPresence"]["receipts"]["msg-1"]["m2"], "PASSED");
+
+        // 40-message eviction cap preserves newest 40 messages
+        for i in 2..=45 {
+            let msg_id = format!("msg-{i}");
+            let cid = format!("claim-{i}");
+            q.enqueue(msg_id.clone());
+            command(&mut q, json!({"operation":"claim_concurrent","worker":"worker-b","claim_id":cid}));
+            command(&mut q, json!({
+                "operation": "update_presence",
+                "worker": "worker-b",
+                "claim_id": cid,
+                "member_id": "m1",
+                "receipt": "READ"
+            }));
+            command(&mut q, json!({"operation":"finish","worker":"worker-b","claim_id":cid,"successful":true}));
+        }
+        let presence = q.presence_json();
+        let receipts_obj = presence["receipts"].as_object().unwrap();
+        assert_eq!(receipts_obj.len(), 40);
+        assert!(!receipts_obj.contains_key("msg-1"));
+        assert!(!receipts_obj.contains_key("msg-5"));
+        assert_eq!(receipts_obj["msg-6"]["m1"], "READ");
+        assert_eq!(receipts_obj["msg-45"]["m1"], "READ");
+        assert_eq!(presence["running"], false);
+
+        // Serialization round-trip preserves receipts
+        let raw = serde_json::to_vec(&q).unwrap();
+        let restored: GroupQueue = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(restored.presence_json(), presence);
+
+        q.clear_receipts();
+        assert_eq!(q.presence_json()["receipts"], json!({}));
     }
 }

@@ -41,11 +41,18 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val journal = DotHistoryJournal(baseDir)
     private val groupProjection = GroupQueueProjection()
     val groupQueueUpdates = groupProjection.groupQueueUpdates
+    val groupRoomPresence = groupProjection.roomPresence
+    fun groupPresenceOf(roomId: String) = groupProjection.presenceOf(roomId)
     fun groupSyncedWith(roomId: String, host: Any) = groupProjection.syncedWith(roomId, host)
     fun groupCommittedMessage(roomId: String) = groupProjection.committedMessage(roomId)
     fun groupHasPending(roomId: String) = groupProjection.hasPending(roomId)
-    fun updateGroupPending(roomId: String, host: Any, revision: Long, pending: Boolean) =
-        groupProjection.updatePending(roomId, host, revision, pending)
+    fun updateGroupPending(
+        roomId: String,
+        host: Any,
+        revision: Long,
+        pending: Boolean,
+        presence: GroupRoomPresence? = null,
+    ) = groupProjection.updatePending(roomId, host, revision, pending, presence)
 
     fun readGroupWave(id: String): JSONObject? = readGroupWavePayload(appContext, id)
     fun removeGroupWavePayload(id: String) = deleteGroupWavePayload(appContext, id)
@@ -567,7 +574,13 @@ internal class TeamDotConversationStore private constructor(private val appConte
                     ?: return null
                 if (threadId != null) {
                     val hasPending = result.optBoolean("groupPending")
-                    updateGroupPending(threadId, host, result.optLong("queueRevision", -1L), hasPending)
+                    updateGroupPending(
+                        threadId,
+                        host,
+                        result.optLong("queueRevision", -1L),
+                        hasPending,
+                        parseGroupRoomPresence(result.optJSONObject("groupPresence")),
+                    )
                     val settledPayloads = result.optJSONArray("terminalPayloads")
                     for (i in 0 until (settledPayloads?.length() ?: 0)) {
                         settledPayloads?.optString(i)?.takeIf(String::isNotBlank)?.let(::removeGroupWavePayload)

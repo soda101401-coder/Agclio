@@ -59,36 +59,11 @@ internal class GroupChatRouter(
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
 
-    private val _readingMemberIds = MutableStateFlow<Set<String>>(emptySet())
-    val readingMemberIds = _readingMemberIds.asStateFlow()
-
-    private val _messageReceipts = MutableStateFlow<Map<String, Map<String, GroupReadStatus>>>(emptyMap())
-    val messageReceipts = _messageReceipts.asStateFlow()
-
-    private fun markMemberReceipt(userMessageId: String, memberId: String, status: GroupReadStatus?) {
-        _messageReceipts.update { current ->
-            val updated = LinkedHashMap(current)
-            val perMsg = LinkedHashMap(updated[userMessageId].orEmpty())
-            if (status == null) perMsg.remove(memberId) else perMsg[memberId] = status
-            if (perMsg.isEmpty()) updated.remove(userMessageId) else updated[userMessageId] = perMsg
-            if (updated.size > 40) {
-                val firstKey = updated.keys.firstOrNull()
-                if (firstKey != null) updated.remove(firstKey)
-            }
-            updated
-        }
-    }
-
-    private fun setMemberReading(memberId: String, reading: Boolean) {
-        _readingMemberIds.update { current ->
-            if (reading) current + memberId else current - memberId
-        }
-    }
-
     private val stateLock = Any()
     private var turn: Job? = null
     private var runningRoom: String? = null
     fun ownsRunningRoom(roomId: String): Boolean = synchronized(stateLock) { runningRoom == roomId }
+    fun isPaused(roomId: String): Boolean = synchronized(stateLock) { pausedUntil.containsKey(roomId) }
     private var wakeAgain = false
     private var drainWake: kotlinx.coroutines.channels.Channel<Unit>? = null
     private val waves = GroupWaveDispatcher(context, store)
@@ -238,7 +213,6 @@ internal class GroupChatRouter(
         drainWake?.close()
         drainWake = null
         _running.value = false
-        _readingMemberIds.value = emptySet()
     }
 
     private suspend fun runSingleUserWave(
@@ -571,28 +545,54 @@ internal class GroupChatRouter(
                 DotMessageNotifications.publish(context, store.threads.value.firstOrNull { it.id == roomId }, bubble,
                     alreadyPublished = bubble.id in existingPublicIds)
             })
+        val priorReceipt = store.groupPresenceOf(roomId).receipts[user.id]?.get(member.memberId)
+        val publicationLock = Any()
+        var presenceJob: Job? = null
+        fun publishPresenceAsync(
+            reading: Boolean? = null,
+            receipt: GroupReadStatus? = null,
+            clearReceipt: Boolean = false,
+        ) {
+            val prev = presenceJob
+            presenceJob = scope.launch {
+                prev?.join()
+                claim.updatePresence(member.memberId, reading = reading, receipt = receipt, clearReceipt = clearReceipt)
+            }
+        }
+        suspend fun publishPresence(
+            reading: Boolean? = null,
+            receipt: GroupReadStatus? = null,
+            clearReceipt: Boolean = false,
+        ) {
+            val prev = synchronized(publicationLock) { presenceJob }
+            prev?.join()
+            claim.updatePresence(member.memberId, reading = reading, receipt = receipt, clearReceipt = clearReceipt)
+        }
         var bubbleInserted = false
+        var readingCleared = false
         if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
             bubbleInserted = true
+            readingCleared = true
         } else {
-            setMemberReading(member.memberId, true)
+            publishPresence(reading = true)
         }
         // The local bubble/indicator is pending intent, not proof that the provider saw it.
-        val priorReceipt = _messageReceipts.value[user.id]?.get(member.memberId)
-        val publicationLock = Any()
         var latestTools = emptyList<ToolRecord>()
         var observedReply = false
         var lastVisibleReply = ""
         var receiptSettled = false
         fun observeNativeReply() {
-            observedReply = true
-            setMemberReading(member.memberId, false)
-            markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
+            if (!observedReply) {
+                observedReply = true
+                readingCleared = true
+                publishPresenceAsync(reading = false, receipt = GroupReadStatus.SPEAKING)
+            }
         }
-        fun settleReceipt(status: GroupReadStatus) {
+        suspend fun settleReceipt(status: GroupReadStatus) {
             receiptSettled = true
-            markMemberReceipt(user.id, member.memberId, status)
+            readingCleared = true
+            publishPresence(reading = false, receipt = status)
         }
         fun finish(
             status: GroupBubbleStatus,
@@ -703,7 +703,10 @@ internal class GroupChatRouter(
                                 // New native tool records are evidence of this turn, not a queued send.
                                 if (state.tools.isNotEmpty()) observeNativeReply()
                                 if (!bubbleInserted && (state.tools.isNotEmpty() || state.requests.isNotEmpty())) {
-                                    setMemberReading(member.memberId, false)
+                                    if (!readingCleared) {
+                                        readingCleared = true
+                                        publishPresenceAsync(reading = false)
+                                    }
                                     store.upsertMessage(roomId, streamingBubble, persist = false)
                                     bubbleInserted = true
                                 }
@@ -749,8 +752,9 @@ internal class GroupChatRouter(
                 is DotGroupTurnResult.SupplementAccepted -> {
                     if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
                     receiptSettled = true
+                    readingCleared = true
                     // Native admission is not evidence the model has read or responded.
-                    markMemberReceipt(user.id, member.memberId, null)
+                    publishPresence(reading = false, clearReceipt = true)
                 }
                 is DotGroupTurnResult.Completed -> {
                     // Native terminal receipt also proves delivery, even if no visible text.
@@ -819,14 +823,21 @@ internal class GroupChatRouter(
             }
             throw e
         } finally {
-            if (!nativeReceiptSettled) withContext(NonCancellable) { claim.settle(attempt, attemptState, nativeSessionId) }
-            synchronized(publicationLock) {
-                nativeMessages.preserveInterrupted()
-                if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
-                    if (observedReply) GroupReadStatus.READ else priorReceipt)
+            withContext(NonCancellable) {
+                if (!nativeReceiptSettled) claim.settle(attempt, attemptState, nativeSessionId)
+                val (pendingPresence, needFallback, didObserve) = synchronized(publicationLock) {
+                    nativeMessages.preserveInterrupted()
+                    Triple(presenceJob, !receiptSettled, observedReply)
+                }
+                pendingPresence?.join()
+                if (needFallback) {
+                    val fallback = if (didObserve) GroupReadStatus.READ else priorReceipt
+                    claim.updatePresence(member.memberId, reading = false, receipt = fallback)
+                } else if (!readingCleared) {
+                    claim.updatePresence(member.memberId, reading = false)
+                }
             }
             clearExecution(streamingBubble.id)
-            setMemberReading(member.memberId, false)
         }
     }
 

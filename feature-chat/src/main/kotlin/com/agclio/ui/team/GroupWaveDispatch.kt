@@ -91,7 +91,13 @@ internal class GroupWaveDispatcher(private val context: Context, private val sto
             ?.takeIf { it.optBoolean("ok", false) } ?: return null
         val bound = RustPublicServices.localTeamHosts.value ?: return null
         if (bound !== host) return null
-        store.updateGroupPending(roomId, bound, result.optLong("queueRevision", -1L), result.optBoolean("pending"))
+        store.updateGroupPending(
+            roomId,
+            bound,
+            result.optLong("queueRevision", -1L),
+            result.optBoolean("pending"),
+            parseGroupRoomPresence(result.optJSONObject("groupPresence")),
+        )
         val unknown = result.optJSONArray("unknown")
         for (i in 0 until (unknown?.length() ?: 0)) {
             val id = unknown?.optString(i).orEmpty()
@@ -126,7 +132,15 @@ internal class GroupDispatchClaim(
         return RustPublicServices.teamControlDotStore(context, body.put("action", "group_dispatch")
             .put("thread_id", roomId).put("operation", name).put("worker", worker).put("claim_id", claimId), host)
             ?.takeIf { it.optBoolean("ok", false) && RustPublicServices.localTeamHosts.value === host }
-            ?.also { store.updateGroupPending(roomId, host, it.optLong("queueRevision", -1L), it.optBoolean("pending")) }
+            ?.also {
+                store.updateGroupPending(
+                    roomId,
+                    host,
+                    it.optLong("queueRevision", -1L),
+                    it.optBoolean("pending"),
+                    parseGroupRoomPresence(it.optJSONObject("groupPresence")),
+                )
+            }
     }
 
     suspend fun beginWave(request: JSONObject, pace: String): JSONObject? =
@@ -160,6 +174,19 @@ internal class GroupDispatchClaim(
         op("settle", JSONObject().put("attempt_id", attemptId).put("state", state).put("session_id", sessionId.orEmpty()))
             ?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" }
 
+    suspend fun updatePresence(
+        memberId: String,
+        reading: Boolean? = null,
+        receipt: GroupReadStatus? = null,
+        clearReceipt: Boolean = false,
+    ): Boolean {
+        val body = JSONObject().put("member_id", memberId)
+        if (reading != null) body.put("reading", reading)
+        if (receipt != null) body.put("receipt", receipt.name)
+        if (clearReceipt) body.put("clear_receipt", true)
+        return op("update_presence", body) != null
+    }
+
     suspend fun finish(success: Boolean, abandoned: Boolean) {
         val result = op("finish", JSONObject().put("successful", success).put("abandoned", abandoned))
         if (result?.optBoolean("finished") == true) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -168,26 +195,84 @@ internal class GroupDispatchClaim(
     }
 }
 
+/** Rust-authoritative per-room online presence & read-receipt projection. */
+internal data class GroupRoomPresence(
+    val running: Boolean = false,
+    val readingMemberIds: Set<String> = emptySet(),
+    val receipts: Map<String, Map<String, GroupReadStatus>> = emptyMap(),
+)
+
+internal fun parseGroupRoomPresence(raw: JSONObject?): GroupRoomPresence? {
+    if (raw == null) return null
+    val running = raw.optBoolean("running", false)
+    val readingArray = raw.optJSONArray("readingMemberIds")
+    val readingIds = LinkedHashSet<String>()
+    for (i in 0 until (readingArray?.length() ?: 0)) {
+        readingArray?.optString(i)?.takeIf(String::isNotBlank)?.let(readingIds::add)
+    }
+    val receiptsObj = raw.optJSONObject("receipts")
+    val receipts = LinkedHashMap<String, Map<String, GroupReadStatus>>()
+    if (receiptsObj != null) {
+        val msgKeys = receiptsObj.keys()
+        while (msgKeys.hasNext()) {
+            val msgId = msgKeys.next()
+            val memberObj = receiptsObj.optJSONObject(msgId) ?: continue
+            val perMsg = LinkedHashMap<String, GroupReadStatus>()
+            val memberKeys = memberObj.keys()
+            while (memberKeys.hasNext()) {
+                val memberId = memberKeys.next()
+                val statusName = memberObj.optString(memberId)
+                val status = GroupReadStatus.entries.firstOrNull { it.name == statusName }
+                if (status != null) perMsg[memberId] = status
+            }
+            if (perMsg.isNotEmpty()) receipts[msgId] = perMsg
+        }
+    }
+    return GroupRoomPresence(running = running, readingMemberIds = readingIds, receipts = receipts)
+}
+
 /** The APP only retains the newest host-scoped Rust queue projection and acknowledged local intent. */
 internal class GroupQueueProjection {
     private val _groupQueueUpdates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val groupQueueUpdates = _groupQueueUpdates.asStateFlow()
+    private val _roomPresence = MutableStateFlow<Map<String, GroupRoomPresence>>(emptyMap())
+    val roomPresence = _roomPresence.asStateFlow()
     private data class QueueProjection(val host: Any, val revision: Long, val pending: Boolean)
     private val groupPending = java.util.concurrent.ConcurrentHashMap<String, QueueProjection>()
     private val groupSyncedHosts = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val groupCommittedMessage = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun syncedWith(roomId: String, host: Any) = groupSyncedHosts[roomId] === host
     fun committedMessage(roomId: String): String? = groupCommittedMessage[roomId]
+    fun presenceOf(roomId: String): GroupRoomPresence = _roomPresence.value[roomId] ?: GroupRoomPresence()
 
     fun hasPending(roomId: String): Boolean = groupPending[roomId]?.let {
         it.host === RustPublicServices.localTeamHosts.value && it.pending
     } == true
-    fun updatePending(roomId: String, host: Any, revision: Long, pending: Boolean): Boolean {
+    fun updatePending(
+        roomId: String,
+        host: Any,
+        revision: Long,
+        pending: Boolean,
+        presence: GroupRoomPresence? = null,
+    ): Boolean {
         if (RustPublicServices.localTeamHosts.value !== host || revision < 0) return false
         var changed = false
+        var revisionEqualOrNewer = false
         groupPending.compute(roomId) { _, prior ->
-            if (prior != null && prior.host === host && prior.revision >= revision) prior
-            else QueueProjection(host, revision, pending).also { changed = true }
+            if (prior != null && prior.host === host && prior.revision > revision) {
+                prior
+            } else if (prior != null && prior.host === host && prior.revision == revision) {
+                revisionEqualOrNewer = true
+                prior
+            } else {
+                revisionEqualOrNewer = true
+                QueueProjection(host, revision, pending).also { changed = true }
+            }
+        }
+        if (presence != null && (changed || (revisionEqualOrNewer && _roomPresence.value[roomId] != presence))) {
+            _roomPresence.update { current ->
+                if (current[roomId] == presence) current else current + (roomId to presence)
+            }
         }
         return changed
     }

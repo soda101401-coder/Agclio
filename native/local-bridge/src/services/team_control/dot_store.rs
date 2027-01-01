@@ -235,6 +235,7 @@ fn sync_document(path: &Path, index: bool, writer: String, mut changes: Vec<Jour
             HistoryOperation::Clear if !index => {
                 apply_history_change(&mut document.value, HistoryOperation::Clear, false)?;
                 document.group_queue.cancel();
+                document.group_queue.clear_receipts();
             }
             operation => apply_history_change(&mut document.value, operation, index)?,
         }
@@ -244,7 +245,7 @@ fn sync_document(path: &Path, index: bool, writer: String, mut changes: Vec<Jour
         document.accepted.insert(writer, accepted);
         save_document(path, &document)?;
     }
-    Ok(json!({ "value": document.value, "accepted": accepted, "groupPending": document.group_queue.pending(), "queueRevision": document.group_queue.revision(), "terminalPayloads": document.group_queue.terminal_ids() }))
+    Ok(json!({ "value": document.value, "accepted": accepted, "groupPending": document.group_queue.pending(), "queueRevision": document.group_queue.revision(), "terminalPayloads": document.group_queue.terminal_ids(), "groupPresence": document.group_queue.presence_json() }))
 }
 
 fn validate_thread_id(raw: &str) -> Result<&str, (StatusCode, String)> {
@@ -547,7 +548,7 @@ fn execute_action(
                 if let Some(id) = id {
                     if room_deleted(home, id)? {
                         let accepted = changes.iter().map(|change| change.seq).max().unwrap_or(0);
-                        return Ok(json!({"value": [], "accepted": accepted, "groupPending": false, "queueRevision": 0, "terminalPayloads": []}));
+                        return Ok(json!({"value": [], "accepted": accepted, "groupPending": false, "queueRevision": 0, "terminalPayloads": [], "groupPresence": GroupQueue::default().presence_json()}));
                     }
                 }
                 let path = id.map(|id| thread_path(home, id)).unwrap_or_else(|| index_path(home));
@@ -850,4 +851,61 @@ mod tests {
         assert_eq!(result["value"]["threads"][0]["lastPreview"], "remote");
     }
 
+
+    #[test]
+    fn sync_history_surfaces_group_presence_and_clear_resets_receipts() {
+        let (_dir, plane) = test_plane();
+        let tid = "dot-room-presence";
+        execute_action(&plane, DotStoreAction::SyncHistory {
+            thread_id: Some(tid.into()),
+            writer: "app".into(),
+            changes: vec![JournalChange {
+                seq: 1,
+                operation: HistoryOperation::EnqueueGroup {
+                    item: json!({"id": "user-1", "type": "user"}),
+                    visible: true,
+                },
+            }],
+        }).unwrap();
+        execute_action(&plane, DotStoreAction::GroupDispatch {
+            thread_id: tid.into(),
+            command: serde_json::from_value(json!({
+                "operation": "claim_concurrent",
+                "worker": "w1",
+                "claim_id": "c1"
+            })).unwrap(),
+        }).unwrap();
+        execute_action(&plane, DotStoreAction::GroupDispatch {
+            thread_id: tid.into(),
+            command: serde_json::from_value(json!({
+                "operation": "update_presence",
+                "worker": "w1",
+                "claim_id": "c1",
+                "member_id": "m1",
+                "reading": true,
+                "receipt": "SPEAKING"
+            })).unwrap(),
+        }).unwrap();
+
+        let synced = execute_action(&plane, DotStoreAction::SyncHistory {
+            thread_id: Some(tid.into()),
+            writer: "app".into(),
+            changes: vec![],
+        }).unwrap();
+        assert_eq!(synced["groupPresence"]["running"], true);
+        assert_eq!(synced["groupPresence"]["readingMemberIds"], json!(["m1"]));
+        assert_eq!(synced["groupPresence"]["receipts"]["user-1"]["m1"], "SPEAKING");
+
+        let cleared = execute_action(&plane, DotStoreAction::SyncHistory {
+            thread_id: Some(tid.into()),
+            writer: "app".into(),
+            changes: vec![JournalChange {
+                seq: 2,
+                operation: HistoryOperation::Clear,
+            }],
+        }).unwrap();
+        assert_eq!(cleared["groupPresence"]["running"], false);
+        assert_eq!(cleared["groupPresence"]["readingMemberIds"], json!([]));
+        assert_eq!(cleared["groupPresence"]["receipts"], json!({}));
+    }
 }
