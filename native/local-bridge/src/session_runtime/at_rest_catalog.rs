@@ -18,7 +18,7 @@ use std::{
     collections::{hash_map::DefaultHasher, HashMap},
     hash::{Hash, Hasher},
     path::PathBuf,
-    sync::{Arc, RwLock},
+    sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}},
 };
 
 // v1 persisted catalogs could have been populated by another live session.
@@ -84,6 +84,8 @@ type ControlKey = (String, ProviderId, Option<String>, Option<String>);
 #[derive(Clone, Default)]
 pub struct AtRestControlCatalog {
     entries: Arc<RwLock<HashMap<ControlKey, PersistedControlEntry>>>,
+    // Fences an exact disk cache miss against native publication or invalidation.
+    mutations: Arc<AtomicU64>,
     home_dir: Option<PathBuf>,
 }
 
@@ -202,6 +204,7 @@ impl AtRestControlCatalog {
         }
         Self {
             entries: Arc::new(RwLock::new(loaded)),
+            mutations: Arc::new(AtomicU64::new(0)),
             home_dir: Some(home_dir),
         }
     }
@@ -222,18 +225,43 @@ impl AtRestControlCatalog {
     pub(super) fn get_scoped(
         &self, profile: &str, provider: ProviderId, runtime_id: Option<&str>, scope: Option<&str>,
     ) -> Option<PersistedControlEntry> {
+        self.get_scoped_with(profile,provider,runtime_id,scope,||
+            db::read_row::<PersistedControlEntry>(self.home_dir.as_ref()?,profile,provider,runtime_id,scope).ok()?)
+    }
+
+    fn get_scoped_with(
+        &self, profile: &str, provider: ProviderId, runtime_id: Option<&str>, scope: Option<&str>,
+        read: impl FnOnce() -> Option<PersistedControlEntry>,
+    ) -> Option<PersistedControlEntry> {
         let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned), scope.map(str::to_owned));
         let revision = self.inventory_revision(profile, provider, runtime_id).ok()?;
-        {
+        let observed_mutations = {
             let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
             if let Some(hit) = guard.get(&key) {
                 return (hit.inventory_revision == revision).then(|| hit.clone());
             }
-        }
-        // Exact SQLite point lookup, never a legacy fallback after migration.
-        let entry = db::read_row::<PersistedControlEntry>(self.home_dir.as_ref()?, profile, provider, runtime_id, scope).ok()??;
-        if entry.inventory_revision != revision { return None; }
+            self.mutations.load(Ordering::Relaxed)
+        };
+        // Exact SQLite point lookup, no lock held during disk reads. The
+        // publication fence is sampled under the same entries lock that
+        // protects native updates and logout invalidation.
+        let entry = read();
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        if self.inventory_revision(profile,provider,runtime_id) != Ok(revision.clone()) {
+            return None;
+        }
+        if let Some(hit)=guard.get(&key) {
+            return (hit.inventory_revision==revision).then(||hit.clone());
+        }
+        if self.mutations.load(Ordering::Relaxed)!=observed_mutations {
+            // A concurrent native update (possibly logout) may have removed
+            // this row while SQLite was reading an earlier snapshot. A miss
+            // is safe; publishing that stale observation is not.
+            return None;
+        }
+        let entry=entry?;
+        if entry.inventory_revision != revision || entry.profile!=profile || entry.provider!=provider
+            || entry.runtime_id.as_deref()!=runtime_id || entry.scope.as_deref()!=scope { return None; }
         guard.insert(key, entry.clone());
         Some(entry)
     }
@@ -282,6 +310,7 @@ impl AtRestControlCatalog {
                 retain_known_model_controls(&mut entry.catalog, &prior.catalog, true);
             }
             guard.insert(key, entry.clone());
+            self.mutations.fetch_add(1, Ordering::Relaxed);
             // Serialise persistence with the observation update so an older write cannot replace a newer one.
             if let Some(home) = self.home_dir.as_ref() {
                 if let Err(e) = db::upsert(home, &entry) { eprintln!("at-rest control persistence failed: {e}"); }
@@ -293,6 +322,7 @@ impl AtRestControlCatalog {
     pub fn invalidate(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) {
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         guard.retain(|(p, id, rt, _), _| p != profile || *id != provider || rt.as_deref() != runtime_id);
+        self.mutations.fetch_add(1, Ordering::Relaxed);
         if let Some(home) = self.home_dir.as_ref() {
             if let Err(e) = db::invalidate::<PersistedControlEntry>(home, profile, provider, runtime_id) {
                 eprintln!("at-rest control invalidation failed: {e}");
@@ -425,6 +455,28 @@ mod tests {
         let hydrated = reader.get("default", ProviderId::Claude, None).unwrap();
         assert_eq!(hydrated.catalog, saved.catalog);
         assert_eq!(hydrated.binary_fingerprint.as_deref(), Some("fp-1"));
+    }
+
+    #[test]
+    fn in_flight_disk_cache_miss_cannot_override_native_update_or_logout() {
+        let dir=tempfile::tempdir().unwrap();
+        let catalog=AtRestControlCatalog::with_home_dir(dir.path().to_owned());
+        let stale=catalog.upsert("default",Some("rt"),sample_catalog(ProviderId::Codex,"old"),None);
+        // Simulate a reader whose in-memory cache missed while another catalog
+        // instance had persisted an observation.
+        catalog.entries.write().unwrap().clear();
+        let got=catalog.get_scoped_with("default",ProviderId::Codex,Some("rt"),None,||{
+            catalog.invalidate("default",ProviderId::Codex,Some("rt"));
+            Some(stale.clone())
+        });
+        assert!(got.is_none());
+        assert!(catalog.get("default",ProviderId::Codex,Some("rt")).is_none());
+        let got=catalog.get_scoped_with("default",ProviderId::Codex,Some("rt"),None,||{
+            catalog.upsert("default",Some("rt"),sample_catalog(ProviderId::Codex,"new"),None);
+            Some(stale)
+        }).unwrap();
+        assert_eq!(got.catalog.config_options[0].value,json!("new"));
+        assert_eq!(catalog.get("default",ProviderId::Codex,Some("rt")).unwrap().catalog,got.catalog);
     }
 
     #[test]

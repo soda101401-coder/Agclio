@@ -185,16 +185,14 @@ async fn failed_persistence_does_not_publish_uncommitted_version() {
     let dir=tempfile::tempdir().unwrap();
     let state=test_state(dir.path());
     seed(&state,"p").await;
-    // Make the target a directory, which rejects atomic rename without damaging cached v1.
-    let file=state.store_dir.join("p.json");
-    let bytes=fs::read(&file).unwrap();
-    fs::remove_file(&file).unwrap();
-    fs::create_dir(&file).unwrap();
+    // Fail the actual transaction, not an obsolete JSON file rename.
+    let db=crate::services::app_db::open_write(&state.store_dir).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_video_version BEFORE INSERT ON video_session_versions BEGIN SELECT RAISE(ABORT,'test failure'); END;").unwrap();
     assert!(apply_patch_core(&state,"p",EditPatch::default()).await.is_err());
     let loaded=required_record(&state,"p").await.unwrap();
     assert_eq!(loaded.active_version,1);
-    fs::remove_dir(&file).unwrap();
-    fs::write(&file,bytes).unwrap();
+    assert_eq!(load_record_blocking(&state.store_dir,"p").unwrap().unwrap().active_version,1);
+    db.execute_batch("DROP TRIGGER fail_video_version;").unwrap();
     assert_eq!(apply_patch_core(&state,"p",EditPatch::default()).await.unwrap().0.active_version,2);
 }
 
@@ -529,7 +527,8 @@ async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
 
     let json_path = state.store_dir.join("vp_draft_mgmt.json");
     let sheets_dir = state.store_dir.join("vp_draft_mgmt_sheets");
-    assert!(json_path.is_file());
+    assert!(!json_path.exists());
+    assert!(load_record_blocking(&state.store_dir,"vp_draft_mgmt").unwrap().is_some());
     assert!(sheets_dir.join("sheet_01.jpg").is_file());
 
     // Rename via MCP tool
@@ -547,7 +546,7 @@ async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
     let summary_v: Value = serde_json::from_str(summary_text).unwrap();
     assert_eq!(summary_v["title"], Value::String("夏季新品混剪".to_owned()));
 
-    let summaries = list_session_summaries(&state).await;
+    let summaries = list_session_summaries(&state).await.unwrap().sessions;
     assert_eq!(summaries.len(), 1);
     assert_eq!(summaries[0].title.as_deref(), Some("夏季新品混剪"));
 
@@ -581,8 +580,9 @@ async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
     let del_v: Value = serde_json::from_slice(&del_bytes).unwrap();
     assert_eq!(del_v["result"]["isError"], Value::Bool(false));
     assert!(!json_path.exists());
+    assert!(load_record_blocking(&state.store_dir,"vp_draft_mgmt").unwrap().is_none());
     assert!(!sheets_dir.exists());
-    assert!(list_session_summaries(&state).await.is_empty());
+    assert!(list_session_summaries(&state).await.unwrap().sessions.is_empty());
 
     // Second delete returns 404 Not Found
     let err = delete_session_core(&state, "vp_draft_mgmt").await.unwrap_err();

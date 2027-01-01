@@ -54,6 +54,31 @@ pub(crate) fn open_read(dir: &Path) -> io::Result<Option<Connection>> {
     Ok(Some(conn))
 }
 
+/// Independent migration receipt, not a second data store. A retained legacy
+/// backup is never a restore source solely because the SQLite file is missing.
+/// Names come from fixed storage domains, not user input.
+pub(crate) fn migration_recorded(dir: &Path, kind: &str) -> io::Result<bool> {
+    let path = dir.join(format!(".{kind}.sqlite-migrated-v1"));
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "invalid migration receipt")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn record_migration(dir: &Path, kind: &str) -> io::Result<()> {
+    let path = dir.join(format!(".{kind}.sqlite-migrated-v1"));
+    // Atomically published private marker after the SQLite commit, before
+    // admitting later domain mutations. Flush the directory explicitly:
+    // this tiny receipt must survive independently of app.sqlite3.
+    if !migration_recorded(dir, kind)? {
+        super::storage::write_json_atomic(&path, &serde_json::json!({"version":1}))?;
+        fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

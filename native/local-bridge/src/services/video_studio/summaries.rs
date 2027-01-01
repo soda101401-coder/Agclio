@@ -52,68 +52,10 @@ pub(super) fn session_summary_from(rec: &SessionRecord) -> SessionSummary {
     }
 }
 
-// The header shares the record's atomic rename. Older readers ignore the extra field.
-#[derive(Serialize)]
-struct StoredSession<'a> {
-    #[serde(rename = "_summary")]
-    summary: SessionSummary,
-    #[serde(flatten)]
-    record: &'a SessionRecord,
-}
-
-pub(super) fn write_record(writer: impl io::Write, record: &SessionRecord) -> io::Result<()> {
-    serde_json::to_writer(
-        writer,
-        &StoredSession {
-            summary: session_summary_from(record),
-            record,
-        },
-    )
-    .map_err(io::Error::other)
-}
-
-fn read_summary(dir: &Path, id: &str) -> Option<SessionSummary> {
-    use io::Read;
-    let mut reader = io::BufReader::new(fs::File::open(dir.join(format!("{id}.json"))).ok()?);
-    const PREFIX: &[u8] = br#"{"_summary":"#;
-    let mut prefix = [0; PREFIX.len()];
-    if reader.read_exact(&mut prefix).is_ok() && prefix == PREFIX {
-        let mut de = serde_json::Deserializer::from_reader(reader);
-        if let Ok(summary) = SessionSummary::deserialize(&mut de) {
-            return (summary.plan_id == id).then_some(summary);
-        }
-    }
-    // Legacy drafts gain the header on the next edit. Do not cache a full history on list.
-    let record = load_record_blocking(dir, id).ok()??;
-    (record.plan_id == id).then(|| session_summary_from(&record))
-}
-
-pub(super) async fn list_session_summaries(state: &VideoStudioState) -> Vec<SessionSummary> {
-    let dir = state.store_dir.clone();
-    let mut summaries: Vec<_> = state
-        .sessions
-        .lock()
-        .await
-        .values()
-        .map(session_summary_from)
-        .collect();
-    let loaded: std::collections::HashSet<_> =
-        summaries.iter().map(|s| s.plan_id.clone()).collect();
-    let cold = tokio::task::spawn_blocking(move || {
-        list_record_ids_blocking(&dir)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|id| !loaded.contains(id))
-            .filter_map(|id| read_summary(&dir, &id))
-            .collect::<Vec<_>>()
-    })
-    .await
-    .unwrap_or_default();
-    summaries.extend(cold);
-    summaries.sort_by(|a, b| {
-        b.updated_at_ms
-            .cmp(&a.updated_at_ms)
-            .then_with(|| b.plan_id.cmp(&a.plan_id))
-    });
-    summaries
+pub(super) async fn list_session_summaries(state:&VideoStudioState)->Result<session_store::DraftList,String> {
+    let dir=state.store_dir.clone();
+    // SQLite is the sole list authority, including the currently committed warm drafts.
+    tokio::task::spawn_blocking(move ||session_store::list(&dir)).await
+        .map_err(|e|format!("List video drafts task failed: {e}"))?
+        .map_err(|e|format!("Failed to list video drafts: {e}"))
 }

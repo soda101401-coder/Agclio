@@ -16,12 +16,16 @@ fn initialized(conn:&Connection)->io::Result<bool>{
     match version{Some(1)=>Ok(true),_=>Err(invalid("unknown component receipt schema"))}
 }
 fn legacy_dir(store:&Store)->std::path::PathBuf{store.root.join("install-jobs-v1")}
-fn legacy_rows(store:&Store)->io::Result<(Vec<ComponentJob>,Vec<DeploymentReceipt>)>{
+#[derive(Debug,serde::Serialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct MigrationIssue { file:String, reason:String }
+fn legacy_rows(store:&Store)->io::Result<(Vec<ComponentJob>,Vec<DeploymentReceipt>,Vec<MigrationIssue>)>{
     let mut pubs=Vec::new();
     let mut deps=Vec::new();
+    let mut issues=Vec::new();
     let entries=match fs::read_dir(legacy_dir(store)){
         Ok(entries)=>entries,
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok((pubs,deps)),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok((pubs,deps,issues)),
         Err(e)=>return Err(e),
     };
     for entry in entries{
@@ -29,21 +33,31 @@ fn legacy_rows(store:&Store)->io::Result<(Vec<ComponentJob>,Vec<DeploymentReceip
         let name=entry.file_name();
         let Some(tool)=name.to_str().and_then(|x|x.strip_suffix(".json"))else{continue;};
         let path=entry.path();
-        // Unrelated files are not receipts. A recognized receipt that is
-        // unreadable must not silently disappear after a one-time migration.
+        // Native files and deployment locks remain authoritative. A corrupt
+        // receipt belonging to one tool must not make every other tool fail to
+        // install. Keep the original untouched, record the diagnostic, and
+        // never turn the invalid content into a successful installation.
         if !known_tool(tool) && !tool.starts_with("env-") { continue; }
-        if !entry.file_type()?.is_file()||entry.metadata()?.len()>512*1024{return Err(invalid("invalid legacy component receipt"));}
-        if known_tool(tool){
-            let job:ComponentJob=decode_file(&path)?;
-            if job.tool!=tool{return Err(invalid("legacy publisher owner mismatch"));}
-            pubs.push(job);
-        }else{
-            let r:DeploymentReceipt=decode_file(&path)?;
-            if !valid_receipt(&r)||path!=deployment_path(store,&r.runtime_id,&r.job.tool){return Err(invalid("legacy deployment owner mismatch"));}
-            deps.push(r);
+        let parsed=(||->io::Result<()> {
+            if !entry.file_type()?.is_file()||entry.metadata()?.len()>512*1024{return Err(invalid("invalid legacy component receipt"));}
+            if known_tool(tool){
+                let job:ComponentJob=decode_file(&path)?;
+                if job.tool!=tool{return Err(invalid("legacy publisher owner mismatch"));}
+                pubs.push(job);
+            }else{
+                let r:DeploymentReceipt=decode_file(&path)?;
+                if !valid_receipt(&r)||path!=deployment_path(store,&r.runtime_id,&r.job.tool){return Err(invalid("legacy deployment owner mismatch"));}
+                deps.push(r);
+            }
+            Ok(())
+        })();
+        if let Err(err)=parsed {
+            let issue=MigrationIssue{file:name.to_string_lossy().into_owned(),reason:err.to_string()};
+            eprintln!("agclio: ignored invalid legacy component receipt {}: {}",issue.file,issue.reason);
+            issues.push(issue);
         }
     }
-    Ok((pubs,deps))
+    Ok((pubs,deps,issues))
 }
 fn decode_file<T:serde::de::DeserializeOwned>(path:&Path)->io::Result<T>{
     serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)
@@ -51,18 +65,25 @@ fn decode_file<T:serde::de::DeserializeOwned>(path:&Path)->io::Result<T>{
 fn valid_receipt(r:&DeploymentReceipt)->bool{valid_scope(&r.runtime_id,&r.job.tool,&r.job.id)}
 fn initialize(conn:&Connection,store:&Store)->io::Result<()>{
     if initialized(conn)?{return Ok(());}
-    let (pubs,deps)=legacy_rows(store)?;
+    let (pubs,deps,issues)=legacy_rows(store)?;
     conn.execute_batch("
         CREATE TABLE component_receipt_migrations(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL);
+        CREATE TABLE component_receipt_migration_issues(file TEXT PRIMARY KEY,reason TEXT NOT NULL);
         CREATE TABLE component_publishers(tool TEXT PRIMARY KEY,operation_id TEXT NOT NULL,payload TEXT NOT NULL);
         CREATE TABLE component_deployments(runtime_id TEXT NOT NULL,tool TEXT NOT NULL,operation_id TEXT NOT NULL,payload TEXT NOT NULL,
             PRIMARY KEY(runtime_id,tool)) WITHOUT ROWID;
     ").map_err(sql)?;
     for job in &pubs{write_publisher(conn,job)?;}
     for receipt in &deps{write_deployment(conn,receipt)?;}
+    for issue in &issues {
+        conn.execute("INSERT INTO component_receipt_migration_issues(file,reason) VALUES(?1,?2)",
+            params![issue.file,issue.reason]).map_err(sql)?;
+    }
     let pub_count=conn.query_row("SELECT count(*) FROM component_publishers",[],|r|r.get::<_,i64>(0)).map_err(sql)?;
     let dep_count=conn.query_row("SELECT count(*) FROM component_deployments",[],|r|r.get::<_,i64>(0)).map_err(sql)?;
     if pub_count!=pubs.len() as i64||dep_count!=deps.len() as i64{return Err(invalid("component receipt migration count mismatch"));}
+    let issue_count=conn.query_row("SELECT count(*) FROM component_receipt_migration_issues",[],|r|r.get::<_,i64>(0)).map_err(sql)?;
+    if issue_count!=issues.len() as i64{return Err(invalid("component receipt migration issue count mismatch"));}
     conn.execute("INSERT INTO component_receipt_migrations VALUES(1,1)",[]).map_err(sql)?;
     Ok(())
 }
@@ -137,4 +158,15 @@ pub(super) fn deployment(store:&Store,runtime:&str,tool:&str)->io::Result<Option
     let row=conn.query_row("SELECT operation_id,payload FROM component_deployments WHERE runtime_id=?1 AND tool=?2",
         params![runtime,tool],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional().map_err(sql)?;
     row.map(|(id,payload)|decode_deployment(runtime,tool,&id,&payload)).transpose()
+}
+
+/// Invalid legacy rows remain user-owned backups, not executable receipts.
+pub(super) fn migration_issues(store:&Store)->io::Result<Vec<MigrationIssue>>{
+    let Some(conn)=open_read(store)? else{return Ok(Vec::new());};
+    let exists=conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='component_receipt_migration_issues')",
+        [],|r|r.get::<_,bool>(0)).map_err(sql)?;
+    if !exists{return Ok(Vec::new());}
+    let mut stmt=conn.prepare("SELECT file,reason FROM component_receipt_migration_issues ORDER BY file").map_err(sql)?;
+    let rows=stmt.query_map([],|r|Ok(MigrationIssue{file:r.get(0)?,reason:r.get(1)?})).map_err(sql)?;
+    rows.map(|r|r.map_err(sql)).collect()
 }

@@ -138,7 +138,7 @@ pub(super) fn deployment_list(store:&Store)->io::Result<serde_json::Value>{
         }
         rows.push(r.projection());
     }
-    Ok(serde_json::json!({"jobs":rows}))
+    Ok(serde_json::json!({"jobs":rows,"migrationIssues":sqlite::migration_issues(store)?}))
 }
 pub(super) fn deployment_attest(store:&Store,v:&serde_json::Value)->io::Result<serde_json::Value>{
     let runtime=v["runtimeId"].as_str().unwrap_or("");
@@ -542,4 +542,36 @@ mod sqlite_tests {
         assert!(sqlite::deployments(&store).unwrap().is_empty());
         assert!(!crate::services::app_db::path(&store.root).exists());
     }
+    #[test]
+    fn corrupt_legacy_job_does_not_block_other_publishers_or_native_deployments() {
+        let tmp=tempfile::tempdir().unwrap();
+        let store=Store::new(tmp.path());
+        let dir=store.root.join("install-jobs-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let broken=dir.join("codex.json");
+        std::fs::write(&broken,"broken legacy row").unwrap();
+        let bad_deployment=dir.join("env-wrong-owner-opencode.json");
+        std::fs::write(&bad_deployment,"broken deployment").unwrap();
+        let job=ComponentJob{id:"claude-old".into(),tool:"claude".into(),action:"install".into(),running:false,exit_code:Some(0),
+            downloaded_bytes:None,total_bytes:None,part:0,parts:0,version:Some("old".into()),
+            requested_version:None,extracting:false,log:String::new()};
+        crate::services::storage::write_json_atomic(&dir.join("claude.json"),&job).unwrap();
+        let rows=sqlite::publishers(&store).unwrap();
+        assert_eq!(rows.len(),1);assert_eq!(rows[0].tool,"claude");
+        let issues=sqlite::migration_issues(&store).unwrap();
+        assert_eq!(issues.len(),2);
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(),"broken legacy row");
+        assert_eq!(std::fs::read_to_string(&bad_deployment).unwrap(),"broken deployment");
+        let mut next=job; next.tool="codex".into(); next.id="codex-new".into();
+        persist(&store,&next).unwrap();
+        let scope=DeploymentScope{runtime_id:"app:linux:debian".into(),operation_id:"opencode-new".into(),verify_execution:true};
+        let mut receipt=DeploymentReceipt::start(&store,"opencode",&scope,tmp.path().into(),"install",None).unwrap();
+        receipt.finish(&store,Ok(serde_json::json!({"version":"new","activated":false}))).unwrap();
+        assert_eq!(sqlite::deployment(&store,&scope.runtime_id,"opencode").unwrap().unwrap().job.exit_code,Some(0));
+        assert_eq!(sqlite::publishers(&store).unwrap().len(),2);
+        // Legacy failures remain diagnostics only, even after restart/new writes.
+        assert_eq!(sqlite::migration_issues(&store).unwrap().len(),2);
+        assert!(deployment_list(&store).unwrap()["migrationIssues"].is_array());
+    }
+
 }

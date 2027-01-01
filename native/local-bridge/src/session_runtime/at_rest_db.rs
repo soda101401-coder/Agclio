@@ -43,6 +43,9 @@ fn ensure<T:Row>(conn:&Connection,root:&Path,profile:&str)->io::Result<()> {
           PRIMARY KEY(kind,provider,runtime,scope)) WITHOUT ROWID;").map_err(error)?;
     if migrated::<T>(conn)?{return Ok(())}
     let legacy=root.join(T::KIND);
+    // These caches can be reconstructed from real native probes. If the DB
+    // was lost after an earlier migration, never reimport a stale backup.
+    if !app_db::migration_recorded(root,T::KIND)? {
     match fs::read_dir(&legacy) {
         Ok(files)=>for file in files {
             let file=file?;
@@ -59,12 +62,16 @@ fn ensure<T:Row>(conn:&Connection,root:&Path,profile:&str)->io::Result<()> {
         Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
         Err(e)=>return Err(e),
     }
+    }
     conn.execute("INSERT INTO at_rest_migration(kind) VALUES(?1)",[T::KIND]).map_err(error)?;
     Ok(())
 }
 fn open_initialized<T:Row>(root:&Path,profile:&str)->io::Result<Option<Connection>> {
     if let Some(conn)=app_db::open_read(root)? {
-        if migrated::<T>(&conn)?{return Ok(Some(conn))}
+        if migrated::<T>(&conn)?{
+            app_db::record_migration(root,T::KIND)?;
+            return Ok(Some(conn))
+        }
     }
     // A never-used profile does not create a database merely for a cache miss.
     match fs::metadata(root.join(T::KIND)) {
@@ -77,6 +84,7 @@ fn open_initialized<T:Row>(root:&Path,profile:&str)->io::Result<Option<Connectio
     let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error)?;
     ensure::<T>(&tx,root,profile)?;
     tx.commit().map_err(error)?;
+    app_db::record_migration(root,T::KIND)?;
     Ok(Some(conn))
 }
 fn decode<T:Row>(payload:&str,profile:&str,provider:&str,runtime:&str,scope:&str)->io::Result<T> {
@@ -126,7 +134,8 @@ pub(in crate::session_runtime) fn upsert<T:Row>(home:&Path,row:&T)->io::Result<(
     let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error)?;
     ensure::<T>(&tx,&root,row.profile())?;
     write(&tx,&sanitized)?;
-    tx.commit().map_err(error)
+    tx.commit().map_err(error)?;
+    app_db::record_migration(&root,T::KIND)
 }
 pub(in crate::session_runtime) fn invalidate<T:Row>(home:&Path,profile:&str,provider:ProviderId,runtime:Option<&str>)->io::Result<()> {
     let root=profile_root(home,profile)?;
@@ -188,4 +197,28 @@ mod tests {
         assert!(!migrated::<Fixture>(&app_db::open_read(&root).unwrap().unwrap()).unwrap());
         assert_eq!(fs::read(path).unwrap(),bytes);
     }
+    #[test]
+    fn missing_or_replaced_db_never_resurrects_old_auth_or_controls() {
+        let dir=tempfile::tempdir().unwrap();
+        let root=profile_root(dir.path(),"default").unwrap();
+        let legacy=root.join(Fixture::KIND);
+        fs::create_dir_all(&legacy).unwrap();
+        let stale=Fixture{profile:"default".into(),runtime:Some("rt".into()),scope:None,value:1};
+        let legacy_file=legacy.join("legacy.json");
+        fs::write(&legacy_file,serde_json::to_vec(&stale).unwrap()).unwrap();
+        assert_eq!(read_row::<Fixture>(dir.path(),"default",ProviderId::Acp,Some("rt"),None).unwrap(),Some(stale));
+        invalidate::<Fixture>(dir.path(),"default",ProviderId::Acp,Some("rt")).unwrap();
+        fs::remove_file(app_db::path(&root)).unwrap();
+        assert!(read_row::<Fixture>(dir.path(),"default",ProviderId::Acp,Some("rt"),None).unwrap().is_none());
+        assert!(legacy_file.exists(), "retain the original recovery backup");
+        // A real fresh native observation may repopulate the cache.
+        let live=Fixture{profile:"default".into(),runtime:Some("rt".into()),scope:None,value:2};
+        upsert(dir.path(),&live).unwrap();
+        assert_eq!(load_profiles::<Fixture>(dir.path()),vec![live]);
+        fs::remove_file(app_db::path(&root)).unwrap();
+        let _empty=app_db::open_write(&root).unwrap();
+        drop(_empty);
+        assert!(load_profiles::<Fixture>(dir.path()).is_empty());
+    }
+
 }

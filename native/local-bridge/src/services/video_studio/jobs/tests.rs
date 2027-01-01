@@ -176,6 +176,70 @@ async fn scene_overview_is_one_bounded_job_for_the_fixed_output_range() {
 }
 
 #[tokio::test]
+async fn quick_agent_brief_claims_ten_samples_for_ten_seconds_and_keeps_detail_inspection() {
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+    let mut probe=required_record(&state,"p").await.unwrap().probe;
+    probe.duration_ms=10000;
+    probe.file_name="ten-seconds.mp4".into();
+    probe.content_uri=Some("content://demo/ten-seconds".into());
+    add_asset_core(&state,"p",AddAssetBody{
+        dub_version:None,asset_id:Some("ten-seconds".into()),kind:AssetKind::Video,probe,label:None,
+        transcript:None,use_as_voiceover:false,audio_profile:None,
+    }).await.unwrap();
+    let record=required_record(&state,"p").await.unwrap();
+    let plan=record.active_plan().unwrap();
+    // The explicit detail route still has its original 500ms sample budget.
+    let detail=timeline::asset_scene_samples(plan,"ten-seconds",0,10000).unwrap();
+    assert_eq!(detail.len(),20);
+    assert_eq!(detail.last().unwrap().requested_source_ms,9500);
+
+    let copy=state.clone();
+    let waiting=tokio::spawn(async move{
+        mcp::video_mcp(State(copy),HeaderMap::new(),Json(json!({"jsonrpc":"2.0","id":90,
+            "method":"tools/call","params":{"name":"video_storyboard","arguments":{
+                "action":"get_edit_brief","planId":"p","surveyAssetIds":["ten-seconds"]}}}))).await
+    });
+    let claimed=tokio::time::timeout(std::time::Duration::from_secs(1),async{
+        loop{
+            if let Some(job)=claim_core(&state,ClaimBody{worker_id:"quick".into(),job_id:None,kind:JobKind::Frames}).await.unwrap(){break job;}
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    let wire=serde_json::to_value(&claimed).unwrap();
+    assert_eq!(wire["rangeStartMs"],0);
+    assert_eq!(wire["rangeEndMs"],10000);
+    assert_eq!(claimed.view.version,plan.version);
+    assert_eq!(claimed.asset_id.as_deref(),Some("ten-seconds"));
+    let samples=claimed.samples.as_ref().unwrap();
+    assert_eq!(samples.len(),10);
+    assert_eq!(samples.first().unwrap().requested_source_ms,0);
+    let last=samples.last().unwrap();
+    assert_eq!(last.requested_source_ms,9999);
+    assert_eq!(state.host_work.active_count(),1, "one asset, one batched frame job");
+    let visual=VisualReceipt{plan_id:"p".into(),version:plan.version,mime_type:"image/jpeg".into(),
+        image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Scene,
+        frames:vec![FrameInfo{caption_bounds:None,border_black_ratio:None,index:last.index,requested_output_ms:last.requested_output_ms,
+            requested_source_ms:last.requested_source_ms,actual_source_ms:Some(9967),actual_output_ms:Some(9967),x:0,y:0,width:8,height:8}],
+        scenes:vec![SceneInfo{start_ms:0,end_ms:10000,representative_index:last.index,approximate:true}],
+        asset_id:claimed.asset_id.clone()};
+    finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"quick".into(),status:JobStatus::Completed,
+        artifact:None,voiceover:None,transcribe:None,visual:Some(visual),error:None}).await.unwrap();
+    let response=waiting.await.unwrap();
+    let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.unwrap();
+    let result:Value=serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(result["result"]["isError"],false);
+    let content=result["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(),2,"one text manifest and one contact sheet");
+    assert_eq!(content[1]["type"],"image");
+    let summary:Value=serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(summary["survey"][0]["requestedSourceFrameCount"],10);
+    assert_eq!(summary["survey"][0]["approximate"],true);
+    assert_eq!(summary["survey"][0]["requestedSourceTimesMs"][9],9999);
+    assert_eq!(summary["contactSheets"][0]["frames"][0]["actualSourceMs"],9967);
+    assert_eq!(state.host_work.active_count(),0);
+}
+
+#[tokio::test]
 async fn cancellation_and_receipt_race_preserves_canonical_result() {
     let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
     let job=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false,wait_seconds:None}).await.unwrap();

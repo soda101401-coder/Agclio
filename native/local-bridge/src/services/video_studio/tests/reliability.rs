@@ -79,16 +79,20 @@ async fn listing_cold_and_legacy_drafts_does_not_load_history_into_sessions() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());
     seed(&state, "draft").await;
-    seed(&state, "legacy").await;
-    let legacy = required_record(&state, "legacy").await.unwrap();
-    fs::write(
-        state.store_dir.join("legacy.json"),
-        serde_json::to_vec(&legacy).unwrap(),
-    )
-    .unwrap();
-    edit(&state, json!({"removePauses":false})).await;
-    let cold = test_state(dir.path());
-    let list = list_session_summaries(&cold).await;
+    // A true legacy installation, before the SQL migration marker exists.
+    let legacy_root=tempfile::tempdir().unwrap();
+    let legacy_state=test_state(legacy_root.path());
+    let mut legacy=required_record(&state,"draft").await.unwrap();
+    legacy.plan_id="legacy".into();
+    for plan in &mut legacy.versions { plan.plan_id="legacy".into(); }
+    let mut draft=required_record(&state,"draft").await.unwrap();
+    draft.updated_at_ms=1;
+    fs::create_dir_all(&legacy_state.store_dir).unwrap();
+    fs::write(legacy_state.store_dir.join("legacy.json"),serde_json::to_vec(&legacy).unwrap()).unwrap();
+    fs::write(legacy_state.store_dir.join("draft.json"),serde_json::to_vec(&draft).unwrap()).unwrap();
+    edit(&legacy_state, json!({"removePauses":false})).await;
+    let cold = test_state(legacy_root.path());
+    let list = list_session_summaries(&cold).await.unwrap().sessions;
     assert_eq!(list.len(), 2);
     assert_eq!(
         list.iter()
@@ -106,4 +110,45 @@ async fn listing_cold_and_legacy_drafts_does_not_load_history_into_sessions() {
             .len(),
         2
     );
+}
+
+#[tokio::test]
+async fn read_snapshots_share_history_but_writes_publish_new_immutable_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "shared").await;
+    let before = required_shared_record(&state, "shared").await.unwrap();
+    let another = required_shared_record(&state, "shared").await.unwrap();
+    assert!(Arc::ptr_eq(&before, &another), "warm reads must not deep-clone history");
+    assert_eq!(before.active_version, 1);
+    apply_patch_core(&state, "shared", EditPatch::default()).await.unwrap();
+    let after = required_shared_record(&state, "shared").await.unwrap();
+    assert!(!Arc::ptr_eq(&before, &after));
+    assert_eq!(before.active_version, 1);
+    assert_eq!(before.versions.len(), 1);
+    assert_eq!(after.active_version, 2);
+    assert_eq!(after.versions.len(), 2);
+    assert_eq!(snapshot(&after, 1).unwrap().plan.version, 1);
+    assert_eq!(snapshot(&after, 2).unwrap().plan.version, 2);
+    let cold = test_state(dir.path());
+    let reopened = required_shared_record(&cold, "shared").await.unwrap();
+    assert_eq!(reopened.active_version, 2);
+    let reopened_again = required_shared_record(&cold, "shared").await.unwrap();
+    assert!(Arc::ptr_eq(&reopened, &reopened_again));
+}
+
+#[tokio::test]
+async fn committed_delete_survives_external_cleanup_failure() {
+    let temp=tempfile::tempdir().unwrap();
+    let state=test_state(temp.path());
+    seed(&state,"cleanup").await;
+    assert!(required_shared_record(&state,"cleanup").await.is_ok());
+    // A non-file legacy path makes physical cleanup fail after logical SQL deletion.
+    fs::create_dir(state.store_dir.join("cleanup.json")).unwrap();
+    let err=delete_session_core(&state,"cleanup").await.unwrap_err();
+    assert!(err.1.contains("Draft deleted"));
+    assert!(required_shared_record(&state,"cleanup").await.is_err());
+    assert!(list_session_summaries(&state).await.unwrap().sessions.is_empty());
+    let cold=test_state(temp.path());
+    assert!(required_shared_record(&cold,"cleanup").await.is_err());
 }

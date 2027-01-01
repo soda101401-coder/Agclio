@@ -98,6 +98,28 @@ pub(super) fn asset_scene_samples(plan:&EditPlan,asset_id:&str,start:u64,end:u64
     }).collect()
 }
 
+/// First-pass source recognition, not detailed scene inspection. The user
+/// can request a denser sceneOverview or exact timestamps for uncertain spans.
+pub(super) const QUICK_SURVEY_INTERVAL_MS:u64=1000;
+pub(super) const QUICK_SURVEY_MAX_SAMPLES:u64=12;
+
+pub(super) fn quick_survey_times(duration:u64)->Result<Vec<u64>,EditError>{
+    if duration==0 {
+        return Err(edit_error(StatusCode::BAD_REQUEST,"Quick survey needs a nonempty source"));
+    }
+    let count=duration.div_ceil(QUICK_SURVEY_INTERVAL_MS).clamp(1,QUICK_SURVEY_MAX_SAMPLES);
+    // Cover the whole asset even at the long-clip cap. Request the final valid
+    // source timestamp rather than leaving an unobserved tail of up to one
+    // stride. A subsecond clip has only one budgeted sample, at its end.
+    if count==1 {return Ok(vec![duration-1]);}
+    Ok((0..count).map(|i|((duration-1) as u128*i as u128/(count-1) as u128) as u64).collect())
+}
+
+pub(super) fn asset_quick_survey_samples(plan:&EditPlan,asset_id:&str)->Result<Vec<Sample>,EditError>{
+    let duration=resolve_visual_asset(plan,asset_id)?.probe.duration_ms;
+    asset_samples(plan,asset_id,&quick_survey_times(duration)?)
+}
+
 /// Compact ranged rows on the immutable output timeline. Column names are sent once.
 pub(super) fn page(plan:&EditPlan,start:Option<u64>,end:Option<u64>,limit:Option<usize>)->Result<Value,EditError>{
     let duration=plan.stats.output_duration_ms;
@@ -124,6 +146,20 @@ pub(super) fn page(plan:&EditPlan,start:Option<u64>,end:Option<u64>,limit:Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fast_survey_counts_and_covers_entire_source() {
+        for (duration,count) in [(1,1),(999,1),(1000,1),(1001,2),(9999,10),(10000,10),
+            (10001,11),(12000,12),(12001,12),(120000,12),(u64::MAX,12)] {
+            let times=quick_survey_times(duration).unwrap();
+            assert_eq!(times.len(),count,"duration={duration}");
+            assert_eq!(times.last(),Some(&(duration-1)));
+            assert!(times.windows(2).all(|pair|pair[0]<pair[1]));
+            assert!(times.iter().all(|t|*t<duration));
+            if count>1 {assert_eq!(times[0],0);}
+        }
+        assert!(quick_survey_times(0).is_err());
+    }
+
     #[tokio::test]
     async fn timeline_reads_real_segments_and_maps_boundaries_without_reloading_version(){
         let dir=tempfile::tempdir().unwrap();

@@ -61,7 +61,7 @@ pub(super) async fn read(
             true,
         );
     }
-    let record = match required_record(state, plan_id).await {
+    let record = match required_shared_record(state, plan_id).await {
         Ok(record) => record,
         Err((_, err)) => return mcp_tool_text(id, err, true),
     };

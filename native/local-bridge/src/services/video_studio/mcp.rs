@@ -166,14 +166,21 @@ async fn handle_mcp_tool_inner(
         let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
         return match action {
             "list" => {
-                let sessions = list_session_summaries(state).await;
-                let plan_ids: Vec<String> = sessions.iter().map(|s| s.plan_id.clone()).collect();
-                let payload = json!({ "planIds": plan_ids, "sessions": sessions });
+                let listing=match list_session_summaries(state).await {
+                    Ok(listing)=>listing,Err(error)=>return mcp_tool_text(id,error,true),
+                };
+                let plan_ids:Vec<String>=listing.sessions.iter().map(|s|s.plan_id.clone()).collect();
+                let payload=json!({"planIds":plan_ids,"sessions":listing.sessions,"importErrors":listing.import_errors});
                 mcp_tool_json(id, &payload, false)
             }
             "latest" => {
-                let sessions = list_session_summaries(state).await;
-                match sessions.into_iter().next() {
+                let listing=match list_session_summaries(state).await {
+                    Ok(listing)=>listing,Err(error)=>return mcp_tool_text(id,error,true),
+                };
+                if listing.sessions.is_empty() && !listing.import_errors.is_empty() {
+                    return mcp_tool_json(id,&json!({"importErrors":listing.import_errors}),true);
+                }
+                match listing.sessions.into_iter().next() {
                     Some(latest) => mcp_tool_json(id, &json!(latest), false),
                     None => mcp_tool_text(
                         id,

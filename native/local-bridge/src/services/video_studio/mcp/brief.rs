@@ -333,7 +333,12 @@ async fn visual_sources(
                 append_sheet(sheet, &mut images, &mut manifest);
             } else {
                 match jobs::survey_source(state, plan, &key).await {
-                    Ok(receipt) => {
+                    Ok((receipt, requested_times)) => {
+                        // Expose requested coverage separately from the actual
+                        // representative PTS in the scene manifest.
+                        result["approximate"] = json!(true);
+                        result["requestedSourceFrameCount"] = json!(requested_times.len());
+                        result["requestedSourceTimesMs"] = json!(requested_times);
                         newly_surveyed.push(receipt.to_contact_sheet_artifact(&key));
                         let (image, meta) = receipt.into_mcp_parts();
                         result["source"] = json!("scene");
@@ -352,6 +357,12 @@ async fn visual_sources(
             "skipReviewedAssets": skip_reviewed,
             "omittedImageCount": omitted_count,
             "sentImageCount": images.len(),
+            "quickSurvey": {
+                "approximate": true,
+                "targetSampleIntervalMs": timeline::QUICK_SURVEY_INTERVAL_MS,
+                "maxSamplesPerAsset": timeline::QUICK_SURVEY_MAX_SAMPLES,
+                "detailTool": "video_inspect(sceneOverview=true, assetId, startMs, endMs)",
+            },
         });
     } else if opt.include_contact_sheets {
         let selected = sheets

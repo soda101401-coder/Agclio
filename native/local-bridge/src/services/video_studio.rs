@@ -2,8 +2,8 @@
 //!
 //! Responsibilities:
 //! - Maintains immutable versioned `EditPlan v1..vN` sessions on disk under
-//!   `<home>/.agclio/video-studio/<plan_id>.json` using async-safe locking and
-//!   `tokio::task::spawn_blocking` atomic file writes.
+//!   `<home>/.agclio/video-studio/app.sqlite3` using atomic SQL commits on
+//!   `tokio::task::spawn_blocking`; portable draft bundles retain their JSON schema.
 //! - Applies incremental `EditPatch` updates on top of the active `EditRequest`
 //!   so partial Agent or UI edits never clobber prior cuts or settings.
 //! - Exposes REST endpoints for the Android UI and a 4-tool Streamable HTTP
@@ -55,6 +55,7 @@ mod draft_bundle;
 mod sfx_catalog;
 mod sticker_catalog;
 mod asset_memory;
+mod session_store;
 mod storyboard;
 mod task_diagnostics;
 mod workflow_recipes;
@@ -136,7 +137,7 @@ pub(crate) struct VideoStudioState {
     workspace_root: PathBuf,
     store_dir: PathBuf,
     ws_hub: WsHub,
-    sessions: Arc<Mutex<HashMap<String, SessionRecord>>>,
+    sessions: Arc<Mutex<HashMap<String, Arc<SessionRecord>>>>,
     mutations: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     trends_lock: Arc<Mutex<()>>,
     bgm_lock: Arc<Mutex<()>>,
@@ -373,59 +374,15 @@ pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf>
     Ok(edit_path)
 }
 
-fn persist_record_blocking(store_dir: &Path, record: &SessionRecord) -> io::Result<()> {
-    use std::io::Write;
-    fs::create_dir_all(store_dir)?;
-    let target = store_dir.join(format!("{}.json", record.plan_id));
-    let tmp = store_dir.join(format!(".{}.{}.tmp", record.plan_id, generate_plan_id()));
-    let result = (|| -> io::Result<()> {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        let mut writer = io::BufWriter::new(&mut file);
-        summaries::write_record(&mut writer, record)?;
-        writer.flush()?;
-        drop(writer);
-        file.sync_all()?;
-        fs::rename(&tmp, &target)?;
-        Ok(())
-    })();
-    if result.is_err() { let _ = fs::remove_file(&tmp); }
-    result
-}
-
 fn load_record_blocking(store_dir: &Path, plan_id: &str) -> io::Result<Option<SessionRecord>> {
-    let path = store_dir.join(format!("{plan_id}.json"));
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let bytes = fs::read(&path)?;
-    let rec: SessionRecord = serde_json::from_slice(&bytes)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-    Ok(Some(rec))
+    session_store::load(store_dir, plan_id)
 }
 
-fn list_record_ids_blocking(store_dir: &Path) -> io::Result<Vec<String>> {
-    if !store_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut ids = Vec::new();
-    for entry in fs::read_dir(store_dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(s) = name.to_str() else { continue };
-        if let Some(id) = s.strip_suffix(".json") {
-            if !id.starts_with('.') && valid_plan_id(id) {
-                ids.push(id.to_owned());
-            }
-        }
-    }
-    ids.sort();
-    Ok(ids)
-}
-
-async fn load_or_get_session(
+// A reader takes an immutable, committed snapshot without cloning historical versions.
+async fn load_or_get_shared_session(
     state: &VideoStudioState,
     plan_id: &str,
-) -> Result<Option<SessionRecord>, String> {
+) -> Result<Option<Arc<SessionRecord>>, String> {
     if !valid_plan_id(plan_id) {
         return Err("Invalid plan_id".to_owned());
     }
@@ -435,6 +392,20 @@ async fn load_or_get_session(
             return Ok(Some(rec.clone()));
         }
     }
+    // A cold reader must not publish a record that was just logically deleted.
+    // Warm reads remain lock-free with respect to the per-project writer.
+    let lock={
+        let mut locks=state.mutations.lock().await;
+        locks.entry(plan_id.to_owned()).or_insert_with(||Arc::new(Mutex::new(()))).clone()
+    };
+    let _write=lock.lock().await;
+    load_or_get_shared_session_locked(state,plan_id).await
+}
+
+async fn load_or_get_shared_session_locked(
+    state:&VideoStudioState,plan_id:&str,
+)->Result<Option<Arc<SessionRecord>>,String>{
+    if let Some(rec)=state.sessions.lock().await.get(plan_id).cloned(){return Ok(Some(rec));}
     let store_dir = state.store_dir.clone();
     let id = plan_id.to_owned();
     let loaded = tokio::task::spawn_blocking(move || load_record_blocking(&store_dir, &id))
@@ -444,21 +415,35 @@ async fn load_or_get_session(
     if let Some(rec) = loaded {
         let mut guard = state.sessions.lock().await;
         // A completed mutation may have published while the disk read ran.
-        return Ok(Some(guard.entry(plan_id.to_owned()).or_insert(rec).clone()));
+        return Ok(Some(guard.entry(plan_id.to_owned()).or_insert_with(|| Arc::new(rec)).clone()));
     }
     Ok(None)
 }
 
+// Writers retain the existing isolated mutable copy and only publish after the durable commit.
+async fn load_or_get_session(
+    state: &VideoStudioState,
+    plan_id: &str,
+) -> Result<Option<SessionRecord>, String> {
+    Ok(load_or_get_shared_session(state, plan_id).await?.map(|record| (*record).clone()))
+}
+
+#[cfg(test)]
 async fn save_session(state: &VideoStudioState, record: SessionRecord) -> Result<(), String> {
+    save_session_with_policy(state, record, None, false).await
+}
+
+async fn save_session_with_policy(state: &VideoStudioState, record: SessionRecord,
+    expected:Option<session_store::Stamp>, replace:bool) -> Result<(), String> {
     let store_dir = state.store_dir.clone();
     // Keep memory on the last committed version until the atomic disk write finishes.
     let record = tokio::task::spawn_blocking(move || {
-        persist_record_blocking(&store_dir, &record)?;
+        session_store::persist(&store_dir, &record, expected, replace)?;
         Ok::<_, io::Error>(record)
     }).await
         .map_err(|e| format!("Persist task failed: {e}"))?
         .map_err(|e| format!("Failed to persist session: {e}"))?;
-    state.sessions.lock().await.insert(record.plan_id.clone(), record);
+    state.sessions.lock().await.insert(record.plan_id.clone(), Arc::new(record));
     Ok(())
 }
 
@@ -498,6 +483,11 @@ async fn required_record(state: &VideoStudioState, id: &str) -> Result<SessionRe
         .ok_or_else(|| edit_error(StatusCode::NOT_FOUND, format!("Session not found: {id}")))
 }
 
+async fn required_shared_record(state: &VideoStudioState, id: &str) -> Result<Arc<SessionRecord>, EditError> {
+    load_or_get_shared_session(state, id).await.map_err(|e| edit_error(StatusCode::BAD_REQUEST,e))?
+        .ok_or_else(|| edit_error(StatusCode::NOT_FOUND, format!("Session not found: {id}")))
+}
+
 fn announce_edit(state: &VideoStudioState, plan: &EditPlan) {
     state.ws_hub.broadcast_v1("default", "video.plan.updated", &json!({
         "planId": plan.plan_id, "version": plan.version, "stats": plan.stats,
@@ -534,6 +524,13 @@ async fn transact<T: Send + 'static>(
     state: &VideoStudioState, id: &str,
     mutate: impl FnOnce(Option<SessionRecord>) -> Result<(SessionRecord, PlanSnapshot, T), EditError> + Send + 'static,
 ) -> Result<(PlanSnapshot, T), EditError> {
+    transact_with_policy(state,id,false,mutate).await
+}
+
+async fn transact_with_policy<T: Send + 'static>(
+    state: &VideoStudioState, id: &str, replace:bool,
+    mutate: impl FnOnce(Option<SessionRecord>) -> Result<(SessionRecord, PlanSnapshot, T), EditError> + Send + 'static,
+) -> Result<(PlanSnapshot, T), EditError> {
     if !valid_plan_id(id) { return Err(edit_error(StatusCode::BAD_REQUEST,"Invalid planId")); }
     let state = state.clone();
     let id = id.to_owned();
@@ -543,9 +540,22 @@ async fn transact<T: Send + 'static>(
             locks.entry(id.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
         };
         let _write = lock.lock().await;
-        let loaded = load_or_get_session(&state, &id).await.map_err(|e| edit_error(StatusCode::BAD_REQUEST,e))?;
-        let (record, snap, extra) = mutate(loaded)?;
-        save_session(&state, record).await.map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR,e))?;
+        let previous = if replace {
+            let dir=state.store_dir.clone();
+            let owner=id.clone();
+            tokio::task::spawn_blocking(move || session_store::load_for_restore(&dir,&owner))
+                .await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+                .map_err(|e|edit_error(StatusCode::BAD_REQUEST,e.to_string()))?.map(Arc::new)
+        } else {
+            load_or_get_shared_session_locked(&state, &id).await.map_err(|e| edit_error(StatusCode::BAD_REQUEST,e))?
+        };
+        let expected=previous.as_deref().map(session_store::Stamp::of);
+        let (record, snap, extra) = mutate(previous.as_deref().cloned())?;
+        if record.plan_id != id || (!replace && previous.as_ref().is_some_and(|old|
+            !record.versions.starts_with(&old.versions) || !record.requests.starts_with(&old.requests))) {
+            return Err(edit_error(StatusCode::CONFLICT,"Ordinary edits cannot rewrite committed video versions"));
+        }
+        save_session_with_policy(&state, record, expected, replace).await.map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR,e))?;
         announce_edit(&state, &snap.plan);
         Ok((snap,extra))
     }).await.map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Edit transaction failed: {e}")))?
@@ -624,38 +634,35 @@ async fn delete_session_core(
                 .clone()
         };
         let _write = lock.lock().await;
-        let existed_in_mem = state.sessions.lock().await.remove(&id).is_some();
-        let store_dir = state.store_dir.clone();
-        let id_disk = id.clone();
-        let existed_on_disk = tokio::task::spawn_blocking(move || -> io::Result<bool> {
-            let json_path = store_dir.join(format!("{id_disk}.json"));
-            let removed_json = match fs::remove_file(&json_path) {
-                Ok(()) => true,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-                Err(e) => return Err(e),
-            };
-            let sheets_dir = store_dir.join(format!("{id_disk}_sheets"));
-            if sheets_dir.exists() {
-                match fs::remove_dir_all(&sheets_dir) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e),
+        let store_dir=state.store_dir.clone();
+        let id_disk=id.clone();
+        let existed_on_disk=tokio::task::spawn_blocking(move || session_store::delete(&store_dir,&id_disk))
+            .await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+            .map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Failed to delete session: {e}")))?;
+        // Once the SQL deletion commits, a cleanup error must never leave a live cached draft.
+        let existed_in_mem=state.sessions.lock().await.remove(&id).is_some();
+        let dir=state.store_dir.clone();
+        let id_disk=id.clone();
+        let cleanup=tokio::task::spawn_blocking(move ||->io::Result<()>{
+            if !matches!(id_disk.as_str(),"trends"|"bgm_library"|"video_asset_memory"|"video_workflow_recipes"|"broll_config") {
+                match fs::remove_file(dir.join(format!("{id_disk}.json"))) {
+                    Ok(())=>{}, Err(e) if e.kind()==io::ErrorKind::NotFound=>{}, Err(e)=>return Err(e),
                 }
             }
-            Ok(removed_json)
-        })
-        .await
-        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Delete task failed: {e}")))?
-        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to delete session: {e}")))?;
+            match fs::remove_dir_all(dir.join(format!("{id_disk}_sheets"))) {
+                Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e),
+            }
+            Ok(())
+        }).await;
+        if existed_on_disk || existed_in_mem {
+            state.ws_hub.broadcast_v1("default","video.session.deleted",&json!({"planId":id}));
+        }
+        cleanup.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Draft deleted; cleanup task failed: {e}")))?
+            .map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Draft deleted; file cleanup failed: {e}")))?;
 
         if !existed_in_mem && !existed_on_disk {
             return Err(edit_error(StatusCode::NOT_FOUND, format!("Session not found: {id}")));
         }
-        state.ws_hub.broadcast_v1(
-            "default",
-            "video.session.deleted",
-            &json!({ "planId": id }),
-        );
         Ok(())
     })
     .await
@@ -668,8 +675,11 @@ async fn resolve_target_plan_id(state: &VideoStudioState, args: &Value) -> Resul
             return Ok(raw.to_owned());
         }
     }
-    let summaries = list_session_summaries(state).await;
-    summaries
+    let listing = list_session_summaries(state).await?;
+    if listing.sessions.is_empty() && !listing.import_errors.is_empty() {
+        return Err("Legacy video drafts need explicit recovery; list sessions for details".to_owned());
+    }
+    listing.sessions
         .into_iter()
         .next()
         .map(|s| s.plan_id)
@@ -680,9 +690,13 @@ mod plan_diff;
 use plan_diff::compute_plan_diff;
 
 async fn list_sessions(State(state): State<VideoStudioState>) -> Response {
-    let sessions = list_session_summaries(&state).await;
-    let plan_ids: Vec<String> = sessions.iter().map(|s| s.plan_id.clone()).collect();
-    Json(json!({ "success": true, "planIds": plan_ids, "sessions": sessions })).into_response()
+    match list_session_summaries(&state).await {
+        Ok(listing) => {
+            let plan_ids:Vec<String>=listing.sessions.iter().map(|s|s.plan_id.clone()).collect();
+            Json(json!({"success":true,"planIds":plan_ids,"sessions":listing.sessions,"importErrors":listing.import_errors})).into_response()
+        }
+        Err(error)=>edit_error_response(edit_error(StatusCode::INTERNAL_SERVER_ERROR,error)),
+    }
 }
 
 async fn create_session(State(state): State<VideoStudioState>, Json(mut body): Json<CreateSessionBody>) -> Response {
@@ -731,7 +745,7 @@ async fn add_session_asset(
 }
 
 async fn get_session(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>) -> Response {
-    match required_record(&state, &plan_id).await.and_then(|r| snapshot(&r,r.active_version)) {
+    match required_shared_record(&state, &plan_id).await.and_then(|r| snapshot(&r,r.active_version)) {
         Ok(snap) => {
             let (phase, running) = state.activities.current(&plan_id);
             let mut value = json!(snap);
@@ -764,7 +778,7 @@ async fn delete_session(
 }
 
 async fn get_version(State(state): State<VideoStudioState>, AxumPath((plan_id, version)): AxumPath<(String,u32)>) -> Response {
-    match required_record(&state, &plan_id).await.and_then(|r| snapshot(&r,version)) {
+    match required_shared_record(&state, &plan_id).await.and_then(|r| snapshot(&r,version)) {
         Ok(snap) => Json(snap).into_response(),
         Err(e) => edit_error_response(e),
     }
@@ -781,7 +795,7 @@ async fn get_packed_transcript(
     State(state): State<VideoStudioState>,
     AxumPath(plan_id): AxumPath<String>,
 ) -> Response {
-    match load_or_get_session(&state, &plan_id).await {
+    match load_or_get_shared_session(&state, &plan_id).await {
         Ok(Some(rec)) => {
             let active_tokens = rec
                 .active_plan()
@@ -810,7 +824,7 @@ async fn get_packed_transcript(
 struct VersionQuery { version: Option<u32> }
 
 async fn get_srt(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>, Query(query): Query<VersionQuery>) -> Response {
-    match required_record(&state,&plan_id).await.and_then(|r| {
+    match required_shared_record(&state,&plan_id).await.and_then(|r| {
         r.plan(query.version.unwrap_or(r.active_version)).map(|p| render_srt(&p.captions))
             .ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Version not found"))
     }) {

@@ -96,7 +96,7 @@ pub(super) async fn import_bundle_core(
     let contact_sheets = std::mem::take(&mut record.contact_sheets);
     record.updated_at_ms = chrono::Utc::now().timestamp_millis();
 
-    let (snap, _) = transact(state, &plan_id, move |_| {
+    let (snap, _) = transact_with_policy(state, &plan_id, true, move |_| {
         let snap = snapshot(&record, record.active_version)?;
         Ok((record, snap, ()))
     })

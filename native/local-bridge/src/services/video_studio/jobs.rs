@@ -349,10 +349,12 @@ pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,
     };
     queue_frames(state,plan,samples,Sampling::Scene,Some((start,end)),target_asset,None).await
 }
-pub(super) async fn survey_source(state: &VideoStudioState, plan: &EditPlan, id: &str) -> Result<VisualReceipt, EditError> {
-    let end = timeline::resolve_visual_asset(plan, id)?.probe.duration_ms;
-    let samples = timeline::asset_scene_samples(plan, id, 0, end)?;
-    queue_frames(state, plan.clone(), samples, Sampling::Scene, Some((0, end)), Some(id.to_owned()), None).await
+pub(super) async fn survey_source(state: &VideoStudioState, plan: &EditPlan, id: &str) -> Result<(VisualReceipt, Vec<u64>), EditError> {
+    let samples = timeline::asset_quick_survey_samples(plan, id)?;
+    let end = samples.first().ok_or_else(|| edit_error(StatusCode::BAD_REQUEST,"Quick survey needs a nonempty source"))?.source_end_ms;
+    let requested_times = samples.iter().map(|sample| sample.requested_source_ms).collect();
+    let receipt = queue_frames(state, plan.clone(), samples, Sampling::Scene, Some((0, end)), Some(id.to_owned()), None).await?;
+    Ok((receipt, requested_times))
 }
 
 async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>,asset_id:Option<String>,export_uri:Option<String>)->Result<VisualReceipt,EditError>{
@@ -483,7 +485,7 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
         return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android export host is unavailable"));
     }
     // Snapshot the version at the moment of submission; later edits cannot alter this job.
-    let record = required_record(state,plan_id).await?;
+    let record = required_shared_record(state,plan_id).await?;
     let plan = record.plan(body.version.unwrap_or(record.active_version)).cloned()
         .ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Version not found"))?;
     let view = JobView {
