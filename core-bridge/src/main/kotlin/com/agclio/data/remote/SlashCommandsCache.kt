@@ -73,12 +73,8 @@ object SlashCommandsCache {
         }.onFailure { if (it is CancellationException) throw it }
     }
     private val mutex = Mutex()
-    @Volatile private var selectedScope: Scope? = null
-    private var key: Key? = null
-    private var fetchedAt = 0L
-    private val revision = java.util.concurrent.atomic.AtomicLong()
-    private val _snapshot = MutableStateFlow(Snapshot())
-    val snapshot = _snapshot.asStateFlow()
+    private val projection = SlashCatalogProjection<Key>()
+    val snapshot = projection.snapshot
 
     private fun binding(scope: Scope): Key? {
         if (scope.hubUrl != AuthPreferences.currentHubUrl) return null
@@ -96,50 +92,90 @@ object SlashCommandsCache {
 
     suspend fun getCommands(hubUrl: String = AuthPreferences.currentHubUrl,
                             forceRefresh: Boolean = false, scope: Scope? = null): List<SlashCommandItem> {
-        val selected = scope ?: selectedScope?.takeIf { it.hubUrl == hubUrl } ?: Scope(hubUrl)
-        require(selected.hubUrl == hubUrl)
-        if (selectedScope != selected) {
-            selectedScope = selected
-            revision.incrementAndGet()
-            _snapshot.value = Snapshot(selected)
-        }
-        val requestRevision = revision.get()
+        val request = projection.select(hubUrl, scope)
+        val selected = request.scope
         return mutex.withLock {
-            if (selectedScope != selected || revision.get() != requestRevision) return@withLock emptyList()
+            if (!projection.owns(request)) return@withLock emptyList()
             val origin = binding(selected)
             if (origin == null) {
-                _snapshot.value = Snapshot(selected)
+                projection.publish(request, null, Snapshot(selected), android.os.SystemClock.elapsedRealtime())
                 return@withLock emptyList()
             }
-            if (!forceRefresh && key == origin &&
-                android.os.SystemClock.elapsedRealtime() - fetchedAt < 30_000L) return@withLock _snapshot.value.items
+            if (!forceRefresh) projection.fresh(request, origin, android.os.SystemClock.elapsedRealtime())
+                ?.let { return@withLock it }
             val native = readRustCatalog(origin) {
-                revision.get() == requestRevision && selectedScope == selected && binding(selected) == origin
+                projection.owns(request) && binding(selected) == origin
             }
             // A Hub without GetSlashCommands has not negotiated executable commands.
             // Do not advertise CLI-only built-ins or discovered skills as executable.
             val result = if (native.isSuccess) Snapshot(selected, native.getOrThrow(), Source.NATIVE)
                 else Snapshot(selected)
-            if (revision.get() != requestRevision || selectedScope != selected || binding(selected) != origin)
-                return@withLock emptyList()
+            if (binding(selected) != origin) return@withLock emptyList()
             val normalized = result.copy(items = result.items.distinctBy { it.command.lowercase() }.sortedBy { it.name.lowercase() })
-            key = origin.takeIf { normalized.source != Source.UNAVAILABLE }
-            fetchedAt = android.os.SystemClock.elapsedRealtime()
-            _snapshot.value = normalized
-            normalized.items
+            projection.publish(request, origin, normalized, android.os.SystemClock.elapsedRealtime()).orEmpty()
         }
     }
 
     suspend fun refresh(hubUrl: String = AuthPreferences.currentHubUrl, scope: Scope? = null): List<SlashCommandItem> =
         getCommands(hubUrl, forceRefresh = true, scope = scope)
 
-    fun getCachedSync(scope: Scope? = null): List<SlashCommandItem> =
-        _snapshot.value.takeIf { value -> key != null && (scope == null || value.scope == scope) &&
-            value.scope?.let { binding(it) } == key }?.items.orEmpty()
+    fun getCachedSync(scope: Scope? = null): List<SlashCommandItem> {
+        val observed = snapshot.value.scope?.takeIf { scope == null || scope == it } ?: return emptyList()
+        val owner = binding(observed) ?: return emptyList()
+        return projection.cached(observed, owner)
+    }
 
-    fun clearCache() {
-        revision.incrementAndGet()
-        _snapshot.value = Snapshot(selectedScope)
-        key = null
+    fun clearCache() = projection.clear()
+}
+
+/** The existing UI catalog and its freshness receipt share one publication boundary.
+ * No network, provider inspection or suspending work runs under this lock. */
+internal class SlashCatalogProjection<Owner : Any> {
+    internal data class Request(val scope: SlashCommandsCache.Scope, val revision: Long)
+    private data class Receipt<Owner>(val owner: Owner, val fetchedAt: Long)
+    private val lock = Any()
+    private var revision = 0L
+    private var receipt: Receipt<Owner>? = null
+    private val state = MutableStateFlow(SlashCommandsCache.Snapshot())
+    val snapshot = state.asStateFlow()
+
+    fun select(hubUrl: String, scope: SlashCommandsCache.Scope?): Request = synchronized(lock) {
+        val selected = scope ?: state.value.scope?.takeIf { it.hubUrl == hubUrl } ?: SlashCommandsCache.Scope(hubUrl)
+        require(selected.hubUrl == hubUrl)
+        if (state.value.scope != selected) {
+            revision++
+            receipt = null
+            state.value = SlashCommandsCache.Snapshot(selected)
+        }
+        Request(selected, revision)
+    }
+
+    private fun ownsLocked(request: Request): Boolean =
+        request.revision == revision && state.value.scope == request.scope
+
+    fun owns(request: Request): Boolean = synchronized(lock) { ownsLocked(request) }
+
+    fun fresh(request: Request, owner: Owner, now: Long): List<SlashCommandItem>? = synchronized(lock) {
+        val observed = receipt
+        if (ownsLocked(request) && observed != null && observed.owner == owner &&
+            now - observed.fetchedAt in 0L until 30_000L) state.value.items else null
+    }
+
+    fun cached(scope: SlashCommandsCache.Scope, owner: Owner): List<SlashCommandItem> = synchronized(lock) {
+        state.value.takeIf { it.scope == scope && receipt?.owner == owner }?.items.orEmpty()
+    }
+
+    fun publish(request: Request, owner: Owner?, result: SlashCommandsCache.Snapshot, now: Long): List<SlashCommandItem>? =
+        synchronized(lock) {
+            if (!ownsLocked(request) || result.scope != request.scope) return@synchronized null
+            receipt = owner?.takeIf { result.source == SlashCommandsCache.Source.NATIVE }?.let { Receipt(it, now) }
+            state.value = result
+            result.items
+        }
+
+    fun clear() = synchronized(lock) {
+        revision++
+        receipt = null
+        state.value = SlashCommandsCache.Snapshot(state.value.scope)
     }
 }

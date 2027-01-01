@@ -205,8 +205,14 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
     val extCostAmount = extCostObj?.double("amount")?.takeIf { it >= 0.0 }
     val extCostCurrency = extCostObj?.str("currency")
 
-    val turnUsages = messages.mapNotNull { msg ->
-        if (msg.role.equals("assistant", ignoreCase = true)) msg.extractTurnUsage() else null
+    // Canonical usage can fully describe the session without any transcript rows.
+    // Zero-valued counters on older wires are not distinguishable from missing
+    // counters, so retain the existing per-turn fallbacks and materialize them only
+    // when a field actually needs one.
+    val turnUsages by lazy(LazyThreadSafetyMode.NONE) {
+        messages.mapNotNull { msg ->
+            if (msg.role.equals("assistant", ignoreCase = true)) msg.extractTurnUsage() else null
+        }
     }
 
     val totalInput = usage.inputTokens.takeIf { it > 0L }
@@ -226,14 +232,16 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         ScopedUsageCost(it, usage.costCurrency ?: "USD", usage.costEstimated)
     } ?: extCostAmount?.let { ScopedUsageCost(it, extCostCurrency ?: "USD", false) }
     // A paginated/truncated transcript cannot price the unobserved history.
-    val completeTurnScope = (historyWindow?.beforeCount ?: 0) == 0 &&
-        (usage.totalTokens <= 0L || turnUsages.sumOf { it.totalTokens.toLong() } == usage.totalTokens)
-    val cost = authoritativeCost ?: completeTurnCost(turnUsages).takeIf { completeTurnScope }
+    val completeTurnScope by lazy(LazyThreadSafetyMode.NONE) {
+        (historyWindow?.beforeCount ?: 0) == 0 &&
+            (usage.totalTokens <= 0L || turnUsages.sumOf { it.totalTokens.toLong() } == usage.totalTokens)
+    }
+    val cost = authoritativeCost ?: if (completeTurnScope) completeTurnCost(turnUsages) else null
     val totalCostUsd = cost?.amount
     val equivalentUsd = usage.equivalentCostUsd?.takeIf { it.isFinite() && it >= 0.0 }
-        ?: completeEquivalentCost(turnUsages, usd = true).takeIf { completeTurnScope }
+        ?: if (completeTurnScope) completeEquivalentCost(turnUsages, usd = true) else null
     val equivalentCny = usage.equivalentCostCny?.takeIf { it.isFinite() && it >= 0.0 }
-        ?: completeEquivalentCost(turnUsages, usd = false).takeIf { completeTurnScope }
+        ?: if (completeTurnScope) completeEquivalentCost(turnUsages, usd = false) else null
     // Turn quota deltas are observed account consumption during that one turn,
     // not an authoritative cumulative session observation.
     val quotaDeltaLabel = usage.quotaDeltaLabel?.takeIf { it.isNotBlank() }

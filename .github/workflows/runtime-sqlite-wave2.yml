@@ -1,0 +1,67 @@
+name: P0 P1 P2 P3 Kotlin validation
+on:
+  push:
+    branches: ['ci/runtime-sqlite-wave2']
+permissions:
+  contents: read
+concurrency:
+  group: app-executor-management-targeted
+  cancel-in-progress: false
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Compile and run targeted Kotlin regressions
+        run: |
+          set -euo pipefail
+          ./gradlew :core-bridge:testDebugUnitTest \
+            --tests 'com.agclio.data.session.SessionTelemetryMapperTest' \
+            --tests 'com.agclio.data.session.NativeSendDeliveryTest' \
+            --tests 'com.agclio.data.remote.SlashCatalogProjectionTest' \
+            --tests 'com.agclio.data.session.FirstNativeDraftReceiptTest' \
+            --tests 'com.agclio.data.session.SessionRuntimePerfSemanticsTest' \
+            --tests 'com.agclio.data.session.SessionTranscriptProjectionTest' \
+            --tests 'com.agclio.data.session.SessionRuntimeModelsTest' \
+            --tests 'com.agclio.data.session.SessionSnapshotMapperTest' \
+            :feature-chat:testDebugUnitTest \
+            --tests 'com.agclio.ui.chat.ChatFeedPrefixTest' \
+            --tests 'com.agclio.ui.chat.ChatDisplayPolicyTest' \
+            --tests 'com.agclio.ui.team.GroupQueueProjectionTest' \
+            --continue --no-parallel --max-workers=2 --console=plain
+      - name: Verify requested JVM classes actually ran
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as E
+          groups = {
+              'core-bridge': ["SessionTelemetryMapperTest","NativeSendDeliveryTest","SlashCatalogProjectionTest","FirstNativeDraftReceiptTest","SessionRuntimePerfSemanticsTest","SessionTranscriptProjectionTest","SessionRuntimeModelsTest","SessionSnapshotMapperTest"],
+              'feature-chat': ["ChatFeedPrefixTest","ChatDisplayPolicyTest","GroupQueueProjectionTest"],
+          }
+          total=0
+          for module,names in groups.items():
+              root=pathlib.Path(module)/'build/test-results/testDebugUnitTest'
+              for n in names:
+                  candidates=list(root.glob('TEST-*.'+n+'.xml'))
+                  assert len(candidates)==1,(module,n,candidates)
+                  suite=E.parse(candidates[0]).getroot()
+                  count=int(suite.attrib['tests'])
+                  assert count>0 and int(suite.attrib['failures'])==0 and int(suite.attrib['errors'])==0,(n,suite.attrib)
+                  assert int(suite.attrib.get('skipped','0'))==0,(n,suite.attrib)
+                  total+=count
+                  print(module,n,count,'passed')
+          print('Targeted Kotlin total:',total,'passed')
+          PY

@@ -28,6 +28,21 @@ class NativeSendDeliveryTest {
         assertTrue(feedback.messages(feedback.rows.value, native, native.id).isEmpty())
     }
 
+    @Test fun nativeDraftBindingCannotBeRedirectedByLateCreationOrRetry() {
+        val feedback = NativeSendDelivery { it === route }
+        feedback.stage(route, draft, txn, "hello", emptyList())
+        assertEquals(txn, feedback.bind(txn, draft, "first-native"))
+        val promoted = draft.copy(id = "first-native")
+        assertEquals(txn, feedback.bind(txn, promoted, "first-native"))
+        assertNull(feedback.bind(txn, draft, "late-native"))
+        assertNull(feedback.bind(txn, promoted, "late-native"))
+        feedback.finish(txn, MessageDeliveryFeedback.NotSent())
+        feedback.stage(route, promoted, txn, "hello", emptyList())
+        assertEquals(txn, feedback.bind(txn, promoted, "first-native"))
+        assertEquals("first-native", feedback.messages(feedback.rows.value, promoted, promoted.id).single().conversationId)
+        assertTrue(feedback.messages(feedback.rows.value, draft.copy(id = "late-native"), "late-native").isEmpty())
+    }
+
     @Test fun definiteRejectionAndUnknownDoNotTurnIntoSuccessOrCauseRetry() {
         val feedback = NativeSendDelivery { it === route }
         fun status() = feedback.messages(feedback.rows.value, draft, draft.id).single().deliveryFeedback

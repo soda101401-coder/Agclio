@@ -28,6 +28,50 @@ class ChatFeedPrefixTest {
         return cached
     }
 
+    private fun streamingProse(room: String, id: String, content: String) = ChatMessage(
+        id = id, conversationId = room, role = MessageRole.ASSISTANT,
+        content = content, isStreaming = true,
+    )
+
+    @Test
+    fun streamingParserOwnerSurvivesRebaseAndFinalizationOnlyEvictsThatMessage() {
+        val parser = ChatFeedCache.SessionParser()
+        // These first two distinct native keys previously had exactly the same
+        // data-class toString once interpolated; '#' also occurred in native IDs.
+        val a = streamingProse("a, id=b#x", "c#y", "first")
+        val b = streamingProse("a", "b#x, id=c#y", "second")
+        val c = streamingProse("third", "c#y", "third")
+        parser.retain(listOf(a, b, c))
+        listOf(a, b, c).forEach { parser.getOrParse(it) }
+        assertEquals(3, parser.activeStreamingParserCount())
+
+        // A history prepend/reorder invalidates the old prefix but not the
+        // surviving native message keys; only a's parser should be retired.
+        parser.retain(listOf(prompt("restored"), c, b))
+        assertEquals(2, parser.activeStreamingParserCount())
+        parser.getOrParse(b.copy(isStreaming = false))
+        assertEquals(1, parser.activeStreamingParserCount())
+        val next = c.copy(content = "third appended")
+        assertEquals(ChatFeedCache.SessionParser().getOrParse(next), parser.getOrParse(next))
+        assertEquals(1, parser.activeStreamingParserCount())
+        parser.retain(emptyList())
+        assertEquals(0, parser.activeStreamingParserCount())
+    }
+
+    @Test
+    fun structuredAndLegacyStreamingBlocksAreDistinctWithinOneNativeMessage() {
+        val parser = ChatFeedCache.SessionParser()
+        val msg = streamingProse("room#name", "message#id", "body")
+        parser.parseStreamingMarkdown(msg, null, "legacy tail")
+        parser.parseStreamingMarkdown(msg, "legacy#block", "native text tail")
+        parser.parseStreamingMarkdown(msg, "legacy#block", "native text tail appended")
+        assertEquals(2, parser.activeStreamingParserCount())
+        parser.retain(listOf(msg))
+        assertEquals(2, parser.activeStreamingParserCount())
+        parser.getOrParse(msg.copy(isStreaming = false))
+        assertEquals(0, parser.activeStreamingParserCount())
+    }
+
     @Test
     fun streamKeepsPrefixAndDeduplicatesPromptReplaysAcrossTheBoundary() {
         val parser = ChatFeedCache.SessionParser()

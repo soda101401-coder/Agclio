@@ -71,6 +71,42 @@ class SessionTranscriptProjectionTest {
         println("Actual mapper history=${history.size} updates=${frames.size - 1} fullRows=${history.size * (frames.size - 1)} incrementalRows=$maps fullMs=${baselineNanos / 1_000_000} (47 frames), incrementalMs=${newNanos / 1_000_000} (47 frames)")
     }
 
+    @Test fun exactStreamingProjectionSharesBothImmutableBackingLists() {
+        var snap = snapshot(ProviderId.CODEX, List(1000, ::toolMessage) +
+            SessionMessage("tail", "assistant", "", turnId = "active", streaming = true))
+            .copy(runState = RunState(RunPhase.RUNNING, "active"))
+        val projector = SessionTranscriptProjection()
+        val rowsField = SessionTranscriptProjection::class.java.getDeclaredField("rows").apply { isAccessible = true }
+        val backingField = SingleRowOverlay::class.java.getDeclaredField("base").apply { isAccessible = true }
+        val initial = projector.project(snap)
+        snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 21,
+            SessionDelta.MessageAppend("tail", "assistant", "active", "one")))
+        val first = projector.project(snap)
+        val rawBacking = backingField.get(rowsField.get(projector))
+        val renderedBacking = backingField.get(first)
+        assertFalse(rawBacking is SingleRowOverlay<*>)
+        assertFalse(renderedBacking is SingleRowOverlay<*>)
+        var beforeFork = first
+        repeat(20) {
+            snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 22L + it,
+                SessionDelta.MessageAppend("tail", "assistant", "active", "+")))
+            val actual = projector.project(snap)
+            assertSame(rawBacking, backingField.get(rowsField.get(projector)))
+            assertSame(renderedBacking, backingField.get(actual))
+            assertSame(initial.first(), actual.first())
+            assertEquals(snap.projectChatMessages(), actual)
+            beforeFork = actual
+        }
+        assertEquals("one", first.last().content)
+        val fork = projector.fork()
+        snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 100,
+            SessionDelta.MessageAppend("tail", "assistant", "active", " final")))
+        val forked = fork.project(snap)
+        assertEquals("one" + "+".repeat(20) + " final", forked.last().content)
+        assertEquals("one" + "+".repeat(20), beforeFork.last().content)
+        assertSame(renderedBacking, backingField.get(forked))
+    }
+
     @Test fun exactStreamingDeltaSkipsRepeatedWholeTranscriptFinalizationForEveryLiveProvider() {
         val providers = ProviderId.entries.filter { it != ProviderId.PASEO }
         for (provider in providers) {

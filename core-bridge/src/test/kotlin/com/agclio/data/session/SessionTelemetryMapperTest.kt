@@ -12,6 +12,103 @@ import org.junit.Test
 
 class SessionTelemetryMapperTest {
 
+    /** A populated transcript that fails the test if the summary inspects it. */
+    private fun unreadableTranscript(): List<SessionMessage> = object : AbstractList<SessionMessage>() {
+        override val size: Int = 1
+        override fun get(index: Int): SessionMessage = error("Canonical summary unexpectedly inspected transcript")
+    }
+
+    private fun completeCanonicalUsage() = UsageSummary(
+        inputTokens = 4L,
+        outputTokens = 5L,
+        reasoningTokens = 6L,
+        cachedInputTokens = 7L,
+        cacheWriteInputTokens = 8L,
+        totalTokens = 30L,
+        totalDurationMs = 1200L,
+        totalRequests = 2,
+        costUsd = .03,
+        costCurrency = "USD",
+        equivalentCostUsd = .03,
+        equivalentCostCny = .21,
+        modelRecords = listOf(SessionModelUsageRecord(
+            modelId = "observed-model", requestCount = 2,
+            inputTokens = 4L, outputTokens = 5L, reasoningTokens = 6L,
+            cacheReadTokens = 7L, cacheWriteTokens = 8L, costUsd = .03, costCurrency = "USD",
+        )),
+    )
+
+    @Test fun completeCanonicalSummaryNeverReadsTranscript() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CLAUDE, "complete"),
+            messages = unreadableTranscript(),
+            usage = completeCanonicalUsage(),
+        )
+        val sum = snap.toSessionUsageSummary()
+        assertEquals(4L, sum.totalInputTokens)
+        assertEquals(5L, sum.totalOutputTokens)
+        assertEquals(6L, sum.totalReasoningTokens)
+        assertEquals(7L, sum.totalCacheReadTokens)
+        assertEquals(8L, sum.totalCacheWriteTokens)
+        assertEquals(30L, sum.totalTokens)
+        assertEquals(1200L, sum.totalDurationMs)
+        assertEquals(2, sum.totalRequests)
+        assertEquals(.03, requireNotNull(sum.totalCostUsd), 1e-9)
+        assertEquals(.03, requireNotNull(sum.equivalentApiUsd), 1e-9)
+        assertEquals(.21, requireNotNull(sum.equivalentApiCny), 1e-9)
+        assertEquals("observed-model", sum.modelRecords.single().modelId)
+    }
+
+    @Test fun paginatedCanonicalCountsDoNotScanForImpossiblePriceFallback() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CODEX, "paged-canonical"),
+            historyWindow = HistoryWindow(1, "visible"),
+            messages = unreadableTranscript(),
+            usage = completeCanonicalUsage().copy(costUsd = null, equivalentCostUsd = null, equivalentCostCny = null),
+        )
+        val sum = snap.toSessionUsageSummary()
+        assertEquals(30L, sum.totalTokens)
+        assertEquals(null, sum.totalCostUsd)
+        assertEquals(null, sum.equivalentApiUsd)
+        assertEquals(null, sum.equivalentApiCny)
+        assertEquals(2, sum.totalRequests)
+        assertEquals("observed-model", sum.modelRecords.single().modelId)
+    }
+
+    @Test fun missingLegacyFieldsStillUseNativeTurnReceipts() {
+        val msg = SessionMessage(id = "old", role = "assistant", text = "reply", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject {
+                put("model", "historical-model")
+                put("inputTokens", 100L)
+                put("outputTokens", 20L)
+                put("cachedTokens", 10L)
+                put("reasoningTokens", 5L)
+                put("cacheCreationTokens", 5L)
+                put("totalTokens", 140L)
+                put("durationMs", 300L)
+                put("requestCount", 3)
+                put("costUsd", .01)
+                put("costCurrency", "USD")
+                put("equivalentCostUsd", .01)
+                put("equivalentCostCny", .07)
+            })
+        })
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.ACP, "legacy"),
+            messages = listOf(msg),
+            usage = UsageSummary(inputTokens = 100L, outputTokens = 20L, cachedInputTokens = 10L, totalTokens = 140L),
+        )
+        val sum = snap.toSessionUsageSummary("unrelated-selected-model")
+        assertEquals(140L, sum.totalTokens)
+        assertEquals(5L, sum.totalReasoningTokens)
+        assertEquals(5L, sum.totalCacheWriteTokens)
+        assertEquals(300L, sum.totalDurationMs)
+        assertEquals(3, sum.totalRequests)
+        assertEquals(.01, requireNotNull(sum.totalCostUsd), 1e-9)
+        assertEquals(.07, requireNotNull(sum.equivalentApiCny), 1e-9)
+        assertEquals("historical-model", sum.modelRecords.single().modelId)
+    }
+
     @Test fun timingOnlyTurnReceiptKeepsActualFirstTextAndNativeRate() {
         val message = SessionMessage(id = "timed", role = "assistant", text = "reply", meta = buildJsonObject {
             put("turnUsage", buildJsonObject {

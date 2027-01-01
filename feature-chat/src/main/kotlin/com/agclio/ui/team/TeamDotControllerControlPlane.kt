@@ -277,7 +277,8 @@ private fun TeamDotController.projectUiState(
     extras: UiExtrasSlice,
     grp: GroupStateSlice,
 ): TeamDotUiState {
-    val roomPresence = grp.roomPresence[conv.activeThreadId] ?: GroupRoomPresence()
+    // The flow triggers reprojection, but an emitted snapshot may predate a host switch.
+    val roomPresence = convStore.groupPresenceOf(conv.activeThreadId)
     val groupRunning = (grp.running && group.ownsRunningRoom(conv.activeThreadId)) ||
         (roomPresence.running && !group.isPaused(conv.activeThreadId))
     val pending = pendingAttachments.value.takeIf { pendingAttachmentRoomId == conv.activeThreadId }.orEmpty()
@@ -388,7 +389,7 @@ private fun TeamDotController.projectUiState(
         maxRelayRounds = config.maxRelayRounds,
         groupRunning = groupRunning,
         groupReadingMemberIds = if (groupRunning) roomPresence.readingMemberIds else emptySet(),
-        groupReceipts = roomPresence.receipts.filterKeys { id -> timeline.any { it.id == id } },
+        groupReceipts = visibleGroupReceipts(roomPresence.receipts, timeline),
         rootSessionId = activeRootId,
         activeThreadId = conv.activeThreadId,
         coordinatorAgent = activeCoord,

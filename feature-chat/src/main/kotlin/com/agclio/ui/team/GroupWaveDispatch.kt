@@ -195,6 +195,23 @@ internal class GroupDispatchClaim(
     }
 }
 
+/** Match the at-most-40 native receipt IDs against the visible timeline in one pass. */
+internal fun visibleGroupReceipts(
+    receipts: Map<String, Map<String, GroupReadStatus>>,
+    timeline: List<TeamDotThreadItem>,
+): Map<String, Map<String, GroupReadStatus>> {
+    if (receipts.isEmpty() || timeline.isEmpty()) return emptyMap()
+    val visible = HashSet<String>(receipts.size)
+    for (index in timeline.indices.reversed()) {
+        val id = timeline[index].id
+        if (id in receipts) {
+            visible.add(id)
+            if (visible.size == receipts.size) return receipts
+        }
+    }
+    return receipts.filterKeys { it in visible }
+}
+
 /** Rust-authoritative per-room online presence & read-receipt projection. */
 internal data class GroupRoomPresence(
     val running: Boolean = false,
@@ -232,56 +249,84 @@ internal fun parseGroupRoomPresence(raw: JSONObject?): GroupRoomPresence? {
 }
 
 /** The APP only retains the newest host-scoped Rust queue projection and acknowledged local intent. */
-internal class GroupQueueProjection {
+internal class GroupQueueProjection(
+    private val currentHost: () -> Any? = { RustPublicServices.localTeamHosts.value },
+) {
+    private val lock = Any()
+    private var projectionHost: Any? = null
     private val _groupQueueUpdates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val groupQueueUpdates = _groupQueueUpdates.asStateFlow()
     private val _roomPresence = MutableStateFlow<Map<String, GroupRoomPresence>>(emptyMap())
     val roomPresence = _roomPresence.asStateFlow()
-    private data class QueueProjection(val host: Any, val revision: Long, val pending: Boolean)
-    private val groupPending = java.util.concurrent.ConcurrentHashMap<String, QueueProjection>()
-    private val groupSyncedHosts = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private data class QueueProjection(val revision: Long, val pending: Boolean)
+    private val groupPending = mutableMapOf<String, QueueProjection>()
+    private val groupSyncedRooms = mutableSetOf<String>()
+    // This is an acknowledged APP journal intent, not the online host projection.
+    // GroupChatRouter checks this while holding its local dispatch lock.
+    // Keep that independent receipt read lock-free to avoid a lock inversion
+    // with StateFlow presence publication and the UI's running-room check.
     private val groupCommittedMessage = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun syncedWith(roomId: String, host: Any) = groupSyncedHosts[roomId] === host
-    fun committedMessage(roomId: String): String? = groupCommittedMessage[roomId]
-    fun presenceOf(roomId: String): GroupRoomPresence = _roomPresence.value[roomId] ?: GroupRoomPresence()
 
-    fun hasPending(roomId: String): Boolean = groupPending[roomId]?.let {
-        it.host === RustPublicServices.localTeamHosts.value && it.pending
-    } == true
+    private fun refreshHostLocked(): Any? {
+        val host = currentHost()
+        if (projectionHost !== host) {
+            projectionHost = host
+            groupPending.clear()
+            groupSyncedRooms.clear()
+            _roomPresence.value = emptyMap()
+        }
+        return host
+    }
+
+    // Called by the existing host connection observer. Read the current host,
+    // not a possibly delayed collector emission.
+    fun hostChanged() = synchronized(lock) { refreshHostLocked(); Unit }
+
+    fun syncedWith(roomId: String, host: Any) = synchronized(lock) {
+        projectionHost === host && currentHost() === host && roomId in groupSyncedRooms
+    }
+
+    fun committedMessage(roomId: String): String? = groupCommittedMessage[roomId]
+
+    fun presenceOf(roomId: String): GroupRoomPresence = synchronized(lock) {
+        if (projectionHost !== currentHost()) GroupRoomPresence()
+        else _roomPresence.value[roomId] ?: GroupRoomPresence()
+    }
+
+    fun hasPending(roomId: String): Boolean = synchronized(lock) {
+        projectionHost === currentHost() && groupPending[roomId]?.pending == true
+    }
+
     fun updatePending(
         roomId: String,
         host: Any,
         revision: Long,
         pending: Boolean,
         presence: GroupRoomPresence? = null,
-    ): Boolean {
-        if (RustPublicServices.localTeamHosts.value !== host || revision < 0) return false
-        var changed = false
-        var revisionEqualOrNewer = false
-        groupPending.compute(roomId) { _, prior ->
-            if (prior != null && prior.host === host && prior.revision > revision) {
-                prior
-            } else if (prior != null && prior.host === host && prior.revision == revision) {
-                revisionEqualOrNewer = true
-                prior
-            } else {
-                revisionEqualOrNewer = true
-                QueueProjection(host, revision, pending).also { changed = true }
-            }
+    ): Boolean = synchronized(lock) {
+        if (refreshHostLocked() !== host || revision < 0) return@synchronized false
+        val prior = groupPending[roomId]
+        if (prior != null && prior.revision > revision) return@synchronized false
+        val changed = prior == null || prior.revision < revision
+        if (changed) groupPending[roomId] = QueueProjection(revision, pending)
+        // The revision check and its presence publication must be one operation;
+        // a concurrent older native receipt must never overwrite a newer one.
+        if (presence != null && _roomPresence.value[roomId] != presence) {
+            _roomPresence.value = _roomPresence.value + (roomId to presence)
         }
-        if (presence != null && (changed || (revisionEqualOrNewer && _roomPresence.value[roomId] != presence))) {
-            _roomPresence.update { current ->
-                if (current[roomId] == presence) current else current + (roomId to presence)
-            }
-        }
-        return changed
+        changed
     }
 
     fun acknowledged(threadId: String, host: Any, pending: Boolean, latestEnqueue: String?) {
-        val first = groupSyncedHosts.put(threadId, host) !== host
         latestEnqueue?.let { groupCommittedMessage[threadId] = it }
-        if (first || pending || latestEnqueue != null) {
-            _groupQueueUpdates.update { it + (threadId to ((it[threadId] ?: 0L) + 1L)) }
+        // Journal acknowledgement may have completed just before a disconnect.
+        // Preserve it, but never let an old host mark a new host's room as synced.
+        val wake = synchronized(lock) {
+            if (refreshHostLocked() !== host) false
+            else groupSyncedRooms.add(threadId) || pending || latestEnqueue != null
         }
+        // This is only a wakeup, not state; emit outside the projection lock.
+        // The receiver checks the current host and the authoritative pending bit.
+        if (wake) _groupQueueUpdates.update { it + (threadId to ((it[threadId] ?: 0L) + 1L)) }
     }
 }
