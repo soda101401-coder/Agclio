@@ -633,4 +633,37 @@ class SessionSnapshotMapperTest {
         )
     }
 
+
+    @Test
+    fun extendedProviderPresentationOverridesLegacyNativeExtAndClearsCleanly() {
+        val agy = SessionSnapshot(
+            key = SessionKey("default", ProviderId.AGY, "agy-ext"),
+            runState = RunState(phase = RunPhase.IDLE),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"fullyIdle":false,"cloud":true,"cloudProjectId":"old-proj"}""",
+            ),
+        )
+        assertTrue(agy.agyHasBackgroundActivity())
+        assertTrue(agy.hasAgyCloudPresentation())
+        val clearedAgy = agy.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
+        assertEquals(false, clearedAgy.agyHasBackgroundActivity())
+        assertEquals(false, clearedAgy.hasAgyCloudPresentation())
+        val updatedAgy = agy.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(
+                    backgroundActivity = true,
+                    cloudProjectId = "new-proj",
+                ),
+            ),
+        )
+        assertTrue(updatedAgy.agyHasBackgroundActivity())
+        assertTrue(updatedAgy.hasAgyCloudPresentation())
+        val oc = SessionSnapshot(
+            key = SessionKey("default", ProviderId.OPENCODE, "oc-err"),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"lastErrorCode":-32003}"""),
+        )
+        assertEquals(-32003, oc.openCodeLastErrorCode())
+        assertEquals(null, oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation())).openCodeLastErrorCode())
+        assertEquals(-32003, oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(lastErrorCode = -32003))).openCodeLastErrorCode())
+    }
 }

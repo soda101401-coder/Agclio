@@ -12,7 +12,8 @@ fn primitive(value:&Value)->Option<String>{
 fn nonblank(value:&Value)->Option<String>{primitive(value).filter(|s|!s.trim().is_empty())}
 fn trimmed(value:&Value)->Option<String>{primitive(value).map(|s|s.trim().to_owned()).filter(|s|!s.is_empty())}
 fn boolean(value:&Value)->bool{value.as_bool()==Some(true)||value.as_str()==Some("true")}
-fn quota_code(value:&Value)->bool{value.as_i64()==Some(-32003)||value.as_str().and_then(|s|s.parse::<i64>().ok())==Some(-32003)}
+fn int_code(value:&Value)->Option<i32>{value.as_i64().or_else(||value.as_str().and_then(|s|s.trim().parse::<i64>().ok())).and_then(|n|i32::try_from(n).ok())}
+fn quota_code(value:&Value)->bool{int_code(value)==Some(-32003)}
 
 pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentation>{
     let ext=&snapshot.native_ext;
@@ -35,9 +36,16 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
             }
         }
         ProviderId::Opencode=>{
+            projection.last_error_code=int_code(&ext["lastErrorCode"]);
             projection.quota_exhausted=boolean(&ext["quotaExhausted"])||quota_code(&ext["lastErrorCode"]);
             projection.shell_active=boolean(&ext["shellActive"]);
             projection.revert_staged=boolean(&ext["revertStaged"]);
+        }
+        ProviderId::Agy=>{
+            projection.background_activity=ext["fullyIdle"].as_bool()==Some(false)||ext["fullyIdle"].as_str()==Some("false");
+            if boolean(&ext["cloud"]) {
+                projection.cloud_project_id=trimmed(&ext["cloudProjectId"]);
+            }
         }
         _=>return None,
     }
@@ -94,5 +102,21 @@ mod tests{
         let recovered=SessionStore::with_home_dir(home.path().to_owned()).snapshot(&key).unwrap();
         assert_eq!(recovered.native_ext["compaction"]["status"],"in_progress","display projection must not forge native completion");
         assert_eq!(recovered.canonical_meta.provider_presentation.unwrap().session_notice.as_deref(),Some("restored"));
+    }
+    #[test]
+    fn agy_cloud_background_and_opencode_error_project_and_clear(){
+        let store=SessionStore::new();
+        let agy=key(ProviderId::Agy);
+        store.apply_delta(&agy,SessionDelta::NativeExtPatched{patch:json!({"fullyIdle":false,"cloud":true,"cloudProjectId":"proj-42"})});
+        let p=store.snapshot(&agy).unwrap().canonical_meta.provider_presentation.unwrap();
+        assert!(p.background_activity);
+        assert_eq!(p.cloud_project_id.as_deref(),Some("proj-42"));
+        store.apply_delta(&agy,SessionDelta::NativeExtPatched{patch:json!({"fullyIdle":true,"cloud":false})});
+        assert_eq!(store.snapshot(&agy).unwrap().canonical_meta.provider_presentation,Some(SessionProviderPresentation::default()));
+        let oc=key(ProviderId::Opencode);
+        store.apply_delta(&oc,SessionDelta::NativeExtPatched{patch:json!({"lastErrorCode":-32003})});
+        let op=store.snapshot(&oc).unwrap().canonical_meta.provider_presentation.unwrap();
+        assert_eq!(op.last_error_code,Some(-32003));
+        assert!(op.quota_exhausted);
     }
 }

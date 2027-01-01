@@ -447,6 +447,12 @@ pub struct SessionProviderPresentation {
     pub shell_active: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub revert_staged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background_activity: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_project_id: Option<String>,
 }
 
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`

@@ -267,6 +267,9 @@ data class SessionProviderPresentation(
     val quotaExhausted: Boolean = false,
     val shellActive: Boolean = false,
     val revertStaged: Boolean = false,
+    val lastErrorCode: Int? = null,
+    val backgroundActivity: Boolean = false,
+    val cloudProjectId: String? = null,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */

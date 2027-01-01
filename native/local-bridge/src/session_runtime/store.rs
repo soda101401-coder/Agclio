@@ -1787,18 +1787,39 @@ fn apply_delta_to_snapshot_with_fold_rows(
             normalize_snapshot_messages(snapshot);
         }
     }
-    if snapshot.key.provider == ProviderId::Claude
-        && matches!(
-            delta,
-            SessionDelta::MessageUpsert { .. }
-                | SessionDelta::MessageAppend { .. }
-                | SessionDelta::MessageFinish { .. }
-                | SessionDelta::ToolRecordUpsert { .. }
-        )
-    {
+    if snapshot.key.provider == ProviderId::Claude && claude_delta_may_affect_subagent_fold(snapshot, delta) {
         return fold_claude_subagent_digests(snapshot);
     }
     Vec::new()
+}
+
+/// Fast-path gate on the streaming hot path so top-level assistant text appends
+/// do not trigger a full-transcript Claude subagent rescan on every token chunk.
+fn claude_delta_may_affect_subagent_fold(snapshot: &SessionSnapshot, delta: &SessionDelta) -> bool {
+    let find_msg = |id: &str| {
+        snapshot
+            .messages
+            .last()
+            .filter(|m| m.id == id)
+            .or_else(|| snapshot.messages.iter().rev().find(|m| m.id == id))
+    };
+    match delta {
+        SessionDelta::MessageAppend { message_id, .. }
+        | SessionDelta::MessageFinish { message_id, .. } => {
+            find_msg(message_id).is_some_and(|m| claude_message_parent_tool_use_id(m).is_some())
+        }
+        SessionDelta::MessageUpsert { message } => {
+            claude_message_parent_tool_use_id(message).is_some()
+                || message.meta.get("foldedIntoParentToolId").is_some()
+                || message.tool_calls.iter().any(tool_is_claude_subagent_parent)
+        }
+        SessionDelta::ToolRecordUpsert { message_id, tool, .. } => {
+            tool_is_claude_subagent_parent(tool)
+                || json_parent_tool_use_id(&tool.meta).is_some()
+                || find_msg(message_id).is_some_and(|m| claude_message_parent_tool_use_id(m).is_some())
+        }
+        _ => false,
+    }
 }
 
 fn non_empty_trimmed(value: Option<&Value>) -> Option<String> {
@@ -2110,5 +2131,97 @@ mod p0_projection_tests {
 
         assert_eq!(snap.messages[1].meta["foldedIntoParentToolId"], json!("agent-tu-1"));
         assert!(snap.messages[2].meta.get("foldedIntoParentToolId").is_none());
+    }
+
+    #[test]
+    fn claude_streaming_append_gate_skips_top_level_and_folds_child_deltas() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Claude, "claude-gate").unwrap();
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-parent".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: String::new(),
+                    thought: None,
+                    tool_calls: vec![ToolRecord {
+                        id: "agent-tu-1".to_owned(),
+                        name: "Agent".to_owned(),
+                        kind: "subagent".to_owned(),
+                        status: "running".to_owned(),
+                        command: None,
+                        output: String::new(),
+                        exit_code: None,
+                        meta: Value::Null,
+                    }],
+                    blocks: Vec::new(),
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: false,
+                    meta: Value::Null,
+                    updated_at_ms: 1000,
+                },
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-top".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: "Hello".to_owned(),
+                    thought: None,
+                    tool_calls: Vec::new(),
+                    blocks: Vec::new(),
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: true,
+                    meta: Value::Null,
+                    updated_at_ms: 1100,
+                },
+            },
+        );
+        let before_rev = store.snapshot(&key).unwrap().messages[0].content_rev;
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m-top".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: None,
+                delta: " world".to_owned(),
+            },
+        );
+        assert_eq!(store.snapshot(&key).unwrap().messages[0].content_rev, before_rev);
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-child".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: "Step 1".to_owned(),
+                    thought: None,
+                    tool_calls: Vec::new(),
+                    blocks: Vec::new(),
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: true,
+                    meta: json!({ "parent_tool_use_id": "agent-tu-1" }),
+                    updated_at_ms: 1200,
+                },
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageAppend {
+                message_id: "m-child".to_owned(),
+                role: "assistant".to_owned(),
+                turn_id: None,
+                delta: " done".to_owned(),
+            },
+        );
+        let snap = store.snapshot(&key).unwrap();
+        assert_eq!(snap.messages[0].tool_calls[0].meta["childActivity"]["lastTextSnippet"], json!("Step 1 done"));
+        assert!(snap.messages[0].content_rev > before_rev);
     }
 }

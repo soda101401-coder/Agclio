@@ -150,4 +150,5 @@ internal class SessionTranscriptProjection(
 }
 
 internal fun SessionSnapshot.hasAgyCloudPresentation(): Boolean =
-    key.provider == ProviderId.AGY && nativeExt.agyCloudProjectId() != null
+    key.provider == ProviderId.AGY &&
+        (canonicalMeta.providerPresentation?.let { it.cloudProjectId != null } ?: (nativeExt.agyCloudProjectId() != null))

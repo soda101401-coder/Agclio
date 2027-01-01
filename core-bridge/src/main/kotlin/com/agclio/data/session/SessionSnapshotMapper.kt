@@ -585,8 +585,11 @@ fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
     }
 }
 
-fun SessionSnapshot.openCodeLastErrorCode(): Int? =
-    if (key.provider == ProviderId.OPENCODE) nativeExt.objOrNull()?.int("lastErrorCode") else null
+fun SessionSnapshot.openCodeLastErrorCode(): Int? {
+    if (key.provider != ProviderId.OPENCODE) return null
+    canonicalMeta.providerPresentation?.let { return it.lastErrorCode }
+    return nativeExt.objOrNull()?.int("lastErrorCode")
+}
 
 fun SessionSnapshot.openCodeQuotaExhausted(): Boolean {
     if (key.provider != ProviderId.OPENCODE) return false
@@ -643,7 +646,7 @@ fun SessionSnapshot.acpPromptSuggestions(): List<String> {
 /** AGY distinguishes a finished foreground turn from an entirely idle session. */
 fun SessionSnapshot.agyHasBackgroundActivity(): Boolean =
     key.provider == ProviderId.AGY && runState.phase == RunPhase.IDLE &&
-        nativeExt.objOrNull()?.bool("fullyIdle") == false
+        (canonicalMeta.providerPresentation?.backgroundActivity ?: (nativeExt.objOrNull()?.bool("fullyIdle") == false))
 
 fun SessionSnapshot.isCompacting(): Boolean {
     if (canonicalMeta.compacting) return true
@@ -764,7 +767,7 @@ fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): Session
 
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
-    val agyCloudPresentation = key.provider == ProviderId.AGY && nativeExt.agyCloudProjectId() != null
+    val agyCloudPresentation = hasAgyCloudPresentation()
     val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation) }
     return finalizeChatMessageRows(projected)
 }
