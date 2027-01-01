@@ -365,7 +365,8 @@ object DshLocalRuntime {
         val completed = CompletableDeferred<Result<String>>()
         var result: Result<String>? = null
         val started = ComponentTasks.start(
-            id = "dsh-install",
+            id = ComponentTasks.cliTaskId(runtime.id, "dsh"),
+            exclusiveGroup = ComponentTasks.DSH_INSTALL_TASK_GROUP,
             onStart = {
                 // Admission is synchronous; the owned task may still be waiting for
                 // the daemon's lifecycle mutex. Passive probes cannot hide it.

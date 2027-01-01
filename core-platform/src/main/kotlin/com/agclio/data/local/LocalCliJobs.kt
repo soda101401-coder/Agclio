@@ -53,17 +53,43 @@ object LocalCliJobs {
         val application=context.applicationContext;app=application
         if(!available(application))return
         LinuxTerminalRuntime.entries.forEach { ManagedCliStorage.schedulePending(application, it) }
-        ComponentTasks.start("restore-cli-deployment-receipts",onStart={},onComplete={}){
-            val result=ComponentTasks.execute(application,listOf("--deployment-jobs"),15,trimOutput=true)
-            check(result.exitCode==0){result.output}
-            val rows=org.json.JSONObject(result.output).getJSONArray("jobs")
-            synchronized(lock){for(i in 0 until rows.length()){
-                val r=rows.getJSONObject(i);val runtime=r.getString("runtimeId");val tool=r.getString("tool");val key=runtime to tool
-                if(jobs[key]?.running==true||tool !in SharedTools.cliToolIds)continue
-                fun text(k:String)=r.optString(k).takeUnless{r.isNull(k)||it.isBlank()}
-                val imported=r.optJSONObject("imported")
-                _states.value=jobs+(key to JobState(kind=r.getString("action"),running=r.optBoolean("running"),exitCode=r.takeUnless{it.isNull("exitCode")}?.getInt("exitCode"),log=r.optString("log"),downloadedBytes=r.takeUnless{it.isNull("downloadedBytes")}?.getLong("downloadedBytes"),totalBytes=r.takeUnless{it.isNull("totalBytes")}?.getLong("totalBytes"),extracting=r.optBoolean("extracting"),activationPending=r.optBoolean("activationPending"),repositoryVersion=text("version"),importedVersion=imported?.optString("version")?.takeIf{it.isNotBlank()},executionVerified=r.optBoolean("executionVerified"),runtimeId=runtime,inventoryRevision=(jobs[key]?.inventoryRevision?:0)+1,id=r.getString("id")))
-            }}
+        ComponentTasks.start("restore-cli-deployment-receipts", onStart = {}, onComplete = {}) {
+            val before = synchronized(lock) { jobs }
+            val result = ComponentTasks.execute(application, listOf("--deployment-jobs"), 15, trimOutput = true)
+            check(result.exitCode == 0) { result.output }
+            val rows = org.json.JSONObject(result.output).getJSONArray("jobs")
+            synchronized(lock) {
+                val current = jobs
+                val restored = current.toMutableMap()
+                for (i in 0 until rows.length()) {
+                    val r = rows.getJSONObject(i)
+                    val runtime = r.getString("runtimeId")
+                    val tool = r.getString("tool")
+                    val key = runtime to tool
+                    if (tool !in SharedTools.cliToolIds) continue
+                    val existing = current[key]
+                    if (!canRestoreCliJob(before[key], existing, r.getString("id"), r.optBoolean("running"))) continue
+                    fun text(k: String) = r.optString(k).takeUnless { r.isNull(k) || it.isBlank() }
+                    val imported = r.optJSONObject("imported")
+                    restored[key] = JobState(
+                        kind = r.getString("action"),
+                        running = r.optBoolean("running"),
+                        exitCode = r.takeUnless { it.isNull("exitCode") }?.getInt("exitCode"),
+                        log = r.optString("log"),
+                        downloadedBytes = r.takeUnless { it.isNull("downloadedBytes") }?.getLong("downloadedBytes"),
+                        totalBytes = r.takeUnless { it.isNull("totalBytes") }?.getLong("totalBytes"),
+                        extracting = r.optBoolean("extracting"),
+                        activationPending = r.optBoolean("activationPending"),
+                        repositoryVersion = text("version"),
+                        importedVersion = imported?.optString("version")?.takeIf { it.isNotBlank() },
+                        executionVerified = r.optBoolean("executionVerified"),
+                        runtimeId = runtime,
+                        inventoryRevision = (existing?.inventoryRevision ?: 0) + 1,
+                        id = r.getString("id"),
+                    )
+                }
+                _states.value = restored
+            }
         }
     }
 
@@ -143,7 +169,7 @@ object LocalCliJobs {
         return initial.takeIf { started }
     }
 
-    private fun taskId(key: Pair<String, String>) = "cli:${key.first}:${key.second}"
+    private fun taskId(key: Pair<String, String>) = ComponentTasks.cliTaskId(key.first, key.second)
 
     fun cancel(runtimeId: String, agent: String): Boolean =
         ComponentTasks.cancel(taskId(runtimeId to agent))
@@ -262,6 +288,13 @@ object LocalCliJobs {
     }
 }
 
+
+/** A restore may fill an empty slot or refresh its unchanged, terminal owner.
+ * It must never replace a newer operation or move a completed task back to running. */
+internal fun canRestoreCliJob(before: LocalCliJobs.JobState?, current: LocalCliJobs.JobState?,
+    receiptId: String, receiptRunning: Boolean): Boolean =
+    before == current && (current == null ||
+        (!current.running && !receiptRunning && current.id == receiptId))
 
 // Pending activation is a persisted user choice, not ongoing I/O or process work.
 // Actual activation is accounted for independently by ComponentTasks.

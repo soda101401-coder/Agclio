@@ -265,7 +265,7 @@ internal suspend fun SharedTools.installNativeGitHubCliImpl(
 ): String {
     val app = context.applicationContext
     val env = if (supported(app)) withContext(Dispatchers.IO) { installedEnvironment(app, runtime.id) } else null
-    val id = if (env != null) "cli:${runtime.id}:gh" else "github-cli:${runtime.id}"
+    val id = if (env != null) ComponentTasks.cliTaskId(runtime.id, "gh") else "github-cli:${runtime.id}"
     val completed = CompletableDeferred<String>()
     var result = ""
     val started = ComponentTasks.start(

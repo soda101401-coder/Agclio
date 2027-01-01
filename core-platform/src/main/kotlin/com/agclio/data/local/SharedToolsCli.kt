@@ -218,12 +218,15 @@ internal suspend fun SharedTools.importCliToEnvironmentImpl(
 ): ImportOutcome = withContext(Dispatchers.IO) {
     val app = context.applicationContext
     try {
-        val runtime = checkNotNull(RuntimeEnvironments.byId(app, env.id)?.takeIf { it.isInstalled }) {
-            "目标环境不可用：${env.title}"
-        }
-        RuntimeEnvironments.withUse(runtime) {
-            deployCli(app, toolId, env, requestedVersion, action = "import", targetRuntime = runtime,
-                preserveExisting = !force)
+        // The environment/version worker and its later verification receipt are one APP task.
+        ComponentTasks.awaitOwned(ComponentTasks.cliTaskId(env.id, toolId), "已有 CLI 组件任务正在进行") {
+            val runtime = checkNotNull(RuntimeEnvironments.byId(app, env.id)?.takeIf { it.isInstalled }) {
+                "目标环境不可用：${env.title}"
+            }
+            RuntimeEnvironments.withUse(runtime) {
+                deployCli(app, toolId, env, requestedVersion, action = "import", targetRuntime = runtime,
+                    preserveExisting = !force)
+            }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

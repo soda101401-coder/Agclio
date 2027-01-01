@@ -22,6 +22,33 @@ class LinuxExecutorSelectionTest {
             LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
         })
 
+    @Test fun settingsProjectionDistinguishesPackagedSelectionAndMigration() {
+        val crest = availability(agclioRt = true, metadata = "CREST")
+            .copy(executorOwner = LinuxExecutor.CREST.name)
+        val choices = LinuxExecutorSelector.settingsOptions(crest, installed = true)
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), choices[LinuxExecutorPreference.AUTO])
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), choices[LinuxExecutorPreference.CREST])
+        assertEquals(LinuxExecutorSettingsOption(true, false, true), choices[LinuxExecutorPreference.AGCLIO_RT])
+
+        val rt = LinuxExecutorSelector.settingsOptions(
+            crest.copy(hardlinkMetadata = "AGCLIO_RT", executorOwner = LinuxExecutor.AGCLIO_RT.name),
+            installed = true
+        )
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), rt[LinuxExecutorPreference.AGCLIO_RT])
+        // The current migration backend cannot convert RT metadata to Crest.
+        assertEquals(LinuxExecutorSettingsOption(true, false, false), rt[LinuxExecutorPreference.CREST])
+
+        val retired = LinuxExecutorSelector.settingsOptions(
+            crest.copy(hardlinkMetadata = "CLEAR", executorOwner = "PROOT"), installed = true
+        )
+        assertEquals(LinuxExecutorSettingsOption(true, false, false), retired[LinuxExecutorPreference.AUTO])
+        val unavailable = LinuxExecutorSelector.settingsOptions(
+            crest.copy(agclioRtPackaged = false), installed = false
+        )
+        assertEquals(LinuxExecutorSettingsOption(false, false, false), unavailable[LinuxExecutorPreference.AGCLIO_RT])
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), unavailable[LinuxExecutorPreference.CREST])
+    }
+
     @Test fun oldPoliciesAreStrict() {
         assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
         assertEquals(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorSelector.preference(LinuxExecPolicy.AGCLIO_RT))
@@ -121,12 +148,25 @@ class LinuxExecutorSelectionTest {
     }
 
     @Test fun cleanupUncertainPreventsFallback() {
-        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
-            LinuxExecutorRequirements()) {
-            LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)
+        for (rtPackaged in listOf(true, false)) {
+            val probed = mutableListOf<LinuxExecutor>()
+            val result = LinuxExecutorSelector.select(availability(agclioRt = rtPackaged),
+                LinuxExecutorPreference.AUTO, LinuxExecutorRequirements()) {
+                probed += it
+                LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)
+            }
+            val firstAvailable = if (rtPackaged) LinuxExecutor.AGCLIO_RT else LinuxExecutor.BURROW
+            assertNull(result.executor)
+            assertEquals(listOf(firstAvailable), probed)
+            val expected = if (rtPackaged) listOf(
+                LinuxExecutor.AGCLIO_RT to LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN,
+            ) else listOf(
+                LinuxExecutor.AGCLIO_RT to LinuxExecutorFailure.EXECUTOR_MISSING,
+                LinuxExecutor.BURROW to LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN,
+            )
+            // An unpackaged candidate isn't a real preflight; uncertain cleanup must stop all later candidates.
+            assertEquals(expected, result.attempts.map { it.executor to it.failure })
         }
-        assertNull(result.executor)
-        assertEquals(1, result.attempts.size)
     }
 
     @Test fun crossExecutorMetadataConflictBlocksBeforeProbe() {
@@ -187,19 +227,26 @@ class LinuxExecutorSelectionTest {
     }
 
     @Test fun requestCapabilitiesExcludeIncompatibleExecutor() {
+        val autoOrder = listOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.BURROW, LinuxExecutor.CREST)
         val readOnly = LinuxExecutorSelector.select(availability(crest = false, burrow = false),
             LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(readOnlyMappings = true)) { error("unsafe probe") }
         assertNull(readOnly.executor)
-        assertTrue(readOnly.attempts.all { it.failure == LinuxExecutorFailure.EXECUTOR_MISSING })
-        assertEquals(LinuxExecutorFailure.EXECUTOR_MISSING,
-            readOnly.attempts.single { it.executor == LinuxExecutor.CREST }.failure)
-        val native = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
-            LinuxExecutorRequirements(nativeHardlinks = true), ::success)
-        assertNull(native.executor)
-        assertTrue(native.attempts.all { it.failure == LinuxExecutorFailure.NATIVE_HARDLINKS })
-        val musl = LinuxExecutorSelector.select(availability(libc = RuntimeLibc.MUSL),
+        assertEquals(autoOrder.map { it to LinuxExecutorFailure.EXECUTOR_MISSING },
+            readOnly.attempts.map { it.executor to it.failure })
+        for (rtPackaged in listOf(true, false)) {
+            val native = LinuxExecutorSelector.select(availability(agclioRt = rtPackaged), LinuxExecutorPreference.AUTO,
+                LinuxExecutorRequirements(nativeHardlinks = true)) { error("native hardlink requirement forbids preflight") }
+            assertNull(native.executor)
+            assertEquals(autoOrder.map {
+                it to (if (it == LinuxExecutor.AGCLIO_RT && !rtPackaged) LinuxExecutorFailure.EXECUTOR_MISSING
+                else LinuxExecutorFailure.NATIVE_HARDLINKS)
+            }, native.attempts.map { it.executor to it.failure })
+        }
+        val musl = LinuxExecutorSelector.select(availability(libc = RuntimeLibc.MUSL, agclioRt = true),
             LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE))) { error("incompatible") }
         assertNull(musl.executor)
+        assertEquals(autoOrder.map { it to LinuxExecutorFailure.COMPONENT_MAPPING },
+            musl.attempts.map { it.executor to it.failure })
     }
 
     @Test fun burrowAcceptsReadOnlyMappingsInExplicitAndAutoModes() {

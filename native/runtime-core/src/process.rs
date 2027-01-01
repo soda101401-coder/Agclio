@@ -115,8 +115,11 @@ impl SupervisedChild {
         self.cleanup_needed = false;
         // Both transports spawn a process-group leader. Give still-running children
         // a brief SIGTERM grace window to flush state before escalating to SIGKILL.
-        let mut status = self.child.try_wait()?;
-        if status.is_none() {
+        // Preserve the leader's PID/PGID through the final group signal.
+        // Child::try_wait reaps an exited leader and releases that identity.
+        // WNOWAIT observes an exit without consuming it; ECHILD means the
+        // identity is already lost and we must not signal the numeric group.
+        if !self.exited()? {
             if unsafe { libc::kill(-self.pid, libc::SIGTERM) } < 0 {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() != Some(libc::ESRCH) {
@@ -125,17 +128,17 @@ impl SupervisedChild {
             }
             let term_deadline = Instant::now() + TERM_GRACE_DELAY;
             let mut attempt: u32 = 0;
-            while status.is_none() {
-                if let Some(exited) = self.child.try_wait()? {
-                    status = Some(exited);
-                    break;
-                }
+            while !self.exited()? {
                 if wait_for_cleanup(term_deadline, attempt).is_err() {
                     break;
                 }
                 attempt = attempt.saturating_add(1);
             }
         }
+        // Test the actual kernel waitability immediately before signaling.
+        // This is absent from release builds.
+        #[cfg(test)]
+        assert!(self.exited().is_ok(), "group leader was reaped before final signal");
         if unsafe { libc::kill(-self.pid, libc::SIGKILL) } < 0 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(libc::ESRCH) {
@@ -144,15 +147,13 @@ impl SupervisedChild {
         }
         let deadline = Instant::now() + REAP_DEADLINE;
         let mut attempt: u32 = 0;
-        let status = match status {
-            Some(exited) => exited,
-            None => loop {
-                if let Some(exited) = self.child.try_wait()? {
-                    break exited;
-                }
-                wait_for_cleanup(deadline, attempt)?;
-                attempt = attempt.saturating_add(1);
-            },
+        // All group signals are complete: the leader may now be reaped.
+        let status = loop {
+            if let Some(exited) = self.child.try_wait()? {
+                break exited;
+            }
+            wait_for_cleanup(deadline, attempt)?;
+            attempt = attempt.saturating_add(1);
         };
         self.reap_descendants(deadline)?;
         Ok(status
@@ -348,5 +349,61 @@ fn wait_for_cleanup(deadline: Instant, attempt: u32) -> io::Result<()> {
 impl Drop for SupervisedChild {
     fn drop(&mut self) {
         let _ = self.close();
+    }
+}
+
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    #[test]
+    fn finish_signals_while_group_leader_is_still_waitable() {
+        // The supervisor becomes a subreaper. Isolate this real process-tree
+        // test from unrelated concurrently running Rust test cases.
+        const ISOLATED: &str = "AGCLIO_TEST_GROUP_LEADER_ISOLATED";
+        if std::env::var_os(ISOLATED).as_deref() != Some(std::ffi::OsStr::new("1")) {
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "process::tests::finish_signals_while_group_leader_is_still_waitable", "--nocapture"])
+                .env(ISOLATED, "1")
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+
+        fn ready_child(script: &str) -> SupervisedChild {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]).process_group(0).stdout(Stdio::piped());
+            let mut child = SupervisedChild::spawn(&mut command, false).unwrap();
+            let mut line = String::new();
+            BufReader::new(child.child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+            assert_eq!(line, "ready\n");
+            child
+        }
+
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exit 37"]).process_group(0);
+        let mut child = SupervisedChild::spawn(&mut command, false).unwrap();
+        child.wait_until_exit(|| false).unwrap();
+        assert_eq!(child.finish().unwrap(), 37);
+
+        // A cooperative provider exits during the real TERM grace. Its status
+        // still belongs to the original leader and the group is cleaned up.
+        let mut child = ready_child("trap 'exit 42' TERM; printf 'ready\\n'; while :; do sleep 60; done");
+        assert_eq!(child.finish().unwrap(), 42);
+
+        // An uncooperative provider needs the existing escalation.
+        let mut child = ready_child("trap '' TERM; printf 'ready\\n'; exec sleep 60");
+        assert_eq!(child.finish().unwrap(), 128 + libc::SIGKILL);
+
+        // Deliberately lose the identity before finish. No numeric group
+        // signal may be attempted; a cached Child status is not ownership.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exit 11"]).process_group(0);
+        let mut child = SupervisedChild::spawn(&mut command, false).unwrap();
+        assert_eq!(child.child.wait().unwrap().code(), Some(11));
+        assert_eq!(child.finish().unwrap_err().raw_os_error(), Some(libc::ECHILD));
     }
 }

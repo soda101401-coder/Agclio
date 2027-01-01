@@ -49,29 +49,15 @@ internal fun LinuxEnvironmentManager.canSelectExecutorImpl(context: Context, dis
     if (!canExecute(context, preference)) return false
     if (!installed(context, distro)) return true
     val root = rootfs(context, distro)
-    val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
-    if (preference == LinuxExecutorPreference.AUTO) {
-        return LinuxSystemBindings.executorOwner(root) != "PROOT" && metadata in setOf("CLEAR", "AGCLIO_RT", "CREST", "BURROW")
-    }
-    val executor = when (preference) {
-        LinuxExecutorPreference.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT
-        LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
-        LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
-        LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT
-        LinuxExecutorPreference.AUTO -> error("AUTO handled above")
-    }
-    return LinuxExecutorSelector.acceptsFormat(metadata, LinuxSystemBindings.executorOwner(root), executor)
+    val owner = LinuxSystemBindings.executorOwner(root)
+    val metadata = LinuxSystemBindings.hardlinkMetadata(root) { owner }.name
+    return LinuxExecutorSelector.settingsFormatAvailable(metadata, owner, preference)
 }
 
 internal fun LinuxEnvironmentManager.requiresHardlinkMigrationImpl(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
     if (!canExecute(context, preference) || !installed(context, distro)) return false
     val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
-    return when (metadata) {
-        LinuxSystemBindings.HardlinkMetadata.CREST -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.BURROW, LinuxExecutorPreference.ROOT)
-        LinuxSystemBindings.HardlinkMetadata.BURROW -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.CREST, LinuxExecutorPreference.ROOT)
-        LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
-        else -> false
-    }
+    return LinuxExecutorSelector.settingsFormatRequiresMigration(metadata.name, preference)
 }
 
 internal fun LinuxEnvironmentManager.canLaunchExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
@@ -242,20 +228,43 @@ internal fun LinuxEnvironmentManager.canExecutePolicyImpl(context: Context, poli
                 LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT
             })
 
-internal fun LinuxEnvironmentManager.executorAvailabilityImpl(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorAvailability {
+internal fun LinuxEnvironmentManager.executorAvailabilityImpl(
+    context: Context,
+    distro: LinuxTerminalRuntime,
+    includeArtifactDetails: Boolean = true,
+): LinuxExecutorAvailability {
     val image = installedImage(context, distro)
+    val root = rootfs(context, distro)
+    val owner = runCatching { LinuxSystemBindings.executorOwner(root) }
     return LinuxExecutorAvailability(image != null, canInstall(), RustProcessRuntime.packaged(context),
         LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST),
         LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.BURROW),
-        LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro)).name,
+        LinuxSystemBindings.hardlinkMetadata(root) { owner.getOrThrow() }.name,
         Build.SUPPORTED_ABIS.firstOrNull(), Build.VERSION.SDK_INT, System.getProperty("os.version"),
-        runCatching { Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(), image, distro.libc, LinuxExecutor.entries.associateWith { executor ->
+        runCatching { Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(), image, distro.libc,
+        artifacts = if (includeArtifactDetails) LinuxExecutor.entries.associateWith { executor ->
             executorFiles(context, executor).map { file ->
                 LinuxExecutorArtifact(file.name, file.absolutePath, file.length(), file.lastModified())
             }
-        }, executorOwner = runCatching { LinuxSystemBindings.executorOwner(rootfs(context, distro)) }.getOrNull(),
+        } else emptyMap(), executorOwner = owner.getOrNull(),
         rootPackaged = LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.ROOT),
         agclioRtPackaged = LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.AGCLIO_RT))
+}
+
+internal fun LinuxEnvironmentManager.executorSettingsSnapshotImpl(
+    context: Context,
+    distro: LinuxTerminalRuntime,
+    preference: LinuxExecutorPreference,
+): LinuxExecutorSettingsSnapshot {
+    val availability = executorAvailabilityImpl(context, distro, includeArtifactDetails = false)
+    val installed = availability.rootfsInstalled && !LinuxMaintenanceTransaction.pending(context, distro)
+    val openPolicy = if (installed) {
+        val root = rootfs(context, distro)
+        LinuxExecutorSelector.select(availability, preference, LinuxExecutorRequirements()) { executor ->
+            LinuxExecutorAttempt(executor, LinuxCompatibility.launchMode(context, distro, root, executor))
+        }.executor?.let(LinuxExecutorSelector::policy)
+    } else null
+    return LinuxExecutorSettingsSnapshot(LinuxExecutorSelector.settingsOptions(availability, installed), openPolicy)
 }
 
 /** Choose the environment executor. Full compatibility probes belong to diagnostics. */

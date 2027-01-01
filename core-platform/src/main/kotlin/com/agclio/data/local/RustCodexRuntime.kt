@@ -238,13 +238,17 @@ object RustCodexRuntime {
                 if (!restart && capturedHost != null) {
                     nativeBinding(instance, runtime, capturedHost, profile)?.let { return@start it }
                 }
-                val environment = runtime.processEnvironmentDefaults()
+                val freshLinux = (runtime as? RuntimeEnvironment.IndependentLinux)?.takeIf { preparedRuntime == null }
+                val previousEnvironment = if (freshLinux == null) runtime.processEnvironmentDefaults() else null
                 RuntimeEnvironments.withUse(runtime) {
+                    // Load and reuse the inventory under the same environment lease as the launch.
+                    val environment = previousEnvironment ?: runtime.processEnvironmentDefaults()
                     val startMs = android.os.SystemClock.elapsedRealtime()
                     val home = runtime.homePath
                     val executable = RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: "codex"
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
-                    val componentVersion = SharedTools.versionForResolvedCli(runtime, "codex", executable)
+                    val componentVersion = freshLinux?.sharedToolView?.exactManagedVersion(runtime.id, "codex", executable)
+                        ?: SharedTools.versionForResolvedCli(runtime, "codex", executable)
                     val shared = sharedTuiRequested(context) && !(runtime is RuntimeEnvironment.Termux &&
                         TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable)))
                     val sharedSocket = if (shared) {

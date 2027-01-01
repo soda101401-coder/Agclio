@@ -8,6 +8,70 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ComponentTasksTest {
+    @Test fun sameCliDeploymentOwnerSurvivesWorkerAndVerificationWhileOtherKeysRun() = runBlocking {
+        val runtime = "app:linux:test-one"
+        val owner = ComponentTasks.cliTaskId(runtime, "codex")
+        val verification = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val completed = CompletableDeferred<Throwable?>()
+        try {
+            assertTrue(ComponentTasks.start(owner, onStart = {}, onComplete = { completed.complete(it) }) {
+                // The native install worker has returned, but APP still owns verification and attestation.
+                entered.complete(Unit)
+                verification.await()
+            })
+            withTimeout(5000) { entered.await() }
+            val conflict = runCatching {
+                ComponentTasks.awaitOwned(ComponentTasks.cliTaskId(runtime, "codex"), "CLI task is busy") {
+                    error("bulk import must not replace the active deployment receipt")
+                }
+            }.exceptionOrNull()
+            assertEquals("CLI task is busy", conflict?.message)
+            assertFalse(completed.isCompleted)
+            assertEquals("other tool", withTimeout(5000) {
+                ComponentTasks.awaitOwned(ComponentTasks.cliTaskId(runtime, "claude"), "busy") { "other tool" }
+            })
+            assertEquals("other environment", withTimeout(5000) {
+                ComponentTasks.awaitOwned(ComponentTasks.cliTaskId("app:linux:test-two", "codex"), "busy") {
+                    "other environment"
+                }
+            })
+            verification.complete(Unit)
+            assertNull(withTimeout(5000) { completed.await() })
+            assertEquals("retry", withTimeout(5000) {
+                ComponentTasks.awaitOwned(owner, "busy") { "retry" }
+            })
+        } finally {
+            verification.complete(Unit)
+            ComponentTasks.cancel(owner)
+        }
+    }
+
+    @Test fun dshExplicitGlobalProgressStaysSerialWithoutBlockingOtherToolOrEnvironmentImports() = runBlocking {
+        val first = ComponentTasks.cliTaskId("app:linux:test-one", "dsh")
+        val second = ComponentTasks.cliTaskId("app:linux:test-two", "dsh")
+        val gate = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Throwable?>()
+        try {
+            assertTrue(ComponentTasks.start(first, ComponentTasks.DSH_INSTALL_TASK_GROUP,
+                onStart = {}, onComplete = { done.complete(it) }) { gate.await() })
+            assertFalse(ComponentTasks.start(second, ComponentTasks.DSH_INSTALL_TASK_GROUP,
+                onStart = {}, onComplete = {}) { error("must not replace DSH's single install progress") })
+            assertFalse(ComponentTasks.start(first, onStart = {}, onComplete = {}) {
+                error("same-environment bulk import must not run")
+            })
+            assertEquals("independent", withTimeout(5000) {
+                ComponentTasks.awaitOwned(second, "busy") { "independent" }
+            })
+            gate.complete(Unit)
+            assertNull(withTimeout(5000) { done.await() })
+        } finally {
+            gate.complete(Unit)
+            ComponentTasks.cancel(first)
+            ComponentTasks.cancel(second)
+        }
+    }
+
     @Test fun appExitFencesNewComponentWorkBeforeStartingIt() {
         synchronized(ComponentTasks.lock) { LocalServerManager.appExitInProgress = true }
         try {
