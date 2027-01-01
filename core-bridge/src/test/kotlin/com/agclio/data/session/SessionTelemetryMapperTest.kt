@@ -38,6 +38,113 @@ class SessionTelemetryMapperTest {
         )),
     )
 
+    private fun usageReceipt(key: SessionKey, pricesComplete: Boolean = true) = CanonicalUsageProjection(
+        version = 1, key = key, bridgeEpoch = 7, revision = 3,
+        observedAtMs = 120L, pricesComplete = pricesComplete, runtimeId = "rt",
+    )
+
+    @Test fun rustReceiptDistinguishesUnknownCountersAndPriceFromLegacyMissingData() {
+        val key = SessionKey("default", ProviderId.CLAUDE, "rust-receipt")
+        val snap = SessionSnapshot(
+            key = key, bridgeEpoch = 7, revision = 8, updatedAtMs = 800L,
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = usageReceipt(key)),
+            historyWindow = HistoryWindow(20, "visible"), // store projected before transport paging
+            messages = unreadableTranscript(),
+            nativeExt = buildJsonObject { put("cost", buildJsonObject { put("amount", .9); put("currency", "USD") }) },
+            usage = UsageSummary(totalTokens = 23L),
+        )
+        val sum = snap.toSessionUsageSummary()
+        assertEquals(23L, sum.totalTokens)
+        assertEquals(null, sum.reportedInputTokens)
+        assertEquals(null, sum.reportedOutputTokens)
+        assertEquals(0, sum.totalRequests)
+        assertEquals(0L, sum.totalDurationMs)
+        assertEquals(null, sum.totalCostUsd)
+        assertEquals(null, sum.equivalentApiUsd)
+        assertEquals(null, sum.equivalentApiCny)
+        assertTrue(sum.modelRecords.isEmpty())
+        assertEquals(120L, sum.updatedAtMs)
+        // costUsd explicitly names a denomination even on a receipt without a currency string.
+        val explicitUsd = snap.copy(usage = UsageSummary(totalTokens = 23L, costUsd = .2)).toSessionUsageSummary()
+        assertEquals(.2, requireNotNull(explicitUsd.totalCostUsd), 1e-9)
+        assertEquals("USD", explicitUsd.costCurrency)
+    }
+
+    @Test fun partialPriceProofUsesOnlyThatFallbackAndKeepsRustCountersAndModelIdentity() {
+        val key = SessionKey("default", ProviderId.CLAUDE, "price-only")
+        val msg = SessionMessage("row", "assistant", "answer", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject {
+                put("model", "different-model")
+                put("inputTokens", 23)
+                put("totalTokens", 23)
+                put("durationMs", 500L)
+                put("requestCount", 2)
+                put("costUsd", .05)
+                put("costCurrency", "USD")
+                put("equivalentCostUsd", .05)
+            })
+        })
+        val snap = SessionSnapshot(
+            key = key, bridgeEpoch = 7, revision = 3, messages = listOf(msg),
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = usageReceipt(key, pricesComplete = false)),
+            nativeExt = buildJsonObject { put("cost", buildJsonObject { put("amount", 20.0) }) },
+            usage = UsageSummary(totalTokens = 23),
+        )
+        val sum = snap.toSessionUsageSummary()
+        assertEquals(23L, sum.totalTokens)
+        assertEquals(null, sum.reportedInputTokens)
+        assertEquals(0, sum.totalRequests)
+        assertEquals(0L, sum.totalDurationMs)
+        assertEquals(.05, requireNotNull(sum.totalCostUsd), 1e-9)
+        assertEquals(.05, requireNotNull(sum.equivalentApiUsd), 1e-9)
+        assertTrue(sum.modelRecords.isEmpty())
+    }
+
+    @Test fun wrongOwnerEpochRevisionOrVersionCannotSuppressRealLegacyReceipts() {
+        val key = SessionKey("default", ProviderId.ACP, "identity")
+        val msg = SessionMessage("m", "assistant", "answer", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject { put("inputTokens", 23); put("totalTokens", 23) })
+        })
+        val correct = usageReceipt(key)
+        val snap = SessionSnapshot(
+            key = key, bridgeEpoch = 7, revision = 3, messages = listOf(msg),
+            usage = UsageSummary(totalTokens = 23),
+        )
+        for (receipt in listOf(
+            correct.copy(key = key.copy(conversationId = "other")),
+            correct.copy(bridgeEpoch = 8),
+            correct.copy(revision = 4),
+            correct.copy(runtimeId = "other-runtime"),
+            correct.copy(version = 2),
+        )) {
+            val sum = snap.copy(canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = receipt))
+                .toSessionUsageSummary()
+            assertEquals(23L, sum.reportedInputTokens)
+        }
+    }
+
+    @Test fun sameRevisionNativeReceiptInvalidationAndLateRefreshRemainAuthoritative() {
+        val key = SessionKey("default", ProviderId.ACP, "late")
+        val receipt = usageReceipt(key)
+        val base = SessionSnapshot(key = key, bridgeEpoch = 7, revision = 3,
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = receipt),
+            usage = UsageSummary(totalTokens = 23))
+        val msg = SessionMessage("m", "assistant", "answer", meta = buildJsonObject {
+            put("turnUsage", buildJsonObject { put("inputTokens", 23); put("totalTokens", 23) })
+        })
+        val changed = base.applyEnvelope(SessionEventEnvelope(key = key, bridgeEpoch = 7, revision = 4, tsMs = 300,
+            delta = SessionDelta.MessageUpsert(msg), canonicalMeta = base.canonicalMeta.copy(usageProjection = null)))
+        assertEquals(null, changed.canonicalMeta.usageProjection)
+        assertEquals(23L, changed.toSessionUsageSummary().reportedInputTokens)
+        val refreshed = changed.applyEnvelope(SessionEventEnvelope(key = key, bridgeEpoch = 7, revision = 5, tsMs = 400,
+            delta = SessionDelta.UsageUpdated(UsageSummary(totalTokens = 23, outputTokens = 23)),
+            canonicalMeta = base.canonicalMeta.copy(usageProjection = receipt.copy(revision = 5, observedAtMs = 400))))
+        val sum = refreshed.copy(messages = unreadableTranscript()).toSessionUsageSummary()
+        assertEquals(null, sum.reportedInputTokens)
+        assertEquals(23L, sum.reportedOutputTokens)
+        assertEquals(400L, sum.updatedAtMs)
+    }
+
     @Test fun completeCanonicalSummaryNeverReadsTranscript() {
         val snap = SessionSnapshot(
             key = SessionKey("default", ProviderId.CLAUDE, "complete"),

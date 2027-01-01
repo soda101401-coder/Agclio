@@ -291,6 +291,18 @@ data class CanonicalMcpToolProgress(
     val turnId: String? = null,
 )
 
+/** Cumulative usage enriched by the Rust store at an exact native owner/revision. */
+@Serializable
+data class CanonicalUsageProjection(
+    val version: Int,
+    val key: SessionKey,
+    val bridgeEpoch: Long,
+    val revision: Long,
+    val observedAtMs: Long,
+    val pricesComplete: Boolean,
+    val runtimeId: String? = null,
+)
+
 @Serializable
 data class SessionCanonicalMeta(
     val title: String? = null,
@@ -309,6 +321,7 @@ data class SessionCanonicalMeta(
     val nonBlockingInteractions: List<ApprovalItem>? = null,
     val controlTransitions: List<CanonicalControlTransition>? = null,
     val chatChrome: CanonicalChatChrome? = null,
+    val usageProjection: CanonicalUsageProjection? = null,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */

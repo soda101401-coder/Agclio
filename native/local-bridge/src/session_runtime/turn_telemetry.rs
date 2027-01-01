@@ -399,12 +399,12 @@ pub(crate) fn enrich_usage_summary(
     let mut invalid_dsh_metered=false;
 
     for msg in &snapshot.messages {
-        if msg.role != "assistant" {
+        if !msg.role.eq_ignore_ascii_case("assistant") {
             continue;
         }
         let tu = &msg.meta["turnUsage"];
         if let Some(ms) = tu["durationMs"]
-            .as_u64()
+            .as_u64().filter(|value| *value > 0)
             .or_else(|| msg.meta["responseDurationMs"].as_u64())
         {
             sum_duration_ms = sum_duration_ms.saturating_add(ms);
@@ -454,7 +454,7 @@ pub(crate) fn enrich_usage_summary(
     }
 
     // A history containing unpriced or missing rows is not a complete estimate.
-    let metered_total: u64 = snapshot.messages.iter().filter(|m| m.role=="assistant")
+    let metered_total: u64 = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("assistant"))
         .map(|m| m.meta["turnUsage"]["totalTokens"].as_u64().unwrap_or(0))
         .fold(0u64,u64::saturating_add);
     if metered_rows > 0 && metered_total == usage.total_tokens {
@@ -487,17 +487,12 @@ pub(crate) fn enrich_usage_summary(
     }
     if usage.cost_usd.is_none() {
         if let Some(ext_cost) = snapshot.native_ext.get("cost").and_then(Value::as_object) {
-            if let Some(amount) = ext_cost
-                .get("amount")
-                .and_then(Value::as_f64)
-                .filter(|v| v.is_finite() && *v >= 0.0)
-            {
-                let cur = ext_cost
-                    .get("currency")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("USD");
+            // A generic amount is not an explicitly denominated costUsd receipt.
+            let amount = ext_cost.get("amount").and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && *v >= 0.0);
+            let currency = ext_cost.get("currency").and_then(Value::as_str)
+                .map(str::trim).filter(|s| !s.is_empty());
+            if let (Some(amount), Some(cur)) = (amount, currency) {
                 usage.cost_usd = Some(amount);
                 usage.cost_currency = Some(if cur.eq_ignore_ascii_case("RMB") {
                     "CNY".to_owned()
@@ -528,7 +523,7 @@ pub(crate) fn enrich_usage_summary(
     }
     let mut by_model: std::collections::HashMap<String, ModelAccum> = std::collections::HashMap::new();
     for msg in &snapshot.messages {
-        if msg.role != "assistant" {
+        if !msg.role.eq_ignore_ascii_case("assistant") {
             continue;
         }
         let Some(tu) = msg.meta.get("turnUsage").and_then(Value::as_object) else {
@@ -726,6 +721,17 @@ mod tests {
         assert_eq!(ctx.max_tokens, 400_000);
         assert!(!ctx.max_tokens_estimated);
         assert!((ctx.percent.unwrap() - 10.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn unknown_currency_generic_amount_is_not_a_dollar_receipt() {
+        let key = SessionKey::validated("default", ProviderId::Claude, "unknown-currency").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.native_ext = json!({"cost":{"amount":0.42}});
+        let mut usage = UsageSummary { total_tokens: 100, ..Default::default() };
+        enrich_usage_summary(&mut usage, &snap, None);
+        assert!(usage.cost_usd.is_none());
+        assert!(usage.cost_currency.is_none());
     }
 
     #[test]

@@ -21,10 +21,11 @@ internal fun SessionSnapshot.sameNativeInteractionInputs(other: SessionSnapshot)
             (other.nativeExt as? JsonObject)?.get("interactionRequests")
 }
 
-/** The session accounting projection inspects only this native-ext field.
- * Preserve old semantics when the transcript also changed (it may carry a
- * fresh native receipt before its cumulative usage arrives). */
+/** The session accounting projection trusts a store-issued usage receipt only
+ * for its exact scope/revision. Receipt mint or invalidation may arrive without
+ * changing the usage/nativeExt object, and must still republish the summary.
+ * Old bridges keep their existing native-ext cost comparison. */
 internal fun SessionSnapshot.sameNativeUsageInputs(other: SessionSnapshot): Boolean =
-    nativeExt === other.nativeExt ||
+    acceptedUsageProjection() == other.acceptedUsageProjection() && (nativeExt === other.nativeExt ||
         (messages === other.messages &&
-            (nativeExt as? JsonObject)?.get("cost") == (other.nativeExt as? JsonObject)?.get("cost"))
+            (nativeExt as? JsonObject)?.get("cost") == (other.nativeExt as? JsonObject)?.get("cost")))

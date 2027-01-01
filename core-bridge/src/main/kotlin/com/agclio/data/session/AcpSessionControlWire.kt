@@ -7,10 +7,12 @@ import com.agclio.data.agent.AgentControlCategory
 import com.agclio.data.agent.AgentControlChoice
 import com.agclio.data.agent.AgentControlType
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** Project the options offered by the running CLI, with exactly their native write payload. */
@@ -20,6 +22,31 @@ internal class AcpSessionOption(val control: AgentControl, private val encode: (
 }
 
 private fun JsonObject.text(key: String): String? = nonBlankStr(key)
+
+/** A modern, already-negotiated native session owns these options in its
+ * stream snapshot. Draft previews and older/incomplete owner receipts still
+ * use the existing catalog route. */
+internal fun SessionSnapshot.ownsAcpSessionControls(): Boolean {
+    if (key.provider != ProviderId.ACP || canonicalMeta.controlTransitions == null ||
+        canonicalMeta.chatChrome == null) return false
+    val ext = nativeExt as? JsonObject ?: return false
+    fun ownerId(name: String): String? = (ext[name] as? JsonPrimitive)?.takeIf { it.isString }
+        ?.contentOrNull?.takeIf { it.isNotBlank() }
+    fun present(name: String) = ext[name]?.let { it != JsonNull } == true
+    if (ownerId("acpProvider") == null || ownerId("executionId") == null ||
+        present("acpNativeDraftAlias") || present("acpOptionsPreview")) return false
+    if (canonicalMeta.runtimeId?.let { it != ownerId("runtimeId") } == true) return false
+    val draft = ext["acpDraftLifecycle"]
+    return draft == null || draft == JsonNull || (draft as? JsonObject)?.text("state") == "sent"
+}
+
+/** These legacy negotiated fields are still native data, not provider defaults. */
+internal fun SessionSnapshot.sameAcpNegotiatedOptionInputs(other: SessionSnapshot): Boolean {
+    val a = nativeExt as? JsonObject
+    val b = other.nativeExt as? JsonObject
+    return a?.get("modes") == b?.get("modes") && a?.get("models") == b?.get("models") &&
+        a?.get("currentMode") == b?.get("currentMode")
+}
 
 private fun resolveAcpWireCategory(rawCategory: String?, id: String): String {
     val semantic = AgentControlCategory.fromWire(rawCategory)

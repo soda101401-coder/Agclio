@@ -10,6 +10,7 @@ mod chat_chrome_projection;
 mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
+mod usage_projection;
 
 use super::{
     sync::{ProjectionDirty, SessionSync},
@@ -323,6 +324,7 @@ impl SessionStore {
             return None;
         }
         snapshot.bridge_epoch = self.bridge_epoch;
+        snapshot.canonical_meta.usage_projection = None;
         normalize_recovered_snapshot(&mut snapshot);
         sync_canonical_meta(&mut snapshot);
         normalize_snapshot_messages(&mut snapshot);
@@ -331,8 +333,10 @@ impl SessionStore {
         }
         if !snapshot.messages.is_empty() || snapshot.usage.total_tokens > 0 || snapshot.native_ext.get("cost").is_some() {
             let mut usage=snapshot.usage.clone();
+            let prices_complete = usage.total_tokens > 0;
             super::turn_telemetry::enrich_usage_summary(&mut usage,&snapshot,self.pricing.as_ref());
             snapshot.usage=usage;
+            usage_projection::mark(&mut snapshot, prices_complete);
         }
         Some(snapshot)
     }
@@ -475,8 +479,10 @@ impl SessionStore {
             super::turn_telemetry::enrich_context_state(&mut ctx_enriched, &snapshot, self.pricing.as_ref());
             snapshot.context_state = ctx_enriched;
             let mut usage_enriched = snapshot.usage.clone();
+            let prices_complete = usage_enriched.total_tokens > 0;
             super::turn_telemetry::enrich_usage_summary(&mut usage_enriched, &snapshot, self.pricing.as_ref());
             snapshot.usage = usage_enriched;
+            usage_projection::mark(&mut snapshot, prices_complete);
             let before = (self.run_changes.receiver_count()>0).then(|| super::run_directory::observation(&slot.snapshot));
             slot.storage_dirty.merge(sqlite_rows::Dirty::replacement(&slot.snapshot,&snapshot));
             slot.snapshot = snapshot.clone();
@@ -588,12 +594,15 @@ impl SessionStore {
             }
             let prev_phase = slot.snapshot.run_state.phase;
             let prev_turn_id = slot.snapshot.run_state.active_turn_id.clone();
-            let mut delta = prepare_wire_delta(&slot.snapshot, delta);
+            let mut usage_inputs_changed = false;
+            let mut delta = prepare_wire_delta(&slot.snapshot, delta, &mut usage_inputs_changed);
+            let mut usage_prices_complete = None;
             match &mut delta {
                 SessionDelta::ContextUpdated { context_state } => {
                     super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::UsageUpdated { usage } => {
+                    usage_prices_complete = Some(usage.total_tokens > 0);
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
@@ -603,6 +612,7 @@ impl SessionStore {
                     super::turn_telemetry::enrich_context_state(&mut ctx, snapshot, self.pricing.as_ref());
                     snapshot.context_state = ctx;
                     let mut u = snapshot.usage.clone();
+                    usage_prices_complete = Some(u.total_tokens > 0);
                     super::turn_telemetry::enrich_usage_summary(&mut u, snapshot, self.pricing.as_ref());
                     snapshot.usage = u;
                 }
@@ -616,9 +626,9 @@ impl SessionStore {
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
-            let meta_before = matches!(&delta,
+            let meta_before = (usage_inputs_changed || usage_prices_complete.is_some() || matches!(&delta,
                 SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
-                SessionDelta::RunStateChanged { .. })
+                SessionDelta::RunStateChanged { .. }))
                 .then(|| slot.snapshot.canonical_meta.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
@@ -632,6 +642,12 @@ impl SessionStore {
                 slot.storage_dirty.mark_delta(&slot.snapshot,&delta);
                 let folded_rows=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.mark_rows(folded_rows);
+            }
+            if let Some(prices_complete) = usage_prices_complete {
+                slot.snapshot.bridge_epoch = epoch;
+                usage_projection::mark(&mut slot.snapshot, prices_complete);
+            } else if usage_inputs_changed {
+                slot.snapshot.canonical_meta.usage_projection = None;
             }
             let context_refresh = if matches!(&delta, SessionDelta::ConfigUpdated { .. }) {
                 let mut next_ctx = slot.snapshot.context_state.clone();
@@ -1371,9 +1387,13 @@ fn truncate_tool_output(buf: &mut String) {
 }
 
 // Keep replayed and live clients on the same revision and output as the stored snapshot.
-fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
+fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage_inputs_changed: &mut bool) -> SessionDelta {
     match &mut delta {
-        SessionDelta::NativeExtPatched { patch } => super::voice_worker_link::capture_terminal(snapshot,patch),
+        SessionDelta::NativeExtPatched { patch } => {
+            super::voice_worker_link::capture_terminal(snapshot,patch);
+            *usage_inputs_changed = snapshot.canonical_meta.usage_projection.is_some()
+                && usage_projection::native_ext_inputs_changed(snapshot, patch);
+        },
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
             // Do not admit caller-supplied presentation or run projection as an
             // independent state source, including when replaying a canonical-only event.
@@ -1392,12 +1412,19 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
                 Some(control_projection::derive_control_transitions(snapshot));
             canonical_meta.chat_chrome =
                 Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
+            canonical_meta.usage_projection =
+                usage_projection::retain(snapshot, canonical_meta.runtime_id.as_deref());
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
             // revision as a fresh snapshot, including native adapters' legacy empty blocks.
-            let prev_rev = snapshot.messages.iter().find(|msg| msg.id == message.id)
-                .map(|msg| { super::telemetry_recovery::retain_reply_receipt(msg, message); msg.content_rev }).unwrap_or(0);
+            let previous = snapshot.messages.iter().find(|msg| msg.id == message.id);
+            let prev_rev = previous.map(|msg| {
+                super::telemetry_recovery::retain_reply_receipt(msg, message);
+                msg.content_rev
+            }).unwrap_or(0);
+            *usage_inputs_changed = snapshot.canonical_meta.usage_projection.is_some()
+                && usage_projection::message_inputs_changed(previous, message);
             normalize_message_blocks(message, prev_rev);
         }
         SessionDelta::ToolRecordUpsert { message_id, tool, .. } => {
@@ -1758,6 +1785,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let transitions = Some(control_projection::derive_control_transitions(snapshot));
             let chat_chrome =
                 Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
+            let usage_projection = usage_projection::retain(snapshot, canonical_meta.runtime_id.as_deref());
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
@@ -1765,6 +1793,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.non_blocking_interactions = non_blocking;
             snapshot.canonical_meta.control_transitions = transitions;
             snapshot.canonical_meta.chat_chrome = chat_chrome;
+            snapshot.canonical_meta.usage_projection = usage_projection;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1917,6 +1946,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let transitions = Some(control_projection::derive_control_transitions(snapshot));
     let chat_chrome = Some(chat_chrome_projection::derive(snapshot, &queued_items));
     let presentation = provider_presentation::derive(snapshot);
+    let usage_projection = usage_projection::retain(snapshot, runtime_id.as_deref());
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id,
@@ -1935,6 +1965,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         non_blocking_interactions: non_blocking,
         control_transitions: transitions,
         chat_chrome,
+        usage_projection,
     };
 }
 
