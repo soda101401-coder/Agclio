@@ -303,6 +303,17 @@ data class SessionCanonicalMeta(
     val providerPresentation: SessionProviderPresentation? = null,
     val runProjection: CanonicalRunProjection? = null,
     val mcpToolProgress: List<CanonicalMcpToolProgress>? = null,
+    val nonBlockingInteractions: List<ApprovalItem>? = null,
+    val controlTransitions: List<CanonicalControlTransition>? = null,
+)
+
+/** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */
+@Serializable
+data class CanonicalControlTransition(
+    val controlId: String,
+    val targetChoiceId: String,
+    val state: String,
+    val reason: String? = null,
 )
 
 @Serializable

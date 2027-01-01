@@ -51,4 +51,19 @@ class RustInteractionRequestProjectionTest {
         assertEquals("question-1", active.projectInteractionRequests().single().requestId)
         assertTrue(snapshot(pending = emptyList()).projectInteractionRequests(active.projectInteractionRequests()).isEmpty())
     }
+
+    @Test fun canonicalNonBlockingInteractionsOverrideLegacyRawAndEmptyListClears() {
+        val stale = snapshot(continued, pending = listOf(blocking))
+        val rustItem = ApprovalItem("rust-q", "dsh_question", "From Rust")
+        val projected = stale.copy(
+            canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = listOf(rustItem)),
+        ).projectInteractionRequests()
+        assertEquals(listOf("allow-1", "rust-q"), projected.map { it.requestId })
+        assertTrue(projected.last().nonBlockingInteraction)
+
+        val cleared = stale.copy(
+            canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = emptyList()),
+        ).projectInteractionRequests()
+        assertEquals(listOf("allow-1"), cleared.map { it.requestId })
+    }
 }

@@ -7,6 +7,9 @@ import kotlinx.serialization.json.decodeFromJsonElement
 
 /** Both surfaces come from one authoritative snapshot, never from UI-invented state. */
 internal fun SessionSnapshot.nativeInteractionRequests(): List<ApprovalItem> {
+    canonicalMeta.nonBlockingInteractions?.let { projected ->
+        return projected.map { it.copy(nonBlockingInteraction = true) }
+    }
     val raw = (nativeExt as? JsonObject)?.get("interactionRequests") as? JsonArray ?: return emptyList()
     val decoded = raw.mapNotNull { element ->
         runCatching { SessionRuntimeJson.decodeFromJsonElement<ApprovalItem>(element) }.getOrNull()

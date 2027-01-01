@@ -115,10 +115,13 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
 }
 
 /** Offline requested settings are not the last native-observed selection. */
-internal fun SessionSnapshot.pendingCodexModel(): String? =
-    if (key.provider == ProviderId.CODEX)
-        (((nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject)?.get("model") as? JsonPrimitive)?.contentOrNull
-    else null
+internal fun SessionSnapshot.pendingCodexModel(): String? {
+    if (key.provider != ProviderId.CODEX) return null
+    canonicalMeta.controlTransitions?.let { transitions ->
+        return transitions.firstOrNull { it.controlId == "model" && it.state == "preparedForNextTurn" }?.targetChoiceId
+    }
+    return (((nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject)?.get("model") as? JsonPrimitive)?.contentOrNull
+}
 
 /** Native requirements use kebab-case; the observed sandbox policy type uses camelCase. */
 private fun codexSandboxMode(value: JsonElement?): String? {
@@ -244,7 +247,32 @@ internal fun SessionSnapshot.projectChatControls(
         connection = connection,
         models = models,
         modelId = selectedModelId,
-        options = when (provider) {
+        options = canonicalMeta.controlTransitions?.let { projected ->
+            val byId = projected.associateBy(CanonicalControlTransition::controlId)
+            val base = when (provider) {
+                ProviderId.ACP -> acpSessionOptions().map { it.control }
+                ProviderId.CODEX -> configOptions.map { opt ->
+                    val control = opt.toAgentControl()
+                    if (opt.id == "sandboxMode") {
+                        val normalized = control.choices.firstOrNull { row ->
+                            val native = opt.nativeComposerChoiceValue(row.id)
+                            native == opt.value || codexSandboxMode(opt.value)?.let { it == codexSandboxMode(native) } == true
+                        }?.id
+                        control.copy(selectedId = normalized ?: control.selectedId)
+                    } else control
+                }
+                else -> configOptions.map { it.toAgentControl() }
+            }
+            base.map { control ->
+                val tr = byId[control.id] ?: return@map control
+                val writeState = if (tr.state == "rejected" && tr.reason != null) {
+                    AgentControlWriteState.Rejected(tr.reason)
+                } else {
+                    AgentControlWriteState.PreparedForNextTurn
+                }
+                control.copy(transition = AgentControlTransition(tr.targetChoiceId, writeState))
+            }
+        } ?: when (provider) {
             ProviderId.ACP -> acpSessionOptions().map { projectAcpPendingControl(it.control) }
             ProviderId.CLAUDE -> configOptions.map { projectClaudeControl(it) }
             ProviderId.CODEX -> configOptions.map { projectCodexPendingControl(it) }

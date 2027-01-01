@@ -232,4 +232,33 @@ class RustSessionControlProjectionTest {
         assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,control.transition?.state)
     }
 
+    @Test fun canonicalControlTransitionsOverrideLegacyRawAndEmptyListClears() {
+        val snap = runningSnapshot(
+            ProviderId.CLAUDE,
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"pendingConfig":{"set_model":{"model":"stale-model"}}}"""
+            ),
+        ).copy(
+            configOptions = listOf(
+                ConfigOption(id = "model", category = "model", label = "Model", value = JsonPrimitive("sonnet"), choices = listOf(JsonPrimitive("sonnet"), JsonPrimitive("opus"))),
+                ConfigOption(id = "fast_mode", category = "mode", label = "Fast", value = JsonPrimitive("off"), choices = listOf(JsonPrimitive("on"), JsonPrimitive("off"))),
+            ),
+            canonicalMeta = SessionCanonicalMeta(
+                controlTransitions = listOf(
+                    CanonicalControlTransition(controlId = "model", targetChoiceId = "opus", state = "preparedForNextTurn"),
+                    CanonicalControlTransition(controlId = "fast_mode", targetChoiceId = "on", state = "rejected", reason = "denied"),
+                ),
+            ),
+        )
+        val controls = snap.projectChatControls(AgentConnection.READY, emptyList(), "sonnet").options
+        assertEquals("opus", controls.single { it.id == "model" }.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn, controls.single { it.id == "model" }.transition?.state)
+        assertEquals("on", controls.single { it.id == "fast_mode" }.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.Rejected("denied"), controls.single { it.id == "fast_mode" }.transition?.state)
+
+        val cleared = snap.copy(canonicalMeta = SessionCanonicalMeta(controlTransitions = emptyList()))
+            .projectChatControls(AgentConnection.READY, emptyList(), "sonnet").options
+        assertEquals(null, cleared.single { it.id == "model" }.transition)
+    }
+
 }

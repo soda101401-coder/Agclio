@@ -5,6 +5,7 @@ mod reference_history;
 mod cold_history;
 mod provider_presentation;
 mod run_projection;
+mod control_projection;
 mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
@@ -1384,6 +1385,10 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
             canonical_meta.mcp_tool_progress = Some(run_projection::derive_mcp_tool_progress(
                 &snapshot.native_ext,
             ));
+            canonical_meta.non_blocking_interactions =
+                Some(control_projection::derive_non_blocking_interactions(snapshot));
+            canonical_meta.control_transitions =
+                Some(control_projection::derive_control_transitions(snapshot));
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
@@ -1682,6 +1687,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 snapshot.canonical_meta.compacting,
                 snapshot.canonical_meta.runtime_id.as_deref(),
             ));
+            snapshot.canonical_meta.non_blocking_interactions =
+                Some(control_projection::derive_non_blocking_interactions(snapshot));
         }
         SessionDelta::ApprovalResolved { request_id } => {
             let resolved_nonblocking = snapshot.pending_approvals.iter().any(|a|
@@ -1708,6 +1715,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 snapshot.canonical_meta.compacting,
                 snapshot.canonical_meta.runtime_id.as_deref(),
             ));
+            snapshot.canonical_meta.non_blocking_interactions =
+                Some(control_projection::derive_non_blocking_interactions(snapshot));
         }
         SessionDelta::ContextUpdated { context_state } => {
             snapshot.context_state = context_state.clone();
@@ -1736,10 +1745,14 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 canonical_meta.runtime_id.as_deref(),
             ));
             let mcp_progress = Some(run_projection::derive_mcp_tool_progress(&snapshot.native_ext));
+            let non_blocking = Some(control_projection::derive_non_blocking_interactions(snapshot));
+            let transitions = Some(control_projection::derive_control_transitions(snapshot));
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
             snapshot.canonical_meta.mcp_tool_progress = mcp_progress;
+            snapshot.canonical_meta.non_blocking_interactions = non_blocking;
+            snapshot.canonical_meta.control_transitions = transitions;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1848,6 +1861,10 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         || config_indicates_plan_mode(snapshot);
     let can_steer = ext.get("canSteer").and_then(Value::as_bool).unwrap_or(false)
         || ext
+            .get("supportsSteering")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        || ext
             .get("supportsSteeringExtension")
             .and_then(Value::as_bool)
             .unwrap_or(false)
@@ -1863,6 +1880,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         runtime_id.as_deref(),
     ));
     let mcp_progress = Some(run_projection::derive_mcp_tool_progress(ext));
+    let non_blocking = Some(control_projection::derive_non_blocking_interactions(snapshot));
+    let transitions = Some(control_projection::derive_control_transitions(snapshot));
     let presentation = provider_presentation::derive(snapshot);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
@@ -1879,6 +1898,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         provider_presentation: presentation,
         run_projection: run_proj,
         mcp_tool_progress: mcp_progress,
+        non_blocking_interactions: non_blocking,
+        control_transitions: transitions,
     };
 }
 

@@ -476,7 +476,18 @@ pub struct CanonicalMcpToolProgress {
     pub turn_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Authoritative pending or rejected control transition derived from provider native state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalControlTransition {
+    pub control_id: String,
+    pub target_choice_id: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCanonicalMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -505,6 +516,10 @@ pub struct SessionCanonicalMeta {
     pub run_projection: Option<CanonicalRunProjection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_tool_progress: Option<Vec<CanonicalMcpToolProgress>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub non_blocking_interactions: Option<Vec<ApprovalItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_transitions: Option<Vec<CanonicalControlTransition>>,
 }
 
 impl SessionCanonicalMeta {
@@ -521,6 +536,8 @@ impl SessionCanonicalMeta {
             && self.provider_presentation.is_none()
             && self.run_projection.is_none()
             && self.mcp_tool_progress.is_none()
+            && self.non_blocking_interactions.is_none()
+            && self.control_transitions.is_none()
     }
 }
 
