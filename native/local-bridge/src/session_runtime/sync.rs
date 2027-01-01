@@ -210,9 +210,9 @@ impl SessionSync {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
         };
-        match conversation_catalog::sync_session_row(&self.home_dir, profile, row) {
-            Ok(catalog) if catalog.is_deleted(snapshot.key.provider,&id)=>return failed,
-            Ok(_)=>{},
+        match conversation_catalog::sync_native_receipt(&self.home_dir, profile, row) {
+            Ok(true)=>return failed,
+            Ok(false)=>{},
             Err(err)=>eprintln!("agclio: catalog session projection failed: {:?}",err.kind()),
         }
 

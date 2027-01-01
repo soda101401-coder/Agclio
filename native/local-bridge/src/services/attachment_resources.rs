@@ -17,7 +17,13 @@ enum Operation {
     Replace {txn:String,owner:Owner}, CommitCreated {txn:String,owner:Owner}, StageFrom {txn:String,owner:Owner,from:Owner}, List {owner:Owner}, References,
 }
 #[derive(Deserialize)]
-struct Request {#[serde(flatten)] operation:Operation,#[serde(default)] legacy:BTreeMap<String,BTreeSet<String>>}
+struct Request {
+    #[serde(flatten)] operation:Operation,
+    #[serde(default)] legacy:BTreeMap<String,BTreeSet<String>>,
+    // Older callers still receive the complete reference list. This opt-in
+    // only suppresses mutation replies, never list or GC reads.
+    #[serde(default,rename="ackOnly")] ack_only:bool,
+}
 fn invalid(msg:&'static str)->io::Error {io::Error::new(io::ErrorKind::InvalidInput,msg)}
 fn validate_owner(owner:&Owner)->io::Result<()> {
     use crate::session_runtime::types::{valid_profile,valid_conversation_id,ProviderId};
@@ -33,15 +39,30 @@ pub(crate) use preview::{capture_preview, serve_preview};
 
 fn transact(home:&Path,request:Request)->io::Result<Value>{
     let gc=matches!(&request.operation,Operation::References);
-    let write=!request.legacy.is_empty()||!matches!(&request.operation,Operation::List{..}|Operation::References);
+    let read=gc||matches!(&request.operation,Operation::List{..});
+    let include_refs=read||!request.ack_only;
+    let write=!request.legacy.is_empty()||!read;
     let (_lock,mut connection)=db::open(home)?;
     let transaction=connection.transaction_with_behavior(if write{rusqlite::TransactionBehavior::Immediate}else{rusqlite::TransactionBehavior::Deferred}).map_err(io::Error::other)?;
     let (listed,removed_previews)=db::apply(&transaction,request)?;
-    let mut refs=match listed{Some(keys)=>keys,None=>db::references(&transaction)?};
+    let mut refs=if include_refs {
+        match listed{Some(keys)=>keys,None=>db::references(&transaction)?}
+    } else { BTreeSet::new() };
     if gc {refs.extend(persisted_team_blob_refs(home)?);}
+    // Check only the released preview IDs in acknowledgement mode. Pending
+    // and legacy refs count too; keep the existing physical-file lock through
+    // commit and unlink so another operation cannot attach a reclaimed file.
+    let mut reclaim=Vec::new();
+    for id in removed_previews{
+        if id.len()!=64||!id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')){continue}
+        let key=format!("native-preview:{id}");
+        let retained=if include_refs {refs.contains(&key)} else {db::is_referenced(&transaction,&key)?};
+        if !retained {reclaim.push(id);}
+    }
     transaction.commit().map_err(io::Error::other)?;
-    // Hold existing index lock through physical preview reclamation.
-    if !removed_previews.is_empty(){for id in removed_previews{if id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))&&!refs.contains(&format!("native-preview:{id}")){let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}}}
+    for id in reclaim{let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}
+    // Keep the old reply shape, including an empty references array on opt-in
+    // mutations, so callers can verify success identically across versions.
     Ok(json!({"success":true,"references":refs.into_iter().filter(|key|!media::is_media_ref(key)).collect::<BTreeSet<_>>()}))
 }
 pub(crate) fn index_exists(home:&Path)->io::Result<bool>{db::exists(home)}
@@ -157,7 +178,7 @@ fn keys(home:&Path,attachments:&[SessionAttachment],params:&mut Value)->io::Resu
     Ok(keys)
 }
 #[derive(Clone)]pub(crate) struct NativeTxn{txn:String,owner:Owner,creating:bool}
-fn native_call(home:&Path,op:Operation)->io::Result<Value>{transact(home,Request{operation:op,legacy:BTreeMap::new()})}
+fn native_call(home:&Path,op:Operation)->io::Result<Value>{transact(home,Request{operation:op,legacy:BTreeMap::new(),ack_only:true})}
 async fn native_async(home:PathBuf,op:Operation)->io::Result<Value>{tokio::task::spawn_blocking(move||native_call(&home,op)).await.map_err(io::Error::other)?}
 pub(crate) async fn stage_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>,attachments:&[SessionAttachment],params:&mut Value,creating:bool)->io::Result<Option<NativeTxn>>{
     stage_native_media(home,key,snapshot,attachments,params,creating,BTreeSet::new()).await
@@ -276,5 +297,49 @@ mod sqlite_index_tests {
         assert!(transact(home.path(),req()).is_err());
         assert!(transact(home.path(),req()).is_err());
         assert!(root.join("index-v1.json").exists());
+    }
+}
+
+
+#[cfg(test)]
+mod ack_only_tests {
+    use super::*;
+    fn owner(id:&str)->Owner{Owner{host:"local".into(),profile:"work".into(),provider:"codex".into(),conversation_id:id.into()}}
+    fn call(home:&Path,value:Value)->io::Result<Value>{transact(home,serde_json::from_value(value).unwrap())}
+    #[test]
+    fn native_and_opt_in_mutations_return_only_ack_while_old_cli_and_reads_keep_refs(){
+        let home=tempfile::tempdir().unwrap();let home=home.path();
+        let a=owner("one");let b=owner("two");
+        let ack=native_call(home,Operation::Retain{owner:a.clone(),keys:BTreeSet::from(["first".into()])}).unwrap();
+        assert_eq!(ack,json!({"success":true,"references":[]}));
+        let old=call(home,json!({"op":"retain","owner":b,"keys":["second"]})).unwrap();
+        assert_eq!(old["references"],json!(["first","second"]));
+        let staged=call(home,json!({"op":"stage","ackOnly":true,"txn":"draft","owner":owner("draft"),"keys":["third"]})).unwrap();
+        assert_eq!(staged["references"],json!([]));
+        let wrong=Owner{profile:"foreign".into(),..a.clone()};
+        assert!(call(home,json!({"op":"commit","ackOnly":true,"txn":"draft","owner":wrong})).is_err());
+        assert_eq!(call(home,json!({"op":"commit","ackOnly":true,"txn":"draft","owner":a})).unwrap()["references"],json!([]));
+        assert_eq!(native_call(home,Operation::List{owner:a.clone()}).unwrap()["references"],json!(["first","third"]));
+        assert_eq!(call(home,json!({"op":"references","ackOnly":true})).unwrap()["references"],json!(["first","second","third"]));
+        assert_eq!(call(home,json!({"op":"release","owner":b})).unwrap()["references"],json!(["first","third"]));
+    }
+
+    #[test]
+    fn release_ack_reclaims_only_preview_with_no_owner_pending_or_legacy_reference(){
+        let home=tempfile::tempdir().unwrap();let home=home.path();
+        let dir=home.join("chat_resource_index/previews");fs::create_dir_all(&dir).unwrap();
+        let ids=["a".repeat(64),"b".repeat(64),"c".repeat(64),"d".repeat(64)];
+        let key=|i:usize|format!("native-preview:{}",ids[i]);
+        for id in &ids{fs::write(dir.join(id),b"fixture").unwrap();}
+        let a=owner("one");
+        native_call(home,Operation::Retain{owner:a.clone(),keys:(0..4).map(key).collect()}).unwrap();
+        native_call(home,Operation::Retain{owner:owner("two"),keys:BTreeSet::from([key(1)])}).unwrap();
+        native_call(home,Operation::StageBound{txn:"pending".into(),owner:owner("three"),keys:BTreeSet::from([key(2)])}).unwrap();
+        call(home,json!({"op":"retain","ackOnly":true,"owner":owner("four"),"keys":[],"legacy":{"old":[key(3)]}})).unwrap();
+        assert_eq!(native_call(home,Operation::Release{owner:a}).unwrap()["references"],json!([]));
+        assert!(!dir.join(&ids[0]).exists());
+        assert!(ids[1..].iter().all(|id|dir.join(id).exists()));
+        assert_eq!(native_call(home,Operation::List{owner:owner("two")}).unwrap()["references"],json!([key(1)]));
+        assert_eq!(call(home,json!({"op":"references"})).unwrap()["references"],json!([key(1),key(2),key(3)]));
     }
 }

@@ -170,6 +170,57 @@ pub(crate) fn sync_session_row(
     )
 }
 
+/// Runtime hot path needs only the deletion receipt, not the whole sidebar.
+pub(crate) fn sync_native_receipt(
+    home:&Path, profile:&str, row:ConversationCatalogRow,
+)->io::Result<bool>{
+    let path=resolve_catalog_path(home,profile)?;
+    let incoming=normalize_row(row,false,false)?;
+    let provider=incoming.provider.ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"native receipt missing provider"))?;
+    let key=catalog_key(&incoming);
+    {
+        let _guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        let mut conn=app_db::open_write(profile_dir(&path)?)?;
+        let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
+        if let Some((_updated,revision))=sqlite::metadata(&tx,profile)? {
+            if sqlite::point_deleted(&tx,provider,&incoming.id)? {
+                tx.commit().map_err(sqlite::sql)?;
+                return Ok(true);
+            }
+            let existing=sqlite::point_row(&tx,&key)?;
+            let inserted=existing.is_none();
+            let merged=if let Some(existing)=existing {
+                let mut merged=merge_row(existing.clone(),incoming.clone(),true);
+                // Same fast-path receipt semantics: publication cursor alone is
+                // not a visible row change, but an in-flight list must be fenced.
+                merged.revision=existing.revision;
+                if merged==existing {
+                    tx.commit().map_err(sqlite::sql)?;
+                    advance_epoch(&path);
+                    return Ok(false);
+                }
+                merged.revision=existing.revision.saturating_add(1);
+                merged
+            }else{
+                let mut row=incoming.clone();
+                if row.title.is_empty(){row.title=DEFAULT_TITLE.to_owned();}
+                row.revision=row.revision.max(1);
+                row
+            };
+            sqlite::save_point(&tx,profile,revision.saturating_add(1),Utc::now().timestamp_millis(),&merged,inserted,MAX_CATALOG_ROWS)?;
+            tx.commit().map_err(sqlite::sql)?;
+            advance_epoch(&path);
+            return Ok(false);
+        }
+        // First migration/bootstrap retains the original whole-catalog path.
+        // Release both transaction and lock before calling that path.
+        tx.commit().map_err(sqlite::sql)?;
+    }
+    let id=incoming.id.clone();
+    let snapshot=sync_session_row(home,profile,incoming)?;
+    Ok(snapshot.is_deleted(provider,&id))
+}
+
 pub(crate) fn sync_mutate_row(
     home_dir: &Path,
     profile: &str,

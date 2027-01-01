@@ -284,3 +284,23 @@ fn legacy_native_orphan_remains_provider_addressable_without_becoming_visible() 
         assert!(!root.join("threads").join(thread_file_key(&native.id).unwrap()).exists());
     }
 }
+
+#[test]
+fn identity_lookup_preserves_order_and_ambiguity_without_listing_orphans() {
+    let home=tempfile::tempdir().unwrap();
+    let root=conversations_root(home.path(),"default");
+    fs::create_dir_all(root.join("threads")).unwrap();
+    let product:UpsertRequest=serde_json::from_value(json!({"id":"same","title":"independent product","primary_agent":"codex","engine_bindings":{"codex":"one","claude":"two"},"updated_at":10})).unwrap();
+    upsert_thread_in_root(&root,product,false).unwrap();
+    for provider in [ProviderId::Codex,ProviderId::Claude] {
+        sync_thread_snapshot(home.path(),"default",provider,"same".into(),"native".into(),provider.as_str().into(),String::new(),20,vec![],false).unwrap();
+    }
+    let expected=read_index(&root).unwrap().threads;
+    let actual=db::identity_index(&root,"same").unwrap().threads;
+    assert_eq!(actual,expected);
+    assert_eq!(actual.len(),3);
+    assert_eq!(select_thread(&root,"same",None).unwrap().title,"independent product");
+    for provider in [ProviderId::Codex,ProviderId::Claude] {
+        assert_eq!(select_thread(&root,"same",Some(provider)).unwrap().native_key.unwrap().provider,provider);
+    }
+}

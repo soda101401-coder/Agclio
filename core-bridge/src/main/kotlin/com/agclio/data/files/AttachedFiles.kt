@@ -587,6 +587,9 @@ object AttachedFiles {
     }
     fun teamResourceOwner(id:String, group:Boolean)=ResourceOwner("local","product",if(group)"team-group" else "team-solo",id)
     private fun resourceCommand(context:Context,command:org.json.JSONObject):Set<String>{
+        // These mutations only need durable success. Keep the full response for
+        // orphan collection and legacy-reference reconciliation.
+        if (command.optString("op") in setOf("stage", "abort", "replace")) command.put("ackOnly", true)
         val prefs=context.getSharedPreferences("chat_uploads",Context.MODE_PRIVATE)
         val legacy=command.optJSONObject("legacy")?:org.json.JSONObject();val old=prefs.all
         old.forEach { (id,raw)->if(raw is Set<*> && raw.all {it is String}) legacy.put(id,org.json.JSONArray(raw)) }

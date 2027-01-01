@@ -122,6 +122,12 @@ pub(super) fn references(db:&Connection)->io::Result<BTreeSet<String>>{
     let rows=stmt.query_map([],|row|row.get(0)).map_err(sql)?;
     rows.collect::<Result<_,_>>().map_err(sql)
 }
+// Each EXISTS uses an existing key index; no global reference union.
+pub(super) fn is_referenced(db:&Connection,key:&str)->io::Result<bool>{
+    db.query_row("SELECT EXISTS(SELECT 1 FROM attachment_owner_ref WHERE key=?1)
+        OR EXISTS(SELECT 1 FROM attachment_pending_ref WHERE key=?1)
+        OR EXISTS(SELECT 1 FROM attachment_legacy_ref WHERE key=?1)",[key],|r|r.get(0)).map_err(sql)
+}
 pub(super) fn apply(db:&Connection,req:Request)->io::Result<(Option<BTreeSet<String>>,Vec<String>)>{
     for (id,keys) in req.legacy{legacy(db,&id,&keys)?;}
     let mut listed=None;
@@ -140,7 +146,7 @@ pub(super) fn apply(db:&Connection,req:Request)->io::Result<(Option<BTreeSet<Str
         Operation::Abort{txn}=>abort(db,&txn)?,
         Operation::Retain{owner,keys}=>retain(db,&owner,&keys)?,
         Operation::Share{from,to}=>{validate_owner(&from)?;validate_owner(&to)?;retain(db,&to,&owner_keys(db,&from)?)?;},
-        Operation::Release{owner}=>{validate_owner(&owner)?;released=owner_keys(db,&owner)?.iter().filter_map(|key|key.strip_prefix("native-preview:").map(str::to_owned)).collect();remove_owner(db,&owner)?;},
+        Operation::Release{owner}=>{validate_owner(&owner)?;released=keys(db,"SELECT key FROM attachment_owner_ref WHERE owner=?1 AND key GLOB 'native-preview:*'",&encoded(&owner)?)?.iter().filter_map(|key|key.strip_prefix("native-preview:").map(str::to_owned)).collect();remove_owner(db,&owner)?;},
         Operation::List{owner}=>{validate_owner(&owner)?;listed=Some(owner_keys(db,&owner)?);},
         Operation::References=>{},
     }

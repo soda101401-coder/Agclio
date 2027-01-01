@@ -114,11 +114,21 @@ pub(super) fn index(root: &Path) -> io::Result<ThreadIndex> {
 }
 pub(super) fn identity_index(root:&Path,id:&str) -> io::Result<ThreadIndex> {
     let Some(conn)=open(root)? else{return Ok(ThreadIndex::default())};
-    let mut stmt=conn.prepare("SELECT summary FROM history_threads WHERE indexed=1 AND (id=?1 OR native_id=?1) ORDER BY updated_ms DESC,id").map_err(err)?;
-    let mut threads=Vec::new();
-    for row in stmt.query_map([id],|r|r.get::<_,String>(0)).map_err(err)? {
-        threads.push(serde_json::from_str(&row.map_err(err)?).map_err(json_err)?);
+    // OR + ORDER BY selected the recency index and scanned all visible rows.
+    // Split into two point lookups under the same snapshot; exclude duplicate
+    // product/native identity and keep the exact previous ordering.
+    let tx=conn.unchecked_transaction().map_err(err)?;
+    let mut threads:Vec<UnifiedThreadSummary>=Vec::new();
+    for query in [
+        "SELECT summary FROM history_threads WHERE indexed=1 AND id=?1",
+        "SELECT summary FROM history_threads WHERE indexed=1 AND native_id=?1 AND id<>?1",
+    ] {
+        let mut stmt=tx.prepare(query).map_err(err)?;
+        for row in stmt.query_map([id],|r|r.get::<_,String>(0)).map_err(err)? {
+            threads.push(serde_json::from_str(&row.map_err(err)?).map_err(json_err)?);
+        }
     }
+    threads.sort_by(|a,b|b.updated_at.cmp(&a.updated_at).then_with(||a.id.cmp(&b.id)));
     Ok(ThreadIndex{threads})
 }
 pub(super) fn recent(root:&Path,limit:usize)->io::Result<Vec<UnifiedThreadSummary>> {

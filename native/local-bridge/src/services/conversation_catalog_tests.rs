@@ -570,3 +570,87 @@ fn sqlite_catalog_missing_differs_from_persisted_empty(){
     assert!(saved.rows.is_empty());
     assert!(saved.is_deleted(ProviderId::Codex,"absent"));
 }
+
+#[test]
+fn native_point_receipts_match_snapshot_merge_and_fence_inventory() {
+    let home=tempfile::tempdir().unwrap();
+    let profile="point"; let compare="old";
+    let path=resolve_catalog_path(home.path(),profile).unwrap();
+    let old_path=resolve_catalog_path(home.path(),compare).unwrap();
+    let compare_state=||{
+        let point=read_snapshot(&path,profile).unwrap();
+        let full=read_snapshot(&old_path,compare).unwrap();
+        assert_eq!(point.rows,full.rows);
+        assert_eq!(point.revision,full.revision);
+        assert_eq!(point.tombstones,full.tombstones);
+    };
+    let mut first=row("same","codex",200);
+    first.is_running=true;
+    first.organization_project_refs=vec!["/one".into()];
+    assert!(!sync_native_receipt(home.path(),profile,first.clone()).unwrap());
+    sync_session_row(home.path(),compare,first.clone()).unwrap();
+    compare_state();
+    // Same-ID other provider must not be affected by point mutation.
+    let second=row("same","claude",150);
+    assert!(!sync_native_receipt(home.path(),profile,second.clone()).unwrap());
+    sync_session_row(home.path(),compare,second).unwrap();
+    compare_state();
+    let list_epoch=begin_session_list(home.path(),profile).unwrap();
+    let before=read_snapshot(&path,profile).unwrap();
+    let observer=crate::services::app_db::open_read(path.parent().unwrap()).unwrap().unwrap();
+    let version=||observer.query_row("PRAGMA data_version",[],|r|r.get::<_,i64>(0)).unwrap();
+    let initial_version=version();
+    first.revision=999;
+    assert!(!sync_native_receipt(home.path(),profile,first.clone()).unwrap());
+    sync_session_row(home.path(),compare,first.clone()).unwrap();
+    assert_eq!(version(),initial_version);
+    let mut stale=row("same","codex",400); stale.title="stale list".into();
+    seed_session_rows(home.path(),profile,vec![stale],list_epoch,&Default::default()).unwrap();
+    assert_eq!(read_snapshot(&path,profile).unwrap(),before);
+    compare_state();
+    first.updated_at_ms=300; first.is_running=false; first.organization_project_refs.push("/two".into());
+    assert!(!sync_native_receipt(home.path(),profile,first.clone()).unwrap());
+    sync_session_row(home.path(),compare,first.clone()).unwrap();
+    compare_state();
+    sync_mutate_row(home.path(),profile,ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();
+    sync_mutate_row(home.path(),compare,ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();
+    assert!(sync_native_receipt(home.path(),profile,first.clone()).unwrap());
+    sync_session_row(home.path(),compare,first).unwrap();
+    compare_state();
+}
+
+#[test]
+fn native_point_receipt_is_atomic_when_catalog_meta_fails() {
+    let home=tempfile::tempdir().unwrap();
+    let path=resolve_catalog_path(home.path(),"default").unwrap();
+    assert!(!sync_native_receipt(home.path(),"default",row("one","codex",100)).unwrap());
+    let initial=read_snapshot(&path,"default").unwrap();
+    let conn=crate::services::app_db::open_write(path.parent().unwrap()).unwrap();
+    conn.execute_batch("CREATE TRIGGER fixture_catalog_point_failure BEFORE UPDATE ON catalog_meta BEGIN SELECT RAISE(ABORT,'fixture'); END").unwrap();
+    assert!(sync_native_receipt(home.path(),"default",row("one","codex",200)).is_err());
+    assert_eq!(read_snapshot(&path,"default").unwrap(),initial);
+    conn.execute_batch("DROP TRIGGER fixture_catalog_point_failure").unwrap();
+    assert!(!sync_native_receipt(home.path(),"default",row("one","codex",200)).unwrap());
+    assert_eq!(read_snapshot(&path,"default").unwrap().rows[0].updated_at_ms,200);
+}
+
+#[test]
+fn native_point_insert_keeps_exact_catalog_cap_order() {
+    let home=tempfile::tempdir().unwrap();
+    let path=resolve_catalog_path(home.path(),"default").unwrap();
+    let rows=(0..2_000).map(|i|row(&format!("session-{i:04}"),"codex",100)).collect();
+    upsert_in_path(&path,"default",UpsertCatalogRowsRequest{
+        source:Some("native".into()), rows, acknowledge_ids:vec![],updated_at_ms:None
+    }).unwrap();
+    let mut incoming=row("zzz","claude",100);
+    incoming.is_running=true;
+    assert!(!sync_native_receipt(home.path(),"default",incoming).unwrap());
+    let state=read_snapshot(&path,"default").unwrap();
+    assert_eq!(state.rows.len(),2_000);
+    assert_eq!(state.rows[0].id,"zzz");
+    assert!(!state.rows.iter().any(|r|r.id=="session-1999"));
+    assert!(!sync_native_receipt(home.path(),"default",row("old","codex",10)).unwrap());
+    let next=read_snapshot(&path,"default").unwrap();
+    assert_eq!(next.rows,state.rows);
+    assert_eq!(next.revision,state.revision+1);
+}
