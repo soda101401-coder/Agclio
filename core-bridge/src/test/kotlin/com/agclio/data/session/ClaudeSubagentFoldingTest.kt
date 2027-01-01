@@ -132,4 +132,52 @@ class ClaudeSubagentFoldingTest {
         )
         assertTrue(afterRemoved.subagents.isEmpty())
     }
+
+    @Test
+    fun consumesRustCanonicalChildActivityDigestAndFoldedTagDirectly() {
+        val key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "claude-rust-fold")
+        val parentMsg = SessionMessage(
+            id = "m-parent",
+            role = "assistant",
+            text = "",
+            toolCalls = listOf(
+                ToolRecord(
+                    id = "agent-tu-1",
+                    kind = "subagent",
+                    name = "Agent",
+                    status = "running",
+                    meta = buildJsonObject {
+                        put("subagent_type", "Explore")
+                        put("prompt", "Audit")
+                        put("childActivity", buildJsonObject {
+                            put("toolCount", 2)
+                            put("lastToolName", "Read")
+                            put("lastTextSnippet", "Checking store.rs")
+                            put("latestTimestampMs", 2500L)
+                        })
+                    },
+                )
+            ),
+            blocks = listOf(MessageBlock.ToolCall("agent-tu-1")),
+            updatedAtMs = 1000L,
+        )
+        val foldedChild = SessionMessage(
+            id = "m-child-folded",
+            role = "assistant",
+            text = "Checking store.rs",
+            meta = buildJsonObject {
+                put("parent_tool_use_id", "agent-tu-1")
+                put("foldedIntoParentToolId", "agent-tu-1")
+            },
+            updatedAtMs = 2500L,
+        )
+        val snap = SessionSnapshot(key = key, messages = listOf(parentMsg, foldedChild), updatedAtMs = 2500L)
+        val projected = snap.projectChatMessages()
+        assertEquals(1, projected.size)
+        val card = projected.single().structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals(2500L, card.timestampMs)
+        assertTrue(card.resultSummary.contains("2 次子工具"))
+        assertTrue(card.resultSummary.contains("Read"))
+        assertTrue(card.resultSummary.contains("Checking store.rs"))
+    }
 }

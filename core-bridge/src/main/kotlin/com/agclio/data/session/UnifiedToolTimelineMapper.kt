@@ -170,16 +170,36 @@ object UnifiedToolTimelineMapper {
         if (!isSubagent && childId == null) return null
         val prompt = meta.str("taskPrompt") ?: meta.str("prompt") ?: meta.str("description") ?: tool.command
         if (childId == null && role.isBlank() && prompt.isBlank()) return null
+        val childActivity = meta["childActivity"] as? JsonObject
+        val baseSummary = meta.str("resultSummary") ?: tool.output.take(280)
+        val childSummary = childActivity?.let { ca ->
+            val toolCount = ca.int("toolCount") ?: 0
+            val lastTool = ca.str("lastToolName")
+            val snippet = ca.str("lastTextSnippet")
+            buildList {
+                if (toolCount > 0) {
+                    if (lastTool != null) add("$toolCount 次子工具 · 最近: $lastTool")
+                    else add("$toolCount 次子工具")
+                }
+                if (snippet != null) add(snippet)
+            }.joinToString(" · ")
+        }.orEmpty()
+        val effectiveSummary = if (childSummary.isNotBlank() && (baseSummary.isBlank() || state == ExecutionState.RUNNING)) {
+            childSummary
+        } else {
+            baseSummary
+        }
+        val effectiveTimestampMs = maxOf(updatedAtMs, childActivity?.long("latestTimestampMs") ?: 0L)
         return StructuredBlock.SubagentActivity(
             id = "$messageId:subagent:${tool.id}",
             sequence = nextSeq(),
-            timestampMs = updatedAtMs,
+            timestampMs = effectiveTimestampMs,
             status = state,
             childConversationId = childId,
             role = role.ifBlank { tool.actionTitle ?: tool.name },
             agentType = meta.str("agentType") ?: meta.str("provider").orEmpty(),
             taskPrompt = prompt,
-            resultSummary = meta.str("resultSummary") ?: tool.output.take(280),
+            resultSummary = effectiveSummary,
             durationMs = tool.durationMs ?: meta.long("durationMs"),
         )
     }

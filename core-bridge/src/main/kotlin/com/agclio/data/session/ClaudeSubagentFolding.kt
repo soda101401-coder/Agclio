@@ -59,6 +59,16 @@ internal fun foldClaudeSubagentMessages(
     if (provider != ProviderId.CLAUDE || rawMessages.size != projected.size || rawMessages.isEmpty()) {
         return projected
     }
+    val rustTagged = rawMessages.any { msg ->
+        ((msg.meta as? JsonObject)?.get("foldedIntoParentToolId") as? JsonPrimitive)
+            ?.contentOrNull?.isNotBlank() == true
+    }
+    if (rustTagged) {
+        return projected.filterIndexed { i, _ ->
+            ((rawMessages[i].meta as? JsonObject)?.get("foldedIntoParentToolId") as? JsonPrimitive)
+                ?.contentOrNull.isNullOrBlank()
+        }
+    }
     val parentIds = HashSet<String>()
     for (msg in projected) {
         for (block in msg.structuredBlocks) {

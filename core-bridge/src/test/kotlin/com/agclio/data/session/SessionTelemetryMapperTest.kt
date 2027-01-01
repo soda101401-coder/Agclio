@@ -276,4 +276,37 @@ class SessionTelemetryMapperTest {
         assertEquals(null, summary.equivalentApiUsd)
         assertEquals(null, summary.equivalentApiCny)
     }
+
+    @Test fun prefersRustAuthoritativeModelRecordsDirectlyWithoutRescanningMessages() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CLAUDE, "rust-usage"),
+            usage = UsageSummary(
+                inputTokens = 1500L,
+                outputTokens = 400L,
+                totalTokens = 1900L,
+                totalRequests = 2,
+                costUsd = 0.15,
+                costCurrency = "USD",
+                modelRecords = listOf(
+                    SessionModelUsageRecord(
+                        modelId = "claude-sonnet-4-6",
+                        requestCount = 2,
+                        inputTokens = 1500L,
+                        outputTokens = 400L,
+                        costUsd = 0.15,
+                        costCurrency = "USD",
+                        costEstimated = false,
+                    )
+                ),
+            ),
+        )
+        val summary = snap.toSessionUsageSummary()
+        assertEquals(1, summary.modelRecords.size)
+        val rec = summary.modelRecords.single()
+        assertEquals("claude-sonnet-4-6", rec.modelId)
+        assertEquals(2, rec.requestCount)
+        assertEquals(1500, rec.inputTokens)
+        assertEquals(400, rec.outputTokens)
+        assertEquals(0.15, rec.costUsd!!, 1e-9)
+    }
 }

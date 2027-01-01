@@ -7,7 +7,7 @@ pub(crate) use quota_delta::TurnQuotaTracker;
 
 use crate::{
     services::pricing_catalog::PricingService,
-    session_runtime::types::{ContextWindowState, ProviderId, SessionSnapshot, UsageSummary},
+    session_runtime::types::{ContextWindowState, ModelUsageRecord, ProviderId, SessionSnapshot, UsageSummary},
 };
 use serde_json::{json, Map, Value};
 
@@ -485,6 +485,179 @@ pub(crate) fn enrich_usage_summary(
     }else if matches!(snapshot.key.provider, ProviderId::Dsh) && usage.cost_usd.is_some() {
         usage.cost_estimated = true;
     }
+    if usage.cost_usd.is_none() {
+        if let Some(ext_cost) = snapshot.native_ext.get("cost").and_then(Value::as_object) {
+            if let Some(amount) = ext_cost
+                .get("amount")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && *v >= 0.0)
+            {
+                let cur = ext_cost
+                    .get("currency")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("USD");
+                usage.cost_usd = Some(amount);
+                usage.cost_currency = Some(if cur.eq_ignore_ascii_case("RMB") {
+                    "CNY".to_owned()
+                } else {
+                    cur.to_ascii_uppercase()
+                });
+                usage.cost_estimated = false;
+            }
+        }
+    }
+    let (mut sum_in, mut sum_out, mut sum_reason, mut sum_cache_read, mut sum_cache_write, mut sum_total) =
+        (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut model_order: Vec<String> = Vec::new();
+    #[derive(Default)]
+    struct ModelAccum {
+        requests: u32,
+        input: u64,
+        output: u64,
+        reasoning: u64,
+        cache_read: u64,
+        cache_write: u64,
+        cost_sum: f64,
+        cost_rows: usize,
+        total_rows: usize,
+        currency: Option<String>,
+        estimated: Option<bool>,
+        cost_consistent: bool,
+    }
+    let mut by_model: std::collections::HashMap<String, ModelAccum> = std::collections::HashMap::new();
+    for msg in &snapshot.messages {
+        if msg.role != "assistant" {
+            continue;
+        }
+        let Some(tu) = msg.meta.get("turnUsage").and_then(Value::as_object) else {
+            continue;
+        };
+        let input = tu.get("inputTokens").and_then(Value::as_u64).unwrap_or(0);
+        let output = tu.get("outputTokens").and_then(Value::as_u64).unwrap_or(0);
+        let reasoning = tu.get("reasoningTokens").and_then(Value::as_u64).unwrap_or(0);
+        let cached = tu.get("cachedTokens").and_then(Value::as_u64).unwrap_or(0);
+        let cache_write = tu
+            .get("cacheCreationTokens")
+            .and_then(Value::as_u64)
+            .or_else(|| tu.get("cacheCreationInputTokens").and_then(Value::as_u64))
+            .unwrap_or(0);
+        let total = tu
+            .get("totalTokens")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| {
+                input
+                    .saturating_add(output)
+                    .saturating_add(reasoning)
+                    .saturating_add(cached)
+                    .saturating_add(cache_write)
+            });
+        sum_in = sum_in.saturating_add(input);
+        sum_out = sum_out.saturating_add(output);
+        sum_reason = sum_reason.saturating_add(reasoning);
+        sum_cache_read = sum_cache_read.saturating_add(cached);
+        sum_cache_write = sum_cache_write.saturating_add(cache_write);
+        sum_total = sum_total.saturating_add(total);
+
+        let model = tu
+            .get("model")
+            .and_then(Value::as_str)
+            .or_else(|| msg.meta.get("model").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(mid) = model {
+            if !by_model.contains_key(mid) {
+                model_order.push(mid.to_owned());
+            }
+            let acc = by_model.entry(mid.to_owned()).or_insert_with(|| ModelAccum {
+                cost_consistent: true,
+                ..Default::default()
+            });
+            acc.total_rows += 1;
+            acc.requests = acc
+                .requests
+                .saturating_add(tu.get("requestCount").and_then(Value::as_u64).unwrap_or(0) as u32);
+            acc.input = acc.input.saturating_add(input);
+            acc.output = acc.output.saturating_add(output);
+            acc.reasoning = acc.reasoning.saturating_add(reasoning);
+            acc.cache_read = acc.cache_read.saturating_add(cached);
+            acc.cache_write = acc.cache_write.saturating_add(cache_write);
+            let invalid_dsh = snapshot.key.provider == ProviderId::Dsh && dsh_invalid_priced_receipt(&msg.meta["turnUsage"]);
+            if let Some(c) = tu
+                .get("costUsd")
+                .and_then(Value::as_f64)
+                .filter(|v| !invalid_dsh && v.is_finite() && *v >= 0.0)
+            {
+                let cur_raw = tu
+                    .get("costCurrency")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("USD");
+                let cur = if cur_raw.eq_ignore_ascii_case("RMB") {
+                    "CNY".to_owned()
+                } else {
+                    cur_raw.to_ascii_uppercase()
+                };
+                let est = tu.get("costEstimated").and_then(Value::as_bool).unwrap_or(false)
+                    || snapshot.key.provider == ProviderId::Dsh;
+                match (&acc.currency, acc.estimated) {
+                    (None, None) => {
+                        acc.currency = Some(cur);
+                        acc.estimated = Some(est);
+                    }
+                    (Some(prev_cur), Some(prev_est)) if prev_cur == &cur && prev_est == est => {}
+                    _ => {
+                        acc.cost_consistent = false;
+                    }
+                }
+                acc.cost_sum += c;
+                acc.cost_rows += 1;
+            } else {
+                acc.cost_consistent = false;
+            }
+        }
+    }
+    if usage.input_tokens == 0 && sum_in > 0 {
+        usage.input_tokens = sum_in;
+    }
+    if usage.output_tokens == 0 && sum_out > 0 {
+        usage.output_tokens = sum_out;
+    }
+    if usage.reasoning_tokens == 0 && sum_reason > 0 {
+        usage.reasoning_tokens = sum_reason;
+    }
+    if usage.cached_input_tokens == 0 && sum_cache_read > 0 {
+        usage.cached_input_tokens = sum_cache_read;
+    }
+    if usage.cache_write_input_tokens == 0 && sum_cache_write > 0 {
+        usage.cache_write_input_tokens = sum_cache_write;
+    }
+    if usage.total_tokens == 0 && sum_total > 0 {
+        usage.total_tokens = sum_total;
+    }
+    if !model_order.is_empty() {
+        usage.model_records = model_order
+            .into_iter()
+            .filter_map(|mid| {
+                let acc = by_model.remove(&mid)?;
+                let complete_cost = acc.cost_consistent && acc.cost_rows == acc.total_rows && acc.cost_rows > 0;
+                Some(ModelUsageRecord {
+                    model_id: mid,
+                    request_count: acc.requests,
+                    input_tokens: acc.input,
+                    output_tokens: acc.output,
+                    reasoning_tokens: acc.reasoning,
+                    cache_read_tokens: acc.cache_read,
+                    cache_write_tokens: acc.cache_write,
+                    cost_usd: complete_cost.then_some(acc.cost_sum),
+                    cost_currency: if complete_cost { acc.currency } else { None },
+                    cost_estimated: complete_cost && acc.estimated.unwrap_or(false),
+                })
+            })
+            .collect();
+    }
     if usage.quota_delta_label.is_none() {
         if let Some(prev) = snapshot
             .usage
@@ -553,5 +726,81 @@ mod tests {
         assert_eq!(ctx.max_tokens, 400_000);
         assert!(!ctx.max_tokens_estimated);
         assert!((ctx.percent.unwrap() - 10.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn enrich_usage_summary_populates_model_records_and_absorbs_native_ext_cost() {
+        use crate::session_runtime::types::SessionMessage;
+        let key = SessionKey::validated("default", ProviderId::Claude, "usage-1").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.native_ext = json!({ "cost": { "amount": 0.42, "currency": "rmb" } });
+        snap.messages.push(SessionMessage {
+            id: "m1".to_owned(),
+            role: "assistant".to_owned(),
+            text: "hi".to_owned(),
+            thought: None,
+            tool_calls: Vec::new(),
+            blocks: Vec::new(),
+            content_rev: 1,
+            turn_id: Some("t1".to_owned()),
+            streaming: false,
+            meta: json!({
+                "turnUsage": {
+                    "model": "claude-sonnet-4-6",
+                    "inputTokens": 1000,
+                    "outputTokens": 250,
+                    "cachedTokens": 400,
+                    "totalTokens": 1650,
+                    "requestCount": 1,
+                    "costUsd": 0.10,
+                    "costCurrency": "USD",
+                    "costEstimated": false
+                }
+            }),
+            updated_at_ms: 100,
+        });
+        snap.messages.push(SessionMessage {
+            id: "m2".to_owned(),
+            role: "assistant".to_owned(),
+            text: "done".to_owned(),
+            thought: None,
+            tool_calls: Vec::new(),
+            blocks: Vec::new(),
+            content_rev: 1,
+            turn_id: Some("t2".to_owned()),
+            streaming: false,
+            meta: json!({
+                "turnUsage": {
+                    "model": "claude-sonnet-4-6",
+                    "inputTokens": 500,
+                    "outputTokens": 150,
+                    "totalTokens": 650,
+                    "requestCount": 2,
+                    "costUsd": 0.05,
+                    "costCurrency": "USD",
+                    "costEstimated": false
+                }
+            }),
+            updated_at_ms: 200,
+        });
+        let mut usage = UsageSummary::default();
+        enrich_usage_summary(&mut usage, &snap, None);
+        assert_eq!(usage.input_tokens, 1500);
+        assert_eq!(usage.output_tokens, 400);
+        assert_eq!(usage.cached_input_tokens, 400);
+        assert_eq!(usage.total_tokens, 2300);
+        assert_eq!(usage.total_requests, 3);
+        assert_eq!(usage.cost_usd, Some(0.42));
+        assert_eq!(usage.cost_currency.as_deref(), Some("CNY"));
+        assert_eq!(usage.model_records.len(), 1);
+        let rec = &usage.model_records[0];
+        assert_eq!(rec.model_id, "claude-sonnet-4-6");
+        assert_eq!(rec.request_count, 3);
+        assert_eq!(rec.input_tokens, 1500);
+        assert_eq!(rec.output_tokens, 400);
+        assert_eq!(rec.cache_read_tokens, 400);
+        assert!((rec.cost_usd.unwrap() - 0.15).abs() < 1e-9);
+        assert_eq!(rec.cost_currency.as_deref(), Some("USD"));
+        assert!(!rec.cost_estimated);
     }
 }

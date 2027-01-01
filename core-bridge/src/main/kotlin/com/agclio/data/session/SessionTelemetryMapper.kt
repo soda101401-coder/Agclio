@@ -263,25 +263,43 @@ internal fun SessionSnapshot.projectSessionUsageSummary(fallbackModelId: String 
         return SessionUsageSummary.EMPTY
     }
 
-    // A current model selection is not historical evidence for untagged requests.
-    val modelRecords = turnUsages
-        .filter { !it.model.isNullOrBlank() }
-        .groupBy { it.model!! }
-        .map { (mid, list) ->
-            val modelCost = completeTurnCost(list)
+    // Prefer Rust's authoritative model_records when present; fall back to per-turn grouping only for legacy snapshots.
+    val modelRecords = if (usage.modelRecords.isNotEmpty()) {
+        usage.modelRecords.map { rec ->
             ModelUsageRecord(
-                modelId = mid,
-                requestCount = list.sumOf { it.requestCount },
-                inputTokens = list.sumOf { it.promptTokens.toLong() }.toSafeInt(),
-                outputTokens = list.sumOf { it.outputTokens.toLong() }.toSafeInt(),
-                reasoningTokens = list.sumOf { it.reasoningTokens.toLong() }.toSafeInt(),
-                cacheReadTokens = list.sumOf { it.cachedTokens.toLong() }.toSafeInt(),
-                cacheWriteTokens = list.sumOf { it.cacheCreationTokens.toLong() }.toSafeInt(),
-                costUsd = modelCost?.amount,
-                costCurrency = modelCost?.currency,
-                costEstimated = modelCost?.estimated == true,
+                modelId = rec.modelId,
+                requestCount = rec.requestCount,
+                inputTokens = rec.inputTokens.toSafeInt(),
+                outputTokens = rec.outputTokens.toSafeInt(),
+                reasoningTokens = rec.reasoningTokens.toSafeInt(),
+                cacheReadTokens = rec.cacheReadTokens.toSafeInt(),
+                cacheWriteTokens = rec.cacheWriteTokens.toSafeInt(),
+                costUsd = rec.costUsd,
+                costCurrency = rec.costCurrency,
+                costEstimated = rec.costEstimated,
             )
         }
+    } else {
+        // A current model selection is not historical evidence for untagged requests.
+        turnUsages
+            .filter { !it.model.isNullOrBlank() }
+            .groupBy { it.model!! }
+            .map { (mid, list) ->
+                val modelCost = completeTurnCost(list)
+                ModelUsageRecord(
+                    modelId = mid,
+                    requestCount = list.sumOf { it.requestCount },
+                    inputTokens = list.sumOf { it.promptTokens.toLong() }.toSafeInt(),
+                    outputTokens = list.sumOf { it.outputTokens.toLong() }.toSafeInt(),
+                    reasoningTokens = list.sumOf { it.reasoningTokens.toLong() }.toSafeInt(),
+                    cacheReadTokens = list.sumOf { it.cachedTokens.toLong() }.toSafeInt(),
+                    cacheWriteTokens = list.sumOf { it.cacheCreationTokens.toLong() }.toSafeInt(),
+                    costUsd = modelCost?.amount,
+                    costCurrency = modelCost?.currency,
+                    costEstimated = modelCost?.estimated == true,
+                )
+            }
+    }
 
     return SessionUsageSummary(
         conversationId = key.conversationId,

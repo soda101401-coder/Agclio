@@ -9,7 +9,7 @@ use super::{
     sync::{ProjectionDirty, SessionSync},
     types::{
         now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
-        SessionEventEnvelope, SessionKey, SessionMessage, SessionSnapshot,
+        SessionEventEnvelope, SessionKey, SessionMessage, ToolRecord, SessionSnapshot,
     },
 };
 use serde_json::Value;
@@ -326,6 +326,8 @@ impl SessionStore {
         normalize_snapshot_messages(&mut snapshot);
         if snapshot.key.provider==ProviderId::Dsh {
             super::turn_telemetry::normalize_legacy_dsh_prices(&mut snapshot);
+        }
+        if !snapshot.messages.is_empty() || snapshot.usage.total_tokens > 0 || snapshot.native_ext.get("cost").is_some() {
             let mut usage=snapshot.usage.clone();
             super::turn_telemetry::enrich_usage_summary(&mut usage,&snapshot,self.pricing.as_ref());
             snapshot.usage=usage;
@@ -1042,6 +1044,229 @@ fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
             msg.content_rev = 1;
         }
     }
+    normalize_legacy_codex_reply_finals(snapshot);
+    fold_claude_subagent_digests(snapshot);
+}
+
+/// Normalizes older persisted Codex snapshots that carry `turn_id`s without explicit
+/// `meta["replyFinal"]` markers so clients never need to reverse-scan the transcript.
+fn normalize_legacy_codex_reply_finals(snapshot: &mut SessionSnapshot) {
+    if snapshot.key.provider != ProviderId::Codex || snapshot.messages.is_empty() {
+        return;
+    }
+    let active_turn = snapshot
+        .run_state
+        .active_turn_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut seen_turns = std::collections::HashSet::<String>::new();
+    for msg in snapshot.messages.iter_mut().rev() {
+        let Some(turn_id) = msg
+            .turn_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if msg.role != "assistant" {
+            continue;
+        }
+        if msg.meta.get("replyFinal").and_then(Value::as_bool) == Some(false) {
+            continue;
+        }
+        let tool_only = msg.text.trim().is_empty() && !msg.tool_calls.is_empty();
+        if !tool_only && msg.text.trim().is_empty() {
+            continue;
+        }
+        let is_fragment = tool_only
+            || active_turn.as_deref() == Some(turn_id.as_str())
+            || !seen_turns.insert(turn_id);
+        if is_fragment {
+            if !msg.meta.is_object() {
+                msg.meta = serde_json::json!({});
+            }
+            if let Value::Object(map) = &mut msg.meta {
+                map.insert("replyFinal".to_owned(), Value::Bool(false));
+                map.remove("responseDurationMs");
+            }
+        } else if msg.meta.get("replyFinal").is_none() {
+            if !msg.meta.is_object() {
+                msg.meta = serde_json::json!({});
+            }
+            if let Value::Object(map) = &mut msg.meta {
+                map.insert("replyFinal".to_owned(), Value::Bool(true));
+            }
+        }
+    }
+}
+
+fn json_parent_tool_use_id(meta: &Value) -> Option<&str> {
+    meta.as_object()?
+        .get("parent_tool_use_id")
+        .or_else(|| meta.as_object()?.get("parentToolUseId"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn claude_message_parent_tool_use_id(msg: &SessionMessage) -> Option<String> {
+    if let Some(pid) = json_parent_tool_use_id(&msg.meta) {
+        return Some(pid.to_owned());
+    }
+    if msg.tool_calls.is_empty() {
+        return None;
+    }
+    let mut single: Option<&str> = None;
+    for tool in &msg.tool_calls {
+        let pid = json_parent_tool_use_id(&tool.meta)?;
+        match single {
+            None => single = Some(pid),
+            Some(prev) if prev == pid => {}
+            Some(_) => return None,
+        }
+    }
+    single.map(str::to_owned)
+}
+
+fn tool_is_claude_subagent_parent(tool: &ToolRecord) -> bool {
+    let k = tool.kind.trim().to_ascii_lowercase();
+    let n = tool.name.trim().to_ascii_lowercase();
+    let is_subagent = matches!(
+        k.as_str(),
+        "subagent" | "collab_agent_tool_call" | "collab_agent" | "agent" | "task"
+    ) || matches!(
+        n.as_str(),
+        "subagent" | "collab_agent_tool_call" | "invoke_subagent" | "task" | "agent"
+    );
+    let meta = tool.meta.as_object();
+    let non_blank = |keys: &[&str]| -> bool {
+        meta.is_some_and(|m| {
+            keys.iter()
+                .any(|k| m.get(*k).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()))
+        })
+    };
+    let has_child_id = non_blank(&["childConversationId", "subagentId", "sessionId"]);
+    if !is_subagent && !has_child_id {
+        return false;
+    }
+    let has_role = non_blank(&["role", "subagentRole", "agentType", "subagent_type"]);
+    let has_prompt = non_blank(&["taskPrompt", "prompt", "description"])
+        || tool.command.as_deref().is_some_and(|s| !s.trim().is_empty());
+    has_child_id || has_role || has_prompt
+}
+
+/// Computes canonical Claude child-subagent activity digests on owning parent `ToolRecord`s
+/// (`meta["childActivity"]`) and tags folded child messages with `meta["foldedIntoParentToolId"]`.
+/// Orphaned child messages without a matching parent card remain untagged and visible.
+fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
+    if snapshot.key.provider != ProviderId::Claude || snapshot.messages.is_empty() {
+        return;
+    }
+    let mut parent_tool_ids = std::collections::HashSet::<String>::new();
+    for msg in &snapshot.messages {
+        for tool in &msg.tool_calls {
+            if tool_is_claude_subagent_parent(tool) && !tool.id.trim().is_empty() {
+                parent_tool_ids.insert(tool.id.clone());
+            }
+        }
+    }
+    if parent_tool_ids.is_empty() {
+        return;
+    }
+
+    #[derive(Default)]
+    struct ChildDigest {
+        tool_count: u64,
+        last_tool_name: Option<String>,
+        last_text_snippet: Option<String>,
+        latest_timestamp_ms: i64,
+    }
+    let mut digests = std::collections::HashMap::<String, ChildDigest>::new();
+    for msg in &mut snapshot.messages {
+        let Some(parent_id) = claude_message_parent_tool_use_id(msg) else {
+            continue;
+        };
+        if !parent_tool_ids.contains(&parent_id) {
+            if let Value::Object(map) = &mut msg.meta {
+                map.remove("foldedIntoParentToolId");
+            }
+            continue;
+        }
+        if !msg.meta.is_object() {
+            msg.meta = serde_json::json!({});
+        }
+        if let Value::Object(map) = &mut msg.meta {
+            map.insert(
+                "foldedIntoParentToolId".to_owned(),
+                Value::String(parent_id.clone()),
+            );
+        }
+        let entry = digests.entry(parent_id).or_default();
+        entry.tool_count = entry.tool_count.saturating_add(msg.tool_calls.len() as u64);
+        if let Some(last_tool) = msg
+            .tool_calls
+            .last()
+            .map(|t| t.name.trim())
+            .filter(|s| !s.is_empty())
+        {
+            entry.last_tool_name = Some(last_tool.to_owned());
+        }
+        if let Some(snippet) = msg
+            .text
+            .trim()
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(|l| l.chars().take(120).collect::<String>())
+        {
+            entry.last_text_snippet = Some(snippet);
+        }
+        entry.latest_timestamp_ms = entry.latest_timestamp_ms.max(msg.updated_at_ms);
+    }
+
+    if digests.is_empty() {
+        return;
+    }
+
+    for msg in &mut snapshot.messages {
+        let mut touched = false;
+        for tool in &mut msg.tool_calls {
+            let Some(digest) = digests.get(&tool.id) else {
+                continue;
+            };
+            let mut obj = serde_json::Map::new();
+            obj.insert("toolCount".to_owned(), serde_json::json!(digest.tool_count));
+            if let Some(name) = &digest.last_tool_name {
+                obj.insert("lastToolName".to_owned(), serde_json::json!(name));
+            }
+            if let Some(snippet) = &digest.last_text_snippet {
+                obj.insert("lastTextSnippet".to_owned(), serde_json::json!(snippet));
+            }
+            if digest.latest_timestamp_ms > 0 {
+                obj.insert(
+                    "latestTimestampMs".to_owned(),
+                    serde_json::json!(digest.latest_timestamp_ms),
+                );
+            }
+            let next_val = Value::Object(obj);
+            if tool.meta.get("childActivity") != Some(&next_val) {
+                if !tool.meta.is_object() {
+                    tool.meta = serde_json::json!({});
+                }
+                if let Value::Object(map) = &mut tool.meta {
+                    map.insert("childActivity".to_owned(), next_val);
+                }
+                touched = true;
+            }
+        }
+        if touched {
+            msg.content_rev = msg.content_rev.saturating_add(1);
+        }
+    }
 }
 
 fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
@@ -1511,6 +1736,17 @@ pub(super) fn apply_delta_to_snapshot(
             normalize_snapshot_messages(snapshot);
         }
     }
+    if snapshot.key.provider == ProviderId::Claude
+        && matches!(
+            delta,
+            SessionDelta::MessageUpsert { .. }
+                | SessionDelta::MessageAppend { .. }
+                | SessionDelta::MessageFinish { .. }
+                | SessionDelta::ToolRecordUpsert { .. }
+        )
+    {
+        fold_claude_subagent_digests(snapshot);
+    }
 }
 
 fn non_empty_trimmed(value: Option<&Value>) -> Option<String> {
@@ -1624,3 +1860,180 @@ fn merge_json(target: &mut Value, patch: &Value) {
 #[cfg(test)]
 #[path = "store/checkpoint_tests.rs"]
 mod checkpoint_tests;
+
+#[cfg(test)]
+mod p0_projection_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn normalize_legacy_codex_marks_single_final_reply_per_finished_turn() {
+        let key = SessionKey::validated("default", ProviderId::Codex, "legacy-codex").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.run_state = RunState {
+            phase: RunPhase::Running,
+            active_turn_id: Some("t2".to_owned()),
+            status_text: None,
+            error: None,
+        };
+        snap.messages = vec![
+            SessionMessage {
+                id: "m1".to_owned(),
+                role: "assistant".to_owned(),
+                text: "checking".to_owned(),
+                thought: None,
+                tool_calls: Vec::new(),
+                blocks: Vec::new(),
+                content_rev: 1,
+                turn_id: Some("t1".to_owned()),
+                streaming: false,
+                meta: json!({ "responseDurationMs": 999 }),
+                updated_at_ms: 100,
+            },
+            SessionMessage {
+                id: "m2".to_owned(),
+                role: "assistant".to_owned(),
+                text: String::new(),
+                thought: None,
+                tool_calls: vec![ToolRecord {
+                    id: "cmd1".to_owned(),
+                    kind: "shell".to_owned(),
+                    name: "Bash".to_owned(),
+                    status: "completed".to_owned(),
+                    command: Some("ls".to_owned()),
+                    output: String::new(),
+                    exit_code: Some(0),
+                    meta: Value::Null,
+                }],
+                blocks: Vec::new(),
+                content_rev: 1,
+                turn_id: Some("t1".to_owned()),
+                streaming: false,
+                meta: Value::Null,
+                updated_at_ms: 150,
+            },
+            SessionMessage {
+                id: "m3".to_owned(),
+                role: "assistant".to_owned(),
+                text: "done".to_owned(),
+                thought: None,
+                tool_calls: Vec::new(),
+                blocks: Vec::new(),
+                content_rev: 1,
+                turn_id: Some("t1".to_owned()),
+                streaming: false,
+                meta: Value::Null,
+                updated_at_ms: 200,
+            },
+            SessionMessage {
+                id: "m4".to_owned(),
+                role: "assistant".to_owned(),
+                text: "working".to_owned(),
+                thought: None,
+                tool_calls: Vec::new(),
+                blocks: Vec::new(),
+                content_rev: 1,
+                turn_id: Some("t2".to_owned()),
+                streaming: true,
+                meta: Value::Null,
+                updated_at_ms: 300,
+            },
+        ];
+
+        normalize_snapshot_messages(&mut snap);
+
+        assert_eq!(snap.messages[0].meta["replyFinal"], json!(false));
+        assert!(snap.messages[0].meta.get("responseDurationMs").is_none());
+        assert_eq!(snap.messages[1].meta["replyFinal"], json!(false));
+        assert_eq!(snap.messages[2].meta["replyFinal"], json!(true));
+        assert_eq!(snap.messages[3].meta["replyFinal"], json!(false));
+    }
+
+    #[test]
+    fn fold_claude_subagent_digests_tags_children_and_preserves_orphans() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Claude, "claude-fold").unwrap();
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-parent".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: String::new(),
+                    thought: None,
+                    tool_calls: vec![ToolRecord {
+                        id: "agent-tu-1".to_owned(),
+                        kind: "subagent".to_owned(),
+                        name: "Agent".to_owned(),
+                        status: "running".to_owned(),
+                        command: None,
+                        output: String::new(),
+                        exit_code: None,
+                        meta: json!({ "subagent_type": "Explore", "prompt": "Audit" }),
+                    }],
+                    blocks: vec![MessageBlock::ToolCall { tool_id: "agent-tu-1".to_owned() }],
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: false,
+                    meta: Value::Null,
+                    updated_at_ms: 1000,
+                },
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-child".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: "Scanning runtime".to_owned(),
+                    thought: None,
+                    tool_calls: vec![ToolRecord {
+                        id: "grep-1".to_owned(),
+                        kind: "search".to_owned(),
+                        name: "Grep".to_owned(),
+                        status: "completed".to_owned(),
+                        command: None,
+                        output: String::new(),
+                        exit_code: None,
+                        meta: json!({ "parent_tool_use_id": "agent-tu-1" }),
+                    }],
+                    blocks: vec![],
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: false,
+                    meta: json!({ "parent_tool_use_id": "agent-tu-1" }),
+                    updated_at_ms: 1500,
+                },
+            },
+        );
+        store.apply_delta(
+            &key,
+            SessionDelta::MessageUpsert {
+                message: SessionMessage {
+                    id: "m-orphan".to_owned(),
+                    role: "assistant".to_owned(),
+                    text: "Orphan progress".to_owned(),
+                    thought: None,
+                    tool_calls: Vec::new(),
+                    blocks: vec![],
+                    content_rev: 1,
+                    turn_id: None,
+                    streaming: false,
+                    meta: json!({ "parent_tool_use_id": "missing-parent" }),
+                    updated_at_ms: 1600,
+                },
+            },
+        );
+
+        let snap = store.snapshot(&key).unwrap();
+        let parent_tool = &snap.messages[0].tool_calls[0];
+        assert_eq!(parent_tool.meta["childActivity"]["toolCount"], json!(1));
+        assert_eq!(parent_tool.meta["childActivity"]["lastToolName"], json!("Grep"));
+        assert_eq!(parent_tool.meta["childActivity"]["lastTextSnippet"], json!("Scanning runtime"));
+        assert_eq!(parent_tool.meta["childActivity"]["latestTimestampMs"], json!(1500));
+
+        assert_eq!(snap.messages[1].meta["foldedIntoParentToolId"], json!("agent-tu-1"));
+        assert!(snap.messages[2].meta.get("foldedIntoParentToolId").is_none());
+    }
+}

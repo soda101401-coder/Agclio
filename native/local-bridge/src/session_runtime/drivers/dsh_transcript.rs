@@ -208,6 +208,7 @@ pub(super) fn project_message(store:&SessionStore,key:&SessionKey,event:&Value,u
             cost_estimated:equivalent_cost_usd.is_some(),
             quota_delta_label:prev.quota_delta_label,
             equivalent_cost_usd,equivalent_cost_cny,
+            model_records:Vec::new(),
         };
         store.apply_delta(key,SessionDelta::UsageUpdated{usage:next});
     }

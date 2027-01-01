@@ -136,6 +136,21 @@ data class UsageSummary(
     val quotaDeltaLabel: String? = null,
     val equivalentCostUsd: Double? = null,
     val equivalentCostCny: Double? = null,
+    val modelRecords: List<SessionModelUsageRecord> = emptyList(),
+)
+
+@Serializable
+data class SessionModelUsageRecord(
+    val modelId: String,
+    val requestCount: Int = 0,
+    val inputTokens: Long = 0L,
+    val outputTokens: Long = 0L,
+    val reasoningTokens: Long = 0L,
+    val cacheReadTokens: Long = 0L,
+    val cacheWriteTokens: Long = 0L,
+    val costUsd: Double? = null,
+    val costCurrency: String? = null,
+    val costEstimated: Boolean = false,
 )
 
 @Serializable

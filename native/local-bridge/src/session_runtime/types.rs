@@ -227,6 +227,32 @@ pub struct UsageSummary {
     pub equivalent_cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equivalent_cost_cny: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_records: Vec<ModelUsageRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageRecord {
+    pub model_id: String,
+    #[serde(default)]
+    pub request_count: u32,
+    #[serde(default)]
+    pub input_tokens: u64,
+    #[serde(default)]
+    pub output_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub reasoning_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_read_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_write_tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_currency: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false_bool")]
+    pub cost_estimated: bool,
 }
 
 /// First-class typed decision option on an `ApprovalItem`, aligned with

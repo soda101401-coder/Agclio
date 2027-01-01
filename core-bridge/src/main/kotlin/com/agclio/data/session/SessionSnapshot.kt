@@ -90,6 +90,14 @@ internal val SessionMessage.isReplyFragment: Boolean
 
 /** Older cached snapshots have turn IDs but no per-item final marker. Never merge their text. */
 internal fun SessionSnapshot.codexReplyFooters(projected: List<ChatMessage>): List<ChatMessage> {
+    if (runState.activeTurnId.isNullOrBlank() && messages.size == projected.size &&
+        messages.all { msg ->
+            msg.role != "assistant" || msg.turnId.isNullOrBlank() ||
+                (msg.meta as? JsonObject)?.get("replyFinal") is JsonPrimitive
+        }
+    ) {
+        return projected
+    }
     val seen = HashSet<String>()
     val active = runState.activeTurnId
     var result: MutableList<ChatMessage>? = null
