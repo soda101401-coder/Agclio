@@ -24,6 +24,11 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
             projection.acp_provider_name=trimmed(&ext["acpProviderName"]).or_else(||trimmed(&ext["providerName"]));
             let notice=&ext["lastNotice"];
             projection.session_notice=if notice.is_object(){nonblank(&notice["message"]).or_else(||nonblank(&notice["text"])).or_else(||nonblank(&notice["title"]))}else{trimmed(notice)};
+            if notice.is_object() {
+                projection.session_notice_is_toast=notice["sessionUpdate"].as_str()==Some("notice");
+                projection.session_notice_severity=trimmed(&notice["severity"]);
+                projection.session_notice_detail=nonblank(&notice["description"]);
+            }
             if let Some(suggestions)=ext["promptSuggestions"].as_array(){
                 for suggestion in suggestions{
                     let text=if suggestion.is_object(){nonblank(&suggestion["prompt"]).or_else(||nonblank(&suggestion["text"])).or_else(||nonblank(&suggestion["label"])).map(|s|s.trim().to_owned())}else{trimmed(suggestion)};

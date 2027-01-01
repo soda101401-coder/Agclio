@@ -328,8 +328,6 @@ class RustAgentChatBackend(
 
     private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
-    private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
-    val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
     private val _chatChrome = MutableStateFlow<CanonicalChatChrome?>(null)
     val chatChrome: StateFlow<CanonicalChatChrome?> = _chatChrome.asStateFlow()
 
@@ -2664,9 +2662,6 @@ class RustAgentChatBackend(
                 changed
             } else false
         }
-        if (nativeExtChanged) {
-            _nativeExt.value = snap.nativeExt
-        }
         if (canonicalMetaChanged) {
             _chatChrome.value = snap.canonicalMeta.chatChrome
             if (policy.syncCloudSnapshotFromNativeExt) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
@@ -2716,7 +2711,6 @@ class RustAgentChatBackend(
         _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
         _planModeActive.value = false
-        _nativeExt.value = JsonNull
         _chatChrome.value = null
         _acpControls.value = null
         if (policy.clearModelsOnProjectionReset) {

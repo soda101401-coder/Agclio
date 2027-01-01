@@ -461,6 +461,12 @@ pub struct SessionProviderPresentation {
     pub acp_provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_provider_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_notice_severity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_notice_detail: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub session_notice_is_toast: bool,
 }
 
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`

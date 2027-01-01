@@ -371,11 +371,7 @@ internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOp
         val auth = if ((direct.isBlank() || AuthPreferences.isRemoteEndpoint()) && (runtime != null || AuthPreferences.isRemoteEndpoint()))
             RustBridgeControlStore.currentAuthRow(rustCatalog, ProviderId.DSH, rustSessionHub.chatStorageProfile(), runtime)
         else null
-        val directGeneration = snapshot?.canonicalMeta?.chatChrome?.let { it.dshDirectOwnerGeneration }
-            ?: ((snapshot?.nativeExt as? kotlinx.serialization.json.JsonObject)
-                ?.get("dshOwner") as? kotlinx.serialization.json.JsonObject)
-                ?.takeIf { (it["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "direct" }
-                ?.get("generation")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        val directGeneration = snapshot?.canonicalMeta?.chatChrome?.dshDirectOwnerGeneration
         val ownsLiveAccount = dshBackend.currentAccountMatches(bound, draft, directGeneration)
         projectDshComposerBalance(auth, state.takeIf { ownsLiveAccount })
     }

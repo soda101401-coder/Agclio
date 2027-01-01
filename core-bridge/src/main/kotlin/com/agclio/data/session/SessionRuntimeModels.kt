@@ -262,6 +262,9 @@ data class SessionQueueEntry(val id:String,val text:String,val attachmentCount:I
 @Serializable
 data class SessionProviderPresentation(
     val sessionNotice: String? = null,
+    val sessionNoticeSeverity: String? = null,
+    val sessionNoticeDetail: String? = null,
+    val sessionNoticeIsToast: Boolean = false,
     val activeHookNotice: String? = null,
     val promptSuggestions: List<String> = emptyList(),
     val quotaExhausted: Boolean = false,

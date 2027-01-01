@@ -18,10 +18,7 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.session.AgclioSessionClient
 import com.agclio.data.session.AgclioV2ServicesClient
 import com.agclio.data.session.runAgyNativeAuthStream
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.coroutines.sync.Mutex
-import com.agclio.data.session.acpSessionNotice
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.data.session.RustBridgeControlStore
@@ -41,13 +38,11 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 
 /**
  * Thin UI/lifecycle facade replacing deleted legacy `AcpChatBackend`.
@@ -108,25 +103,28 @@ class AcpSessionFacade private constructor(
             backend.currentConversation.map { it?.id }.distinctUntilChanged().collectLatest { id ->
                 if (id == null) return@collectLatest
                 var epoch: Long? = null
-                var previous: kotlinx.serialization.json.JsonElement? = null
+                var previous: Triple<String, String?, String?>? = null
                 backend.observeFocusedSnapshot(id).collect { snapshot ->
                     if (snapshot == null) {
                         epoch = null
                         previous = null
                         return@collect
                     }
-                    val notice = (snapshot.nativeExt as? JsonObject)?.get("lastNotice") as? JsonObject
+                    val presentation = snapshot.canonicalMeta.providerPresentation
+                    val notice = presentation
+                        ?.takeIf { it.sessionNoticeIsToast }
+                        ?.sessionNotice
+                        ?.let { Triple(it, presentation.sessionNoticeSeverity, presentation.sessionNoticeDetail) }
                     val sameEpoch = epoch == snapshot.bridgeEpoch
                     val fresh = sameEpoch && previous != notice
                     epoch = snapshot.bridgeEpoch
                     previous = notice
-                    val current = notice ?: return@collect
-                    if (!fresh || (current["sessionUpdate"] as? JsonPrimitive)?.contentOrNull != "notice") return@collect
-                    val title = snapshot.acpSessionNotice() ?: return@collect
+                    val (title, severity, detail) = notice ?: return@collect
+                    if (!fresh) return@collect
                     AppToastHelper.showNotice(
                         message = title,
-                        type = if ((current["severity"] as? JsonPrimitive)?.contentOrNull == "error") ChatToastType.ERROR else ChatToastType.INFO,
-                        detail = (current["description"] as? JsonPrimitive)?.contentOrNull,
+                        type = if (severity == "error") ChatToastType.ERROR else ChatToastType.INFO,
+                        detail = detail,
                     )
                 }
             }
