@@ -526,15 +526,14 @@ internal fun ChatScreenScaffold(
                                     val browserVisible = isBrowserSurfaceVisible && dialogs.settingsRequest == null && !drawerFullyOpen
                                     val browserKey = viewModel.chatSessionKeyFor(currentConv)
                                     val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
-                                    val hasOwnedBrowser = com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                                    com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
                                         visible = browserVisible,
+                                        includeSharedPreview = true,
                                         ownerMatches = { owner -> browserKey != null && owner.profile == browserKey.profile && (
                                             (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
                                                 owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
                                                 browserKey.provider.wire, browserKey.conversationId, owner)) },
                                     )
-                                    // Existing legacy provider route stays available until native owner transport is migrated.
-                                    com.agclio.ui.components.AgentBrowserInlinePreviewHost(visible = browserVisible && !hasOwnedBrowser)
                                 }
                                 ChatComposerArea(
                                     viewModel = viewModel,

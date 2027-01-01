@@ -53,3 +53,43 @@ test('Kotlin single and batch preserve string keys without coercion',()=>{const 
 test('wait selector any visible, invalid selector error',()=>{current=[el(),el()];current[0].visible=false;assert.equal(rt.checkWait('wait_selector','input').matched,true);current[1].visible=false;assert.equal(rt.checkWait('wait_selector','input').matched,false);assert.equal(rt.checkWait('wait_selector','bad[').ok,false);assert.equal(rt.checkWait('wait_selector','').ok,false);assert.equal(rt.checkWait('wait_selector',null).ok,false)});
 test('existing mutation observer immediately releases removed refs',()=>{const e=el();const ref=rt.refFor(e);e.isConnected=false;rt.callback([{type:'childList',removedNodes:[e]}]);assert.equal(rt.refToEl.has(ref),false);e.isConnected=true;assert.notEqual(rt.refFor(e),ref)});
 test('1000 detached DOM snapshots prune stale strong refs, no ref reuse',()=>{rt.refToEl.clear();current=[];let last;let active=el();current=[active];rt.snapshot({});let activeRef=rt.refFor(active);let ids=new Set();for(let i=0;i<1000;i++){if(last)last.isConnected=false;last=el();current=[active,last];rt.snapshot({});const ref=rt.refFor(last);assert(!ids.has(ref));ids.add(ref);assert.equal(rt.refToEl.size,2)}assert.equal(rt.refFor(active),activeRef);let stale=[...ids][0];assert.equal(rt.act('press_key',stale,'Enter',null,false).ok,false);last.isConnected=false;current=[active];rt.snapshot({});last.isConnected=true;current.push(last);rt.snapshot({});assert(!ids.has(rt.refFor(last)));});
+
+test('ordinary mutations keep waits responsive without repeating document overlay searches', () => {
+  const overlayProbe = cut(src, '  // Watch <vite-error-overlay>', "  if (typeof window.fetch");
+  const install = new Function('document', 'notifyHost', `
+    let lastMutationTs = 0, lastErrorOverlaySig = '', wakes = 0, callback;
+    const location = { href: 'fixture' }, trunc = v => v;
+    function MutationObserver(fn) { callback = fn; this.observe = () => {}; }
+    function wakeWait() { wakes++; }
+    function pruneRefs() {}
+    ${overlayProbe}
+    return { callback, wakes: () => wakes };
+  `);
+  let searches = 0;
+  const vite = [], next = [], messages = [];
+  const doc = {
+    documentElement: {},
+    getElementsByTagName(tag) { searches++; return tag === 'vite-error-overlay' ? vite : next; },
+    querySelector(tag) { return this.getElementsByTagName(tag)[0]; },
+  };
+  const probe = install(doc, msg => messages.push(msg));
+  const initial = searches;
+  for (let i = 0; i < 1000; i++) {
+    probe.callback([{ type: i % 2 ? 'attributes' : 'characterData' }]);
+  }
+  assert.equal(probe.wakes(), 1000);
+  assert.equal(searches - initial, 0);
+  assert.deepEqual(messages, []);
+  const change = () => probe.callback([{ type: 'childList', removedNodes: [] }]);
+  vite.push({ shadowRoot: { querySelector: s => s === '.message-body' ? { textContent: 'bad import' } : null } });
+  change();
+  change();
+  vite.pop();
+  change();
+  next.push({ shadowRoot: { querySelector: () => null, textContent: 'hydration failed' } });
+  change();
+  next.pop();
+  change();
+  assert.deepEqual(messages.map(m => m.message ?? m.type),
+    ['bad import', 'viteOverlayCleared', 'hydration failed', 'viteOverlayCleared']);
+});

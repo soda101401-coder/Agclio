@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner
 import com.agclio.ui.components.AgentBrowserHostBridge
 import com.agclio.ui.components.NativeBrowserSessions
+import com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -21,12 +22,19 @@ class NativeBrowserOwnershipTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun nativeBrowserTabsRemainOwnedAcrossRendererSurfaceRemount() {
+        var hiddenOwnerChecks = 0
         lateinit var activityContext: Context
         lateinit var root: ViewGroup
         compose.setContent {
             activityContext = LocalContext.current
             root = LocalView.current.rootView.requireViewById(android.R.id.content)
-            Box(Modifier.fillMaxSize()) { AgentBrowserHostBridge() }
+            Box(Modifier.fillMaxSize()) {
+                AgentBrowserHostBridge()
+                OwnedAgentBrowserInlinePreviewHost(
+                    visible = false,
+                    ownerMatches = { hiddenOwnerChecks++; false },
+                )
+            }
         }
         val a = BrowserSessionOwner("android-test", "codex", "runtime", "native-a", "generation")
         val b = a.copy(conversationId = "native-b")
@@ -44,6 +52,7 @@ class NativeBrowserOwnershipTest {
             assertNotSame(originalA.host, originalB.host)
             // A detached and reattached Activity rendering surface must not create a new tab or host.
             compose.runOnIdle {
+                assertEquals(0, hiddenOwnerChecks)
                 NativeBrowserSessions.detachActivity(root)
                 NativeBrowserSessions.attachActivity(activityContext, root)
             }

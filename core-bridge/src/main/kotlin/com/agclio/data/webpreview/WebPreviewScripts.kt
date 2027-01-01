@@ -222,9 +222,13 @@ object WebPreviewScripts {
     reportRoute();
   } catch (_) {}
   // Watch <vite-error-overlay> and Next.js <nextjs-portal> open Shadow DOM
+  // Live collections track insertion and removal without searching the document
+  // again for every style attribute or streaming text mutation.
+  const viteOverlays = document.getElementsByTagName('vite-error-overlay');
+  const nextPortals = document.getElementsByTagName('nextjs-portal');
   function inspectErrorOverlays() {
     try {
-      const viteOv = document.querySelector('vite-error-overlay');
+      const viteOv = viteOverlays[0];
       if (viteOv && viteOv.shadowRoot) {
         const sr = viteOv.shadowRoot;
         const msg = (sr.querySelector('.message-body')?.textContent || '').trim();
@@ -243,7 +247,7 @@ object WebPreviewScripts {
         }
         return;
       }
-      const nextPortal = document.querySelector('nextjs-portal');
+      const nextPortal = nextPortals[0];
       if (nextPortal && nextPortal.shadowRoot) {
         const sr = nextPortal.shadowRoot;
         const dlg = sr.querySelector('[data-nextjs-dialog-overlay], [data-nextjs-toast], [role="dialog"]');

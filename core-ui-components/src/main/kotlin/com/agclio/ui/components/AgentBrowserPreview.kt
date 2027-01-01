@@ -107,7 +107,7 @@ fun AgentBrowserHostBridge() {
         }
     }
 
-    val previewState by WebPreviewBridge.state.collectAsStateWithLifecycle()
+    val previewState = WebPreviewBridge.browserPresentation(sheetOnly = true)
     if (previewState.takeoverSheetOpen && WebPreviewBridge.isActiveHost(host)) {
         AgentBrowserTakeoverSheet(
             state = previewState,
@@ -130,7 +130,7 @@ fun AgentBrowserInlinePreviewHost(
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val state by WebPreviewBridge.state.collectAsStateWithLifecycle()
+    val state = WebPreviewBridge.browserPresentation(visible = visible)
     val host = BackgroundWebPreviewHostRegistry.current
     val hostOwnsPreview = host != null && WebPreviewBridge.isActiveHost(host)
     val shouldShow = visible &&
@@ -166,19 +166,21 @@ fun OwnedAgentBrowserInlinePreviewHost(
     ownerMatches: (BrowserSessionOwner) -> Boolean,
     modifier: Modifier = Modifier,
     renderTakeoverSheet: Boolean = true,
-): Boolean {
-    val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
-    val projected = entries.filter { ownerMatches(it.owner) }.map { entry ->
-        key(entry.owner) {
-            entry to entry.session.state.collectAsStateWithLifecycle().value
-        }
+    includeSharedPreview: Boolean = false,
+) {
+    val selected = if (!visible) null else {
+        val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
+        entries.filter { ownerMatches(it.owner) }.map { entry ->
+            key(entry.owner) {
+                entry to entry.session.browserPresentation()
+            }
+        }.filter { (entry, _) -> entry.session.isActiveHost(entry.host) }
+            .maxWithOrNull(compareBy({ it.second.handoff != null }, { it.second.takeoverSheetOpen },
+                { it.second.agentDriving }, { it.second.lastAgentActivityTs }))
     }
-    val selected = projected.filter { (entry, _) -> entry.session.isActiveHost(entry.host) }
-        .maxWithOrNull(compareBy({ it.second.handoff != null }, { it.second.takeoverSheetOpen },
-            { it.second.agentDriving }, { it.second.lastAgentActivityTs }))
-    if (selected == null || !visible) return false
-    val (entry, state) = selected
-    val presenting = state.agentDriving || state.handoff != null || state.takeoverSheetOpen
+    val presenting = selected?.second?.let { it.agentDriving || it.handoff != null || it.takeoverSheetOpen } == true
+    if (includeSharedPreview) AgentBrowserInlinePreviewHost(visible = visible && !presenting)
+    val (entry, state) = selected ?: return
     val reduced = AgclioDesign.reducedMotion
     key(entry.owner) {
         if (state.takeoverSheetOpen) {
@@ -203,7 +205,6 @@ fun OwnedAgentBrowserInlinePreviewHost(
             }
         }
     }
-    return presenting
 }
 
 /**
@@ -221,7 +222,7 @@ fun OwnedAgentBrowserTakeoverHost(
     val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
     val projected = entries.filter { ownerMatches(it.owner) }.map { entry ->
         key(entry.owner) {
-            entry to entry.session.state.collectAsStateWithLifecycle().value
+            entry to entry.session.browserPresentation(sheetOnly = true)
         }
     }
     val opened = projected.filter { (entry, state) -> state.takeoverSheetOpen && entry.session.isActiveHost(entry.host) }

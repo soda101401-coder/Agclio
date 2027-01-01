@@ -67,6 +67,7 @@ class BackgroundWebPreviewHost(
         var canGoForward: Boolean = false,
         var bridgeRules: Set<String> = emptySet(),
         var probeInjected: Boolean = false,
+        var paused: Boolean = false,
         var pendingNavReady: CompletableDeferred<Boolean>? = null,
     )
 
@@ -315,12 +316,19 @@ class BackgroundWebPreviewHost(
             return
         }
         val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
+        if (visibleTarget === offscreenContainer || tabs.size > 1) syncOffscreenBounds()
         tabs.forEach { tab ->
-            val target = if (tab.id == activeTabId) visibleTarget else offscreenContainer
-            if (target === offscreenContainer) {
-                syncOffscreenBounds()
-            }
             val view = tab.webView
+            if (view.rendererGone) return@forEach
+            // The selected page must remain runnable for offscreen actions and screenshots.
+            // Process-wide timer controls would also stop unrelated WebViews.
+            val selected = tab.id == activeTabId
+            val shouldPause = !selected
+            if (tab.paused != shouldPause) {
+                if (shouldPause) view.onPause() else view.onResume()
+                tab.paused = shouldPause
+            }
+            val target = if (selected) visibleTarget else offscreenContainer
             val currentParent = view.parent as? ViewGroup
             if (currentParent !== target) {
                 currentParent?.removeView(view)
@@ -332,7 +340,6 @@ class BackgroundWebPreviewHost(
                     ),
                 )
             }
-            view.visibility = if (tab.id == activeTabId || target === offscreenContainer) View.VISIBLE else View.GONE
         }
     }
 
