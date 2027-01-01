@@ -155,9 +155,21 @@ class RustAgentChatBackend(
         return CatalogSignature(catalogAuthority(snap,owner),snap.configOptions,
             listOf(field("modelSelection"),nested("permissions","currentValue"),field("agentPreset"),field("agentPresetSelectable"),nested("plan","active")))
     }
+    private fun clearBoundControlCatalog() {
+        controlCatalogAttempt = null
+        catalogRefreshJob?.cancel()
+        catalogRefreshJob = null
+        catalogRefreshSignature = null
+        controlCatalogObservation = null
+    }
+
     private fun refreshBoundControlCatalog(snap: SessionSnapshot, force:Boolean=false, prepared:CatalogSignature?=null) {
         val owner=focus?.takeIf{isCurrentFocus(it)&&it.key==snap.key}?:return
         if(isDraft(snap.key.conversationId))return
+        if (snap.ownsAcpSessionControls()) {
+            clearBoundControlCatalog()
+            return
+        }
         val signature=prepared?.takeIf { it.authority.owner == owner } ?: catalogSignature(snap,owner)
         if(!force&&catalogRefreshSignature==signature)return
         if(controlCatalogObservation?.authority!=signature.authority){
@@ -209,7 +221,8 @@ class RustAgentChatBackend(
         val focusBefore = focus
         val authorityBefore=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
         val attempt = Any()
-        val publish = key != null && activeKey == key
+        val publish = key != null && activeKey == key &&
+            lastSnapshot.value?.takeIf { it.key == key }?.ownsAcpSessionControls() != true
         if (publish) controlCatalogAttempt = attempt
         val cloudOwner = if (key == null) draftAgyCloudOwner(currentConversation.value) else null
         val selectedRuntime = if(key==null)cloudOwner?.runtimeId ?: runtimeId ?: selectedRuntimeIntent() else key.conversationId.let(::sessionRuntimeId) ?: runtimeId
@@ -273,6 +286,7 @@ class RustAgentChatBackend(
     }
 
     private fun snapshotWithCatalog(snap: SessionSnapshot): SessionSnapshot {
+        if (snap.ownsAcpSessionControls()) return snap
         val observation = controlCatalogObservation ?: return snap
         val owner=focus?:return snap
         if(!isCurrentRoute(observation.route)||observation.key!=snap.key||observation.authority!=catalogAuthority(snap,owner))return snap
@@ -2446,7 +2460,7 @@ class RustAgentChatBackend(
                             next.connected.collect { connected ->
                                 if(isCurrentFocus(owner)&&streamAttempt===attempt&&stream===next){
                                     refreshAcpControls()
-                                    if(connected)lastSnapshot.value?.takeIf{it.key==owner.key}?.let { snap ->
+                                    if(connected)lastSnapshot.value?.takeIf{it.key==owner.key&&!it.ownsAcpSessionControls()}?.let { snap ->
                                         val signature=catalogSignature(snap,owner)
                                         val retry=catalogRefreshSignature==signature && catalogRefreshJob?.isActive!=true
                                         refreshBoundControlCatalog(snap,force=retry)
@@ -2632,6 +2646,8 @@ class RustAgentChatBackend(
         }
         val nativeExtChanged = isFreshScope || previous.nativeExt !== snap.nativeExt
         val configChanged = isFreshScope || previous.configOptions !== snap.configOptions
+        val nativeAcpControls = snap.ownsAcpSessionControls()
+        val acpControlAuthorityChanged = nativeAcpControls != (previous?.ownsAcpSessionControls() == true)
         val canonicalMetaChanged = isFreshScope || previous.canonicalMeta !== snap.canonicalMeta
         if (isFreshScope || previous.usage !== snap.usage || !previous.sameNativeUsageInputs(snap)) {
             _sessionUsage.value = snap.toSessionUsageSummary(
@@ -2648,7 +2664,7 @@ class RustAgentChatBackend(
             if (!sameApprovalScope) _pendingRequests.value = emptyList()
             _pendingRequests.value = snap.projectInteractionRequests(prior)
         }
-        if (configChanged) {
+        if (configChanged || acpControlAuthorityChanged) {
             _configOptions.value = snapshotWithCatalog(snap).configOptions
         }
         // Unresolved cold ACP history has only an "acp" placeholder.
@@ -2664,16 +2680,25 @@ class RustAgentChatBackend(
         // The same immutable control inputs on a token update do not require
         // rebuilding catalog signatures. Reuse the existing scheduled signature,
         // and compute the changed signature only once for refresh and publication.
-        val catalogInputsChanged = previous == null || !previous.sameCatalogSignatureInputs(snap)
-        val catalogOwner = focus
-        val catalogChanged = if (catalogOwner != null &&
-            (catalogInputsChanged || catalogRefreshSignature?.authority?.owner != catalogOwner)) {
-            val signature = catalogSignature(snap, catalogOwner)
-            val changed = catalogInputsChanged &&
-                (previous == null || catalogSignature(previous, catalogOwner) != signature)
-            refreshBoundControlCatalog(snap, prepared = signature)
-            changed
-        } else false
+        val catalogChanged = if (nativeAcpControls) {
+            // No second directory read, catalog signature or overlay for this
+            // modern ACP session: Rust's endpoint only rereads this same snapshot.
+            if (catalogRefreshSignature != null || controlCatalogObservation != null ||
+                controlCatalogAttempt != null || catalogRefreshJob != null) clearBoundControlCatalog()
+            previous?.ownsAcpSessionControls() != true ||
+                (nativeExtChanged && previous?.sameAcpNegotiatedOptionInputs(snap) != true)
+        } else {
+            val catalogInputsChanged = previous == null || !previous.sameCatalogSignatureInputs(snap)
+            val catalogOwner = focus
+            if (catalogOwner != null &&
+                (catalogInputsChanged || catalogRefreshSignature?.authority?.owner != catalogOwner)) {
+                val signature = catalogSignature(snap, catalogOwner)
+                val changed = catalogInputsChanged &&
+                    (previous == null || catalogSignature(previous, catalogOwner) != signature)
+                refreshBoundControlCatalog(snap, prepared = signature)
+                changed
+            } else false
+        }
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt
             _chatChrome.value = snap.canonicalMeta.chatChrome
@@ -2715,11 +2740,7 @@ class RustAgentChatBackend(
     private fun clearProjection() {
         outboxPresence.clear()
         if(offlineControllerDelegate.isInitialized())offlineController?.clearView()
-        controlCatalogAttempt = null
-        catalogRefreshJob?.cancel()
-        catalogRefreshJob = null
-        catalogRefreshSignature = null
-        controlCatalogObservation = null
+        clearBoundControlCatalog()
         lastSnapshot.value = null
         transcriptProjection.clear()
         store.messages.value = emptyList()

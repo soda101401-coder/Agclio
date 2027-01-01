@@ -24,6 +24,35 @@ class SnapshotPublicationInputsTest {
         val cost=other.copy(nativeExt=JsonObject((other.nativeExt as JsonObject)+("cost" to JsonPrimitive(3))))
         assertFalse(other.sameNativeUsageInputs(cost))
     }
+    @Test fun nativeUsageReceiptMintInvalidationAndScopeChangesRepublishWithoutUsageObjectChanges() {
+        val scope = base.copy(revision = 3, canonicalMeta = SessionCanonicalMeta(runtimeId = "rt"))
+        val receipt = CanonicalUsageProjection(
+            version = 1, key = scope.key, bridgeEpoch = scope.bridgeEpoch, revision = 3,
+            observedAtMs = 120, pricesComplete = true, runtimeId = "rt",
+        )
+        val minted = scope.copy(canonicalMeta = scope.canonicalMeta.copy(usageProjection = receipt))
+        assertSame(scope.usage, minted.usage)
+        assertSame(scope.nativeExt, minted.nativeExt)
+        assertFalse(scope.sameNativeUsageInputs(minted))
+
+        val ordinary = minted.copy(revision = 4, messages = listOf(SessionMessage("stream", "assistant", "live")))
+        assertTrue(minted.sameNativeUsageInputs(ordinary))
+        val invalidated = ordinary.copy(canonicalMeta = ordinary.canonicalMeta.copy(usageProjection = null))
+        assertFalse(ordinary.sameNativeUsageInputs(invalidated))
+        assertFalse(ordinary.sameNativeUsageInputs(ordinary.copy(
+            canonicalMeta = ordinary.canonicalMeta.copy(runtimeId = "other")
+        )))
+        assertFalse(ordinary.sameNativeUsageInputs(ordinary.copy(bridgeEpoch = 8)))
+        assertFalse(ordinary.sameNativeUsageInputs(ordinary.copy(key = ordinary.key.copy(conversationId = "other"))))
+
+        val future = ordinary.copy(canonicalMeta = ordinary.canonicalMeta.copy(
+            usageProjection = receipt.copy(revision = 5, observedAtMs = 140)
+        ))
+        assertFalse(ordinary.sameNativeUsageInputs(future))
+        assertFalse(future.sameNativeUsageInputs(future.copy(revision = 5)))
+        val current = future.copy(revision = 5)
+        assertTrue(current.sameNativeUsageInputs(current.copy(revision = 6)))
+    }
     @Test fun nativeDeliveryReconciliationRetainsMapAndAllRowsWithoutChanges() {
         val rows=linkedMapOf("a" to 1,"b" to 2)
         var count=0

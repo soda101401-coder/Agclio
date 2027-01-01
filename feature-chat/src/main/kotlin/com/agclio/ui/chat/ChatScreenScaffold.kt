@@ -4,6 +4,7 @@ import com.agclio.data.agent.codex.readSessionMcpStatus
 import com.agclio.data.daemon.ProjectItem
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.LocalServerStatus
+import com.agclio.data.local.TeamControlNode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.agclio.data.preferences.ChatDisplayPrefs
@@ -12,6 +13,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ContextWindowState
 import com.agclio.domain.model.Conversation
+import com.agclio.domain.model.StructuredBlock
 import com.agclio.data.session.toProviderId
 import com.agclio.domain.model.SessionUsageSummary
 import com.agclio.theme.AgclioDesign
@@ -64,6 +66,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
+
+private data class ChatTeamExecutionProjection(
+    val parent: TeamControlNode? = null,
+    val children: List<TeamControlNode> = emptyList(),
+    val rows: List<StructuredBlock.SubagentActivity> = emptyList(),
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -163,7 +171,7 @@ internal fun ChatScreenScaffold(
     val latestPlan = chromeDerived.first
     // Team facts share the existing composer status entry with native subagents.
     val teamRuntimeId = currentConv?.let { viewModel.workspaceRuntimeId(it) }
-    val teamRowsFlow = remember(
+    val teamExecutionFlow = remember(
         viewModel.teamRuntime,
         currentConv?.id,
         currentConv?.isCloud,
@@ -175,11 +183,11 @@ internal fun ChatScreenScaffold(
     ) {
         val conv = currentConv
         if (conv == null || conv.isCloud || isReadOnlyChat || teamRuntimeId == null) {
-            kotlinx.coroutines.flow.flowOf(emptyList())
+            kotlinx.coroutines.flow.flowOf(ChatTeamExecutionProjection())
         } else {
             val providerWire = conv.toProviderId().wire
             viewModel.teamRuntime.graphSnapshot.map { graph ->
-                if (graph == null) return@map emptyList()
+                if (graph == null) return@map ChatTeamExecutionProjection()
                 val parent = graph.nodes.filter { row ->
                     row.nativeOwner?.let { owner ->
                         owner.conversationId == conv.id &&
@@ -188,25 +196,34 @@ internal fun ChatScreenScaffold(
                     } == true
                 }?.maxByOrNull { it.updatedAtMs }
                 if (parent == null) {
-                    emptyList()
+                    ChatTeamExecutionProjection()
                 } else {
                     val children = graph.childExecutionNodes(parent)
                     val callerIds = children.mapTo(hashSetOf()) { it.sessionId }.apply { add(parent.sessionId) }
-                    projectTeamExecutionRows(
-                        children,
-                        graph.attempts.filter {
-                            it.rootSessionId == parent.rootSessionId &&
-                                it.bindingEpoch == parent.bindingEpoch &&
-                                it.parentSessionId in callerIds
-                        },
-                        graph.mailbox,
-                        context::getString,
+                    ChatTeamExecutionProjection(
+                        parent = parent,
+                        children = children,
+                        rows = projectTeamExecutionRows(
+                            children,
+                            graph.attempts.filter {
+                                it.rootSessionId == parent.rootSessionId &&
+                                    it.bindingEpoch == parent.bindingEpoch &&
+                                    it.parentSessionId in callerIds
+                            },
+                            graph.mailbox,
+                            context::getString,
+                        ),
                     )
                 }
             }.distinctUntilChanged()
         }
     }
-    val teamRows by teamRowsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Retain the exact native nodes alongside their rendered rows; a room change
+    // must not temporarily expose the previous conversation's action handles.
+    val teamExecution by key(teamExecutionFlow) {
+        teamExecutionFlow.collectAsStateWithLifecycle(initialValue = ChatTeamExecutionProjection())
+    }
+    val teamRows = teamExecution.rows
     val activeSubagents = remember(chromeDerived.second, teamRows, currentConv?.agent, currentConv?.acpProvider) {
         val teamChildIds = teamRows.mapNotNull { it.childConversationId }.toSet()
         chromeDerived.second.filterNot { it.childConversationId in teamChildIds }
@@ -584,8 +601,8 @@ internal fun ChatScreenScaffold(
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
                                     latestPlan = latestPlan,
                                     activeSubagents = activeSubagents,
-                                    teamParentNode = teamParent,
-                                    teamChildNodes = teamChildren,
+                                    teamParentNode = teamExecution.parent,
+                                    teamChildNodes = teamExecution.children,
                                     retainTeamResults = teamRows.isNotEmpty(),
                                     onExpandComposer = scrollState.onExpandComposer,
                                     petEnabled = petEnabled,

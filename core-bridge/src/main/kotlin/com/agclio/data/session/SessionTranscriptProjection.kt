@@ -80,7 +80,7 @@ internal class SessionTranscriptProjection(
                     // of copying both full transcripts on every streamed fragment.
                     rows = SingleRowOverlay(priorRows, changedIndex, Row(raw, mapped))
                     if (changedIndex == rendered.size || rendered[changedIndex] != finalRow) {
-                        rendered = SingleRowOverlay(rendered, changedIndex, finalRow)
+                        rendered = RenderedTranscriptDeltaList(rendered, changedIndex, finalRow)
                     }
                     approvals = nextApprovals
                     sourceMessages = snapshot.messages
@@ -148,6 +148,29 @@ internal class SessionTranscriptProjection(
         claudeHasParentCards = false
     }
 }
+
+/**
+ * The finalized row overlay exists only after the projector proves that the native
+ * reducer changed this exact row for the same owner, epoch and history window.
+ * A copied list, a skipped/conflated revision or an owner reset has no such proof.
+ */
+internal class RenderedTranscriptDeltaList(
+    previous: List<ChatMessage>,
+    changedIndex: Int,
+    message: ChatMessage,
+) : SingleRowOverlay<ChatMessage>(previous, changedIndex, message) {
+    private val predecessor = java.lang.ref.WeakReference(previous)
+    fun follows(previous: List<ChatMessage>?): Boolean =
+        previous != null && predecessor.get() === previous
+}
+
+/** Local immutable projection evidence, never an inferred native message/block ID. */
+fun exactTranscriptChangedIndex(
+    messages: List<ChatMessage>,
+    previous: List<ChatMessage>?,
+): Int? = (messages as? RenderedTranscriptDeltaList)
+    ?.takeIf { it.follows(previous) }
+    ?.changedIndex
 
 internal fun SessionSnapshot.hasAgyCloudPresentation(): Boolean =
     key.provider == ProviderId.AGY &&

@@ -552,6 +552,23 @@ pub struct CanonicalChatChrome {
     pub dsh_owner_generation: Option<String>,
 }
 
+/// Evidence that the store has enriched the cumulative usage receipt against
+/// its complete native transcript at a particular owner and revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalUsageProjection {
+    pub version: u32,
+    pub key: SessionKey,
+    pub bridge_epoch: u64,
+    pub revision: u64,
+    pub observed_at_ms: i64,
+    /// True when cumulative tokens were available before pricing enrichment.
+    /// Otherwise older receipt-only prices may still need compatibility projection.
+    pub prices_complete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCanonicalMeta {
@@ -587,6 +604,8 @@ pub struct SessionCanonicalMeta {
     pub control_transitions: Option<Vec<CanonicalControlTransition>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_chrome: Option<CanonicalChatChrome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_projection: Option<CanonicalUsageProjection>,
 }
 
 impl SessionCanonicalMeta {
@@ -606,6 +625,7 @@ impl SessionCanonicalMeta {
             && self.non_blocking_interactions.is_none()
             && self.control_transitions.is_none()
             && self.chat_chrome.is_none()
+            && self.usage_projection.is_none()
     }
 }
 

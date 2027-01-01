@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +26,99 @@ class AcpSessionControlWireTest {
         configOptions = configOptions,
         nativeExt = nativeExt,
     )
+
+    @Test
+    fun onlyModernOwnedFormalAcpSnapshotsCanRetireTheCatalogRead() {
+        val ext = buildJsonObject {
+            put("acpProvider", "fixture")
+            put("executionId", "native-owner")
+            put("runtimeId", "runtime")
+        }
+        val old = snapshot(emptyList(), ext)
+        val modern = old.copy(canonicalMeta = SessionCanonicalMeta(
+            runtimeId = "runtime", controlTransitions = emptyList(), chatChrome = CanonicalChatChrome(),
+        ))
+        assertTrue(modern.ownsAcpSessionControls()) // confirmed empty options are still authoritative
+        assertFalse(old.ownsAcpSessionControls())
+        assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(chatChrome = null)).ownsAcpSessionControls())
+        assertFalse(modern.copy(nativeExt = buildJsonObject { put("acpProvider", "fixture") }).ownsAcpSessionControls())
+        assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(runtimeId = "other")).ownsAcpSessionControls())
+        for (state in listOf("prepared", "adopted", "sent")) {
+            val draft = buildJsonObject { put("state", state) }
+            assertEquals(state == "sent", modern.copy(nativeExt = kotlinx.serialization.json.JsonObject(
+                ext + ("acpDraftLifecycle" to draft))).ownsAcpSessionControls())
+        }
+        for (kind in listOf("acpNativeDraftAlias", "acpOptionsPreview")) {
+            assertFalse(modern.copy(nativeExt = kotlinx.serialization.json.JsonObject(
+                ext + (kind to buildJsonObject { put("draftId", "draft") }))).ownsAcpSessionControls())
+        }
+    }
+
+    @Test
+    fun directNativeAcpOptionsKeepLegacyCurrentValuesAndModernChoiceMetadata() {
+        val raw = ConfigOption("permission", "permission", "Permission", value = JsonPrimitive("ask"),
+            choices = listOf(buildJsonObject {
+                put("name", "Policy")
+                put("options", buildJsonArray {
+                    add(buildJsonObject {
+                        put("value", "ask")
+                        put("name", "Ask")
+                        put("argumentHint", "native hint")
+                        put("description", "native description")
+                    })
+                })
+            }))
+        val ext = buildJsonObject {
+            put("acpProvider", "fixture")
+            put("executionId", "native-owner")
+            put("currentMode", "code")
+            put("modes", buildJsonObject {
+                put("currentModeId", "ask")
+                put("availableModes", buildJsonArray {
+                    add(buildJsonObject { put("id", "ask"); put("name", "Ask") })
+                    add(buildJsonObject { put("id", "code"); put("name", "Code") })
+                })
+            })
+            put("models", buildJsonObject {
+                put("currentModelId", "m2")
+                put("availableModels", buildJsonArray {
+                    add(buildJsonObject { put("modelId", "m1"); put("name", "First") })
+                    add(buildJsonObject { put("modelId", "m2"); put("name", "Second") })
+                })
+            })
+        }
+        val native = snapshot(listOf(raw), ext).copy(canonicalMeta = SessionCanonicalMeta(
+            controlTransitions = emptyList(), chatChrome = CanonicalChatChrome(),
+        ))
+        assertTrue(native.ownsAcpSessionControls())
+        val options = native.acpSessionOptions().associateBy { it.control.id }
+        val permission = checkNotNull(options["permission"])
+        assertEquals("ask", permission.control.selectedId)
+        assertEquals("Policy", permission.control.choices.single().groupLabel)
+        assertEquals("native hint", permission.control.choices.single().argumentHint)
+        assertEquals("native description", permission.control.choices.single().description)
+        assertEquals(buildJsonObject { put("configId", "permission"); put("value", "ask") }, permission.patch("ask"))
+        val mode = checkNotNull(options["session/set_mode"])
+        assertEquals("code", mode.control.selectedId)
+        assertEquals(buildJsonObject { put("modeId", "ask") }, mode.patch("ask"))
+        val model = checkNotNull(options["session/set_model"])
+        assertEquals("m2", model.control.selectedId)
+        assertEquals(buildJsonObject { put("modelId", "m1") }, model.patch("m1"))
+        assertEquals("m2", native.projectChatModels().second)
+        assertEquals(listOf("m1", "m2"), native.projectChatModels().first?.map { it.id })
+        val explicitRustRows = native.copy(configOptions = native.configOptions + listOf(
+            ConfigOption("session/set_mode", "mode", "Mode", value = JsonPrimitive("code"),
+                choices = listOf(choice("ask", "Ask"), choice("code", "Code"))),
+            ConfigOption("session/set_model", "model", "Model", value = JsonPrimitive("m2"),
+                choices = listOf(choice("m1", "First"), choice("m2", "Second"))),
+        ))
+        assertEquals(options.mapValues { it.value.control.selectedId },
+            explicitRustRows.acpSessionOptions().associate { it.control.id to it.control.selectedId })
+        assertTrue(native.sameAcpNegotiatedOptionInputs(native.copy(nativeExt = kotlinx.serialization.json.JsonObject(ext +
+            ("usageOnly" to JsonPrimitive(1))))))
+        assertFalse(native.sameAcpNegotiatedOptionInputs(native.copy(nativeExt = kotlinx.serialization.json.JsonObject(ext +
+            ("currentMode" to JsonPrimitive("ask"))))))
+    }
 
     @Test
     fun ordinaryAcpApprovalKeepsTheRustMcpPreviewAndNativeChoices() {

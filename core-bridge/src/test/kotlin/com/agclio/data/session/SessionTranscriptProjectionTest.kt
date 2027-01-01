@@ -107,6 +107,32 @@ class SessionTranscriptProjectionTest {
         assertSame(renderedBacking, backingField.get(forked))
     }
 
+    @Test fun renderedProofRequiresExactPriorListAndNativeOwner() {
+        var snap = snapshot(ProviderId.CODEX, listOf(toolMessage(0),
+            SessionMessage("tail", "assistant", "", turnId = "active", streaming = true)))
+            .copy(runState = RunState(RunPhase.RUNNING, "active"))
+        val projector = SessionTranscriptProjection()
+        val base = projector.project(snap)
+        fun append(delta: String) {
+            snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch,
+                snap.revision + 1, 100, SessionDelta.MessageAppend("tail", "assistant", "active", delta)))
+        }
+        append("one")
+        val first = projector.project(snap)
+        assertEquals(1, exactTranscriptChangedIndex(first, base))
+        assertNull(exactTranscriptChangedIndex(first, base.toMutableList()))
+        assertNull(exactTranscriptChangedIndex(first.toList(), base))
+
+        append("+")
+        val second = projector.project(snap)
+        assertEquals(1, exactTranscriptChangedIndex(second, first))
+        assertNull(exactTranscriptChangedIndex(second, base))
+
+        val changedOwner = projector.project(snap.copy(bridgeEpoch = snap.bridgeEpoch + 1))
+        assertNull(exactTranscriptChangedIndex(changedOwner, second))
+        assertEquals(second, changedOwner)
+    }
+
     @Test fun exactStreamingDeltaSkipsRepeatedWholeTranscriptFinalizationForEveryLiveProvider() {
         val providers = ProviderId.entries.filter { it != ProviderId.PASEO }
         for (provider in providers) {

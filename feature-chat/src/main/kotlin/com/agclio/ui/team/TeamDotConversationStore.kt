@@ -534,6 +534,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
         persistScope.launch {
             RustPublicServices.localTeamHosts.collect { host ->
+                groupProjection.hostChanged()
                 if (host != null) {
                     val allIds = synchronized(lock) {
                         if (dirtyThreadSnapshots.isNotEmpty() || indexDirty) scheduleFlushLocked()

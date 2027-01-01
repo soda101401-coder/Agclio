@@ -40,6 +40,13 @@ object UnifiedSlashCommands {
             )
         }
 
+    /** GetSlashCommands already resolves ambiguity under the exact AGY owner.
+     * An observed empty catalog must not revive stale snapshot commands. */
+    fun ownedAgyCommands(
+        snapshotCommands: List<AgentControlChoice>,
+        confirmedCatalog: List<SlashCommandItem>?,
+    ): List<SlashCommandItem> = confirmedCatalog ?: mergeBackendCommands(snapshotCommands, emptyList())
+
     /**
      * Merges Rust `/api/v2/...` snapshot commands with legacy backend commands, deduplicating
      * case-insensitively by `command` while preserving richer descriptions and argument hints.
