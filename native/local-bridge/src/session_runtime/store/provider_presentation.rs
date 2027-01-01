@@ -1,0 +1,98 @@
+//! Pure UI projection; native provider records remain authoritative. No scan
+//! of messages, no new state machine, and no synthesized terminal receipts.
+use crate::session_runtime::types::{ProviderId,SessionProviderPresentation,SessionSnapshot};
+use serde_json::Value;
+
+// Keep the old JsonPrimitive string compatibility, including numeric/bool
+// primitives from older providers. Explicit nonblank preserves original raw
+// object labels; the old scalar notice/suggestion branches trimmed them.
+fn primitive(value:&Value)->Option<String>{
+    match value {Value::String(s)=>Some(s.clone()),Value::Number(n)=>Some(n.to_string()),Value::Bool(b)=>Some(b.to_string()),_=>None}
+}
+fn nonblank(value:&Value)->Option<String>{primitive(value).filter(|s|!s.trim().is_empty())}
+fn trimmed(value:&Value)->Option<String>{primitive(value).map(|s|s.trim().to_owned()).filter(|s|!s.is_empty())}
+fn boolean(value:&Value)->bool{value.as_bool()==Some(true)||value.as_str()==Some("true")}
+fn quota_code(value:&Value)->bool{value.as_i64()==Some(-32003)||value.as_str().and_then(|s|s.parse::<i64>().ok())==Some(-32003)}
+
+pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentation>{
+    let ext=&snapshot.native_ext;
+    let mut projection=SessionProviderPresentation::default();
+    match snapshot.key.provider {
+        ProviderId::Acp=>{
+            let notice=&ext["lastNotice"];
+            projection.session_notice=if notice.is_object(){nonblank(&notice["message"]).or_else(||nonblank(&notice["text"])).or_else(||nonblank(&notice["title"]))}else{trimmed(notice)};
+            if let Some(suggestions)=ext["promptSuggestions"].as_array(){
+                for suggestion in suggestions{
+                    let text=if suggestion.is_object(){nonblank(&suggestion["prompt"]).or_else(||nonblank(&suggestion["text"])).or_else(||nonblank(&suggestion["label"])).map(|s|s.trim().to_owned())}else{trimmed(suggestion)};
+                    if let Some(text)=text{if !projection.prompt_suggestions.contains(&text){projection.prompt_suggestions.push(text);if projection.prompt_suggestions.len()==4{break}}}
+                }
+            }
+        }
+        ProviderId::Claude=>{
+            let hook=&ext["lastHookEvent"];
+            if matches!(hook["subtype"].as_str(),Some("hook_started"|"hook_progress")){
+                projection.active_hook_notice=nonblank(&hook["hookName"]).or_else(||nonblank(&hook["hookEvent"]));
+            }
+        }
+        ProviderId::Opencode=>{
+            projection.quota_exhausted=boolean(&ext["quotaExhausted"])||quota_code(&ext["lastErrorCode"]);
+            projection.shell_active=boolean(&ext["shellActive"]);
+            projection.revert_staged=boolean(&ext["revertStaged"]);
+        }
+        _=>return None,
+    }
+    // Presence distinguishes a new projection cleared to false/null/[] from
+    // an old wire snapshot that does not support these fields.
+    Some(projection)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use crate::session_runtime::{store::SessionStore,types::{SessionCanonicalMeta,SessionDelta,SessionKey}};
+    use serde_json::json;
+    fn key(provider:ProviderId)->SessionKey{SessionKey::validated("default",provider,"presentation").unwrap()}
+    #[test]
+    fn native_projection_updates_and_explicitly_clears_only_with_own_provider(){
+        let store=SessionStore::new();let acp=key(ProviderId::Acp);
+        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":{"message":"  indexed  "},"promptSuggestions":[" A ",{"prompt":"A"},{"text":"B"},3,{"label":"C"},"ignored"],"shellActive":true})});
+        let presentation=event.canonical_meta.as_ref().unwrap().provider_presentation.as_ref().unwrap();
+        assert_eq!(presentation.session_notice.as_deref(),Some("  indexed  "));
+        assert_eq!(presentation.prompt_suggestions,vec!["A","B","3","C"]);
+        assert!(!presentation.shell_active);
+        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":null,"promptSuggestions":[]})});
+        let cleared=event.canonical_meta.as_ref().unwrap().provider_presentation.as_ref().unwrap();
+        assert_eq!(cleared,&SessionProviderPresentation::default());
+        // A canonical-only payload may update existing canonical fields, but
+        // can never manufacture a provider chrome value detached from native.
+        let mut meta=SessionCanonicalMeta::default();meta.provider_presentation=Some(SessionProviderPresentation{session_notice:Some("fake".into()),..Default::default()});
+        let event=store.apply_delta(&acp,SessionDelta::CanonicalMetaUpdated{canonical_meta:meta});
+        let SessionDelta::CanonicalMetaUpdated{canonical_meta}=&event.delta else{panic!("unexpected delta")};
+        assert_eq!(canonical_meta.provider_presentation.as_ref(),Some(&SessionProviderPresentation::default()));
+        assert_eq!(store.snapshot(&acp).unwrap().canonical_meta.provider_presentation,canonical_meta.provider_presentation);
+    }
+    #[test]
+    fn hook_end_and_opencode_false_remove_earlier_chrome(){
+        let store=SessionStore::new();let claude=key(ProviderId::Claude);let oc=key(ProviderId::Opencode);
+        store.apply_delta(&claude,SessionDelta::NativeExtPatched{patch:json!({"lastHookEvent":{"subtype":"hook_started","hookName":"lint"}})});
+        assert_eq!(store.snapshot(&claude).unwrap().canonical_meta.provider_presentation.unwrap().active_hook_notice.as_deref(),Some("lint"));
+        store.apply_delta(&claude,SessionDelta::NativeExtPatched{patch:json!({"lastHookEvent":{"subtype":"hook_response"}})});
+        assert_eq!(store.snapshot(&claude).unwrap().canonical_meta.provider_presentation.unwrap().active_hook_notice,None);
+        store.apply_delta(&oc,SessionDelta::NativeExtPatched{patch:json!({"lastErrorCode":"-32003","shellActive":"true","revertStaged":true})});
+        let p=store.snapshot(&oc).unwrap().canonical_meta.provider_presentation.unwrap();assert!(p.quota_exhausted&&p.shell_active&&p.revert_staged);
+        store.apply_delta(&oc,SessionDelta::NativeExtPatched{patch:json!({"lastErrorCode":null,"quotaExhausted":false,"shellActive":false,"revertStaged":false})});
+        assert_eq!(store.snapshot(&oc).unwrap().canonical_meta.provider_presentation,Some(SessionProviderPresentation::default()));
+    }
+    #[test]
+    fn old_wire_absence_and_recovered_snapshot_are_distinct_and_native_compaction_stays_raw(){
+        let old:SessionCanonicalMeta=serde_json::from_value(json!({"title":"old"})).unwrap();
+        assert!(old.provider_presentation.is_none());
+        let home=tempfile::tempdir().unwrap();let key=key(ProviderId::Acp);
+        let store=SessionStore::with_home_dir(home.path().to_owned());
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"compaction":{"compactionId":"native","status":"in_progress"},"lastNotice":{"title":"restored"}})});
+        store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:Default::default()});
+        let recovered=SessionStore::with_home_dir(home.path().to_owned()).snapshot(&key).unwrap();
+        assert_eq!(recovered.native_ext["compaction"]["status"],"in_progress","display projection must not forge native completion");
+        assert_eq!(recovered.canonical_meta.provider_presentation.unwrap().session_notice.as_deref(),Some("restored"));
+    }
+}

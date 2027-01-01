@@ -427,6 +427,26 @@ pub struct SessionQueueEntry {
     pub delivery:String,
 }
 
+/// Read-only chrome derived from the provider's native extension, not a
+/// second runtime state machine or a source of native completion evidence.
+/// An absent enclosing object means an older bridge did not project this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionProviderPresentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_hook_notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompt_suggestions: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quota_exhausted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shell_active: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub revert_staged: bool,
+}
+
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
 /// so any UI shell (Compose, SwiftUI, Web, TUI) can render core chrome and controls
 /// without provider-specific JSON probing.
@@ -453,6 +473,8 @@ pub struct SessionCanonicalMeta {
     pub queued_items: Vec<SessionQueueEntry>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     pub queue_details_complete: bool,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub provider_presentation: Option<SessionProviderPresentation>,
 }
 
 impl SessionCanonicalMeta {
@@ -466,6 +488,7 @@ impl SessionCanonicalMeta {
             && !self.can_steer
             && self.queued_count == 0
             && self.queued_items.is_empty() && !self.queue_details_complete
+            && self.provider_presentation.is_none()
     }
 }
 

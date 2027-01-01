@@ -258,6 +258,17 @@ data class SessionQueueEntry(val id:String,val text:String,val attachmentCount:I
     fun asQueuedMessage()=com.agclio.domain.model.QueuedMessage(id,text,attachmentCount.coerceAtLeast(0),canSendNow,canDelete,
         interruptsCurrentTurn=interruptsCurrentTurn,delivery=runCatching{com.agclio.domain.model.QueuedMessageDelivery.valueOf(delivery)}.getOrDefault(com.agclio.domain.model.QueuedMessageDelivery.AFTER_TURN))
 }
+/** Optional whole projection: absent means old bridge; empty/false means cleared. */
+@Serializable
+data class SessionProviderPresentation(
+    val sessionNotice: String? = null,
+    val activeHookNotice: String? = null,
+    val promptSuggestions: List<String> = emptyList(),
+    val quotaExhausted: Boolean = false,
+    val shellActive: Boolean = false,
+    val revertStaged: Boolean = false,
+)
+
 @Serializable
 data class SessionCanonicalMeta(
     val title: String? = null,
@@ -270,6 +281,7 @@ data class SessionCanonicalMeta(
     val runtimeId: String? = null,
     val queuedItems: List<SessionQueueEntry> = emptyList(),
     val queueDetailsComplete: Boolean = false,
+    val providerPresentation: SessionProviderPresentation? = null,
 )
 
 @Serializable

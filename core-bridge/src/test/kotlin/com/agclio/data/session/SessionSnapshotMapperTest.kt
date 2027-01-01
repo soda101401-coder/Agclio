@@ -554,4 +554,37 @@ class SessionSnapshotMapperTest {
         val late = SessionSnapshot(key, messages = active.messages, runState = active.runState)
         assertEquals(null, late.applyEnvelope(stop).projectChatMessages().single().replyDurationMs)
     }
+
+    @Test
+    fun providerPresentationPresenceOverridesStaleRawAndOldBridgeStillFallsBack() {
+        val oc = SessionSnapshot(
+            key = SessionKey("default", ProviderId.OPENCODE, "oc-display"),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"quotaExhausted":true,"shellActive":true,"revertStaged":true}"""),
+        )
+        assertTrue(oc.openCodeQuotaExhausted())
+        assertTrue(oc.openCodeShellActive())
+        assertTrue(oc.openCodeRevertStaged())
+        val clearOc = oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
+        assertEquals(false, clearOc.openCodeQuotaExhausted())
+        assertEquals(false, clearOc.openCodeShellActive())
+        assertEquals(false, clearOc.openCodeRevertStaged())
+        val acp = SessionSnapshot(
+            key = SessionKey("default", ProviderId.ACP, "acp-display"),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"lastNotice":{"message":"old"},"promptSuggestions":["old"]}"""),
+        )
+        assertEquals("old", acp.acpSessionNotice())
+        assertEquals(listOf("old"), acp.acpPromptSuggestions())
+        val clearAcp = acp.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
+        assertEquals(null, clearAcp.acpSessionNotice())
+        assertEquals(emptyList<String>(), clearAcp.acpPromptSuggestions())
+        val newAcp = acp.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(sessionNotice="new",promptSuggestions=listOf("new"))))
+        assertEquals("new",newAcp.acpSessionNotice())
+        assertEquals(listOf("new"),newAcp.acpPromptSuggestions())
+        val claude=SessionSnapshot(key=SessionKey("default",ProviderId.CLAUDE,"hook-display"),nativeExt=kotlinx.serialization.json.Json.parseToJsonElement("""{"lastHookEvent":{"subtype":"hook_started","hookName":"old"}}"""))
+        assertEquals("old",claude.claudeActiveHookNotice())
+        assertEquals(null,claude.copy(canonicalMeta=SessionCanonicalMeta(providerPresentation=SessionProviderPresentation())).claudeActiveHookNotice())
+        assertEquals("new",claude.copy(canonicalMeta=SessionCanonicalMeta(providerPresentation=SessionProviderPresentation(activeHookNotice="new"))).claudeActiveHookNotice())
+        assertEquals(null,newAcp.copy(key=SessionKey("default",ProviderId.CODEX,"wrong-provider")).acpSessionNotice())
+    }
+
 }

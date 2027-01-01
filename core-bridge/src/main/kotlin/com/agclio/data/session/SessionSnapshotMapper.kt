@@ -585,6 +585,7 @@ fun SessionSnapshot.openCodeLastErrorCode(): Int? =
 
 fun SessionSnapshot.openCodeQuotaExhausted(): Boolean {
     if (key.provider != ProviderId.OPENCODE) return false
+    canonicalMeta.providerPresentation?.let { return it.quotaExhausted }
     return nativeExt.objOrNull()?.bool("quotaExhausted") == true ||
         openCodeLastErrorCode() == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
 }
@@ -595,6 +596,7 @@ fun SessionSnapshot.acpSessionTitle(): String? =
 
 fun SessionSnapshot.acpSessionNotice(): String? {
     if (key.provider != ProviderId.ACP) return null
+    canonicalMeta.providerPresentation?.let { return it.sessionNotice }
     val raw = nativeExt.objOrNull()?.get("lastNotice") ?: return null
     return when (raw) {
         is JsonPrimitive -> raw.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
@@ -604,13 +606,16 @@ fun SessionSnapshot.acpSessionNotice(): String? {
 }
 
 fun SessionSnapshot.openCodeShellActive(): Boolean =
-    key.provider == ProviderId.OPENCODE && nativeExt.objOrNull()?.bool("shellActive") == true
+    key.provider == ProviderId.OPENCODE &&
+        (canonicalMeta.providerPresentation?.shellActive ?: (nativeExt.objOrNull()?.bool("shellActive") == true))
 
 fun SessionSnapshot.openCodeRevertStaged(): Boolean =
-    key.provider == ProviderId.OPENCODE && nativeExt.objOrNull()?.bool("revertStaged") == true
+    key.provider == ProviderId.OPENCODE &&
+        (canonicalMeta.providerPresentation?.revertStaged ?: (nativeExt.objOrNull()?.bool("revertStaged") == true))
 
 fun SessionSnapshot.claudeActiveHookNotice(): String? {
     if (key.provider != ProviderId.CLAUDE) return null
+    canonicalMeta.providerPresentation?.let { return it.activeHookNotice }
     val hook = nativeExt.objOrNull()?.get("lastHookEvent")?.objOrNull() ?: return null
     val subtype = hook.str("subtype") ?: return null
     if (subtype != "hook_started" && subtype != "hook_progress") return null
@@ -619,6 +624,7 @@ fun SessionSnapshot.claudeActiveHookNotice(): String? {
 
 fun SessionSnapshot.acpPromptSuggestions(): List<String> {
     if (key.provider != ProviderId.ACP) return emptyList()
+    canonicalMeta.providerPresentation?.let { return it.promptSuggestions }
     val arr = nativeExt.objOrNull()?.get("promptSuggestions") as? JsonArray ?: return emptyList()
     return arr.mapNotNull { el ->
         when (el) {

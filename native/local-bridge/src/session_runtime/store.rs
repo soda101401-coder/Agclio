@@ -3,6 +3,7 @@
 
 mod reference_history;
 mod cold_history;
+mod provider_presentation;
 mod connection_challenge;
 
 use super::{
@@ -1395,6 +1396,11 @@ fn truncate_tool_output(buf: &mut String) {
 fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
     match &mut delta {
         SessionDelta::NativeExtPatched { patch } => super::voice_worker_link::capture_terminal(snapshot,patch),
+        SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
+            // Do not admit caller-supplied presentation as an independent
+            // state source, including when replaying a canonical-only event.
+            canonical_meta.provider_presentation = provider_presentation::derive(snapshot);
+        },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
             // revision as a fresh snapshot, including native adapters' legacy empty blocks.
@@ -1713,7 +1719,9 @@ pub(super) fn apply_delta_to_snapshot(
         SessionDelta::SubagentUpdated { subagent } => super::subagent_types::upsert_subagent(&mut snapshot.subagents, subagent.clone()),
         SessionDelta::SubagentRemoved { subagent_id } => snapshot.subagents.retain(|s| s.subagent_id != *subagent_id),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
+            let presentation = provider_presentation::derive(snapshot);
             snapshot.canonical_meta = canonical_meta.clone();
+            snapshot.canonical_meta.provider_presentation = presentation;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1839,6 +1847,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         queued_count,
         queued_items,
         queue_details_complete,
+        provider_presentation: provider_presentation::derive(snapshot),
     };
 }
 
