@@ -10,6 +10,18 @@ class GroupAdministratorTest {
         GroupMemberConfig(id, AgentKind.CODEX, "model", id, id, membershipId = membership)
     private fun room(id: String) = TeamDotThreadMeta(id, id, 0L, 0L, mode = TeamDotMode.GROUP_CHAT)
 
+    @Test fun newVideoRosterDefaultsToDirectorButExistingAutomaticChoiceStaysAutomatic() {
+        val director = member("director", "native-director")
+        val reviewer = member("reviewer", "native-reviewer")
+        val roster = listOf(director, reviewer)
+        val ref = GroupAdministratorRef("director", "native-director")
+        assertEquals(ref, newVideoAdministrator(null, roster, roster))
+        assertNull(newVideoAdministrator(null, null, roster))
+        val custom = GroupAdministratorRef("reviewer", "native-reviewer")
+        assertEquals(custom, newVideoAdministrator(custom, null, roster))
+        assertNull(newVideoAdministrator(GroupAdministratorRef("director", "stale"), null, roster))
+    }
+
     @Test fun chooserUsesExactRoomAndMembershipAndCanReturnToAutomatic() {
         val original = member("model", "original")
         val ref = GroupAdministratorRef("model", "original")

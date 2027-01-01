@@ -274,12 +274,17 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     dotWorkProfile = DotWorkProfile.WORK,
                     groupRoutingPolicy = GroupRoutingPolicy.AUTONOMOUS,
                 )
-                TeamDotGroupPreset.VIDEO_TEAM -> prev.copy(
-                    groupPresetId = preset.id,
-                    groupMembers = members?.map { it.copy(membershipId = UUID.randomUUID().toString()) } ?: prev.groupMembers,
-                    dotWorkProfile = DotWorkProfile.WORK,
-                    groupRoutingPolicy = GroupRoutingPolicy.AUTO_RELAY,
-                )
+                TeamDotGroupPreset.VIDEO_TEAM -> {
+                    val assigned = members?.map { it.copy(membershipId = UUID.randomUUID().toString()) }
+                    val roster = assigned ?: prev.groupMembers
+                    prev.copy(
+                        groupPresetId = preset.id,
+                        groupMembers = roster,
+                        workAdministrator = newVideoAdministrator(prev.workAdministrator, assigned, roster),
+                        dotWorkProfile = DotWorkProfile.WORK,
+                        groupRoutingPolicy = GroupRoutingPolicy.AUTO_RELAY,
+                    )
+                }
                 TeamDotGroupPreset.GENERAL -> prev.copy(
                     groupPresetId = "",
                 )

@@ -32,3 +32,12 @@ internal fun TeamDotConfig.withWorkAdministrator(roomId: String, selected: Group
     return copy(groupMembers = groupMembers.map { if (it === member) identified else it },
         workAdministrator = GroupAdministratorRef(identified.memberId, identified.membershipId))
 }
+
+
+/** The video preset generates its director first; never reinterpret an existing room's auto choice. */
+internal fun newVideoAdministrator(
+    previous: GroupAdministratorRef?,
+    newlyGenerated: List<GroupMemberConfig>?,
+    roster: List<GroupMemberConfig>,
+): GroupAdministratorRef? = previous.validFor(roster)
+    ?: newlyGenerated?.firstOrNull()?.let { GroupAdministratorRef(it.memberId, it.membershipId) }.validFor(roster)
