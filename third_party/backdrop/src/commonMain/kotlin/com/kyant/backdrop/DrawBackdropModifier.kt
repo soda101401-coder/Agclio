@@ -22,6 +22,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
@@ -172,8 +173,12 @@ private class DrawBackdropElement(
     }
 
     override fun update(node: DrawBackdropNode) {
+        val shapeChanged = node.shapeProvider != shapeProvider
+        val effectsChanged = node.effects != effects
         node.backdrop = backdrop
-        node.shapeProvider = shapeProvider
+        if (shapeChanged) {
+            node.shapeProvider = shapeProvider
+        }
         node.effects = effects
         node.layerBlock = layerBlock
         if (node.exportedBackdrop != exportedBackdrop) {
@@ -184,7 +189,11 @@ private class DrawBackdropElement(
         node.onDrawBackdrop = onDrawBackdrop
         node.onDrawSurface = onDrawSurface
         node.onDrawFront = onDrawFront
-        node.invalidateDrawCache()
+        if (shapeChanged || effectsChanged) {
+            node.invalidateDrawCache()
+        } else {
+            node.invalidateDraw()
+        }
     }
 
     override fun InspectorInfo.inspectableProperties() {

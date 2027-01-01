@@ -1,0 +1,34 @@
+# Agclio Baseline Profile (HRF)
+# Compiled by AGP into assets/dexopt/baseline.prof for Release builds and installed via
+# androidx.profileinstaller so ART AOT-compiles cold start, Compose glass/motion shaders,
+# and primary chat scrolling paths without JIT jank on first launch.
+
+# App startup & root navigation
+Lcom/agclio/AgclioApplication;
+HSPLcom/agclio/AgclioApplication;->**(**)**
+Lcom/agclio/MainActivity*;
+HSPLcom/agclio/MainActivity*;->**(**)**
+Lcom/agclio/AppRouteEnterMotion*;
+HSPLcom/agclio/AppRouteEnterMotion*;->**(**)**
+Lcom/agclio/RetainedRouteLayout*;
+HSPLcom/agclio/RetainedRouteLayout*;->**(**)**
+Lcom/agclio/navigation/**;
+HSPLcom/agclio/navigation/**;->**(**)**
+
+# Theme, design system, motion springs, and Kyant backdrop / AGSL glass rendering
+Lcom/agclio/theme/**;
+HSPLcom/agclio/theme/**;->**(**)**
+Lcom/agclio/ui/designsystem/**;
+HSPLcom/agclio/ui/designsystem/**;->**(**)**
+Lcom/kyant/backdrop/**;
+HSPLcom/kyant/backdrop/**;->**(**)**
+
+# Primary chat timeline, drawer, shared UI components, and core immutable models
+Lcom/agclio/ui/chat/**;
+HSPLcom/agclio/ui/chat/**;->**(**)**
+Lcom/agclio/ui/components/**;
+HSPLcom/agclio/ui/components/**;->**(**)**
+Lcom/agclio/ui/drawer/**;
+HSPLcom/agclio/ui/drawer/**;->**(**)**
+Lcom/agclio/domain/model/**;
+HSPLcom/agclio/domain/model/**;->**(**)**

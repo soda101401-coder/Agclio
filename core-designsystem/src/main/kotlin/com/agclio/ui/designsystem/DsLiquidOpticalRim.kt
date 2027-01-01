@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Kyant Backdrop SDF normal highlight AGSL shader (premultiplied white output).
@@ -30,9 +32,9 @@ import kotlin.math.PI
  * corners decay cleanly to zero, with zero offscreen GraphicsLayer re-records.
  */
 private const val KyantSdfNormalHighlightShader = """
-uniform float2 uSize;
+uniform float2 uHalfSize;
 uniform float4 uCornerRadii;
-uniform float uAngle;
+uniform float2 uNormal;
 uniform float uFalloff;
 uniform float uAlpha;
 
@@ -57,20 +59,19 @@ float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
 }
 
 half4 main(float2 coord) {
-    float2 halfSize = uSize * 0.5;
-    float2 centeredCoord = coord - halfSize;
+    float2 centeredCoord = coord - uHalfSize;
     float radius = radiusAt(centeredCoord, uCornerRadii);
-    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
-    float2 normal = float2(cos(uAngle), sin(uAngle));
-    float d = dot(grad, normal);
+    float gradRadius = min(radius * 1.5, min(uHalfSize.x, uHalfSize.y));
+    float2 grad = gradSdRoundedRect(centeredCoord, uHalfSize, gradRadius);
+    float d = dot(grad, uNormal);
     float intensity = pow(abs(d), uFalloff);
     float a = clamp(uAlpha * intensity, 0.0, 1.0);
     return half4(a, a, a, a);
 }
 """
 
-private const val LIQUID_HIGHLIGHT_ANGLE_RAD: Float = (45.0 * PI / 180.0).toFloat()
+private val LIQUID_HIGHLIGHT_NORMAL_X: Float = cos(45.0 * PI / 180.0).toFloat()
+private val LIQUID_HIGHLIGHT_NORMAL_Y: Float = sin(45.0 * PI / 180.0).toFloat()
 
 private fun extractCornerRadiiPx(
     shape: Shape,
@@ -101,9 +102,9 @@ private fun createSdfNormalBrush(
     falloff: Float,
 ): Brush {
     val shader = RuntimeShader(KyantSdfNormalHighlightShader).apply {
-        setFloatUniform("uSize", size.width, size.height)
+        setFloatUniform("uHalfSize", size.width * 0.5f, size.height * 0.5f)
         setFloatUniform("uCornerRadii", radii[0], radii[1], radii[2], radii[3])
-        setFloatUniform("uAngle", LIQUID_HIGHLIGHT_ANGLE_RAD)
+        setFloatUniform("uNormal", LIQUID_HIGHLIGHT_NORMAL_X, LIQUID_HIGHLIGHT_NORMAL_Y)
         setFloatUniform("uFalloff", falloff)
         setFloatUniform("uAlpha", alpha.coerceIn(0f, 1f))
     }
@@ -131,60 +132,92 @@ internal fun Modifier.dsLiquidOpticalRim(
             val clipOutlinePath = Path().apply { addOutline(outline) }
             val gain = if (isAccentFill) 0.72f else 1f
 
-            val tailStroke = Stroke(width = (spec.luminousTailWidth * 2f).toPx())
-            val chromaticStroke = Stroke(width = (spec.chromaticRimWidth * 2f).toPx())
-            val specularStroke = Stroke(width = (spec.specularRimWidth * 2f).toPx())
+            val drawTail = spec.luminousTailWidth.value > 0f
+            val drawChromatic = !isAccentFill && spec.chromaticRimWidth.value > 0f
+            val drawSpecular = spec.specularRimWidth.value > 0f
 
-            val tailBrush: Brush
-            val chromaticBrush: Brush
-            val specularBrush: Brush
+            val tailStroke = if (drawTail) Stroke(width = (spec.luminousTailWidth * 2f).toPx()) else null
+            val chromaticStroke = if (drawChromatic) Stroke(width = (spec.chromaticRimWidth * 2f).toPx()) else null
+            val specularStroke = if (drawSpecular) Stroke(width = (spec.specularRimWidth * 2f).toPx()) else null
+
+            val tailBrush: Brush?
+            val chromaticBrush: Brush?
+            val specularBrush: Brush?
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val radii = extractCornerRadiiPx(shape, size, layoutDirection, this)
-                tailBrush = createSdfNormalBrush(
-                    size = size,
-                    radii = radii,
-                    alpha = spec.luminousTailPrimaryAlpha * gain,
-                    falloff = 2.0f,
-                )
-                chromaticBrush = createSdfNormalBrush(
-                    size = size,
-                    radii = radii,
-                    alpha = spec.chromaticPrimaryAlpha * gain,
-                    falloff = 1.65f,
-                )
-                specularBrush = createSdfNormalBrush(
-                    size = size,
-                    radii = radii,
-                    alpha = spec.specularPrimaryAlpha * gain,
-                    falloff = 1.65f,
-                )
+                val radii = if (drawTail || drawChromatic || drawSpecular) {
+                    extractCornerRadiiPx(shape, size, layoutDirection, this)
+                } else {
+                    null
+                }
+                tailBrush = if (drawTail && radii != null) {
+                    createSdfNormalBrush(
+                        size = size,
+                        radii = radii,
+                        alpha = spec.luminousTailPrimaryAlpha * gain,
+                        falloff = 2.0f,
+                    )
+                } else {
+                    null
+                }
+                chromaticBrush = if (drawChromatic && radii != null) {
+                    createSdfNormalBrush(
+                        size = size,
+                        radii = radii,
+                        alpha = spec.chromaticPrimaryAlpha * gain,
+                        falloff = 1.65f,
+                    )
+                } else {
+                    null
+                }
+                specularBrush = if (drawSpecular && radii != null) {
+                    createSdfNormalBrush(
+                        size = size,
+                        radii = radii,
+                        alpha = spec.specularPrimaryAlpha * gain,
+                        falloff = 1.65f,
+                    )
+                } else {
+                    null
+                }
             } else {
                 val diagEnd = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                tailBrush = Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                    0.22f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
-                    0.48f to Color.Transparent,
-                    0.78f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
-                    1.00f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                    start = Offset.Zero,
-                    end = diagEnd,
-                )
-                chromaticBrush = Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = (spec.chromaticPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                    0.48f to Color.White.copy(alpha = (spec.chromaticMidAlpha * gain).coerceIn(0f, 1f)),
-                    1.00f to Color.White.copy(alpha = (spec.chromaticSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                    start = Offset.Zero,
-                    end = diagEnd,
-                )
-                specularBrush = Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = (spec.specularPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                    0.28f to Color.White.copy(alpha = (spec.specularShoulderAlpha * gain).coerceIn(0f, 1f)),
-                    0.52f to Color.White.copy(alpha = (spec.specularMidAlpha * gain).coerceIn(0f, 1f)),
-                    1.00f to Color.White.copy(alpha = (spec.specularSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                    start = Offset.Zero,
-                    end = diagEnd,
-                )
+                tailBrush = if (drawTail) {
+                    Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * gain).coerceIn(0f, 1f)),
+                        0.22f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
+                        0.48f to Color.Transparent,
+                        0.78f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
+                        1.00f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * gain).coerceIn(0f, 1f)),
+                        start = Offset.Zero,
+                        end = diagEnd,
+                    )
+                } else {
+                    null
+                }
+                chromaticBrush = if (drawChromatic) {
+                    Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = (spec.chromaticPrimaryAlpha * gain).coerceIn(0f, 1f)),
+                        0.48f to Color.White.copy(alpha = (spec.chromaticMidAlpha * gain).coerceIn(0f, 1f)),
+                        1.00f to Color.White.copy(alpha = (spec.chromaticSecondaryAlpha * gain).coerceIn(0f, 1f)),
+                        start = Offset.Zero,
+                        end = diagEnd,
+                    )
+                } else {
+                    null
+                }
+                specularBrush = if (drawSpecular) {
+                    Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = (spec.specularPrimaryAlpha * gain).coerceIn(0f, 1f)),
+                        0.28f to Color.White.copy(alpha = (spec.specularShoulderAlpha * gain).coerceIn(0f, 1f)),
+                        0.52f to Color.White.copy(alpha = (spec.specularMidAlpha * gain).coerceIn(0f, 1f)),
+                        1.00f to Color.White.copy(alpha = (spec.specularSecondaryAlpha * gain).coerceIn(0f, 1f)),
+                        start = Offset.Zero,
+                        end = diagEnd,
+                    )
+                } else {
+                    null
+                }
             }
 
             val specularBlend = if (isDark || isAccentFill) BlendMode.Screen else DrawScope.DefaultBlendMode
@@ -192,7 +225,7 @@ internal fun Modifier.dsLiquidOpticalRim(
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
-                    if (spec.luminousTailWidth.value > 0f) {
+                    if (tailBrush != null && tailStroke != null) {
                         drawOutline(
                             outline = outline,
                             brush = tailBrush,
@@ -200,7 +233,7 @@ internal fun Modifier.dsLiquidOpticalRim(
                             blendMode = BlendMode.Plus,
                         )
                     }
-                    if (!isAccentFill && spec.chromaticRimWidth.value > 0f) {
+                    if (chromaticBrush != null && chromaticStroke != null) {
                         drawOutline(
                             outline = outline,
                             brush = chromaticBrush,
@@ -208,7 +241,7 @@ internal fun Modifier.dsLiquidOpticalRim(
                             blendMode = BlendMode.ColorDodge,
                         )
                     }
-                    if (spec.specularRimWidth.value > 0f) {
+                    if (specularBrush != null && specularStroke != null) {
                         drawOutline(
                             outline = outline,
                             brush = specularBrush,

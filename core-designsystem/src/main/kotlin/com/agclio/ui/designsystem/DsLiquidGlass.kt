@@ -221,117 +221,141 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     lensAmount: Dp? = null,
     innerShadow: InnerShadow? = null,
 ): Modifier {
-    val routeMotionActive by rememberUpdatedState(LocalRouteMotionActive.current)
+    val routeMotionActiveState = rememberUpdatedState(LocalRouteMotionActive.current)
+    val luminanceState = rememberUpdatedState(luminance)
     val activeInteraction = if (reducedMotion) null else interaction
     val resolvedHighlight = highlight
     val supportsLens = shape is androidx.compose.foundation.shape.CornerBasedShape
+    val shapeLambda = remember(shape) { { shape } }
+    val innerShadowLambda = remember(innerShadow) {
+        innerShadow?.let { edge -> { edge } }
+    }
+    val highlightLambda = remember(resolvedHighlight) {
+        resolvedHighlight?.let { rim -> { rim } }
+    }
+    val effectsLambda = remember(luminanceState, blurScale, supportsLens, lensHeight, lensAmount) {
+        val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
+            if (size.width >= 1f && size.height >= 1f) {
+                // Quantize luminance to 0.05 steps so animating luminance does not rebuild RenderEffect every frame.
+                val quantizedLum = (luminanceState.value() * 20f).roundToInt() / 20f
+                val l = (quantizedLum * 2f - 1f).let { sign(it) * it * it }
+                colorControls(
+                    brightness = 0.04f,
+                    contrast = 1f,
+                    saturation = 1.80f,
+                )
+                // Keep blur and lens geometry invariant across press animations so buttons and
+                // capsules stay frosted with specular highlight (reserving clear droplet
+                // refraction exclusively for the sliding segmented-selector thumb) and the GPU
+                // does not rebuild the RenderEffect chain every frame.
+                val restBlurPx = (
+                    if (l > 0f) {
+                        lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
+                    } else {
+                        lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
+                    }
+                ) * blurScale
+                blur(restBlurPx.coerceAtLeast(0.5f))
+                // Keep refractionHeight bounded below the medial axis and skip lens refraction
+                // when the surface shrinks below 4px or uses a non-CornerBasedShape (e.g. RectangleShape).
+                if (supportsLens && size.minDimension >= 4f) {
+                    val maxLens = (size.minDimension * 0.44f).coerceAtLeast(1f)
+                    val restLensHeight = (lensHeight?.toPx() ?: (size.minDimension / 4f))
+                        .coerceIn(1f, maxLens)
+                    val restLensAmount = (lensAmount?.toPx() ?: (size.minDimension / 2f))
+                        .coerceAtLeast(1f)
+                    lens(
+                        refractionHeight = restLensHeight,
+                        refractionAmount = restLensAmount,
+                        depthEffect = false,
+                        chromaticAberration = true,
+                    )
+                }
+            }
+        }
+        block
+    }
+    val onDrawBackdropLambda = remember(layer, routeMotionActiveState) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.(androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) -> Unit = { drawBackdrop ->
+            if (size.width > 0f && size.height > 0f) {
+                drawBackdrop()
+                if (!routeMotionActiveState.value) {
+                    layer?.record { drawBackdrop() }
+                }
+            }
+        }
+        block
+    }
+    val onDrawSurfaceLambda = remember(isDark, minScrim, maxScrim, activeInteraction, luminanceState) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+            if (size.width > 0f && size.height > 0f) {
+                val lumNorm = ((luminanceState.value() - 0.3f) / 0.5f).coerceIn(0f, 1f)
+                val veilColor = if (isDark) Color.Black else Color.White
+                val restVeilAlpha = lerp(minScrim, maxScrim, lumNorm)
+                drawRect(veilColor.copy(alpha = restVeilAlpha))
+                val press = activeInteraction?.pressProgress ?: 0f
+                if (press > 0.01f) {
+                    val topSheen = ((if (isDark) 0.06f else 0.14f) * press).coerceIn(0f, 0.24f)
+                    val bottomSheen = ((if (isDark) 0.035f else 0.08f) * press).coerceIn(0f, 0.14f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = topSheen),
+                            0.50f to Color.Transparent,
+                            1.00f to Color.White.copy(alpha = bottomSheen),
+                        ),
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(
+                                    alpha = (if (isDark) 0.20f else 0.42f) * press,
+                                ),
+                                Color.Transparent,
+                            ),
+                            center = activeInteraction?.touchPosition
+                                ?: Offset(size.width / 2f, size.height / 2f),
+                            radius = (size.minDimension * 1.25f).coerceAtLeast(1f),
+                        ),
+                        blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
+                    )
+                }
+            }
+        }
+        block
+    }
+    val layerBlockLambda = remember(activeInteraction, pressedScale) {
+        if (activeInteraction != null) {
+            val block: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
+                val p = activeInteraction.pressProgress
+                val targetScale = maxOf(pressedScale, 1.07f)
+                val baseScale = lerp(1f, targetScale, p)
+                if (p > 0.001f && size.width > 0f && size.height > 0f) {
+                    val drag = activeInteraction.dragOffset
+                    val stretchX = (0.025f * tanh((abs(drag.x) / size.width.coerceAtLeast(1f)) * 2.2f)) * p
+                    val stretchY = (0.025f * tanh((abs(drag.y) / size.height.coerceAtLeast(1f)) * 2.2f)) * p
+                    scaleX = baseScale + stretchX - stretchY * 0.45f
+                    scaleY = baseScale + stretchY - stretchX * 0.45f
+                } else {
+                    scaleX = baseScale
+                    scaleY = baseScale
+                }
+            }
+            block
+        } else {
+            null
+        }
+    }
     return this
         .drawBackdrop(
             backdrop = backdrop,
-            shape = { shape },
+            shape = shapeLambda,
             shadow = null,
-            innerShadow = innerShadow?.let { edge -> { edge } },
-            highlight = resolvedHighlight?.let { rim -> { rim } },
-            effects = {
-                if (size.width >= 1f && size.height >= 1f) {
-                    // Quantize luminance to 0.05 steps so animating luminance does not rebuild RenderEffect every frame.
-                    val quantizedLum = (luminance() * 20f).roundToInt() / 20f
-                    val l = (quantizedLum * 2f - 1f).let { sign(it) * it * it }
-                    colorControls(
-                        brightness = 0.04f,
-                        contrast = 1f,
-                        saturation = 1.80f,
-                    )
-                    // Keep blur and lens geometry invariant across press animations so buttons and
-                    // capsules stay frosted with specular highlight (reserving clear droplet
-                    // refraction exclusively for the sliding segmented-selector thumb) and the GPU
-                    // does not rebuild the RenderEffect chain every frame.
-                    val restBlurPx = (
-                        if (l > 0f) {
-                            lerp(8f.dp.toPx(), 16f.dp.toPx(), l)
-                        } else {
-                            lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)
-                        }
-                    ) * blurScale
-                    blur(restBlurPx.coerceAtLeast(0.5f))
-                    // Keep refractionHeight bounded below the medial axis and skip lens refraction
-                    // when the surface shrinks below 4px or uses a non-CornerBasedShape (e.g. RectangleShape).
-                    if (supportsLens && size.minDimension >= 4f) {
-                        val maxLens = (size.minDimension * 0.44f).coerceAtLeast(1f)
-                        val restLensHeight = (lensHeight?.toPx() ?: (size.minDimension / 4f))
-                            .coerceIn(1f, maxLens)
-                        val restLensAmount = (lensAmount?.toPx() ?: (size.minDimension / 2f))
-                            .coerceAtLeast(1f)
-                        lens(
-                            refractionHeight = restLensHeight,
-                            refractionAmount = restLensAmount,
-                            depthEffect = false,
-                            chromaticAberration = true,
-                        )
-                    }
-                }
-            },
-            onDrawBackdrop = { drawBackdrop ->
-                if (size.width > 0f && size.height > 0f) {
-                    drawBackdrop()
-                    if (!routeMotionActive) {
-                        layer?.record { drawBackdrop() }
-                    }
-                }
-            },
-            onDrawSurface = {
-                if (size.width > 0f && size.height > 0f) {
-                    val lumNorm = ((luminance() - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                    val veilColor = if (isDark) Color.Black else Color.White
-                    val restVeilAlpha = lerp(minScrim, maxScrim, lumNorm)
-                    drawRect(veilColor.copy(alpha = restVeilAlpha))
-                    val press = activeInteraction?.pressProgress ?: 0f
-                    if (press > 0.01f) {
-                        val topSheen = ((if (isDark) 0.06f else 0.14f) * press).coerceIn(0f, 0.24f)
-                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * press).coerceIn(0f, 0.14f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.00f to Color.White.copy(alpha = topSheen),
-                                0.50f to Color.Transparent,
-                                1.00f to Color.White.copy(alpha = bottomSheen),
-                            ),
-                        )
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(
-                                        alpha = (if (isDark) 0.20f else 0.42f) * press,
-                                    ),
-                                    Color.Transparent,
-                                ),
-                                center = activeInteraction?.touchPosition
-                                    ?: Offset(size.width / 2f, size.height / 2f),
-                                radius = (size.minDimension * 1.25f).coerceAtLeast(1f),
-                            ),
-                            blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
-                        )
-                    }
-                }
-            },
-            layerBlock = if (activeInteraction != null) {
-                {
-                    val p = activeInteraction.pressProgress
-                    val targetScale = maxOf(pressedScale, 1.07f)
-                    val baseScale = lerp(1f, targetScale, p)
-                    if (p > 0.001f && size.width > 0f && size.height > 0f) {
-                        val drag = activeInteraction.dragOffset
-                        val stretchX = (0.025f * tanh((abs(drag.x) / size.width.coerceAtLeast(1f)) * 2.2f)) * p
-                        val stretchY = (0.025f * tanh((abs(drag.y) / size.height.coerceAtLeast(1f)) * 2.2f)) * p
-                        scaleX = baseScale + stretchX - stretchY * 0.45f
-                        scaleY = baseScale + stretchY - stretchX * 0.45f
-                    } else {
-                        scaleX = baseScale
-                        scaleY = baseScale
-                    }
-                }
-            } else {
-                null
-            },
+            innerShadow = innerShadowLambda,
+            highlight = highlightLambda,
+            effects = effectsLambda,
+            onDrawBackdrop = onDrawBackdropLambda,
+            onDrawSurface = onDrawSurfaceLambda,
+            layerBlock = layerBlockLambda,
         )
         .then(
             if (activeInteraction != null) {

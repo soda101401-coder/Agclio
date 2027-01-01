@@ -368,6 +368,92 @@ internal fun DsSlidingPillGlassOverlay(
     val refract = DsLiquidGlassPressSpec.REFRACTION
     val disp = DsLiquidGlassPressSpec.DISPERSION
     val highlight = DsLiquidGlassPressSpec.HIGHLIGHT
+    val shapeLambda = remember(geometry) {
+        var cachedRadius = Float.NaN
+        var cachedShape: RoundedCornerShape? = null
+        val block: () -> androidx.compose.ui.graphics.Shape = {
+            val r = geometry.cornerRadiusPx
+            cachedShape?.takeIf { cachedRadius == r }
+                ?: RoundedCornerShape(r).also {
+                    cachedRadius = r
+                    cachedShape = it
+                }
+        }
+        block
+    }
+    val effectsLambda = remember(geometry, isDark, refract) {
+        val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
+            val lift = geometry.liftProgress.coerceIn(0f, 1f)
+            if (lift > 0.01f && size.minDimension >= 4f) {
+                colorControls(
+                    brightness = if (isDark) 0.06f else 0.03f,
+                    contrast = if (isDark) 1.06f else 1.04f,
+                    saturation = if (isDark) 1.52f else 1.42f,
+                )
+                val maxLens = (size.minDimension * 0.28f).coerceAtLeast(1f)
+                val lensHeight = (size.minDimension * (0.16f + 0.08f * refract) * lift).coerceIn(1f, maxLens)
+                val lensAmount = (size.minDimension * (0.34f + 0.24f * refract) * lift).coerceAtLeast(1f)
+                lens(
+                    refractionHeight = lensHeight,
+                    refractionAmount = lensAmount,
+                    depthEffect = false,
+                    chromaticAberration = true,
+                )
+            }
+        }
+        block
+    }
+    val onDrawBackdropLambda = remember(geometry, refract) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.(androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) -> Unit = { drawBackdrop ->
+            val lift = geometry.liftProgress.coerceIn(0f, 1f)
+            if (lift > 0.01f && size.width > 0f && size.height > 0f) {
+                val zoomGain = 0.03f + 0.025f * refract
+                val zoom = 1f + zoomGain * lift
+                scale(scaleX = zoom, scaleY = zoom, pivot = center) {
+                    drawBackdrop()
+                }
+            }
+        }
+        block
+    }
+    val onDrawSurfaceLambda = remember(geometry, isDark, highlight, disp) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+            val lift = geometry.liftProgress.coerceIn(0f, 1f)
+            if (lift > 0.01f && size.width > 0f && size.height > 0f) {
+                val r = geometry.cornerRadiusPx.coerceAtMost(size.height / 2f)
+                val highlightGain = 0.55f + 0.45f * highlight
+                val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * lift).coerceIn(0f, 0.24f)
+                val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * lift).coerceIn(0f, 0.14f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.00f to Color.White.copy(alpha = topSheen),
+                        0.50f to Color.Transparent,
+                        1.00f to Color.White.copy(alpha = bottomSheen),
+                    ),
+                )
+                drawPrismaticBevelDispersion(
+                    width = size.width,
+                    height = size.height,
+                    radiusPx = r,
+                    liftProgress = lift,
+                    isDark = isDark,
+                    dispersionStrength = disp,
+                )
+                drawGlassSpecularRim(
+                    left = 0f,
+                    top = 0f,
+                    width = size.width,
+                    height = size.height,
+                    radiusPx = r,
+                    liftProgress = lift,
+                    isDark = isDark,
+                    highlightGain = highlightGain,
+                    strokeWidthPx = 1.1.dp.toPx(),
+                )
+            }
+        }
+        block
+    }
 
     Box(
         modifier = Modifier
@@ -433,74 +519,13 @@ internal fun DsSlidingPillGlassOverlay(
             }
             .drawBackdrop(
                 backdrop = backdrop,
-                shape = { RoundedCornerShape(geometry.cornerRadiusPx) },
+                shape = shapeLambda,
                 shadow = null,
                 innerShadow = null,
                 highlight = null,
-                effects = {
-                    val lift = geometry.liftProgress.coerceIn(0f, 1f)
-                    if (lift > 0.01f && size.minDimension >= 4f) {
-                        colorControls(
-                            brightness = if (isDark) 0.06f else 0.03f,
-                            contrast = if (isDark) 1.06f else 1.04f,
-                            saturation = if (isDark) 1.52f else 1.42f,
-                        )
-                        val maxLens = (size.minDimension * 0.28f).coerceAtLeast(1f)
-                        val lensHeight = (size.minDimension * (0.16f + 0.08f * refract) * lift).coerceIn(1f, maxLens)
-                        val lensAmount = (size.minDimension * (0.34f + 0.24f * refract) * lift).coerceAtLeast(1f)
-                        lens(
-                            refractionHeight = lensHeight,
-                            refractionAmount = lensAmount,
-                            depthEffect = false,
-                            chromaticAberration = true,
-                        )
-                    }
-                },
-                onDrawBackdrop = { drawBackdrop ->
-                    val lift = geometry.liftProgress.coerceIn(0f, 1f)
-                    if (lift > 0.01f && size.width > 0f && size.height > 0f) {
-                        val zoomGain = 0.03f + 0.025f * refract
-                        val zoom = 1f + zoomGain * lift
-                        scale(scaleX = zoom, scaleY = zoom, pivot = center) {
-                            drawBackdrop()
-                        }
-                    }
-                },
-                onDrawSurface = {
-                    val lift = geometry.liftProgress.coerceIn(0f, 1f)
-                    if (lift > 0.01f && size.width > 0f && size.height > 0f) {
-                        val r = geometry.cornerRadiusPx.coerceAtMost(size.height / 2f)
-                        val highlightGain = 0.55f + 0.45f * highlight
-                        val topSheen = ((if (isDark) 0.055f else 0.14f) * highlightGain * lift).coerceIn(0f, 0.24f)
-                        val bottomSheen = ((if (isDark) 0.035f else 0.08f) * highlightGain * lift).coerceIn(0f, 0.14f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.00f to Color.White.copy(alpha = topSheen),
-                                0.50f to Color.Transparent,
-                                1.00f to Color.White.copy(alpha = bottomSheen),
-                            ),
-                        )
-                        drawPrismaticBevelDispersion(
-                            width = size.width,
-                            height = size.height,
-                            radiusPx = r,
-                            liftProgress = lift,
-                            isDark = isDark,
-                            dispersionStrength = disp,
-                        )
-                        drawGlassSpecularRim(
-                            left = 0f,
-                            top = 0f,
-                            width = size.width,
-                            height = size.height,
-                            radiusPx = r,
-                            liftProgress = lift,
-                            isDark = isDark,
-                            highlightGain = highlightGain,
-                            strokeWidthPx = 1.1.dp.toPx(),
-                        )
-                    }
-                },
+                effects = effectsLambda,
+                onDrawBackdrop = onDrawBackdropLambda,
+                onDrawSurface = onDrawSurfaceLambda,
             ),
     )
 }
