@@ -40,3 +40,15 @@ class ElfRoleTests(unittest.TestCase):
     def test_truncated(self):
         with self.assertRaises(ValueError):
             verify(fake()[:80])
+
+    def test_app_private_application_id_rejected(self):
+        for path in (b"/data/data/com.agclio/files", b"/data/user/0/ai.antidev/files",
+                     b"/data/user_de/12/com.example_2/files", b"/data/data/android/files"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Compiled Android app-private path"):
+                verify(fake(kind=2, interp=None) + path, "loader")
+
+    def test_non_package_adjacent_bytes_are_not_application_ids(self):
+        for path in (b"/data/data/rootfs/", b"/data/user/0/1234/", b"/data/user_de/12/abc..def/files",
+                     b"/data/user/0/"):
+            with self.subTest(path=path):
+                verify(fake(kind=2, interp=None) + path, "loader")
