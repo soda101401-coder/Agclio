@@ -84,6 +84,8 @@ pub struct AuthCanonicalMeta {
     pub codex_quota_default_limit_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_quota_summary: Option<Value>,
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -189,6 +191,7 @@ impl ProviderAuthStatus {
             generation,
             codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
             avatar_url,
+            agy_quota_summary: ext.get("agyQuotaSummary").filter(|v| !v.is_null()).cloned(),
         });
     }
 }
@@ -1352,7 +1355,8 @@ mod inventory_auth_tests {
             "serverId": "srv-1",
             "generation": 42,
             "codexQuotaDefaultLimitId": "codex_primary",
-            "avatar_url": "https://example.com/a.png"
+            "avatar_url": "https://example.com/a.png",
+            "agyQuotaSummary": {"groups": [{"groupId": "gemini"}]}
         });
         status.canonical_meta = Some(AuthCanonicalMeta {
             retryable: Some(true),
@@ -1361,6 +1365,7 @@ mod inventory_auth_tests {
             generation: None,
             codex_quota_default_limit_id: Some("forged".into()),
             avatar_url: Some("https://evil.example/forged.png".into()),
+            agy_quota_summary: Some(json!({"groups": [{"groupId": "forged"}]})),
         });
         let saved = catalog.upsert(status);
         let meta = saved.canonical_meta.expect("canonical_meta projected");
@@ -1370,6 +1375,7 @@ mod inventory_auth_tests {
         assert_eq!(meta.generation.as_deref(), Some("42"));
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
         assert_eq!(meta.avatar_url.as_deref(), Some("https://example.com/a.png"));
+        assert_eq!(meta.agy_quota_summary, Some(json!({"groups": [{"groupId": "gemini"}]})));
     }
 
 }

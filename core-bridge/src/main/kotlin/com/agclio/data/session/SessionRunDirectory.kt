@@ -148,13 +148,11 @@ data class LinkedVoiceOperation(
             bridgeEpoch == other.bridgeEpoch && accountEpoch == other.accountEpoch &&
             sourceEpoch == other.sourceEpoch && sourceRevision == other.sourceRevision &&
             sourceGeneration == other.sourceGeneration && sourceAccountEpoch == other.sourceAccountEpoch && transactionId == other.transactionId
-    fun owns(snapshot: SessionSnapshot): Boolean {
-        val native = (snapshot.nativeExt as? JsonObject)?.obj("codexOwner") ?: return false
-        return snapshot.key == worker && snapshot.bridgeEpoch == bridgeEpoch &&
+    fun owns(snapshot: SessionSnapshot): Boolean =
+        snapshot.key == worker && snapshot.bridgeEpoch == bridgeEpoch &&
             snapshot.canonicalMeta.runtimeId == workerRuntimeId &&
-            native.string("runtimeId") == workerRuntimeId && native.string("generation") == generation &&
+            snapshot.canonicalMeta.ownerGeneration == generation &&
             snapshot.toLinkedVoiceOperation()?.let(::sameOwner) == true
-    }
 }
 
 private fun JsonObject.string(name: String): String? = (get(name) as? JsonPrimitive)

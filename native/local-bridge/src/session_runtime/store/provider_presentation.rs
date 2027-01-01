@@ -22,6 +22,7 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
         ProviderId::Acp=>{
             projection.acp_provider=trimmed(&ext["acpProvider"]).or_else(||trimmed(&ext["providerId"]));
             projection.acp_provider_name=trimmed(&ext["acpProviderName"]).or_else(||trimmed(&ext["providerName"]));
+            projection.acp_options_preview=ext["acpOptionsPreview"].is_object();
             let notice=&ext["lastNotice"];
             projection.session_notice=if notice.is_object(){nonblank(&notice["message"]).or_else(||nonblank(&notice["text"])).or_else(||nonblank(&notice["title"]))}else{trimmed(notice)};
             if notice.is_object() {
@@ -79,12 +80,13 @@ mod tests{
     #[test]
     fn native_projection_updates_and_explicitly_clears_only_with_own_provider(){
         let store=SessionStore::new();let acp=key(ProviderId::Acp);
-        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":{"message":"  indexed  "},"promptSuggestions":[" A ",{"prompt":"A"},{"text":"B"},3,{"label":"C"},"ignored"],"shellActive":true})});
+        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":{"message":"  indexed  "},"promptSuggestions":[" A ",{"prompt":"A"},{"text":"B"},3,{"label":"C"},"ignored"],"acpOptionsPreview":{"cwd":"/tmp"},"shellActive":true})});
         let presentation=event.canonical_meta.as_ref().unwrap().provider_presentation.as_ref().unwrap();
         assert_eq!(presentation.session_notice.as_deref(),Some("  indexed  "));
         assert_eq!(presentation.prompt_suggestions,vec!["A","B","3","C"]);
+        assert!(presentation.acp_options_preview);
         assert!(!presentation.shell_active);
-        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":null,"promptSuggestions":[]})});
+        let event=store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"lastNotice":null,"promptSuggestions":[],"acpOptionsPreview":null})});
         let cleared=event.canonical_meta.as_ref().unwrap().provider_presentation.as_ref().unwrap();
         assert_eq!(cleared,&SessionProviderPresentation::default());
         // A canonical-only payload may update existing canonical fields, but

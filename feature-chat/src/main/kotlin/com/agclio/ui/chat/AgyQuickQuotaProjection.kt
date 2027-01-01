@@ -14,7 +14,7 @@ internal fun confirmedAgyQuickSummary(status: ProviderAuthStatus?, generation: S
     val summary = projectScopedAgyQuotaSummary(status, generation, null, null) ?: return null
     // QuotaWindowInfo historically has a default of 100%. Only real native
     // fractions participate; an omitted window/fraction is not a full quota.
-    val rawGroups = ((status?.nativeExt as? JsonObject)?.get("agyQuotaSummary") as? JsonObject)
+    val rawGroups = (status?.canonicalMeta?.agyQuotaSummary as? JsonObject)
         ?.get("groups") as? JsonArray ?: return null
     val confirmed = summary.copy(groups = summary.groups.mapIndexedNotNull { index, group ->
         val raw = rawGroups.getOrNull(index) as? JsonObject ?: return@mapIndexedNotNull null

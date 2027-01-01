@@ -656,11 +656,11 @@ class RustAgentChatBackend(
                     runtimeId = owner.runtimeId).getOrThrow()
                 check(owner.matchesFirstSend(draftControlOwner(owner.conversationId)) &&
                     created.key.profile == owner.profile && created.key.provider == provider &&
-                    (created.nativeExt as? JsonObject)?.get("acpProvider") == JsonPrimitive(nativeProvider) &&
-                    (created.nativeExt as? JsonObject)?.get("runtimeId") == JsonPrimitive(owner.runtimeId)) { "Draft control owner changed" }
+                    created.canonicalMeta.providerPresentation?.acpProvider == nativeProvider &&
+                    created.canonicalMeta.runtimeId == owner.runtimeId) { "Draft control owner changed" }
                 ProviderControlCatalog(provider, created.configOptions).also { catalog ->
                     val exactOwner = draftControlOwner(owner.conversationId)
-                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, catalog, (created.nativeExt as? JsonObject)?.get("acpOptionsPreview") !is JsonObject)
+                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, catalog, created.canonicalMeta.providerPresentation?.acpOptionsPreview != true)
                 }
             }
         } else {

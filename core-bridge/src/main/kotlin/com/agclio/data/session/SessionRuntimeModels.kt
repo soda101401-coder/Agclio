@@ -277,6 +277,7 @@ data class SessionProviderPresentation(
     val cloudAccount: String? = null,
     val acpProvider: String? = null,
     val acpProviderName: String? = null,
+    val acpOptionsPreview: Boolean = false,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */
