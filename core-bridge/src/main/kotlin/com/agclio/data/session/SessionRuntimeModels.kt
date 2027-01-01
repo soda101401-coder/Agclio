@@ -327,6 +327,8 @@ data class CanonicalChatChrome(
     val dshInternalSubagentIds: List<String> = emptyList(),
     val agyQueuedClientIds: List<String>? = null,
     val cloudAccount: String? = null,
+    val acpSteerReceipts: Map<String, String> = emptyMap(),
+    val dshDirectOwnerGeneration: String? = null,
 )
 
 @Serializable

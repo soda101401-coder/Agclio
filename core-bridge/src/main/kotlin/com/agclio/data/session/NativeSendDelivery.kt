@@ -196,17 +196,25 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
     fun reconcileAgyAcp(snapshot: SessionSnapshot, conversation: Conversation?) {
         if (conversation?.acpProvider != "agy" || conversation.id != snapshot.key.conversationId ||
             snapshot.key.provider != ProviderId.ACP) return
-        val ext = snapshot.nativeExt as? JsonObject ?: return
-        val execution = (ext["executionId"] as? JsonPrimitive)?.contentOrNull ?: return
-        val receipts = ext["acpSteerReceipts"] as? JsonObject ?: return
+        val canonicalReceipts = snapshot.canonicalMeta.chatChrome?.acpSteerReceipts
+        val legacyExt = if (canonicalReceipts == null) snapshot.nativeExt as? JsonObject else null
+        val legacyExecution = (legacyExt?.get("executionId") as? JsonPrimitive)?.contentOrNull
+        val legacyReceipts = legacyExt?.get("acpSteerReceipts") as? JsonObject
+        if (canonicalReceipts == null && (legacyExecution == null || legacyReceipts == null)) return
         rows.update { all -> all.mapChangedValues { (txn, row) ->
-            val receipt = receipts[txn] as? JsonObject
-            val reason = (receipt?.get("stopReason") as? JsonPrimitive)?.contentOrNull
+            val reason = if (canonicalReceipts != null) {
+                canonicalReceipts[txn]
+            } else {
+                val receipt = legacyReceipts?.get(txn) as? JsonObject
+                if ((receipt?.get("executionId") as? JsonPrimitive)?.contentOrNull == legacyExecution) {
+                    (receipt?.get("stopReason") as? JsonPrimitive)?.contentOrNull
+                } else null
+            }
             if (row.origin.acpProvider != "agy" || !row.message.isSupplement ||
                 !current(row.route) || !row.hasOwner(conversation) ||
                 row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||
                 row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted ||
-                (receipt?.get("executionId") as? JsonPrimitive)?.contentOrNull != execution || reason == null) row
+                reason == null) row
             else {
                 val next = if (reason == "end_turn") null else com.agclio.domain.model.SupplementDelivery.UNCONFIRMED
                 if (next == row.message.supplementDelivery) row

@@ -34,7 +34,7 @@ internal fun projectScopedAgyQuotaSummary(
     if (status == null) return verifiedLegacy
     if (status.provider != ProviderId.AGY || status.phase != AuthPhase.SIGNED_IN) return null
     val ext = status.nativeExt as? JsonObject
-    val generation = (ext?.get("generation") as? JsonPrimitive)?.contentOrNull
+    val generation = status.resolvedGeneration
     if (expectedGeneration != null && generation != expectedGeneration) return null
     // The already verified account response may advance before the catalog's next receipt.
     // Do not let its predecessor's account-wide cache override that account.

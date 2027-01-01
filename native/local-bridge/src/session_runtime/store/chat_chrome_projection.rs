@@ -5,7 +5,7 @@ use crate::session_runtime::types::{
     CanonicalChatChrome, ProviderId, RunPhase, SessionQueueEntry, SessionSnapshot,
 };
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub(super) fn derive(
     snapshot: &SessionSnapshot,
@@ -85,11 +85,42 @@ pub(super) fn derive(
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
 
+    let mut acp_steer_receipts = BTreeMap::new();
+    if snapshot.key.provider == ProviderId::Acp {
+        if let Some(execution_id) = ext.get("executionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if let Some(receipts) = ext.get("acpSteerReceipts").and_then(Value::as_object) {
+                for (txn, row) in receipts {
+                    let Some(obj) = row.as_object() else { continue };
+                    if obj.get("executionId").and_then(Value::as_str) != Some(execution_id) {
+                        continue;
+                    }
+                    if let Some(reason) = obj.get("stopReason").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        acp_steer_receipts.insert(txn.clone(), reason.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    let dsh_direct_owner_generation = if snapshot.key.provider == ProviderId::Dsh {
+        ext.get("dshOwner")
+            .and_then(Value::as_object)
+            .filter(|o| o.get("kind").and_then(Value::as_str) == Some("direct"))
+            .and_then(|o| o.get("generation"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        None
+    };
+
     CanonicalChatChrome {
         can_resume_dsh_queue,
         dsh_internal_subagent_ids,
         agy_queued_client_ids,
         cloud_account,
+        acp_steer_receipts,
+        dsh_direct_owner_generation,
     }
 }
 
@@ -195,6 +226,8 @@ mod tests {
             dsh_internal_subagent_ids: vec!["forged".to_owned()],
             agy_queued_client_ids: Some(vec!["forged".to_owned()]),
             cloud_account: Some("forged".to_owned()),
+            acp_steer_receipts: BTreeMap::new(),
+            dsh_direct_owner_generation: Some("forged".to_owned()),
         });
         let ev = store.apply_delta(
             &k,
@@ -221,6 +254,39 @@ mod tests {
                 .unwrap()
                 .agy_queued_client_ids,
             None
+        );
+    }
+
+    #[test]
+    fn acp_steer_receipts_and_dsh_direct_owner_generation_project_strictly() {
+        let store = SessionStore::new();
+        let acp = key(ProviderId::Acp, "acp-steer");
+        store.apply_delta(
+            &acp,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "executionId": "exec-1",
+                    "acpSteerReceipts": {
+                        "txn-ok": { "executionId": "exec-1", "stopReason": "end_turn" },
+                        "txn-stale": { "executionId": "exec-old", "stopReason": "end_turn" }
+                    }
+                }),
+            },
+        );
+        let acp_chrome = store.snapshot(&acp).unwrap().canonical_meta.chat_chrome.unwrap();
+        assert_eq!(acp_chrome.acp_steer_receipts.get("txn-ok").map(String::as_str), Some("end_turn"));
+        assert!(!acp_chrome.acp_steer_receipts.contains_key("txn-stale"));
+
+        let dsh = key(ProviderId::Dsh, "dsh-owner");
+        store.apply_delta(
+            &dsh,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "dshOwner": { "kind": "direct", "generation": "gen-9" } }),
+            },
+        );
+        assert_eq!(
+            store.snapshot(&dsh).unwrap().canonical_meta.chat_chrome.unwrap().dsh_direct_owner_generation.as_deref(),
+            Some("gen-9")
         );
     }
 }

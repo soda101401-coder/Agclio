@@ -216,13 +216,12 @@ internal fun rememberComposerPanel(
             it.provider == quotaProvider && it.runtimeId == runtime &&
                 it.profile.removePrefix("shared:") == session.profile.removePrefix("shared:")
         }
-        val ext = auth?.nativeExt as? JsonObject
-        val account = (ext?.get("accountId") ?: ext?.get("serverId")) as? JsonPrimitive
+        val account = auth?.resolvedAccountOrServerId
         val cloudAccount = if (chat.isCloud) draft?.accountBinding ?: backend.currentCloudAccount() else null
         if (auth?.phase == AuthPhase.SIGNED_OUT || auth?.phase == AuthPhase.SIGNING_IN ||
             auth?.phase == AuthPhase.EXPIRED || auth?.isRevokedOrNonRetryable == true || (chat.isCloud && cloudAccount == null)) null
         else PanelOwner(session, backend.currentRunHost().scope, runtime,
-            listOf(account?.contentOrNull, auth?.email, auth?.accountLabel, auth?.authMode, cloudAccount),
+            listOf(account, auth?.email, auth?.accountLabel, auth?.authMode, cloudAccount),
             chat.workspaceUri, chat.workingDirectory, chat.cloudProjectId, chat.acpProvider)
     }
     val same = owner != null && (history.owner == owner || history.owner != null && history.draft?.let {

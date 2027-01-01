@@ -9,8 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 /** The default native account bucket is identified by the CLI, not list order. */
 internal fun codexDefaultQuotaWindows(auth: ProviderAuthStatus): List<QuotaWindow> {
     val buckets = auth.quotas.groupBy { it.id.substringBeforeLast(':') }
-    val nativeDefault = ((auth.nativeExt as? JsonObject)?.get("codexQuotaDefaultLimitId") as? JsonPrimitive)
-        ?.contentOrNull?.takeIf(String::isNotBlank)
+    val nativeDefault = auth.resolvedCodexQuotaDefaultLimitId
     return if (nativeDefault != null) buckets[nativeDefault].orEmpty()
     else buckets["default"] ?: buckets.values.singleOrNull().orEmpty()
 }

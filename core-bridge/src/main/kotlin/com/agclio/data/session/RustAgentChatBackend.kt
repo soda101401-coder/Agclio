@@ -46,10 +46,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.coroutines.sync.Mutex
@@ -549,26 +551,43 @@ class RustAgentChatBackend(
         }
     }
 
+    private sealed interface PromotedControlResolution {
+        data class Ready(val offered: AgentControl, val binding: AgentControlBinding) : PromotedControlResolution
+        data object Cancelled : PromotedControlResolution
+    }
+
     fun selectPromotedDraftControl(owner: DraftControlOwner, conversationId: String, optionId: String, choiceId: String) {
         if (!isDraftControlPromotion(owner, conversationId)) return
         scope.launch {
-            // The same Rust-owned snapshot and mutation binding take over while
-            // the composer keeps showing the existing selector during the swap.
-            repeat(12) { attempt ->
-                if (!isDraftControlPromotion(owner, conversationId)) return@launch
-                val offered = controls(conversationId)?.options?.singleOrNull { it.id == optionId }
-                val binding = offered?.let { controlBinding(conversationId, it) }
-                if (binding != null && offered != null && offered.choices.any { it.id == choiceId }) {
-                    selectOption(AgentControlRequest(binding, optionId, choiceId, offered.semantic)) { outcome ->
+            // Reactively await the promoted Rust snapshot / model catalog instead of polling.
+            val resolved = withTimeoutOrNull(960L) {
+                merge(lastSnapshot, _availableModels, _isLoadingConversation, currentConversation)
+                    .map {
+                        if (!isDraftControlPromotion(owner, conversationId)) {
+                            PromotedControlResolution.Cancelled
+                        } else {
+                            val offered = controls(conversationId)?.options?.singleOrNull { it.id == optionId }
+                            val binding = offered?.takeIf { it.choices.any { c -> c.id == choiceId } }
+                                ?.let { controlBinding(conversationId, it) }
+                            if (offered != null && binding != null) {
+                                PromotedControlResolution.Ready(offered, binding)
+                            } else null
+                        }
+                    }
+                    .filterNotNull()
+                    .first()
+            }
+            when (resolved) {
+                is PromotedControlResolution.Ready -> {
+                    selectOption(AgentControlRequest(resolved.binding, optionId, choiceId, resolved.offered.semantic)) { outcome ->
                         if (outcome is AgentControlWriteState.Rejected && !outcome.reason.isNullOrBlank() &&
                             activeKey?.conversationId == conversationId) store.conversationError.value = outcome.reason
                     }
-                    return@launch
                 }
-                if (attempt < 11) delay(80)
-            }
-            if (isDraftControlPromotion(owner, conversationId)) {
-                store.conversationError.value = "The provider did not confirm this control: $optionId."
+                PromotedControlResolution.Cancelled -> Unit
+                null -> if (isDraftControlPromotion(owner, conversationId)) {
+                    store.conversationError.value = "The provider did not confirm this control: $optionId."
+                }
             }
         }
     }

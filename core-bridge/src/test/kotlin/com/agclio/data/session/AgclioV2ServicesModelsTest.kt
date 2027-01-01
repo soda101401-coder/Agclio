@@ -169,4 +169,33 @@ class AgclioV2ServicesModelsTest {
         assertTrue(timedOut.isSignInTimedOut)
         assertEquals(null, timedOut.isRetryable)
     }
+
+    @Test
+    fun authCanonicalMetaOverridesLegacyNativeExtFields() {
+        val status = SessionRuntimeJson.decodeFromString(
+            ProviderAuthStatus.serializer(),
+            """{
+                "provider":"codex",
+                "profile":"default",
+                "phase":"signed_in",
+                "canonicalMeta":{
+                    "retryable":false,
+                    "accountId":"acct-canonical",
+                    "generation":"gen-2",
+                    "codexQuotaDefaultLimitId":"primary"
+                },
+                "nativeExt":{
+                    "retryable":true,
+                    "accountId":"acct-stale",
+                    "generation":"gen-old",
+                    "codexQuotaDefaultLimitId":"stale"
+                }
+            }""",
+        )
+        assertEquals(false, status.isRetryable)
+        assertEquals("acct-canonical", status.resolvedAccountId)
+        assertEquals("acct-canonical", status.resolvedAccountOrServerId)
+        assertEquals("gen-2", status.resolvedGeneration)
+        assertEquals("primary", status.resolvedCodexQuotaDefaultLimitId)
+    }
 }

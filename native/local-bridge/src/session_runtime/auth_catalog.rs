@@ -68,6 +68,22 @@ pub struct QuotaWindow {
     pub observed_at_ms: Option<i64>,
 }
 
+/// Strongly-typed auth/quota metadata promoted out of `ProviderAuthStatus.native_ext`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCanonicalMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_quota_default_limit_id: Option<String>,
+}
+
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +118,8 @@ pub struct ProviderAuthStatus {
     pub quota_observed_at_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance_observed_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_meta: Option<AuthCanonicalMeta>,
 }
 
 impl db::Row for ProviderAuthStatus {
@@ -138,7 +156,26 @@ impl ProviderAuthStatus {
             updated_at_ms: now_ms(),
             quota_observed_at_ms: None,
             balance_observed_at_ms: None,
+            canonical_meta: None,
         }
+    }
+
+    pub(crate) fn sync_canonical_meta(&mut self) {
+        let ext = &self.native_ext;
+        let trimmed = |key: &str| {
+            ext.get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        self.canonical_meta = Some(AuthCanonicalMeta {
+            retryable: ext.get("retryable").and_then(Value::as_bool),
+            account_id: trimmed("accountId"),
+            server_id: trimmed("serverId"),
+            generation: trimmed("generation"),
+            codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
+        });
     }
 }
 
@@ -246,6 +283,7 @@ impl AuthCatalog {
                 let mut row = normalize_signing_in_timeout(status.clone(), timers.get(key).copied());
                 row.login_url = None; // login transactions use the native auth stream.
                 row.native_ext = scrub_native_ext(row.native_ext);
+                row.sync_canonical_meta();
                 row
             }).collect();
         rows.sort_by(|left,right| (left.provider.as_str(), &left.runtime_id).cmp(&(right.provider.as_str(), &right.runtime_id)));
@@ -258,6 +296,7 @@ impl AuthCatalog {
             if matches!(status.phase, AuthPhase::Unknown | AuthPhase::SigningIn) { continue; }
             status.native_ext = scrub_native_ext(status.native_ext);
             status.login_url = None;
+            status.sync_canonical_meta();
             let key = (status.profile.clone(), status.provider, status.runtime_id.clone());
             loaded.insert(key, status);
         }
@@ -472,6 +511,7 @@ impl AuthCatalog {
             } else {
                 timers.remove(&key);
             }
+            status.sync_canonical_meta();
             guard.insert(key, status.clone());
             self.persist_status(&status);
         }
@@ -1285,6 +1325,34 @@ mod inventory_auth_tests {
         assert_eq!(cold.get("default",ProviderId::Acp).unwrap().quota_observed_at_ms,Some(10));
         cold.clear_ambiguous_acp("default");
         assert!(AuthCatalog::with_home_dir(dir.path().to_path_buf()).get("default",ProviderId::Acp).is_none());
+    }
+
+    #[test]
+    fn auth_canonical_meta_derives_from_native_ext_and_ignores_forged_input() {
+        let catalog = AuthCatalog::new();
+        let mut status = ProviderAuthStatus::unknown("default", ProviderId::Codex);
+        status.phase = AuthPhase::SignedIn;
+        status.native_ext = json!({
+            "retryable": false,
+            "accountId": "acct-9",
+            "serverId": "srv-1",
+            "generation": "gen-4",
+            "codexQuotaDefaultLimitId": "codex_primary"
+        });
+        status.canonical_meta = Some(AuthCanonicalMeta {
+            retryable: Some(true),
+            account_id: Some("forged".into()),
+            server_id: None,
+            generation: None,
+            codex_quota_default_limit_id: Some("forged".into()),
+        });
+        let saved = catalog.upsert(status);
+        let meta = saved.canonical_meta.expect("canonical_meta projected");
+        assert_eq!(meta.retryable, Some(false));
+        assert_eq!(meta.account_id.as_deref(), Some("acct-9"));
+        assert_eq!(meta.server_id.as_deref(), Some("srv-1"));
+        assert_eq!(meta.generation.as_deref(), Some("gen-4"));
+        assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
     }
 
 }

@@ -372,10 +372,11 @@ internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOp
         val auth = if ((direct.isBlank() || AuthPreferences.isRemoteEndpoint()) && (runtime != null || AuthPreferences.isRemoteEndpoint()))
             RustBridgeControlStore.currentAuthRow(rustCatalog, ProviderId.DSH, rustSessionHub.chatStorageProfile(), runtime)
         else null
-        val directGeneration = ((snapshot?.nativeExt as? kotlinx.serialization.json.JsonObject)
-            ?.get("dshOwner") as? kotlinx.serialization.json.JsonObject)
-            ?.takeIf { (it["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "direct" }
-            ?.get("generation")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        val directGeneration = snapshot?.canonicalMeta?.chatChrome?.let { it.dshDirectOwnerGeneration }
+            ?: ((snapshot?.nativeExt as? kotlinx.serialization.json.JsonObject)
+                ?.get("dshOwner") as? kotlinx.serialization.json.JsonObject)
+                ?.takeIf { (it["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "direct" }
+                ?.get("generation")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
         val ownsLiveAccount = dshBackend.currentAccountMatches(bound, draft, directGeneration)
         projectDshComposerBalance(auth, state.takeIf { ownsLiveAccount })
     }
@@ -397,8 +398,7 @@ internal fun projectDshComposerBalance(
     )
     val signedAuth = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }
     val currentAccount = state?.takeIf { it.signedIn }?.profile?.id?.takeIf { it.isNotBlank() }
-    val receiptAccount = ((signedAuth?.nativeExt as? kotlinx.serialization.json.JsonObject)
-        ?.get("accountId") as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+    val receiptAccount = signedAuth?.resolvedAccountId
     val matchingAuth = signedAuth?.takeUnless { currentAccount != null && receiptAccount != null && currentAccount != receiptAccount }
     val bal = matchingAuth?.normalizedBalance
     // Direct native routes do not persist an unscoped auth row. Use their checked
