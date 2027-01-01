@@ -123,6 +123,13 @@
     <string name="settings_group_execution">"Execution &amp; permissions"</string>
     <string name="settings_group_extensions">"Extensions &amp; memory"</string>
     <string name="settings_group_cloud">"Cloud &amp; connections"</string>
+    <string name="settings_group_connections">"Connections"</string>
+    <string name="settings_section_service_connection_title">Service connection</string>
+    <string name="settings_section_service_connection_subtitle">Local bridge status and remote server endpoint</string>
+    <string name="settings_section_external_mcp_title">External MCP gateway</string>
+    <string name="settings_section_external_mcp_subtitle">Expose Agclio tools to desktop or LAN clients</string>
+    <string name="settings_section_paseo_hosts_title">Paseo desktop hosts</string>
+    <string name="settings_section_paseo_hosts_subtitle">Pair and remotely control desktop agents</string>
     <string name="settings_group_advanced">"Advanced"</string>
     <string name="settings_section_local_automations_title">Scheduled tasks</string>
     <string name="settings_section_local_automations_subtitle">On-device scheduled agent tasks without cloud servers</string>

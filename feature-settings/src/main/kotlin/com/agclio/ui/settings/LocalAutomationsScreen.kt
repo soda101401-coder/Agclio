@@ -176,7 +176,6 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?, o
         }
 
         LocalProjectReviewEntry(cardBg, codex)
-        ExternalMcpSettings(cardBg)
 
         // Background permission controls remain reachable after the grants are in place.
         if (allPermsGranted) {

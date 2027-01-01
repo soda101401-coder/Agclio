@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paseo_hosts_title">Paseo Desktop Hosts</string>
+    <string name="paseo_hosts_add">Add host</string>
+    <string name="paseo_hosts_section_paired">Paired hosts</string>
+    <string name="paseo_hosts_loading">Loading desktop hosts…</string>
+    <string name="paseo_hosts_empty_title">No desktop hosts paired</string>
+    <string name="paseo_hosts_empty_subtitle">Paste a Paseo pairing link or address to control desktop agents directly from Agclio.</string>
+    <string name="paseo_hosts_footer_hint">Runs official Paseo daemon on macOS, Windows, or Linux with Noise_NK end-to-end encryption.</string>
+    <string name="paseo_hosts_summary_connected">%1$d connected</string>
+    <string name="paseo_hosts_summary_paired_count">%1$d paired</string>
+    <string name="paseo_hosts_summary_none">Not paired</string>
+    <string name="paseo_hosts_status_connected">Connected</string>
+    <string name="paseo_hosts_status_connecting">Connecting…</string>
+    <string name="paseo_hosts_status_disconnected">Disconnected</string>
+    <string name="paseo_hosts_status_error">Connection error</string>
+    <string name="paseo_hosts_security_protected">Noise_NK E2EE</string>
+    <string name="paseo_hosts_security_direct">Direct WS</string>
+    <string name="paseo_hosts_add_title">Add Paseo desktop host</string>
+    <string name="paseo_hosts_add_subtitle">Paste an #offer= / #connect= link, relay:// URI, or host:6767 address.</string>
+    <string name="paseo_hosts_field_input">Link / address</string>
+    <string name="paseo_hosts_field_input_placeholder">https://…#offer=… or 192.168.1.10:6767</string>
+    <string name="paseo_hosts_field_label">Label</string>
+    <string name="paseo_hosts_field_label_placeholder">Optional (e.g. MacBook Pro)</string>
+    <string name="paseo_hosts_field_password">Password</string>
+    <string name="paseo_hosts_field_password_placeholder">Optional</string>
+    <string name="paseo_hosts_pairing_progress">Completing Noise_NK handshake…</string>
+    <string name="paseo_hosts_action_connect_save">Connect &amp; save</string>
+    <string name="paseo_hosts_action_connect">Connect</string>
+    <string name="paseo_hosts_action_reconnect">Reconnect</string>
+    <string name="paseo_hosts_action_disconnect">Disconnect</string>
+    <string name="paseo_hosts_action_remove">Remove host</string>
+    <string name="paseo_hosts_action_retry">Retry</string>
+    <string name="paseo_hosts_detail_status">Status</string>
+    <string name="paseo_hosts_detail_endpoint">Endpoint</string>
+    <string name="paseo_hosts_detail_security">Encryption</string>
+    <string name="paseo_hosts_detail_hostname">Hostname</string>
+    <string name="paseo_hosts_detail_version">Daemon</string>
+    <string name="paseo_hosts_remove_confirm_title">Remove desktop host?</string>
+    <string name="paseo_hosts_remove_confirm_message">Disconnect and remove %1$s from saved Paseo hosts.</string>
+</resources>

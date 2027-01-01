@@ -33,6 +33,7 @@ class SettingsNavigationTest {
     fun independentSettingsAreDirectSiblings() {
         val main = SettingsSection.MAIN
         listOf(
+            SettingsSection.SERVICE_CONNECTION, SettingsSection.EXTERNAL_MCP_GATEWAY, SettingsSection.PASEO_HOSTS,
             SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS,
             SettingsSection.GLOBAL_CONTEXT, SettingsSection.AGENT_MEMORY, SettingsSection.SLASH_COMMANDS,
             SettingsSection.LOCAL_AUTOMATIONS, SettingsSection.ANDROID_AUTOMATION, SettingsSection.ADB_CONNECT, SettingsSection.ROOT_ACCESS,

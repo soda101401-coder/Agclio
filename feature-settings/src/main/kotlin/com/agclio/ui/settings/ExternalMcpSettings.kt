@@ -53,6 +53,13 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
+internal fun ExternalMcpGatewayScreen(cardBg: Color) {
+    com.agclio.ui.designsystem.DsSettingsSubPage {
+        ExternalMcpSettings(cardBg)
+    }
+}
+
+@Composable
 internal fun ExternalMcpSettings(cardBg: Color) {
     val app = LocalContext.current.applicationContext
     val gateway = ExternalMcpGateway

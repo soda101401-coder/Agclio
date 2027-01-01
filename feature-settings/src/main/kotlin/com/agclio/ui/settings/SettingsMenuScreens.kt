@@ -121,6 +121,8 @@ internal fun ServersSettingsRoute(
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {},
     onContinueToAgents: (() -> Unit)? = null,
+    initialPage: RuntimePage? = null,
+    lockToInitialPage: Boolean = false,
 ) {
     val agyHubUrl by authPrefs.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
@@ -145,6 +147,8 @@ internal fun ServersSettingsRoute(
         backRequest = backRequest,
         onNavigateBack = onNavigateBack,
         onContinueToAgents = onContinueToAgents,
+        initialPage = initialPage,
+        lockToInitialPage = lockToInitialPage,
     )
 }
 
@@ -341,6 +345,35 @@ private fun MainSettingsMenu(
         )
     }
 
+    val rustHostStatus by com.agclio.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val liveBridge = rustHostStatus is com.agclio.data.local.LocalServerStatus.Running
+    val externalMcpState by com.agclio.data.remote.ExternalMcpGateway.state.collectAsStateWithLifecycle()
+    val externalMcpValue = when {
+        externalMcpState.url != null -> stringResource(
+            if (externalMcpState.allowLanAccess) R.string.external_mcp_listening_lan
+            else R.string.external_mcp_listening
+        )
+        externalMcpState.starting -> stringResource(R.string.external_mcp_starting)
+        externalMcpState.failed -> stringResource(R.string.external_mcp_failed)
+        else -> stringResource(R.string.external_mcp_off)
+    }
+    var paseoHosts by remember { mutableStateOf<List<com.agclio.data.session.PaseoHostSummary>>(emptyList()) }
+    LaunchedEffect(liveBridge) {
+        if (liveBridge) {
+            com.agclio.data.session.PaseoHostsClient.forSharedBridge().listHosts()
+                .onSuccess { paseoHosts = it }
+        }
+    }
+    val paseoConnectedCount = paseoHosts.count { it.phase == com.agclio.data.session.PaseoHostPhase.CONNECTED }
+    val paseoSummary = when {
+        paseoConnectedCount > 0 -> stringResource(R.string.paseo_hosts_summary_connected, paseoConnectedCount)
+        paseoHosts.isNotEmpty() -> stringResource(R.string.paseo_hosts_summary_paired_count, paseoHosts.size)
+        else -> stringResource(R.string.paseo_hosts_summary_none)
+    }
+    val serviceConnectionValue = stringResource(
+        if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected
+    )
+
     val headerHeight = LocalPageHeaderHeight.current
     val groupSpacing = SettingsDesign.GroupSpacing
     SettingsRowList(
@@ -355,6 +388,7 @@ private fun MainSettingsMenu(
         } else null,
         groupLabels = listOf(
             stringResource(R.string.settings_group_agents),
+            stringResource(R.string.settings_group_connections),
             stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_agent_tools),
             stringResource(R.string.settings_group_instructions_memory),
@@ -365,7 +399,34 @@ private fun MainSettingsMenu(
         groups = listOf(
             // 1. Agents & runtime
             listOf(row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel)) + activeAgentRows,
-            // 2. Experience: Appearance, Chat, Voice, Content Rendering
+            // 2. Connections: Service connection, External MCP gateway, Paseo desktop hosts
+            listOf(
+                row(
+                    SettingsSection.SERVICE_CONNECTION,
+                    DsRoundedIcons.Ethernet,
+                    c.info,
+                    SettingsGlyphTone.CONNECTION,
+                    value = serviceConnectionValue,
+                    valueColor = if (liveBridge) QuotaGreen else null,
+                ),
+                row(
+                    SettingsSection.EXTERNAL_MCP_GATEWAY,
+                    DsRoundedIcons.Mcp,
+                    c.accentTeal,
+                    SettingsGlyphTone.CONNECTION,
+                    value = externalMcpValue,
+                    valueColor = if (externalMcpState.url != null) QuotaGreen else null,
+                ),
+                row(
+                    SettingsSection.PASEO_HOSTS,
+                    DsRoundedIcons.Server,
+                    c.info,
+                    SettingsGlyphTone.CONNECTION,
+                    value = paseoSummary,
+                    valueColor = if (paseoConnectedCount > 0) QuotaGreen else null,
+                ),
+            ),
+            // 3. Experience: Appearance, Chat, Voice, Content Rendering
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, SettingsGlyphTone.SETTINGS, value = themeModeLabel),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),

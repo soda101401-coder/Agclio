@@ -123,6 +123,13 @@
     <string name="settings_group_execution">"执行与权限"</string>
     <string name="settings_group_extensions">"扩展与记忆"</string>
     <string name="settings_group_cloud">"云端与连接"</string>
+    <string name="settings_group_connections">"连接"</string>
+    <string name="settings_section_service_connection_title">服务连接</string>
+    <string name="settings_section_service_connection_subtitle">本机桥接状态与远端服务器端点</string>
+    <string name="settings_section_external_mcp_title">外部 MCP 网关</string>
+    <string name="settings_section_external_mcp_subtitle">供桌面或局域网客户端远程调用</string>
+    <string name="settings_section_paseo_hosts_title">Paseo 桌面宿主</string>
+    <string name="settings_section_paseo_hosts_subtitle">配对并远程操控桌面端智能体</string>
     <string name="settings_group_advanced">"高级"</string>
     <string name="settings_section_local_automations_title">定时任务</string>
     <string name="settings_section_local_automations_subtitle">纯本机定时唤醒智能体，无需云端与电脑联动</string>

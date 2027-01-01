@@ -38,6 +38,7 @@ pub(crate) mod attachment_resources;
 pub(crate) mod shared_mcp;
 pub(crate) mod mcp_oauth;
 pub(crate) mod skills_catalog;
+pub(crate) mod paseo_hosts;
 pub mod projects;
 pub(crate) mod video_studio;
 pub(crate) mod video_transport;
@@ -261,6 +262,7 @@ impl PublicServices {
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store, self.host_requests.clone()))
             .merge(novel_memory::routes_with_home(self.projects_dir.clone(), self.home_dir.clone()))
+            .merge(paseo_hosts::routes(self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(video_router)
             .merge(ws_router), video_state)

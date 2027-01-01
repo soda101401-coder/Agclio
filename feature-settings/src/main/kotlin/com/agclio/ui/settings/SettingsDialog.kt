@@ -291,7 +291,8 @@ fun SettingsDialog(
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
                     section == SettingsSection.GITHUB ||
                     section == SettingsSection.SHARED_MCP ||
-                    section == SettingsSection.SHARED_SKILLS
+                    section == SettingsSection.SHARED_SKILLS ||
+                    section == SettingsSection.SERVICE_CONNECTION
                 val brandAgent = when (section) {
                     SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
                     SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES,
@@ -374,6 +375,23 @@ fun SettingsDialog(
                                 }
                             }
                         )
+
+                        SettingsSection.SERVICE_CONNECTION -> ServersSettingsRoute(
+                            authPrefs = authPreferences,
+                            isServerOnlineFlow = agyIsServerOnline,
+                            isBridgeOnlineFlow = agyIsBridgeOnline,
+                            onClearCsrfToken = onClearAgyCsrfToken,
+                            cardBg = cardBg,
+                            cardBorder = cardBorder,
+                            onOpenLocalTerminal = onOpenLocalTerminal,
+                            initialPage = RuntimePage.CONNECTION,
+                            lockToInitialPage = true,
+                            onNavigateBack = { navigateBackFrom(SettingsSection.SERVICE_CONNECTION) }
+                        )
+
+                        SettingsSection.EXTERNAL_MCP_GATEWAY -> ExternalMcpGatewayScreen(cardBg = cardBg)
+
+                        SettingsSection.PASEO_HOSTS -> PaseoHostsSettingsScreen(cardBg = cardBg)
 
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
 

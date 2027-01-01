@@ -75,6 +75,8 @@ internal fun ServersSubScreen(
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {},
     onContinueToAgents: (() -> Unit)? = null,
+    initialPage: RuntimePage? = null,
+    lockToInitialPage: Boolean = false,
 ) {
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
@@ -119,7 +121,7 @@ internal fun ServersSubScreen(
     var listenBridge by remember { mutableStateOf(initListenBridge) }
     var listenHub by remember { mutableStateOf(initListenHub) }
     var listenBind by remember { mutableStateOf(initListenBind) }
-    var runtimePage by remember { mutableStateOf<RuntimePage?>(null) }
+    var runtimePage by remember(initialPage) { mutableStateOf<RuntimePage?>(initialPage) }
 
     val (initEdgeName, initEdgeValue) = remember { authPrefs.getEdgeHeaderSync() }
     var edgeName by remember { mutableStateOf(initEdgeName) }
@@ -656,7 +658,7 @@ internal fun ServersSubScreen(
     }
 
     runtimePage?.let { page ->
-        ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { runtimePage = null }) {
+        ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { if (lockToInitialPage) onNavigateBack() else runtimePage = null }) {
             when (page) {
                 RuntimePage.HOST_TASKS -> Unit // Dedicated pages handled by ServersRuntimePageHost.
                 RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
