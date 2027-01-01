@@ -316,6 +316,8 @@ class RustAgentChatBackend(
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
+    private val _chatChrome = MutableStateFlow<CanonicalChatChrome?>(null)
+    val chatChrome: StateFlow<CanonicalChatChrome?> = _chatChrome.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -520,6 +522,25 @@ class RustAgentChatBackend(
             entry?.get("id") == JsonPrimitive(id) && entry["mode"] != JsonPrimitive("external")
         } == true
     }
+
+    private fun resolveAgyHubOwner(snap: SessionSnapshot?): CanonicalAgyHubOwner? {
+        snap?.canonicalMeta?.chatChrome?.let { return it.agyHubOwner }
+        val hub = (snap?.nativeExt as? JsonObject)?.get("agyHub") as? JsonObject ?: return null
+        val runtimeId = (hub["runtimeId"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+        val generation = (hub["generation"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+        return if (runtimeId != null || generation != null) CanonicalAgyHubOwner(runtimeId, generation) else null
+    }
+
+    fun currentAgyHubOwner(): CanonicalAgyHubOwner? = resolveAgyHubOwner(lastSnapshot.value)
+
+    fun observeAgyHubOwner(): Flow<CanonicalAgyHubOwner?> =
+        lastSnapshot.map(::resolveAgyHubOwner).distinctUntilChanged()
+
+    fun observeClaudeQuotaSignal(): Flow<Any?> = lastSnapshot.map { snap ->
+        snap?.canonicalMeta?.chatChrome?.let { return@map it.claudeQuotaSignal }
+        val ext = snap?.nativeExt as? JsonObject
+        ext?.get("claudeOwner") to ext?.get("rateLimit")
+    }.distinctUntilChanged()
 
     private fun retirePromotedControl(key: SessionKey, optionId: String?) {
         val promotion = draftPanelPromotion?.takeIf { it.nativeKey == key && isDraftControlPromotion(it.owner, key.conversationId) } ?: return
@@ -2629,6 +2650,7 @@ class RustAgentChatBackend(
         } else false
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt
+            _chatChrome.value = snap.canonicalMeta.chatChrome
             if (policy.syncCloudSnapshotFromNativeExt) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
                 it.withAgyCloudSnapshot(snap.nativeExt)
             }
@@ -2686,6 +2708,7 @@ class RustAgentChatBackend(
         _configOptions.value = emptyList()
         _planModeActive.value = false
         _nativeExt.value = JsonNull
+        _chatChrome.value = null
         _acpControls.value = null
         if (policy.clearModelsOnProjectionReset) {
             _availableModels.value = emptyList()

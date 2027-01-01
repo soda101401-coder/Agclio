@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.longOrNull
 
 /** The grouped model selector consumes the same account receipt as the composer. */
 internal fun projectScopedAgyQuotaSummary(
@@ -81,17 +82,23 @@ internal fun AgySessionFacade.observeNativeAccountSync() {
             .distinctUntilChanged().flatMapLatest { id ->
                 if (id == null) flowOf(null) else rustBackend.observeFocusedSnapshot(id)
             }.map { snap ->
-                val receipt = (snap?.nativeExt as? JsonObject)?.get("agyQuotaRefresh") as? JsonObject
+                val receipt = snap?.canonicalMeta?.chatChrome?.let { it.agyQuotaRefresh }
+                    ?: ((snap?.nativeExt as? JsonObject)?.get("agyQuotaRefresh") as? JsonObject)?.let { raw ->
+                        com.agclio.data.session.CanonicalAgyQuotaRefresh(
+                            runtimeId = (raw["runtimeId"] as? JsonPrimitive)?.contentOrNull,
+                            generation = (raw["generation"] as? JsonPrimitive)?.contentOrNull,
+                            turnId = (raw["turnId"] as? JsonPrimitive)?.contentOrNull,
+                            updatedAtMs = (raw["updatedAtMs"] as? JsonPrimitive)?.longOrNull,
+                        )
+                    }
                 if (snap == null || receipt == null) null else Triple(snap.key, snap.bridgeEpoch, receipt)
             }.distinctUntilChanged().collectLatest { observation ->
                 val (key, _, receipt) = observation ?: return@collectLatest
-                val runtime = (receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: return@collectLatest
-                val generation = (receipt["generation"] as? JsonPrimitive)?.contentOrNull ?: return@collectLatest
+                val runtime = receipt.runtimeId ?: return@collectLatest
+                val generation = receipt.generation ?: return@collectLatest
                 fun current() = rustBackend.currentConversation.value?.id == key.conversationId &&
                     nativeRuntimeId(key.conversationId) == runtime &&
-                    ((rustBackend.nativeExt.value as? JsonObject)?.get("agyHub") as? JsonObject)?.let {
-                        (it["generation"] as? JsonPrimitive)?.contentOrNull == generation
-                    } == true
+                    rustBackend.currentAgyHubOwner()?.generation == generation
                 if (current()) RustBridgeControlStore.readScopedAuthStatus(ProviderId.AGY, runtime, key.profile,
                     probe = false, mayPublish = ::current)
             }

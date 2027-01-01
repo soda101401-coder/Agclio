@@ -320,16 +320,15 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
         agyBackend -> {
             val selectedOwner = combine(
                 store.currentConversation, com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application),
-                runtimeSelection, agyBackend.rustBackend.nativeExt,
-            ) { conversation, _, _, ext -> conversation to ext }
+                runtimeSelection, agyBackend.rustBackend.observeAgyHubOwner(),
+            ) { conversation, _, _, hub -> conversation to hub }
             combine(RustBridgeControlStore.scopedAuthCatalog, selectedOwner, ModelGroupPrefs.overrides(QuotaAgent.AGY)) { catalog, owner, overrides ->
-                val (conversation, ext) = owner
+                val (conversation, hub) = owner
                 if (conversation != null && conversation.toProviderId() != ProviderId.AGY) return@combine emptyList()
                 val status = quotaAccountRow(catalog, ProviderId.AGY, conversation) ?: return@combine emptyList()
-                val hub = (ext as? kotlinx.serialization.json.JsonObject)?.get("agyHub") as? kotlinx.serialization.json.JsonObject
-                val boundGeneration = (hub?.get("generation") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val boundGeneration = hub?.generation
                     ?.takeIf { conversation != null && !agyBackend.rustBackend.isDraft(conversation.id) &&
-                        (hub?.get("runtimeId") as? kotlinx.serialization.json.JsonPrimitive)?.content == status.runtimeId }
+                        hub.runtimeId == status.runtimeId }
                 val generation = boundGeneration ?: status.runtimeId?.let(com.agclio.data.local.LocalServerManager::currentAgyHubRpcBinding)?.generation?.toString()
                 agyQuickModelWindows(status, generation, model, overrides)
             }.distinctUntilChanged()

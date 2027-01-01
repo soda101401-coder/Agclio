@@ -199,8 +199,8 @@ class AgySessionFacade(
     private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
     val quotaSummary: StateFlow<QuotaSummaryResponse?> = combine(
         _quotaSummary, RustBridgeControlStore.scopedAuthCatalog, rustBackend.currentConversation,
-        rustBackend.nativeExt, AgentPersistentStorage.observeActiveProfile(application),
-    ) { legacy, catalog, conversation, ext, _ ->
+        rustBackend.observeAgyHubOwner(), AgentPersistentStorage.observeActiveProfile(application),
+    ) { legacy, catalog, conversation, hub, _ ->
         val selectedRuntime = accountRuntimeId()
         val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
             else AgentPersistentStorage.activeProfile(application)
@@ -209,9 +209,8 @@ class AgySessionFacade(
         val boundRuntime = existing?.let { nativeRuntimeId(it.id) }
         if (existing != null && LocalServerManager.ownsAgyHub() && boundRuntime == null) return@combine null
         val runtime = boundRuntime ?: selectedRuntime
-        val hub = (ext as? JsonObject)?.get("agyHub") as? JsonObject
-        val generation = if (existing != null && (hub?.get("runtimeId") as? JsonPrimitive)?.contentOrNull == runtime)
-            (hub?.get("generation") as? JsonPrimitive)?.contentOrNull
+        val generation = if (existing != null && hub?.runtimeId == runtime)
+            hub?.generation
         else runtime?.let(LocalServerManager::currentAgyHubRpcBinding)?.generation?.toString()
         val status = RustBridgeControlStore.currentAuthRow(catalog, ProviderId.AGY, profile, runtime)
         val legacyVerified = runtime == selectedRuntime && presentedAccountScope == RustPublicServices.sharedBridgeScope() &&
@@ -361,7 +360,7 @@ class AgySessionFacade(
     init {
         observeNativeAccountSync()
         scope.launch {
-            rustBackend.nativeExt.map {
+            rustBackend.observeAgyHubOwner().map {
                 rustBackend.currentConversation.value?.id?.let(::nativeRuntimeId)
             }.distinctUntilChanged().collect { if (it != null) checkAgyAuthStatus() }
         }

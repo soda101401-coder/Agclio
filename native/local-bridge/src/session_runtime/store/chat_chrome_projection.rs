@@ -2,8 +2,20 @@
 //! subagent directory IDs, and cloud account binding.
 //! Native provider records remain authoritative.
 use crate::session_runtime::types::{
-    CanonicalChatChrome, ProviderId, RunPhase, SessionQueueEntry, SessionSnapshot,
+    CanonicalAgyHubOwner, CanonicalAgyQuotaRefresh, CanonicalChatChrome, ProviderId, RunPhase,
+    SessionQueueEntry, SessionSnapshot,
 };
+
+fn scalar_string(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -114,6 +126,53 @@ pub(super) fn derive(
         None
     };
 
+    let agy_hub_owner = if snapshot.key.provider == ProviderId::Agy {
+        ext.get("agyHub").and_then(Value::as_object).and_then(|hub| {
+            let runtime_id = scalar_string(hub.get("runtimeId"));
+            let generation = scalar_string(hub.get("generation"));
+            if runtime_id.is_some() || generation.is_some() {
+                Some(CanonicalAgyHubOwner { runtime_id, generation })
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
+    let agy_quota_refresh = if snapshot.key.provider == ProviderId::Agy {
+        ext.get("agyQuotaRefresh").and_then(Value::as_object).and_then(|receipt| {
+            let runtime_id = scalar_string(receipt.get("runtimeId"));
+            let generation = scalar_string(receipt.get("generation"));
+            let turn_id = scalar_string(receipt.get("turnId"));
+            let updated_at_ms = receipt.get("updatedAtMs").and_then(Value::as_i64);
+            if runtime_id.is_some() || generation.is_some() || turn_id.is_some() || updated_at_ms.is_some() {
+                Some(CanonicalAgyQuotaRefresh {
+                    runtime_id,
+                    generation,
+                    turn_id,
+                    updated_at_ms,
+                })
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
+    let claude_quota_signal = if snapshot.key.provider == ProviderId::Claude {
+        let owner = ext.get("claudeOwner").filter(|v| !v.is_null());
+        let rate_limit = ext.get("rateLimit").filter(|v| !v.is_null());
+        if owner.is_some() || rate_limit.is_some() {
+            serde_json::to_string(&(owner, rate_limit)).ok()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     CanonicalChatChrome {
         can_resume_dsh_queue,
         dsh_internal_subagent_ids,
@@ -121,6 +180,9 @@ pub(super) fn derive(
         cloud_account,
         acp_steer_receipts,
         dsh_direct_owner_generation,
+        agy_hub_owner,
+        agy_quota_refresh,
+        claude_quota_signal,
     }
 }
 
@@ -228,6 +290,9 @@ mod tests {
             cloud_account: Some("forged".to_owned()),
             acp_steer_receipts: BTreeMap::new(),
             dsh_direct_owner_generation: Some("forged".to_owned()),
+            agy_hub_owner: None,
+            agy_quota_refresh: None,
+            claude_quota_signal: None,
         });
         let ev = store.apply_delta(
             &k,
@@ -288,5 +353,43 @@ mod tests {
             store.snapshot(&dsh).unwrap().canonical_meta.chat_chrome.unwrap().dsh_direct_owner_generation.as_deref(),
             Some("gen-9")
         );
+    }
+
+    #[test]
+    fn agy_hub_quota_refresh_and_claude_quota_signal_project_numeric_and_object_fields() {
+        let store = SessionStore::new();
+        let agy = key(ProviderId::Agy, "agy-hub-quota");
+        store.apply_delta(
+            &agy,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "agyHub": { "runtimeId": "rt-1", "generation": 42 },
+                    "agyQuotaRefresh": { "runtimeId": "rt-1", "generation": 42, "turnId": "t-7", "updatedAtMs": 123456 }
+                }),
+            },
+        );
+        let chrome = store.snapshot(&agy).unwrap().canonical_meta.chat_chrome.unwrap();
+        assert_eq!(chrome.agy_hub_owner.as_ref().and_then(|h| h.runtime_id.as_deref()), Some("rt-1"));
+        assert_eq!(chrome.agy_hub_owner.as_ref().and_then(|h| h.generation.as_deref()), Some("42"));
+        assert_eq!(chrome.agy_quota_refresh.as_ref().and_then(|r| r.turn_id.as_deref()), Some("t-7"));
+        assert_eq!(chrome.agy_quota_refresh.as_ref().and_then(|r| r.updated_at_ms), Some(123456));
+
+        let claude = key(ProviderId::Claude, "claude-quota");
+        store.apply_delta(
+            &claude,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "claudeOwner": { "runtimeId": "c1" }, "rateLimit": { "remaining": 50 } }),
+            },
+        );
+        let sig1 = store.snapshot(&claude).unwrap().canonical_meta.chat_chrome.unwrap().claude_quota_signal;
+        assert!(sig1.is_some());
+        store.apply_delta(
+            &claude,
+            SessionDelta::NativeExtPatched {
+                patch: json!({ "rateLimit": { "remaining": 40 } }),
+            },
+        );
+        let sig2 = store.snapshot(&claude).unwrap().canonical_meta.chat_chrome.unwrap().claude_quota_signal;
+        assert_ne!(sig1, sig2);
     }
 }

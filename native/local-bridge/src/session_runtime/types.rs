@@ -493,6 +493,30 @@ pub struct CanonicalControlTransition {
     pub reason: Option<String>,
 }
 
+/// Authoritative AGY Hub runtime/generation binding promoted out of `native_ext["agyHub"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAgyHubOwner {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+}
+
+/// Authoritative AGY post-turn quota refresh receipt promoted out of `native_ext["agyQuotaRefresh"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAgyQuotaRefresh {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<i64>,
+}
+
 /// Authoritative chat chrome, DSH internal subagent directory IDs, AGY queued client IDs,
 /// and cloud account binding derived from provider native state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -510,6 +534,12 @@ pub struct CanonicalChatChrome {
     pub acp_steer_receipts: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dsh_direct_owner_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_hub_owner: Option<CanonicalAgyHubOwner>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_quota_refresh: Option<CanonicalAgyQuotaRefresh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_quota_signal: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

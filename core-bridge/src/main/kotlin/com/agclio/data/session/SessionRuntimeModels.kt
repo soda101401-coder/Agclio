@@ -320,6 +320,20 @@ data class CanonicalControlTransition(
     val reason: String? = null,
 )
 
+@Serializable
+data class CanonicalAgyHubOwner(
+    val runtimeId: String? = null,
+    val generation: String? = null,
+)
+
+@Serializable
+data class CanonicalAgyQuotaRefresh(
+    val runtimeId: String? = null,
+    val generation: String? = null,
+    val turnId: String? = null,
+    val updatedAtMs: Long? = null,
+)
+
 /** Authoritative chat chrome, DSH internal subagent IDs, AGY queued client IDs, and cloud account from Rust; absent means old bridge. */
 @Serializable
 data class CanonicalChatChrome(
@@ -329,6 +343,9 @@ data class CanonicalChatChrome(
     val cloudAccount: String? = null,
     val acpSteerReceipts: Map<String, String> = emptyMap(),
     val dshDirectOwnerGeneration: String? = null,
+    val agyHubOwner: CanonicalAgyHubOwner? = null,
+    val agyQuotaRefresh: CanonicalAgyQuotaRefresh? = null,
+    val claudeQuotaSignal: String? = null,
 )
 
 @Serializable

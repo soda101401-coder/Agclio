@@ -476,13 +476,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         store.currentConversation.map { focusedClaudeId(it) }.distinctUntilChanged(),
         backendRegistry.rustBackend(ProviderId.CLAUDE)?.conversations ?: claudeBackend.conversations,
         endpointChanges,
-        claudeBackend.rustBackend.nativeExt,
+        claudeBackend.rustBackend.observeClaudeQuotaSignal(),
     ) { id, _, _, _ ->
         id?.let { claudeAccountTarget(it) }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     internal val claudeChatUsage = combine(
-        focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount, claudeAccount.quotaScope, claudeBackend.rustBackend.nativeExt,
+        focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount, claudeAccount.quotaScope, claudeBackend.rustBackend.observeClaudeQuotaSignal(),
     ) { target, defaults, native, _, _ ->
         val (id, scoped, runtime) = target ?: return@combine null
         if (!scoped) claudeAccount.observedDefaultUsage(defaults)

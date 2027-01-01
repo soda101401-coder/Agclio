@@ -498,10 +498,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         }
     }
     viewModelScope.launch {
-        val quotaEvents = claudeBackend.rustBackend.nativeExt.map { value ->
-            val ext = value as? kotlinx.serialization.json.JsonObject
-            ext?.get("claudeOwner") to ext?.get("rateLimit")
-        }.distinctUntilChanged()
+        val quotaEvents = claudeBackend.rustBackend.observeClaudeQuotaSignal()
         // Live events invalidate the presentation. Only the fresh, scoped CLI receipt
         // can establish which signed-in account those numbers belong to.
         combine(focusedClaudeAccount, claudeAccount.quotaScope, quotaEvents) { target, _, _ -> target }.collect { target ->

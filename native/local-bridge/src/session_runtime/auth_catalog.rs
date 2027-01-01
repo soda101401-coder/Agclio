@@ -169,11 +169,19 @@ impl ProviderAuthStatus {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
         };
+        let generation = ext.get("generation").and_then(|v| match v {
+            Value::String(s) => {
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_owned())
+            }
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        });
         self.canonical_meta = Some(AuthCanonicalMeta {
             retryable: ext.get("retryable").and_then(Value::as_bool),
             account_id: trimmed("accountId"),
             server_id: trimmed("serverId"),
-            generation: trimmed("generation"),
+            generation,
             codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
         });
     }
@@ -1336,7 +1344,7 @@ mod inventory_auth_tests {
             "retryable": false,
             "accountId": "acct-9",
             "serverId": "srv-1",
-            "generation": "gen-4",
+            "generation": 42,
             "codexQuotaDefaultLimitId": "codex_primary"
         });
         status.canonical_meta = Some(AuthCanonicalMeta {
@@ -1351,7 +1359,7 @@ mod inventory_auth_tests {
         assert_eq!(meta.retryable, Some(false));
         assert_eq!(meta.account_id.as_deref(), Some("acct-9"));
         assert_eq!(meta.server_id.as_deref(), Some("srv-1"));
-        assert_eq!(meta.generation.as_deref(), Some("gen-4"));
+        assert_eq!(meta.generation.as_deref(), Some("42"));
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
     }
 
