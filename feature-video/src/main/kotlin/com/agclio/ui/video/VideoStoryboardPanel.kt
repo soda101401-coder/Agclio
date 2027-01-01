@@ -52,7 +52,7 @@ import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
 import com.agclio.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.ui.res.stringResource
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 
 /**
  * Reviewable Shot-Sheet checkpoint panel allowing per-sentence approve / replace / skip
@@ -442,8 +442,9 @@ internal fun VideoShotPickerSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             if (allTags.isNotEmpty()) {
-                val tagOptions = remember(allTags) {
-                    listOf(DsSegmentOption<String?>(null, stringResource(R.string.video_sticker_cat_all))) +
+                val allLabel = stringResource(R.string.video_sticker_cat_all)
+                val tagOptions = remember(allTags, allLabel) {
+                    listOf(DsSegmentOption<String?>(null, allLabel)) +
                         allTags.map { DsSegmentOption<String?>(it, it) }
                 }
                 DsCategoryStrip(

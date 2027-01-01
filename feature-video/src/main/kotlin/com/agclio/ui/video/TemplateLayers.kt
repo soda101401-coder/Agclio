@@ -32,7 +32,7 @@ import com.agclio.core.video.SafeZone
 import com.agclio.core.video.TemplateRenderer
 import com.agclio.core.video.TextPlacement
 import com.agclio.core.video.VideoFontLibrary
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt

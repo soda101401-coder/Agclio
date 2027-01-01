@@ -23,7 +23,7 @@ import com.agclio.core.video.VideoStudioPipeline
 import com.agclio.core.video.VideoVoiceoverSynthesizer
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.data.local.KeystoreSecretPrefs
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

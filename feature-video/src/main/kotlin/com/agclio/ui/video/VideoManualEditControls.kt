@@ -44,7 +44,7 @@ import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import androidx.compose.ui.res.stringResource
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 
 private val VISUAL_EFFECT_OPTIONS: List<Pair<VisualEffectKind?, Int>> = listOf(
     null to R.string.video_fx_none,

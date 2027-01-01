@@ -41,7 +41,7 @@ import com.agclio.ui.designsystem.DsTextField
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 
 private enum class AiEditExecutionMode {
     DIRECT,

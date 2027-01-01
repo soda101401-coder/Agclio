@@ -145,8 +145,9 @@ internal fun VideoSfxSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            val options = remember {
-                listOf(DsSegmentOption<SfxCategory?>(null, stringResource(R.string.video_sticker_cat_all))) +
+            val allLabel = stringResource(R.string.video_sticker_cat_all)
+            val options = remember(allLabel) {
+                listOf(DsSegmentOption<SfxCategory?>(null, allLabel)) +
                     SfxCategory.entries.map { DsSegmentOption<SfxCategory?>(it, it.labelZh) }
             }
             DsSlidingSelector(
