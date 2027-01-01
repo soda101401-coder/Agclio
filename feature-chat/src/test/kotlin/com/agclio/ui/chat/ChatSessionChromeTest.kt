@@ -1,5 +1,6 @@
 package com.agclio.ui.chat
 
+import com.agclio.data.session.CanonicalChatChrome
 import com.agclio.data.session.PlanEntry
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionCanonicalMeta
@@ -126,5 +127,28 @@ class ChatSessionChromeTest {
         assertEquals("thr-child-7", chrome.canonicalSubagents[0].childConversationId)
         assertEquals("Explorer", chrome.canonicalSubagents[0].role)
         assertEquals(ExecutionState.RUNNING, chrome.canonicalSubagents[0].status)
+    }
+
+    @Test
+    fun canonicalChatChromeOverridesLegacyNativeExtForDshResumeAndAgyQueue() {
+        val dsh = snapshot(ProviderId.DSH, """{"dshQueue":[{"id":"q1","placement":"queued"}]}""").copy(
+            canonicalMeta = SessionCanonicalMeta(chatChrome = CanonicalChatChrome(canResumeDshQueue = false)),
+        )
+        assertFalse(dsh.toChatSessionChrome().canResumeDshQueue)
+
+        val agy = snapshot(ProviderId.AGY, """{"agyQueueObservedEpoch":1}""").copy(
+            bridgeEpoch = 1L,
+            canonicalMeta = SessionCanonicalMeta(
+                chatChrome = CanonicalChatChrome(agyQueuedClientIds = listOf("cid-1")),
+            ),
+        )
+        assertEquals(setOf("cid-1"), agy.nativeQueuePresentation()?.clientIds)
+
+        val agyEpochMismatch = agy.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                chatChrome = CanonicalChatChrome(agyQueuedClientIds = null),
+            ),
+        )
+        assertNull(agyEpochMismatch.nativeQueuePresentation())
     }
 }

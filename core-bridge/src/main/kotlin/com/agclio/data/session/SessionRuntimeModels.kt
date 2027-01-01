@@ -305,6 +305,7 @@ data class SessionCanonicalMeta(
     val mcpToolProgress: List<CanonicalMcpToolProgress>? = null,
     val nonBlockingInteractions: List<ApprovalItem>? = null,
     val controlTransitions: List<CanonicalControlTransition>? = null,
+    val chatChrome: CanonicalChatChrome? = null,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */
@@ -314,6 +315,15 @@ data class CanonicalControlTransition(
     val targetChoiceId: String,
     val state: String,
     val reason: String? = null,
+)
+
+/** Authoritative chat chrome, DSH internal subagent IDs, AGY queued client IDs, and cloud account from Rust; absent means old bridge. */
+@Serializable
+data class CanonicalChatChrome(
+    val canResumeDshQueue: Boolean = false,
+    val dshInternalSubagentIds: List<String> = emptyList(),
+    val agyQueuedClientIds: List<String>? = null,
+    val cloudAccount: String? = null,
 )
 
 @Serializable

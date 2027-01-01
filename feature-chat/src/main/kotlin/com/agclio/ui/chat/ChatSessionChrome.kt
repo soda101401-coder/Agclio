@@ -59,10 +59,11 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
         acpNotice = acpSessionNotice(),
         promptSuggestions = if (runState.phase.toAgentRunPhase().isActive) emptyList() else acpPromptSuggestions(),
         queuedMessages = queuedMessages,
-        canResumeDshQueue = key.provider == ProviderId.DSH && runState.phase == RunPhase.IDLE &&
-            ((nativeExt as? JsonObject)?.get("dshQueue") as? JsonArray)?.any {
-                (it as? JsonObject)?.get("placement") == JsonPrimitive("queued")
-            } == true,
+        canResumeDshQueue = canonicalMeta.chatChrome?.canResumeDshQueue
+            ?: (key.provider == ProviderId.DSH && runState.phase == RunPhase.IDLE &&
+                ((nativeExt as? JsonObject)?.get("dshQueue") as? JsonArray)?.any {
+                    (it as? JsonObject)?.get("placement") == JsonPrimitive("queued")
+                } == true),
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
         hasCanonicalPlan = plans.isNotEmpty(),
         canonicalPlan = toCanonicalPlan(),

@@ -78,12 +78,16 @@ internal fun SessionSnapshot?.nativeQueuePresentation(): NativeQueuePresentation
     val queueIds = canonicalMeta.queuedItems.mapTo(hashSetOf()) { it.id }
     val clientIds = if (key.provider == ProviderId.AGY) {
         // The native AGY slot ID is the queue action target, not the client ID.
-        val ext = nativeExt as? JsonObject ?: return null
-        if ((ext["agyQueueObservedEpoch"] as? JsonPrimitive)?.longOrNull != bridgeEpoch) return null
-        (ext["agyQueuedSlots"] as? JsonArray).orEmpty().mapNotNullTo(hashSetOf()) { value ->
-            val slot = value as? JsonObject ?: return@mapNotNullTo null
-            fun text(name: String) = (slot[name] as? JsonPrimitive)?.contentOrNull
-            text("clientMessageId")?.takeIf { text("id") in queueIds }
+        canonicalMeta.chatChrome?.let { chrome ->
+            chrome.agyQueuedClientIds?.toSet() ?: return null
+        } ?: run {
+            val ext = nativeExt as? JsonObject ?: return null
+            if ((ext["agyQueueObservedEpoch"] as? JsonPrimitive)?.longOrNull != bridgeEpoch) return null
+            (ext["agyQueuedSlots"] as? JsonArray).orEmpty().mapNotNullTo(hashSetOf()) { value ->
+                val slot = value as? JsonObject ?: return@mapNotNullTo null
+                fun text(name: String) = (slot[name] as? JsonPrimitive)?.contentOrNull
+                text("clientMessageId")?.takeIf { text("id") in queueIds }
+            }
         }
     } else queueIds
     return NativeQueuePresentation(key.conversationId, key.provider, clientIds)

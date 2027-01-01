@@ -6,6 +6,7 @@ mod cold_history;
 mod provider_presentation;
 mod run_projection;
 mod control_projection;
+mod chat_chrome_projection;
 mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
@@ -1389,6 +1390,8 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
                 Some(control_projection::derive_non_blocking_interactions(snapshot));
             canonical_meta.control_transitions =
                 Some(control_projection::derive_control_transitions(snapshot));
+            canonical_meta.chat_chrome =
+                Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
@@ -1659,6 +1662,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 snapshot.canonical_meta.compacting,
                 snapshot.canonical_meta.runtime_id.as_deref(),
             ));
+            snapshot.canonical_meta.chat_chrome =
+                Some(chat_chrome_projection::derive(snapshot, &snapshot.canonical_meta.queued_items));
         }
         SessionDelta::ApprovalAdded { approval } => {
             if let Some(existing) = snapshot
@@ -1689,6 +1694,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
             ));
             snapshot.canonical_meta.non_blocking_interactions =
                 Some(control_projection::derive_non_blocking_interactions(snapshot));
+            snapshot.canonical_meta.chat_chrome =
+                Some(chat_chrome_projection::derive(snapshot, &snapshot.canonical_meta.queued_items));
         }
         SessionDelta::ApprovalResolved { request_id } => {
             let resolved_nonblocking = snapshot.pending_approvals.iter().any(|a|
@@ -1717,6 +1724,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
             ));
             snapshot.canonical_meta.non_blocking_interactions =
                 Some(control_projection::derive_non_blocking_interactions(snapshot));
+            snapshot.canonical_meta.chat_chrome =
+                Some(chat_chrome_projection::derive(snapshot, &snapshot.canonical_meta.queued_items));
         }
         SessionDelta::ContextUpdated { context_state } => {
             snapshot.context_state = context_state.clone();
@@ -1747,12 +1756,15 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let mcp_progress = Some(run_projection::derive_mcp_tool_progress(&snapshot.native_ext));
             let non_blocking = Some(control_projection::derive_non_blocking_interactions(snapshot));
             let transitions = Some(control_projection::derive_control_transitions(snapshot));
+            let chat_chrome =
+                Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
             snapshot.canonical_meta.mcp_tool_progress = mcp_progress;
             snapshot.canonical_meta.non_blocking_interactions = non_blocking;
             snapshot.canonical_meta.control_transitions = transitions;
+            snapshot.canonical_meta.chat_chrome = chat_chrome;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1882,6 +1894,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let mcp_progress = Some(run_projection::derive_mcp_tool_progress(ext));
     let non_blocking = Some(control_projection::derive_non_blocking_interactions(snapshot));
     let transitions = Some(control_projection::derive_control_transitions(snapshot));
+    let chat_chrome = Some(chat_chrome_projection::derive(snapshot, &queued_items));
     let presentation = provider_presentation::derive(snapshot);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
@@ -1900,6 +1913,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         mcp_tool_progress: mcp_progress,
         non_blocking_interactions: non_blocking,
         control_transitions: transitions,
+        chat_chrome,
     };
 }
 

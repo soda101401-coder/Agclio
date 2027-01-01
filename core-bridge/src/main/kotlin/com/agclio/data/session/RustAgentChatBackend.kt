@@ -486,7 +486,7 @@ class RustAgentChatBackend(
         ) return false
         val runtime = sessionRuntimeId(current.id) ?: selectedRuntimeIntent()
         val account = if (provider == ProviderId.AGY && current.isCloud)
-            (lastSnapshot.value?.nativeExt as? JsonObject)?.get("cloudAccount")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            currentCloudAccount()
             else if (provider == ProviderId.ACP) null else RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime)
         if (owner.runtimeId != runtime || owner.accountBinding != account ||
             owner.nativeProvider != (current.agyCloudControlScope() ?: current.acpProvider)) return false
@@ -500,6 +500,24 @@ class RustAgentChatBackend(
 
     fun promotedDraftSelection(conversationId: String): DraftControlSelection? =
         draftPanelPromotion?.let { promotedDraftSelection(it.owner, conversationId) }
+
+    fun currentCloudAccount(): String? {
+        val snap = lastSnapshot.value
+        snap?.canonicalMeta?.chatChrome?.let { return it.cloudAccount }
+        return (snap?.nativeExt as? JsonObject)?.get("cloudAccount")
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun hasDshInternalSubagent(id: String): Boolean {
+        val snap = lastSnapshot.value
+        snap?.canonicalMeta?.chatChrome?.let { return id in it.dshInternalSubagentIds }
+        val catalog = (snap?.nativeExt as? JsonObject)?.get("dshSubagentCatalog") as? JsonArray
+        return catalog?.any { row ->
+            val entry = row as? JsonObject
+            entry?.get("id") == JsonPrimitive(id) && entry["mode"] != JsonPrimitive("external")
+        } == true
+    }
 
     private fun retirePromotedControl(key: SessionKey, optionId: String?) {
         val promotion = draftPanelPromotion?.takeIf { it.nativeKey == key && isDraftControlPromotion(it.owner, key.conversationId) } ?: return

@@ -487,6 +487,21 @@ pub struct CanonicalControlTransition {
     pub reason: Option<String>,
 }
 
+/// Authoritative chat chrome, DSH internal subagent directory IDs, AGY queued client IDs,
+/// and cloud account binding derived from provider native state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalChatChrome {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_resume_dsh_queue: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dsh_internal_subagent_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_queued_client_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_account: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCanonicalMeta {
@@ -520,6 +535,8 @@ pub struct SessionCanonicalMeta {
     pub non_blocking_interactions: Option<Vec<ApprovalItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_transitions: Option<Vec<CanonicalControlTransition>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_chrome: Option<CanonicalChatChrome>,
 }
 
 impl SessionCanonicalMeta {
@@ -538,6 +555,7 @@ impl SessionCanonicalMeta {
             && self.mcp_tool_progress.is_none()
             && self.non_blocking_interactions.is_none()
             && self.control_transitions.is_none()
+            && self.chat_chrome.is_none()
     }
 }
 

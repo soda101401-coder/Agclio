@@ -218,8 +218,7 @@ internal fun rememberComposerPanel(
         }
         val ext = auth?.nativeExt as? JsonObject
         val account = (ext?.get("accountId") ?: ext?.get("serverId")) as? JsonPrimitive
-        val cloudAccount = if (chat.isCloud) draft?.accountBinding ?:
-            ((backend.nativeExt.value as? JsonObject)?.get("cloudAccount") as? JsonPrimitive)?.contentOrNull else null
+        val cloudAccount = if (chat.isCloud) draft?.accountBinding ?: backend.currentCloudAccount() else null
         if (auth?.phase == AuthPhase.SIGNED_OUT || auth?.phase == AuthPhase.SIGNING_IN ||
             auth?.phase == AuthPhase.EXPIRED || auth?.isRevokedOrNonRetryable == true || (chat.isCloud && cloudAccount == null)) null
         else PanelOwner(session, backend.currentRunHost().scope, runtime,

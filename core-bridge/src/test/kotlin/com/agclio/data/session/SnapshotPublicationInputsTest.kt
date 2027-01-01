@@ -34,4 +34,18 @@ class SnapshotPublicationInputsTest {
         assertEquals(mapOf("a" to 1,"b" to 3),changed)
         assertEquals(mapOf("a" to 1,"b" to 2),rows)
     }
+    @Test fun canonicalNonBlockingInteractionsDriveSameNativeInteractionInputs() {
+        val a = base.copy(canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = emptyList()))
+        val b = base.copy(
+            canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = emptyList()),
+            nativeExt = buildJsonObject { put("interactionRequests", JsonArray(listOf(JsonPrimitive("stale")))) },
+        )
+        assertTrue(a.sameNativeInteractionInputs(b))
+        val c = base.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                nonBlockingInteractions = listOf(ApprovalItem("req-1", "elicitation", "Input")),
+            ),
+        )
+        assertFalse(a.sameNativeInteractionInputs(c))
+    }
 }

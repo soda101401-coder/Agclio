@@ -399,13 +399,7 @@ internal fun ChatViewModel.selectConversationImpl(id: String, provider: Provider
     val parent = store.currentConversation.value
     val dsh = parent?.takeIf { it.toProviderId() == ProviderId.DSH }?.let(backendRegistry::rustBackendFor)
     if ((provider == null || provider == ProviderId.DSH) && parent != null && dsh != null && dsh.dshFocusToken(parent.id) != null) {
-        val catalog = (dsh.nativeExt.value as? kotlinx.serialization.json.JsonObject)
-            ?.get("dshSubagentCatalog") as? kotlinx.serialization.json.JsonArray
-        if (catalog?.any { row ->
-                val entry = row as? kotlinx.serialization.json.JsonObject
-                entry?.get("id") == kotlinx.serialization.json.JsonPrimitive(id) &&
-                    entry?.get("mode") != kotlinx.serialization.json.JsonPrimitive("external")
-            } == true) {
+        if (dsh.hasDshInternalSubagent(id)) {
             selectOwnedHistory(id, dsh)
             return
         }
