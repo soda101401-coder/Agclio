@@ -49,10 +49,10 @@ internal class NativeOutboxController(
     val storageError: StateFlow<String?> = _storageError.asStateFlow()
     private val retryAt=mutableMapOf<String,Pair<Int,Long>>() // gate-owned, only known-undispatched retry
     private var retryJob: Job? = null
-    private fun scheduleRetry(row:QueuedNativeTurn,owner:NativeOutboxBinding) {
-        val failures=((retryAt[row.intentId]?.first ?: 0)+1).coerceAtMost(7)
+    private fun scheduleRetry(intentId:String,owner:NativeOutboxBinding) {
+        val failures=((retryAt[intentId]?.first ?: 0)+1).coerceAtMost(7)
         val wait=(500L shl failures).coerceAtMost(60_000L)
-        retryAt[row.intentId]=failures to (System.currentTimeMillis()+wait)
+        retryAt[intentId]=failures to (System.currentTimeMillis()+wait)
         retryJob?.cancel()
         retryJob = scope.launch { delay(wait); if(owner.isCurrent()) runDrain(false) }
     }
@@ -164,7 +164,7 @@ internal class NativeOutboxController(
                 } catch(failure:Exception) {
                     if(current()) {
                         _storageError.value = failure.message?.takeIf { it.isNotBlank() } ?: "无法唤醒本地宿主，稍后将重试。"
-                        journal.next(owner.key, owner.routeDigest)?.let { scheduleRetry(it, owner) }
+                        journal.next(owner.key, owner.routeDigest)?.let { scheduleRetry(it.intentId, owner) }
                     }
                     return@withContext
                 }
@@ -230,23 +230,25 @@ internal class NativeOutboxController(
                         if(outcome==OutboxPhase.ACCEPTED && resourcesPending)
                             journal.find(claimed.intentId,owner.key,owner.routeDigest)?.let{confirmAcceptedResources(owner,it)}
                         refresh()
-                        if(outcome==OutboxPhase.PENDING) scheduleRetry(row,owner)
+                        if(outcome==OutboxPhase.PENDING) scheduleRetry(row.intentId,owner)
                         else retryAt.remove(row.intentId)
                         if(outcome!=OutboxPhase.ACCEPTED) break
                     }
                     OutboxPhase.UNKNOWN -> {
-                        val read=client.readOutboxReceipt(row,::current)
+                        val unknown=journal.find(row.intentId,owner.key,owner.routeDigest) ?: break
+                        if(unknown.phase!=OutboxPhase.UNKNOWN) break
+                        val read=client.readOutboxReceipt(unknown,::current)
                         val failure=read.exceptionOrNull()
                         if(failure is CancellationException)throw failure
                         val receipt=read.getOrNull()
                         if((receipt?.get("receiptStatus") as? JsonPrimitive)?.contentOrNull!="accepted") {
                             // Missing is NOT evidence of non-dispatch. Only
                             // poll this read-only route and never claim it.
-                            scheduleRetry(row,owner);break
+                            scheduleRetry(row.intentId,owner);break
                         }
                         retryAt.remove(row.intentId)
-                        val accepted=journal.transition(row,OutboxPhase.ACCEPTED,
-                            if(row.resourceTxn==null)null else "Native delivery accepted; attachment ownership not yet confirmed")
+                        val accepted=journal.transition(unknown,OutboxPhase.ACCEPTED,
+                            if(unknown.resourceTxn==null)null else "Native delivery accepted; attachment ownership not yet confirmed")
                         if(accepted!=null)confirmAcceptedResources(owner,accepted)
                         refresh()
                     }

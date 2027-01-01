@@ -1,12 +1,15 @@
 //! Durable explicit memory writes and optional automatic extraction. A native send receipt is admission,
 //! not completion; only new completed native messages can supply a transcript.
 use super::{SessionRuntime,driver::DriverError,host_requests::HostRequest,types::{SessionKey,SessionSnapshot,ProviderId,RunPhase,now_ms}};
-use crate::services::{mcp_memory,storage::write_json_atomic};
+use crate::services::mcp_memory;
+#[path="memory_job_store.rs"]
+mod storage;
+use storage::JobRef;
 use axum::{extract::State,http::HeaderMap,response::{IntoResponse,Response},Json};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{collections::HashSet,fs,io::{self,Read,Write},os::unix::fs::OpenOptionsExt,path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}},time::Duration};
+use std::{collections::HashSet,fs,io::{self,Read},os::unix::fs::OpenOptionsExt,path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}},time::Duration};
 
 const MAX_PENDING:usize=128;
 const MAX_JOB_BYTES:u64=256*1024;
@@ -65,6 +68,7 @@ enum JobState{
 pub(super) struct MemoryJobs{
     root:Option<PathBuf>,
     started:Arc<AtomicBool>,
+    changed:Arc<tokio::sync::Notify>,
 }
 fn digest(bytes:&[u8])->String{hex::encode(Sha256::digest(bytes))}
 fn id(key:&SessionKey,txn:&str)->io::Result<String>{
@@ -203,7 +207,7 @@ struct DotDispatchMemory {
 
 #[derive(Default)]
 pub(crate) struct DotMemoryAdmission {
-    job: Option<PathBuf>,
+    job: Option<JobRef>,
     recall: Option<super::memory_recall::Receipt>,
 }
 
@@ -305,28 +309,19 @@ impl SessionRuntime {
 }
 
 impl MemoryJobs{
-    pub(super) fn new(home:Option<&Path>)->Self{Self{root:home.map(|p|p.join(".agclio/session_runtime/memory_jobs_v1")),started:Arc::default()}}
-    fn dir(&self,name:&str)->io::Result<PathBuf>{
-        let root=self.root.as_ref().ok_or_else(||io::Error::other("Persistent memory job store unavailable"))?;
-        let path=root.join(name);fs::create_dir_all(&path)?;
-        if path.canonicalize()?!=path || !fs::symlink_metadata(&path)?.is_dir(){return Err(io::Error::other("Unsafe memory job store"))}
-        Ok(path)
+    pub(super) fn new(home:Option<&Path>)->Self{Self{root:home.map(|p|p.join(".agclio/session_runtime/memory_jobs_v1")),started:Arc::default(),changed:Arc::default()}}
+    fn path(&self,key:&SessionKey,txn:&str)->io::Result<JobRef>{
+        Ok(JobRef{legacy:self.root.clone().ok_or_else(||io::Error::other("Persistent memory job store unavailable"))?,id:id(key,txn)?,terminal:false})
     }
-    fn path(&self,key:&SessionKey,txn:&str)->io::Result<PathBuf>{Ok(self.dir("pending")?.join(format!("{}.json",id(key,txn)?)))}
-    fn receipt_path(&self,key:&SessionKey,txn:&str)->io::Result<PathBuf>{Ok(self.dir("finished")?.join(format!("{}.json",id(key,txn)?)))}
-    fn read(path:&Path)->io::Result<Job>{
-        let file=fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?;
-        let mut bytes=Vec::new();file.take(MAX_JOB_BYTES+1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64>MAX_JOB_BYTES{return Err(io::Error::other("Memory job exceeds bound"))}
-        let job:Job=serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-        if !job.config.valid() || SessionKey::validated(&job.key.profile,job.key.provider,&job.key.conversation_id).ok().as_ref()!=Some(&job.key){return Err(io::Error::other("Invalid persisted memory job"))}
-        Ok(job)
+    #[cfg(test)]
+    fn receipt_path(&self,key:&SessionKey,txn:&str)->io::Result<JobRef>{
+        let mut path=self.path(key,txn)?;path.terminal=true;Ok(path)
     }
-    fn put(path:&Path,job:&Job)->io::Result<()>{write_json_atomic(path,job)?;fs::File::open(path.parent().unwrap())?.sync_all()}
-    pub(super) async fn reserve(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&Value)->Option<PathBuf>{
+    fn read(path:&JobRef)->io::Result<Job>{storage::read(path)}
+    pub(super) async fn reserve(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&Value)->Option<JobRef>{
         self.reserve_text(runtime,key,txn,config,input.as_str()?,None).await
     }
-    async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,mut config:Config,input:&str,personal_text:Option<String>)->Option<PathBuf>{
+    async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,mut config:Config,input:&str,personal_text:Option<String>)->Option<JobRef>{
         let broker=runtime.host_requests.as_ref()?;
         if !broker.has_android_binding()||!config.valid()||!config.applies_to(key.provider){return None}
         let text=visible(input);
@@ -355,14 +350,10 @@ impl MemoryJobs{
             baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,agy_generation:None,personal_text,state:JobState::Reserved};
         self.insert(job)
     }
-    fn insert(&self,job:Job)->Option<PathBuf>{
+    fn insert(&self,job:Job)->Option<JobRef>{
         let path=self.path(&job.key,&job.txn).ok()?;
-        if self.receipt_path(&job.key,&job.txn).ok()?.exists()||fs::read_dir(path.parent()?).ok()?.take(MAX_PENDING).count()>=MAX_PENDING{return None}
-        let bytes=serde_json::to_vec(&job).ok()?;
-        if bytes.len() as u64>MAX_JOB_BYTES{return None}
-        let mut file=fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).ok()?;
-        file.write_all(&bytes).ok()?;file.sync_all().ok()?;fs::File::open(path.parent()?).ok()?.sync_all().ok()?;
-        Some(path)
+        if !storage::insert(&path,&job).ok()?{return None;}
+        self.changed.notify_one();Some(path)
     }
     pub(super) async fn prepare_create(&self,rt:&SessionRuntime,profile:&str,config:Config,txn:String,input:Value)->Option<(Config,String,Value,Value)>{
         let stamp=rt.host_requests.as_ref()?.selected_runtime_stamp(profile,&config.runtime_id).await.ok()?;
@@ -374,71 +365,64 @@ impl MemoryJobs{
         let _=self.insert(Job{key:snapshot.key.clone(),txn,config,stamp,epoch:snapshot.bridge_epoch,
             baseline:Vec::new(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,agy_generation:None,personal_text:None,state:JobState::Waiting});
     }
-    pub(super) fn accept(&self,path:Option<PathBuf>,result:&Value){
+    pub(super) fn accept(&self,path:Option<JobRef>,result:&Value){
         let Some(path)=path else{return};
         if let Ok(mut job)=Self::read(&path){
             if matches!(job.state,JobState::Reserved){
+                let previous=job.clone();
                 job.turn_id=known_turn(job.key.provider,result);
                 if job.key.provider==ProviderId::Agy && result["agyHub"]["runtimeId"].as_str()==Some(job.config.runtime_id.as_str()) {
                     job.agy_generation=result["agyHub"]["generation"].as_u64();
                 }
-                job.state=JobState::Waiting;let _=Self::put(&path,&job);
+                job.state=JobState::Waiting;if storage::put(&path,&previous,&job).is_ok(){self.changed.notify_one();}
             }
         }
     }
-    pub(super) fn rejected(&self,path:Option<PathBuf>,definite:bool){
-        if let Some(path)=path{if definite{let _=fs::remove_file(path);}else if let Ok(mut job)=Self::read(&path){job.state=JobState::Unknown;let _=Self::put(&path,&job);}}
-    }
-    fn finish(&self,path:&Path,job:&mut Job,status:&str,saved:usize)->io::Result<()>{
-        job.state=JobState::Finished{status:status.into(),saved};
-        // Keep only a compact receipt, not a duplicate transcript or reply.
-        job.baseline.clear();
-        job.personal_text=None;
-        Self::put(path,job)?;
-        let dest=self.receipt_path(&job.key,&job.txn)?;
-        // Publish newest summary before moving the durable job to receipts.
-        let status_path=self.dir("status")?.join(format!("{}.json",job.key.profile));
-        write_json_atomic(&status_path,&json!({"jobId":id(&job.key,&job.txn)?,"status":status,"saved":saved,"at":now_ms()}))?;
-        fs::rename(path,&dest)?;fs::File::open(dest.parent().unwrap())?.sync_all()?;fs::File::open(path.parent().unwrap())?.sync_all()
-    }
-    fn due(&self,job:&Job,reply:&str)->io::Result<bool>{
-        // Same completed native message identifiers cannot count twice even if
-        // two UI submissions map to one native receipt.
-        let key=digest(&serde_json::to_vec(&(&job.key,&job.config.namespace)).map_err(io::Error::other)?);
-        let path=self.dir("interval")?.join(format!("{key}.json"));
-        let mut entry:Value=match fs::read(&path){Ok(b)=>serde_json::from_slice(&b).map_err(io::Error::other)?,Err(e) if e.kind()==io::ErrorKind::NotFound=>json!({"count":0,"recent":[]}),Err(e)=>return Err(e)};
-        let recent=entry["recent"].as_array_mut().ok_or_else(||io::Error::other("Invalid memory interval state"))?;
-        if let Some(prev)=recent.iter().find(|v|v["reply"].as_str()==Some(reply)){
-            return Ok(prev["txn"]==job.txn&&prev["due"]==true)
+    pub(super) fn rejected(&self,path:Option<JobRef>,definite:bool){
+        if let Some(path)=path{
+            if let Ok(mut job)=Self::read(&path){
+                if !matches!(job.state,JobState::Reserved){return;}
+                if definite{let _=storage::remove_reserved(&path,&job);}
+                else {let previous=job.clone();job.state=JobState::Unknown;let _=storage::put(&path,&previous,&job);}
+                self.changed.notify_one();
+            }
         }
-        let count=entry["count"].as_u64().unwrap_or(0).saturating_add(1);
-        let due=count>=u64::from(job.config.interval);
-        let recent=entry["recent"].as_array_mut().unwrap();
-        recent.push(json!({"reply":reply,"txn":job.txn,"due":due}));if recent.len()>128{recent.remove(0);}
-        entry["count"]=json!(if due{0}else{count});write_json_atomic(&path,&entry)?;
-        Ok(due)
     }
-    fn paths(&self)->io::Result<Vec<PathBuf>>{
-        let mut paths=Vec::new();
-        for e in fs::read_dir(self.dir("pending")?)?.take(MAX_PENDING){let e=e?;if e.file_type()?.is_file()&&e.path().extension().and_then(|s|s.to_str())==Some("json"){paths.push(e.path());}}
-        paths.sort();Ok(paths)
+    fn finish(&self,path:&JobRef,job:&mut Job,status:&str,saved:usize)->io::Result<()>{
+        let previous=job.clone();storage::finished(job,status,saved);storage::put(path,&previous,job)
+    }
+    fn paths(&self)->io::Result<Vec<JobRef>>{
+        storage::paths(self.root.as_deref().ok_or_else(||io::Error::other("Persistent memory job store unavailable"))?)
     }
     pub(super) fn start(&self,runtime:SessionRuntime){
         if self.root.is_none()||!runtime.host_requests.as_ref().is_some_and(|b|b.has_android_binding())||tokio::runtime::Handle::try_current().is_err()||self.started.swap(true,Ordering::AcqRel){return}
         let jobs=self.clone();
         if let Ok(paths)=jobs.paths(){for path in paths{if let Ok(mut job)=Self::read(&path){if matches!(job.state,JobState::Reserved|JobState::Dispatching|JobState::Unknown){let _=jobs.finish(&path,&mut job,"unconfirmed",0);}}}}
         tokio::spawn(async move{
-            let mut ticker=tokio::time::interval(Duration::from_secs(2));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop{ticker.tick().await;if runtime.is_shutting_down(){break}
-                if let Ok(paths)=jobs.paths(){for path in paths{if runtime.is_shutting_down(){break}let _=jobs.process(&runtime,&path).await;}}
+            loop{
+                if runtime.is_shutting_down(){break}
+                let empty=match jobs.paths(){
+                    Ok(paths)=>{let empty=paths.is_empty();
+                        for path in paths{if runtime.is_shutting_down(){break}let _=jobs.process(&runtime,&path).await;}
+                        empty
+                    }
+                    Err(_)=>false,
+                };
+                // No periodic database reads when no job is pending. Keep the
+                // old bounded reconciliation cadence only while a real native
+                // reply/scope result can still arrive without a complete event.
+                tokio::select!{
+                    _=super::stream::wait_optional_shutdown(runtime.shutdown.clone())=>break,
+                    _=jobs.changed.notified()=>{},
+                    _=tokio::time::sleep(Duration::from_secs(2)), if !empty => {},
+                }
             }
         });
     }
-    async fn process(&self,rt:&SessionRuntime,path:&Path)->io::Result<()>{
+    async fn process(&self,rt:&SessionRuntime,path:&JobRef)->io::Result<()>{
         self.process_at(rt,path,now_ms()).await
     }
-    async fn process_at(&self,rt:&SessionRuntime,path:&Path,ts:i64)->io::Result<()>{
+    async fn process_at(&self,rt:&SessionRuntime,path:&JobRef,ts:i64)->io::Result<()>{
         let mut job=Self::read(path)?;
         match job.state.clone(){
             JobState::Reserved=>return Ok(()), // native send still in progress; no generation
@@ -458,15 +442,16 @@ impl MemoryJobs{
                     // until actual reply, error, owner loss or expiration.
                     return Ok(())
                 };
-                job.state=match completed{
-                    Completion::Explicit{blocks,project}=>JobState::Explicit{blocks,project},
+                match completed{
+                    Completion::Explicit{blocks,project}=>{
+                        let previous=job.clone();job.state=JobState::Explicit{blocks,project};storage::put(path,&previous,&job)?;
+                    }
                     Completion::Extract{transcript,project,reply_digest}=>{
-                        if !self.due(&job,&reply_digest)?{return self.finish(path,&mut job,"interval",0)}
-                        JobState::Ready{transcript,project,reply_digest}
-                    },
+                        storage::accept_extract(path,&mut job,transcript,project,reply_digest)?;
+                        if matches!(job.state,JobState::Finished{..}){return Ok(());}
+                    }
                     Completion::NoWrite=>return self.finish(path,&mut job,"no_memory_write",0),
-                };
-                Self::put(path,&job)?;
+                }
             }
             _=>{}
         }
@@ -495,11 +480,11 @@ impl MemoryJobs{
         if let JobState::Ready{transcript,project,..}=job.state.clone(){
             let inventory=broker.with_selected_runtime_stamp(&stamp,||mcp_memory::extract_inventory(home,&job.key.profile,&job.config.namespace))?;
             let prompt=prompt(&job.config, &project,&transcript,&inventory.1);
-            job.state=JobState::Dispatching;Self::put(path,&job)?;
+            let previous=job.clone();job.state=JobState::Dispatching;storage::put(path,&previous,&job)?;
             let result=generate(broker,&job.key.profile,&job.config,&stamp,&prompt,false).await;
             let (model,raw)=match result{Ok(v)=>v,Err(_)=>return self.finish(path,&mut job,"generation_failed_or_unconfirmed",0)};
             let blocks=match result_blocks(&job,&raw,&inventory.1,&project){Ok(b)=>b,Err(_)=>return self.finish(path,&mut job,"invalid_output",0)};
-            job.state=JobState::Result{blocks,inventory:inventory.0,project,model};Self::put(path,&job)?;
+            let previous=job.clone();job.state=JobState::Result{blocks,inventory:inventory.0,project,model};storage::put(path,&previous,&job)?;
         }
         if let JobState::Result{blocks,inventory,project,model}=job.state.clone(){
             let saved=broker.with_selected_runtime_stamp(&stamp,||mcp_memory::apply_extracted_memory(home,&job.key.profile,&job.config.namespace,&job.config.agent,&project,&inventory,&blocks));
@@ -568,7 +553,7 @@ fn id_for(job:&Job)->io::Result<String>{id(&job.key,&job.txn)}
 
 pub(super) async fn status(State(rt):State<SessionRuntime>,headers:HeaderMap)->Response{
     let profile=match crate::services::storage::resolve_profile(&headers){Ok(p)=>p,Err(e)=>return super::err_response(DriverError::bad_request(e.to_string()))};
-    let value=rt.memory_jobs.dir("status").ok().and_then(|p|fs::read(p.join(format!("{profile}.json"))).ok()).and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
+    let value=rt.memory_jobs.root.as_deref().and_then(|p|storage::status(p,&profile).ok().flatten()).unwrap_or(Value::Null);
     Json(json!({"success":true,"status":value})).into_response()
 }
 pub(super) async fn test(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(config):Json<Config>)->Response{

@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "com.agclio.core.bridge"
+    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     // No module resources or resource-dependent host tests.
     androidResources.enable = false
     testOptions {
@@ -27,6 +28,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.github.mwiede:jsch:0.2.20")
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     // Local JVM tests must not use the mock Android JSONObject that returns null.

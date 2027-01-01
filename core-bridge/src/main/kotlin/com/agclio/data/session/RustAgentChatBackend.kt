@@ -1163,7 +1163,7 @@ class RustAgentChatBackend(
             withContext(Dispatchers.IO) {
                 runCatching {
                     attachmentContext?.let { context ->
-                        java.io.File(context.noBackupFilesDir, "native-turn-outbox/v1").list()?.any { it.endsWith(".json") }
+                        TurnOutbox.hasRows(java.io.File(context.noBackupFilesDir, "native-turn-outbox/v1"))
                     } == true
                 }.getOrDefault(false)
             }
