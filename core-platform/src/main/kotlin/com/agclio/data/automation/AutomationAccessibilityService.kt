@@ -5,7 +5,6 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
-import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.PowerManager
@@ -15,8 +14,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
-import androidx.annotation.RequiresApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
@@ -60,7 +57,8 @@ class AutomationAccessibilityService : AccessibilityService() {
     }
 
     internal val uiChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    // Exact events tagged with the active secondary display id (for low-jitter settle waits).
+    // Only display-tagged events count toward motion settling. Keep uiChanges for broad condition wakeups.
+    internal val mainDisplayChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     internal val secondaryDisplayChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     // Secondary display events plus display-less (-1) fallback wakeups for scoped condition checks.
     internal val secondaryUiChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -143,6 +141,7 @@ class AutomationAccessibilityService : AccessibilityService() {
         event ?: return
         lastEventAt = System.currentTimeMillis()
         uiChanges.value++
+        if (event.displayId == Display.DEFAULT_DISPLAY) mainDisplayChanges.value++
         val secondaryId = com.agclio.data.automation.background.ExperimentalPhoneSession.activeDisplayId
         if (secondaryId != Display.INVALID_DISPLAY && secondaryId != Display.DEFAULT_DISPLAY) {
             if (event.displayId == secondaryId) {
@@ -297,29 +296,7 @@ class AutomationAccessibilityService : AccessibilityService() {
         android.util.Log.d("AndroidPhoneHost", "idleMs=${System.currentTimeMillis() - start}")
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
-    suspend fun screenshot(): Result<Bitmap> {
-        repeat(3) { attempt ->
-            val result = suspendCancellableCoroutine<Result<Bitmap>> { cont ->
-                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        val buffer = screenshot.hardwareBuffer
-                        val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                        buffer.close()
-                        if (cont.isActive) cont.resume(bitmap?.let { Result.success(it) } ?: Result.failure(IllegalStateException("empty screenshot")))
-                    }
-                    override fun onFailure(errorCode: Int) {
-                        if (cont.isActive) cont.resume(Result.failure(ScreenshotError(errorCode)))
-                    }
-                })
-            }
-            // Android allows about one screenshot a second
-            val error = result.exceptionOrNull()
-            if (error is ScreenshotError && error.code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && attempt < 2) delay(1_100)
-            else return result
-        }
-        return Result.failure(IllegalStateException("screenshot failed"))
-    }
+    internal val screenshotPacer = ScreenshotPacer()
 
     class ScreenshotError(val code: Int) : Exception(
         when (code) {

@@ -93,8 +93,9 @@ class AutomationFrameGuard(
             capturedAtMs = nowMs(),
         )
         synchronized(lock) {
-            val last = frames.values.lastOrNull()
-            if (last != null && last.windowGeneration != windowGeneration) {
+            // A generation change clears the entire map, so the first entry represents all frames.
+            val first = frames.values.firstOrNull()
+            if (first != null && first.windowGeneration != windowGeneration) {
                 frames.clear()
                 spentScrollFrames.clear()
             }

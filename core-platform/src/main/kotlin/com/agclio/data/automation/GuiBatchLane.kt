@@ -16,7 +16,7 @@ internal suspend fun awaitUiIdle(
     quietMs: Long = 160L,
     initialWaitMs: Long = quietMs.coerceAtMost(300L),
     maxMs: Long = 1_500L,
-    nowMs: () -> Long = System::currentTimeMillis,
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     baseline: Long = signals.value,
 ) {
     if (maxMs <= 0L || quietMs <= 0L) return
@@ -36,6 +36,16 @@ internal suspend fun awaitUiIdle(
         if (next == null) return
     }
 }
+
+/** Include events delivered during dispatch, without waiting for activity on other displays. */
+internal suspend fun AutomationAccessibilityService.awaitMotionIdle(before: Long) {
+    val start = System.nanoTime()
+    awaitDisplaySettle(mainDisplayChanges, before)
+    android.util.Log.d("AndroidPhoneHost", "display=0 motionIdleMs=${(System.nanoTime() - start) / 1_000_000}")
+}
+
+internal suspend fun awaitDisplaySettle(changes: StateFlow<Long>, before: Long) =
+    awaitUiIdle(changes, quietMs = 80L, initialWaitMs = 120L, maxMs = 450L, baseline = before)
 
 /** See an event as a reason to test again, never as proof that the condition is true. */
 internal suspend fun awaitGuiCondition(

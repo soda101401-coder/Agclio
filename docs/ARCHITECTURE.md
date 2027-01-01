@@ -150,6 +150,10 @@ Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启�
 
 副屏同窗操作复用 android_batch，按任务、控制会话和显示器代次绑定默认紧凑快照，逐步校验窗口及目标。副屏 `android_global_action(back)` 与 `android_press_key`（含批次按键）优先对聚焦编辑器执行 `ACTION_IME_ENTER`，其余按键经 Shizuku 绑定当前 displayId 注入（`InputManager` 优先，`input -d` 兜底）。动作和批次默认回读一次，沿用 UiSnapshot 差异格式，窗口、读取范围变化或截断时返回完整格式。副屏截图沿用系统指定显示器截图及受保护窗口处理，预览帧仅用于预览。AndroidPhoneHost 记录树读取和截图各阶段耗时及计数。
 
+主屏单步滚动、滑动在派发前记录主屏事件序号。成功且需要回读、未要求目标文字确认时，沿用副屏的稳定等待策略，首个事件最多等 120 ms，静默窗口为 80 ms，稳定等待累计上限为 450 ms。各屏只使用该显示器的事件。动作期间已收到的事件计入判断。事件只决定何时读屏，不能证明动作达成。文字确认仍查找真实目标。主屏点击、输入、启动和批次保留各自的等待及校验。
+
+同一无障碍服务的主副屏截图共用请求时间，沿用 AutomationControl 串行派发。按 [AOSP 服务端间隔检查](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java) 和 [AccessibilityService 常量](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/accessibilityservice/AccessibilityService.java) 预留 350 ms 请求起点间隔，扣除已耗时间。仅当系统明确报告间隔过短时，才在本次首发后 350、1100 ms 两个时间点重试截图，等待后重新检查权限与归属。受保护窗口不重试，绝不重发输入或复用预览帧。像素复制、缩放和 JPEG 编码在工作线程完成。分段日志与复测口径见 [手机操控调用快照](benchmarks/phone-control-2027-01-01.md)。
+
 主副屏共享应用操作记忆 `PhoneAppMemory`（`android_app_note` 工具，支持 `save`/`list`/`delete`）：按包名内存缓存并落盘至私有 JSON（每包上限 10 条语义路径/直达 Intent/避坑笔记，记录当时应用版本号）。调用 `android_launch_app`、`android_open_intent` 或本回合首次读到该包 UI 树时自动将笔记拼入回执，不增加额外工具轮次或磁盘阻塞。
 
 普通文字请求由当前对话里的 Agent 直接调用已挂载的手机工具，沿用本回合模型和推理档位，结果随原对话返回。独立语音执行会话的档位规则见 [语音架构](voice-architecture.md)。

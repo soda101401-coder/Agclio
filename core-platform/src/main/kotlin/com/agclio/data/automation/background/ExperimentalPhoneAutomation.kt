@@ -19,7 +19,7 @@ import com.agclio.data.automation.PhoneAppMemory
 import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.ScrollClaim
 import com.agclio.data.automation.awaitGuiCondition
-import com.agclio.data.automation.awaitUiIdle
+import com.agclio.data.automation.awaitDisplaySettle
 import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.resolveDisplayPage
 import com.agclio.data.automation.runAutomationDrag
@@ -155,33 +155,23 @@ internal object ExperimentalPhoneAutomation {
                         result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", "Expected text observed."))
                     } else if (settleFrom != null && (wantSnapshot || wantScreenshot)) {
                         // Brief event-driven settle so readback/screenshot captures page transitions instead of stale pre-action UI.
-                        awaitUiIdle(service.secondaryDisplayChanges, quietMs = 80L, initialWaitMs = 120L, maxMs = 450L, baseline = settleFrom)
+                        awaitDisplaySettle(service.secondaryDisplayChanges, settleFrom)
                         checkActive()
                     }
                     if (wantSnapshot) appendReadback(service, currentElements(), result)
                     if (wantScreenshot) {
-                        val focused = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
-                            ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                        if (focused != null && sensitive(focused)) {
-                            result.getJSONArray("content").put(JSONObject().put("type", "text")
-                                .put("text", "Protected editor; manual takeover required."))
-                        } else {
-                            val shot = try {
-                                ExperimentalPhoneCapture.screenshot(service, scope, JSONObject(), binary, ::checkActive)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                null
-                            }
-                            val shotItems = shot?.optJSONArray("content")
-                            val target = result.getJSONArray("content")
-                            if (shotItems != null) {
-                                for (i in 0 until shotItems.length()) target.put(shotItems.get(i))
-                            } else {
-                                target.put(JSONObject().put("type", "text")
-                                    .put("text", "Screenshot unavailable after action; call android_screenshot to inspect."))
-                            }
+                        val shot = try {
+                            ExperimentalPhoneCapture.screenshot(service, scope, JSONObject(), binary, ::checkActive)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (blocked: ExperimentalPhoneCapture.ProtectedEditor) {
+                            text(blocked.message.orEmpty())
+                        } catch (_: Exception) {
+                            text("Screenshot unavailable after action; call android_screenshot to inspect.")
                         }
+                        val items = shot.getJSONArray("content")
+                        val target = result.getJSONArray("content")
+                        for (i in 0 until items.length()) target.put(items.get(i))
                     }
                     checkActive()
                     return result
@@ -231,11 +221,7 @@ internal object ExperimentalPhoneAutomation {
                     ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
                 val beforeEvents = service.secondaryDisplayChanges.value
                 val result = when (name) {
-                    "android_screenshot" -> {
-                        val focused = activeRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                        if (focused != null && sensitive(focused)) return@execute error("Protected editor; manual takeover required.")
-                        ExperimentalPhoneCapture.screenshot(service, scope, args, binary, ::checkActive)
-                    }
+                    "android_screenshot" -> ExperimentalPhoneCapture.screenshot(service, scope, args, binary, ::checkActive)
                     "android_tap" -> tap(service, scope, ::activeRoot, elements, args, ::checkActive)
                     "android_swipe" -> swipe(service, scope, args, ::checkActive)
                     "android_drag" -> runAutomationDrag(

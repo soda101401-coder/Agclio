@@ -5,7 +5,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
+import android.view.Display
 import com.agclio.data.adb.AdbConnectManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -30,65 +34,96 @@ internal fun sensitiveScreenshotResult(foreground: String): JSONObject {
         .put("isError", false)
 }
 
-/** The socket carries JPEG bytes directly. Only the MCP transport needs a Base64 image item. */
-internal suspend fun phoneScreenshot(
-    context: Context,
-    service: AutomationAccessibilityService,
-    args: JSONObject,
-    binary: ((ByteArray) -> Unit)?,
-): JSONObject {
-    val width = args.optInt("max_width", DEFAULT_SCREENSHOT_MAX_WIDTH).coerceIn(200, 4000)
-    val quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY).coerceIn(10, 100)
-    val genBefore = service.currentWindowGeneration()
-    val bitmap = if (AndroidAutomation.canTakeScreenshots()) {
-        val shot = service.screenshot()
-        val err = shot.exceptionOrNull()
-        if (err is AutomationAccessibilityService.ScreenshotError &&
-            err.code == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
-        ) {
-            return sensitiveScreenshotResult(AndroidAutomation.foreground(service))
+internal data class PhoneJpeg(val bytes: ByteArray, val width: Int, val height: Int) {
+    fun content(displayId: Int, binary: ((ByteArray) -> Unit)?): JSONArray = JSONArray().apply {
+        val start = System.nanoTime()
+        if (binary == null) {
+            put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")
+                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+        } else {
+            check(bytes.size <= 16 * 1024 * 1024 - 4096) { "Screenshot too large. Lower max_width or quality." }
+            binary(bytes)
         }
-        shot.getOrThrow()
-    } else {
-        val device = AdbConnectManager.ensureConnected() ?: error("Screenshots need Android 11+ or ADB.")
-        val encoded = AdbConnectManager.runAdb(device, "exec-out screencap -p | base64 | tr -d '\\n'", 30).output.trim()
-        val bytes = Base64.decode(encoded, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("adb screencap failed")
+        Log.d("AndroidPhoneHost", "display=$displayId packMs=${(System.nanoTime() - start) / 1_000_000}")
     }
+}
+
+/** Close even if cancellation wins the dispatcher handoff. Never store a screen between requests. */
+internal suspend fun capturePhoneJpeg(
+    service: AutomationAccessibilityService, displayId: Int, args: JSONObject, checkAccess: () -> Unit,
+): PhoneJpeg {
+    val result = service.captureDisplay(displayId, checkAccess).getOrThrow()
+    val buffer = result.hardwareBuffer
     try {
+        return withContext(Dispatchers.Default) {
+            val start = System.nanoTime()
+            val wrapped = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace) ?: error("No target display screenshot.")
+            val bitmap = try {
+                wrapped.copy(Bitmap.Config.ARGB_8888, false) ?: error("No target display pixels.")
+            } finally {
+                wrapped.recycle()
+            }
+            encodeScreenshot(bitmap, args, displayId, start)
+        }
+    } finally {
+        buffer.close()
+    }
+}
+
+private fun encodeScreenshot(bitmap: Bitmap, args: JSONObject, displayId: Int, start: Long): PhoneJpeg {
+    try {
+        val width = args.optInt("max_width", DEFAULT_SCREENSHOT_MAX_WIDTH).coerceIn(200, 4000)
+        val quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY).coerceIn(10, 100)
         val scaled = if (bitmap.width > width) {
             Bitmap.createScaledBitmap(bitmap, width, (bitmap.height * width / bitmap.width).coerceAtLeast(1), true)
         } else bitmap
         try {
-            val jpeg = ByteArrayOutputStream().also {
+            val prepared = System.nanoTime()
+            val jpeg = ByteArrayOutputStream(32 * 1024).also {
                 check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, it)) { "JPEG encoding failed" }
             }.toByteArray()
-            val (w, h) = AndroidAutomation.screenSize(context)
-            val frame = AndroidAutomation.frameGuard.recordScreenshot(
-                windowGeneration = genBefore,
-                imageWidth = scaled.width,
-                imageHeight = scaled.height,
-                screenWidth = w,
-                screenHeight = h,
-            )
-            val factor = w.toFloat() / scaled.width
-            val size = "${scaled.width}x${scaled.height}"
-            val note = if (factor in 0.99f..1.01f) "Frame ${frame.frameId} ($size); image pixels are screen pixels."
-                else "Frame ${frame.frameId} ($size of ${w}x$h): pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for screen pixels."
-            val content = JSONArray()
-            if (binary == null) {
-                content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")
-                    .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)))
-            } else {
-                check(jpeg.size <= 16 * 1024 * 1024 - 4096) { "Screenshot too large. Lower max_width or quality." }
-                binary(jpeg)
-            }
-            content.put(JSONObject().put("type", "text").put("text", "$note ${AndroidAutomation.foreground(service)}"))
-            return JSONObject().put("content", content)
+            Log.d("AndroidPhoneHost", "display=$displayId prepareMs=${(prepared - start) / 1_000_000} " +
+                "jpegMs=${(System.nanoTime() - prepared) / 1_000_000} bytes=${jpeg.size}")
+            return PhoneJpeg(jpeg, scaled.width, scaled.height)
         } finally {
             if (scaled !== bitmap) scaled.recycle()
         }
     } finally {
         bitmap.recycle()
     }
+}
+
+/** The socket carries JPEG bytes directly. Only the MCP transport needs a Base64 image item. */
+internal suspend fun phoneScreenshot(
+    context: Context, service: AutomationAccessibilityService, args: JSONObject,
+    binary: ((ByteArray) -> Unit)?, checkActive: () -> Unit,
+): JSONObject {
+    var generation = service.currentWindowGeneration()
+    val image = if (AndroidAutomation.canTakeScreenshots()) {
+        try {
+            capturePhoneJpeg(service, Display.DEFAULT_DISPLAY, args) {
+                checkActive()
+                generation = service.currentWindowGeneration()
+            }
+        } catch (failure: AutomationAccessibilityService.ScreenshotError) {
+            if (failure.code != AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) throw failure
+            return sensitiveScreenshotResult(AndroidAutomation.foreground(service))
+        }
+    } else {
+        val device = AdbConnectManager.ensureConnected() ?: error("Screenshots need Android 11+ or ADB.")
+        val encoded = AdbConnectManager.runAdb(device, "exec-out screencap -p | base64 | tr -d '\\n'", 30).output.trim()
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("adb screencap failed")
+        encodeScreenshot(bitmap, args, Display.DEFAULT_DISPLAY, System.nanoTime())
+    }
+    checkActive()
+    val (w, h) = AndroidAutomation.screenSize(context)
+    val frame = AndroidAutomation.frameGuard.recordScreenshot(generation, image.width, image.height, w, h)
+    val factor = w.toFloat() / image.width
+    val size = "${image.width}x${image.height}"
+    val note = if (factor in 0.99f..1.01f) "Frame ${frame.frameId} ($size); image pixels are screen pixels."
+        else "Frame ${frame.frameId} ($size of ${w}x$h): pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for screen pixels."
+    val content = image.content(Display.DEFAULT_DISPLAY, binary)
+    content.put(JSONObject().put("type", "text").put("text", "$note ${AndroidAutomation.foreground(service)}"))
+    return JSONObject().put("content", content)
 }

@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
  * Shared Android executor for native phone tools and the compatibility MCP endpoint.
@@ -133,10 +132,6 @@ object AndroidAutomation {
 
     internal fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     internal fun error(message: String) = text(message).put("isError", true)
-    private fun staleElement(id: String) = error(
-        refusalMessage(PhoneRefusal.STALE_ELEMENT, "Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
-    )
-
     internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long, admitted: (() -> Boolean)?): AndroidUiBatch {
         val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
         return AndroidUiBatch(svc, epoch, args, snapshot, admitted, { id ->
@@ -175,13 +170,14 @@ object AndroidAutomation {
                 } else {
                     !observeScreenshot
                 }
+                val expected = args.optString("expected_text")
                 val observeEpoch = if (observe || observeScreenshot) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))
                 } else if (name == "android_wait_for") {
                     waitFor(svc, args, checkActive)
                 } else if (name == "android_screenshot") {
-                    phoneScreenshot(context, svc, args, binaryImage)
+                    phoneScreenshot(context, svc, args, binaryImage, checkActive)
                 } else if (name == "android_drag") {
                     runAutomationDrag(
                         args, { svc.gestureEngine }, frameGuard, { screenSize(context) },
@@ -189,13 +185,14 @@ object AndroidAutomation {
                         readReady = { AutomationControl.foregroundReadGeneration(svc) != null },
                         awaitIdle = { svc.awaitIdle() },
                     )
-                } else dispatch(context, svc, name, args)
+                } else {
+                    dispatch(context, svc, name, args, settleMotion = (observe || observeScreenshot) && expected.isBlank())
+                }
                 if (!foregroundAdmitted() || currentAutomaticRead?.invoke() == false || (epoch != null &&
                     (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
                     forgetElements()
                     return@execute revoked()
                 }
-                val expected = args.optString("expected_text")
                 if (result.optBoolean("isError")) return@execute result
                 if (expected.isNotBlank() && name in AutomationTools.verifiable) {
                     val verification = waitFor(svc, JSONObject().put("text", expected), checkActive)
@@ -217,7 +214,10 @@ object AndroidAutomation {
                     }
                     if (observeScreenshot && valid()) {
                         val shot = try {
-                            phoneScreenshot(context, svc, JSONObject(), binaryImage)
+                            phoneScreenshot(context, svc, JSONObject(), binaryImage) {
+                                checkActive()
+                                check(valid()) { "Foreground changed during capture." }
+                            }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -243,34 +243,14 @@ object AndroidAutomation {
     }
 
     private suspend fun dispatch(context: Context, svc: AutomationAccessibilityService,
-                                 name: String, args: JSONObject): JSONObject {
+                                 name: String, args: JSONObject, settleMotion: Boolean): JSONObject {
         return when (name) {
             "android_get_status" -> status(context, svc)
             "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-            "android_tap" -> tap(context, svc, args)
-            "android_type_text" -> typeText(svc, args)
-            "android_scroll" -> scroll(context, svc, args)
-            "android_swipe" -> {
-                val (w, h) = screenSize(context)
-                val frameId = args.optString("frame_id").ifBlank { null }
-                val imgCoords = args.optBoolean("image_coordinates")
-                val winGen = svc.currentWindowGeneration()
-                val start = frameGuard.resolveCoordinates(
-                    frameId, args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat(), winGen, w, h, imgCoords,
-                )
-                if (start is CoordResolution.Refused) return error(start.message)
-                val end = frameGuard.resolveCoordinates(
-                    frameId, args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat(), winGen, w, h, imgCoords,
-                )
-                if (end is CoordResolution.Refused) return error(end.message)
-                val s = start as CoordResolution.Valid
-                val e = end as CoordResolution.Valid
-                val dur = args.optLong("duration_ms", 300)
-                val outcome = svc.gestureEngine.swipeAwait(s.x, s.y, e.x, e.y, dur)
-                if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Swipe")
-                svc.awaitIdle()
-                text("Swiped. ${foreground(svc)}")
-            }
+            "android_tap" -> MainDisplayActions.tap(context, svc, args)
+            "android_type_text" -> MainDisplayActions.typeText(svc, args)
+            "android_scroll" -> MainDisplayActions.scroll(context, svc, args, settleMotion)
+            "android_swipe" -> MainDisplayActions.swipe(context, svc, args, settleMotion)
             "android_global_action" -> globalAction(svc, args.getString("action"))
             "android_list_apps" -> listApps(context, args.optString("filter"))
             "android_app_note" -> PhoneAppMemory.handleTool(context, args, svc.foregroundPackage)
@@ -618,15 +598,12 @@ object AndroidAutomation {
         else -> "other"
     }
 
-    private fun element(svc: AutomationAccessibilityService, args: JSONObject): Pair<String?, AccessibilityNodeInfo?> {
+    internal fun element(svc: AutomationAccessibilityService, args: JSONObject): Pair<String?, AccessibilityNodeInfo?> {
         val id = args.optString("element_id").trim().ifBlank { null } ?: return null to null
         return id to elements[id]?.takeIf { it.refresh() && it.isVisibleToUser && AndroidUiTreeRead.ownsElement(svc, it) }
     }
 
     // ---------------- actions ----------------
-
-    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): GestureOutcome =
-        svc.gestureEngine.tapAwait(x, y, longPress = long)
 
     internal fun gestureFailure(outcome: GestureOutcome, actionLabel: String): JSONObject =
         when (outcome) {
@@ -637,7 +614,7 @@ object AndroidAutomation {
             else -> error("$actionLabel was not dispatched (screen may be off/locked or another gesture is active).")
         }
 
-    private fun verifyElementSnapshot(id: String, node: AccessibilityNodeInfo): JSONObject? {
+    internal fun verifyElementSnapshot(id: String, node: AccessibilityNodeInfo): JSONObject? {
         val snap = previousSnapshot ?: return null
         if (!snap.hasId(id)) return null
         val rawText = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
@@ -660,110 +637,6 @@ object AndroidAutomation {
             ))
         }
         return null
-    }
-
-    private suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val long = args.optBoolean("long_press")
-        val (id, node) = element(svc, args)
-        val what: String
-        if (id != null) {
-            node ?: return staleElement(id)
-            verifyElementSnapshot(id, node)?.let { return it }
-            val r = Rect().also { node.getBoundsInScreen(it) }
-            val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-            val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
-            if (target?.performAction(action) == true) {
-                svc.overlay.showPointer(r.exactCenterX(), r.exactCenterY(), pulse = true)
-            } else {
-                // Not clickable through accessibility (custom views, games): touch its center instead
-                val outcome = tapAt(svc, r.exactCenterX(), r.exactCenterY(), long)
-                if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap on $id")
-            }
-            what = id
-        } else {
-            if (!args.has("x") || !args.has("y")) return error("Give element_id, or x and y.")
-            val (w, h) = screenSize(context)
-            val resolved = frameGuard.resolveCoordinates(
-                frameId = args.optString("frame_id").ifBlank { null },
-                rawX = args.getDouble("x").toFloat(),
-                rawY = args.getDouble("y").toFloat(),
-                currentWindowGeneration = svc.currentWindowGeneration(),
-                screenWidth = w,
-                screenHeight = h,
-                imageCoordinates = args.optBoolean("image_coordinates"),
-            )
-            if (resolved is CoordResolution.Refused) return error(resolved.message)
-            val pt = resolved as CoordResolution.Valid
-            val outcome = tapAt(svc, pt.x, pt.y, long)
-            if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
-            what = "${pt.x.toInt()},${pt.y.toInt()}"
-        }
-        svc.awaitIdle()
-        return text("${if (long) "Long-pressed" else "Tapped"} $what. ${foreground(svc)}")
-    }
-
-    private suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val (id, node) = element(svc, args)
-        if (id != null) {
-            node ?: return staleElement(id)
-            verifyElementSnapshot(id, node)?.let { return it }
-        }
-        val input = args.getString("text")
-        val append = args.optBoolean("append")
-        val submit = args.optBoolean("submit")
-        val safeTarget = svc.resolveSafeTarget(allowSelfPackage = true)
-        if (node != null && (node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType))) {
-            return error("Refusing to type into a password field.")
-        }
-        val ok = AutomationEditor.commitText(
-            svc = svc,
-            text = input,
-            target = safeTarget,
-            explicitNode = node,
-            replaceExisting = !append,
-            submit = submit,
-        )
-        if (!ok) {
-            return error("No editable text field accepted text (password fields are blocked). Tap an input field first, or pass element_id.")
-        }
-        val note = if (submit) " Submitted." else ""
-        svc.awaitIdle()
-        return text("Typed.$note ${foreground(svc)}")
-    }
-
-    private suspend fun scroll(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val direction = args.getString("direction").lowercase()
-        val (id, node) = element(svc, args)
-        if (id != null) {
-            node ?: return staleElement(id)
-            verifyElementSnapshot(id, node)?.let { return it }
-            val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
-                ?: return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
-            val ok = scrollable.scrollNode(direction) { AndroidUiTreeRead.ownsElement(svc, scrollable) }
-            svc.awaitIdle()
-            return if (ok) text("Scrolled $direction.") else error("It can't scroll $direction any further.")
-        }
-        val (w, h) = screenSize(context)
-        val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
-        // Swipe opposite to the direction of travel: to see content below, the finger moves up
-        val (dx, dy) = when (direction) {
-            "down" -> 0f to -h * d
-            "up" -> 0f to h * d
-            "right" -> -w * d to 0f
-            "left" -> w * d to 0f
-            else -> return error(refusalMessage(PhoneRefusal.UNSUPPORTED_ACTION, "Unknown scroll direction \"$direction\"."))
-        }
-        val frameId = args.optString("frame_id").ifBlank { null }
-        val claim = frameGuard.claimScroll(frameId, svc.currentWindowGeneration(), w, h)
-        if (claim is ScrollClaim.Refused) return error(claim.message)
-        val originX = (w / 2f) - dx / 2f
-        val originY = (h / 2f) - dy / 2f
-        val swipe = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, w, h)
-            ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
-        val outcome = svc.gestureEngine.swipeAwait(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, 350L)
-        if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")
-        svc.awaitIdle()
-        return text("Scrolled $direction.")
     }
 
     private fun mainDisplayLaunchOptions(): Bundle = ActivityOptions.makeBasic()
