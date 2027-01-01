@@ -655,3 +655,35 @@ async fn supervisor_resumes_dirty_flush_and_recovered_due_wakeup_without_polling
     assert_eq!(restored.mailbox.len(), 1);
     assert!(restored.mailbox[0].body.contains("recovered progress"));
 }
+
+#[tokio::test]
+async fn dispatch_accepts_native_video_payload_without_relaxing_other_routes() {
+    use super::{TeamControlPlane, WsHub};
+    let dir = TempDir::new().unwrap();
+    let plane = TeamControlPlane::new(dir.path().to_path_buf(), WsHub::new());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = plane.routes::<()>();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = reqwest::Client::new();
+    let base = format!("http://{address}/api/local/team/control");
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let payload = serde_json::json!({
+        "session_id":"worker-1", "profile":"team-a", "provider":"agy",
+        "action":"send", "input":"media",
+        "attachments":[ {
+            "id":"mp4", "name":"143871.mp4", "mimeType":"video/mp4",
+            "base64":STANDARD.encode(vec![0u8; 4_300_000])
+        }]
+    });
+    let response = client.post(format!("{base}/dispatch")).json(&payload).send().await.unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.text().await.unwrap().contains("SessionRuntime is not attached"));
+    let response = client.post(format!("{base}/mailbox")).json(&payload).send().await.unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    let oversized = " ".repeat(crate::session_runtime::MAX_COMMAND_BYTES + 1);
+    let response = client.post(format!("{base}/dispatch"))
+        .header("content-type", "application/json").body(oversized).send().await.unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    server.abort();
+}

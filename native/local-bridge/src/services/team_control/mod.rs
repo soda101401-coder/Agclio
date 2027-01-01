@@ -232,7 +232,8 @@ impl TeamControlPlane {
             .route("/api/local/team/control/snapshot", get(handle_snapshot))
             .route("/api/local/team/control/events", get(handle_events))
             .route("/api/local/team/control/nodes", post(nodes::handle_nodes))
-            .route("/api/local/team/control/dispatch", post(dispatch::handle_dispatch))
+            .route("/api/local/team/control/dispatch",
+                post(dispatch::handle_dispatch).layer(axum::extract::DefaultBodyLimit::max(crate::session_runtime::MAX_COMMAND_BYTES)))
             .route("/api/local/team/control/admission",post(admission::handle))
             .route("/api/local/team/control/roles", post(roles::handle))
             .route("/api/local/team/control/mailbox", post(handle_mailbox))

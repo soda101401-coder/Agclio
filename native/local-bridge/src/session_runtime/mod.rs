@@ -67,7 +67,7 @@ use types::{ProviderId, SessionCommand, SessionKey};
 
 pub(crate) use types::CAPABILITY;
 
-const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
 const SESSION_LOCK_SHARDS: usize = 64;
 pub(crate) const DEFAULT_IDLE_REAP_SECS: u64 = 180;
 
