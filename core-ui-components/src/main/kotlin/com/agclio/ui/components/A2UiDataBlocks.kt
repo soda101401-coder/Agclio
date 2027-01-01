@@ -638,7 +638,7 @@ internal fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
                         Box(
                             Modifier
                                 .size(cellSize)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.xs))
                                 .background(
                                     if (ratio <= 0f) scheme.surfaceVariant.copy(alpha = 0.65f)
                                     else scheme.primary.copy(alpha = 0.18f + 0.82f * ratio)
@@ -651,7 +651,7 @@ internal fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
                             if (isSel) {
                                 Spacer(
                                     Modifier.matchParentSize()
-                                        .border(1.5.dp, scheme.onSurface, RoundedCornerShape(4.dp))
+                                        .border(1.5.dp, scheme.onSurface, RoundedCornerShape(AgclioDesign.radii.xs))
                                 )
                             }
                         }

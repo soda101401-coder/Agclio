@@ -249,7 +249,7 @@ internal fun TeamDotFocusedReplyOverlay(
                 if (runCatching { focusRequester.requestFocus() }.getOrDefault(false)) keyboard?.show()
             } else keyboard?.hide()
         }
-        val scrimColor = if (isDark) Color(0xFF040508).copy(alpha = 0.74f) else Color(0xFFF5F6F8).copy(alpha = 0.80f)
+        val scrimColor = MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.74f else 0.80f)
         val bubbleShape = remember(palette.cornerRadiusDp) { DsSquircleShape(palette.cornerRadiusDp.dp) }
         val formattedTime = remember(active.timestampMs) {
             if (active.timestampMs > 0L) {

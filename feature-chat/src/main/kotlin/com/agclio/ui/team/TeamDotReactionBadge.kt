@@ -197,17 +197,17 @@ internal fun TeamDotReactionBadgeHost(
             }
             val badgeOffsetY = if (useBottomStraddle) 13.dp else (-11).dp
 
-            val capsuleBg = if (isDark) Color(0xFF111318) else Color.White
-            val capsuleBorder = if (isDark) {
-                Color.White.copy(alpha = 0.13f)
+            val capsuleBg = if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
-                Color(0xFF0F172A).copy(alpha = 0.10f)
+                MaterialTheme.colorScheme.surfaceContainerLowest
             }
-            val countColor = if (isDark) {
-                Color(0xFFF4F6FA).copy(alpha = 0.74f)
-            } else {
-                Color(0xFF111827).copy(alpha = 0.68f)
-            }
+            val capsuleBorder = MaterialTheme.colorScheme.onSurface.copy(
+                alpha = if (isDark) 0.13f else 0.10f,
+            )
+            val countColor = MaterialTheme.colorScheme.onSurface.copy(
+                alpha = if (isDark) 0.74f else 0.68f,
+            )
 
             Row(
                 modifier = Modifier

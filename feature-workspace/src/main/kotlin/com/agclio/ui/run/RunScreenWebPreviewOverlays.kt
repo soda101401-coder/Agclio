@@ -339,7 +339,7 @@ internal fun DomBreadcrumbBar(
     ) {
         ancestors.forEachIndexed { idx, anc ->
             val selected = anc.selector == activeSelector || idx == ancestors.lastIndex
-            val chipShape = RoundedCornerShape(8.dp)
+            val chipShape = RoundedCornerShape(AgclioDesign.radii.sm)
             Box(
                 modifier = Modifier
                     .clip(chipShape)

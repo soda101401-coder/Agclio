@@ -148,7 +148,7 @@ private fun HistorySearchFilterSurface(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(AgclioDesign.radii.sm)
     Box(
         modifier = Modifier
             .clip(shape)
@@ -465,7 +465,7 @@ internal fun SearchChatsDialog(
                                         if (conv.workspaceUri.isNotBlank()) {
                                             val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
                                             val name = clean.substringAfterLast('/').ifBlank { fallbackWorkspaceName }
-                                            val wsBadgeShape = RoundedCornerShape(4.dp)
+                                            val wsBadgeShape = RoundedCornerShape(AgclioDesign.radii.xs)
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f, fill = false)
@@ -495,7 +495,7 @@ internal fun SearchChatsDialog(
                                         }
 
                                         if (conv.modelId.isNotBlank()) {
-                                            val modelBadgeShape = RoundedCornerShape(4.dp)
+                                            val modelBadgeShape = RoundedCornerShape(AgclioDesign.radii.xs)
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f, fill = false)

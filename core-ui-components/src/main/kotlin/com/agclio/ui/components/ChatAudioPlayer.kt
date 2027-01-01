@@ -438,7 +438,7 @@ private fun ChatAudioPlayerCore(
     val speedContentDescription = stringResource(R.string.video_player_ui_playback_speed, speedLabel)
     val seekLabel = stringResource(R.string.video_player_ui_seek_position)
 
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
     Box(
         modifier = modifier
             .fillMaxWidth()

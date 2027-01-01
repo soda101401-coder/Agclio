@@ -193,7 +193,7 @@ internal fun ChatHistoryItemRow(
             when {
                 isNeedsYou -> {
                     Spacer(Modifier.width(6.dp))
-                    val needsYouShape = RoundedCornerShape(4.dp)
+                    val needsYouShape = RoundedCornerShape(AgclioDesign.radii.xs)
                     Box(
                         modifier = Modifier
                             .clip(needsYouShape)

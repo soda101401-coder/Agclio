@@ -249,7 +249,7 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
     val downloadState = receipts[downloadKey]?.state ?: MediaDownloadState.IDLE
     val savedDownload = receipts[downloadKey]?.saved
 
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -703,7 +703,7 @@ private fun VideoOverlay(
                         )
                         if (c.speed != 1f) {
                             Spacer(Modifier.width(8.dp))
-                            Text(speedLabel(c.speed), color = Color.White, fontSize = 10.5.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 4.dp, vertical = 1.dp))
+                            Text(speedLabel(c.speed), color = Color.White, fontSize = 10.5.sp, modifier = Modifier.clip(RoundedCornerShape(AgclioDesign.radii.xs)).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 4.dp, vertical = 1.dp))
                         }
                         Spacer(Modifier.weight(1f))
                         if (onRotate != null) ControlIcon(DsRoundedIcons.ScreenRotation, "Rotate", size = 22.dp) { onRotate(); poke() }

@@ -1,5 +1,6 @@
 package com.agclio.ui.chat
 
+import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.dsSurfaceInnerRim
 import com.agclio.ui.designsystem.dsFloatingControlElevation
 import com.agclio.ui.designsystem.DsSurfaceRimTier
@@ -82,7 +83,7 @@ internal fun VoiceTopActionCapsule(
         stringResource(R.string.voice_call_settings)
     }
 
-    val capsuleShape = RoundedCornerShape(999.dp)
+    val capsuleShape = RoundedCornerShape(AgclioDesign.radii.pill)
     Row(
         modifier = Modifier
             .height(42.dp)
@@ -120,7 +121,7 @@ internal fun VoiceTopActionCapsule(
 
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                 .semantics { contentDescription = pickerDesc }
                 .clickable(role = Role.Button, onClick = onOpenVoiceOrSettings)
                 .padding(horizontal = if (voiceName != null) 9.dp else 7.dp, vertical = 6.dp),
@@ -169,7 +170,7 @@ internal fun VoiceQuickTextCapsule(
 ) {
     val hasText = value.isNotBlank()
     val inputLabel = stringResource(R.string.voice_call_quick_text_placeholder)
-    val quickCapsuleShape = RoundedCornerShape(999.dp)
+    val quickCapsuleShape = RoundedCornerShape(AgclioDesign.radii.pill)
     Row(
         modifier = modifier
             .height(54.dp)
@@ -244,7 +245,7 @@ internal fun MinimizedVoiceBar(
     }
     val subtitle = activeVoiceName.takeIf { it.isNotBlank() }
 
-    val miniVoiceShape = RoundedCornerShape(999.dp)
+    val miniVoiceShape = RoundedCornerShape(AgclioDesign.radii.pill)
     Box(
         modifier = modifier
             .dsFloatingControlElevation(shape = miniVoiceShape, isDark = isAppInDarkTheme())

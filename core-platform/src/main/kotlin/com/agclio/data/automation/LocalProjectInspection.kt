@@ -75,7 +75,7 @@ internal class InspectionReport {
                 start != 0 && line == "=======" -> split = true
                 split && line.startsWith(">>>>>>> ") -> {
                     conflicts++
-                    if (findings.size < 6) findings.add("⚠ $label:$start")
+                    if (findings.size < 6) findings.add("$label:$start")
                     start = 0
                     split = false
                 }

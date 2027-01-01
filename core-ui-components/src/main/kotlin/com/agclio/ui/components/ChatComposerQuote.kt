@@ -325,7 +325,7 @@ internal fun SwipeQuoteEditableCard(
                             .then(
                                 if (canEdit) {
                                     Modifier
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                         .clickable {
                                             draftText = quote.snippet
                                             isEditing = true

@@ -412,7 +412,7 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .size(26.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.theme.AppColors
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -241,7 +242,7 @@ private fun StickerGridCell(
                         .align(Alignment.TopEnd)
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF34C759)),
+                        .background(AppColors.current.success),
                 )
             }
         }

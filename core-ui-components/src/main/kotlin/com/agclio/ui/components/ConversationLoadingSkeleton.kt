@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
 
 
@@ -151,7 +152,7 @@ fun SidebarChatListSkeleton(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .padding(horizontal = 10.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

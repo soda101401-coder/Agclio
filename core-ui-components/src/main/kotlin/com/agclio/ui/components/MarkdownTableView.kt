@@ -150,7 +150,7 @@ fun MarkdownTableView(
     val containerShape = when {
         isBare -> RoundedCornerShape(0.dp)
         grid -> RoundedCornerShape(12.dp)
-        else -> RoundedCornerShape(20.dp)
+        else -> RoundedCornerShape(AgclioDesign.radii.lg)
     }
     val surfaceColor = when {
         isBare -> Color.Transparent

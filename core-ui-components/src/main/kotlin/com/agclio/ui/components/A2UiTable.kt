@@ -460,7 +460,7 @@ private fun A2UiRichTableCellView(
             val bg = toneContainerColor(cell.tone)
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                     .background(bg)
                     .padding(horizontal = 8.dp, vertical = 2.5.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -262,7 +262,7 @@ internal fun LocalTerminalFloatingTabPill(
     val minY = 0f
     val maxY by rememberUpdatedState((screenHeightPx - pillSize.height - verticalMarginPx).coerceAtLeast(0f))
 
-    val pillShape = RoundedCornerShape(20.dp)
+    val pillShape = RoundedCornerShape(AgclioDesign.radii.lg)
     val isDark = isAppInDarkTheme()
     Box(
         modifier = modifier

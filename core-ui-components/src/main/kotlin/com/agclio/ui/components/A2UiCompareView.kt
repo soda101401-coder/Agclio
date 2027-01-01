@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsHairlineDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +65,7 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
                         item.delta?.takeIf { it.isNotBlank() }?.let { delta ->
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(99.dp))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(badgeBg)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {

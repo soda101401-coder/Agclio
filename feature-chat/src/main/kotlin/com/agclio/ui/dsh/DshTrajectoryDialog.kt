@@ -372,7 +372,7 @@ private fun TrajectoryMiniTimelineCard(records: List<DshTrajectoryRecord>) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.xs))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 val gapPx = 1.dp.toPx()
@@ -546,7 +546,7 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot, contentPaddi
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.xs))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         ) {
                             if (modelShare > 0f) {

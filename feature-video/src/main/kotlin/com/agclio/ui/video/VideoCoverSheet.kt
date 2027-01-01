@@ -335,7 +335,7 @@ internal fun VideoCoverSheet(
                                         color = Color.White,
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
-                                            .background(Color(0x99000000))
+                                            .background(Color.Black.copy(alpha = 0.60f))
                                             .padding(horizontal = 4.dp, vertical = 1.dp),
                                     )
                                 }
@@ -411,7 +411,7 @@ internal fun VideoCoverSheet(
                                     .size(12.dp)
                                     .clip(CircleShape)
                                     .background(Color(option.argb))
-                                    .border(0.5.dp, Color(0x44000000), CircleShape),
+                                    .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                             )
                             Text(
                                 text = option.label,

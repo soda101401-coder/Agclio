@@ -379,7 +379,7 @@ private fun ScreenshotAnnotationDialog(
                 }
             },
         ) {
-            val stageShape = RoundedCornerShape(20.dp)
+            val stageShape = RoundedCornerShape(AgclioDesign.radii.lg)
             Box(
                 modifier = Modifier
                     .fillMaxSize()

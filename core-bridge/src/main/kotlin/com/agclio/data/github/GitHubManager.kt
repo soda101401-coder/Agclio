@@ -567,7 +567,7 @@ object GitHubManager {
                 it.copy(installing = false, installError = if (ok && failure == null) null else
                     failure ?: it.statusError ?: "安装后无法验证 GitHub CLI。")
             }
-            if (ok && failure == null) appendInstallLog("✓ ${_state.value.ghVersion}")
+            if (ok && failure == null) appendInstallLog("${_state.value.ghVersion}")
             else if (ok && failure != null) report(failure, true)
         }
     }

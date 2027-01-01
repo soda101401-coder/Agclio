@@ -87,7 +87,7 @@ fun InteractiveUiView(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(scheme.surfaceContainerLow)
                 .padding(AgclioDesign.spacing.md)
         ) {

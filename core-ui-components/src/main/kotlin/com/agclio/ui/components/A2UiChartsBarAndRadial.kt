@@ -246,7 +246,7 @@ internal fun A2UiHorizontalBarChartView(chart: A2UiNode.BarChart) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(rowBg)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -297,7 +297,7 @@ internal fun A2UiHorizontalBarChartView(chart: A2UiNode.BarChart) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(if (chart.series.size == 1) 8.dp else 6.dp)
-                                    .clip(RoundedCornerShape(99.dp))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(scheme.surfaceVariant.copy(alpha = 0.7f))
                             ) {
                                 if (frac > 0f) {
@@ -305,7 +305,7 @@ internal fun A2UiHorizontalBarChartView(chart: A2UiNode.BarChart) {
                                         modifier = Modifier
                                             .fillMaxWidth(frac.coerceAtLeast(0.02f))
                                             .fillMaxHeight()
-                                            .clip(RoundedCornerShape(99.dp))
+                                            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                             .background(barColor.copy(alpha = if (selectedIndex == -1 || isSel) 0.95f else 0.45f))
                                     )
                                 }
@@ -356,7 +356,7 @@ internal fun A2UiStackedBarChartView(chart: A2UiNode.BarChart) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .background(scheme.surfaceVariant.copy(alpha = 0.45f))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -112,7 +112,7 @@ fun MarkdownImageView(
     }
 
     val hasError = sourceResult != null && (imageRequest == null || isImageError)
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
     Box(
         modifier = modifier
             .fillMaxWidth()

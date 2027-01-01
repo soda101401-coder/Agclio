@@ -187,7 +187,7 @@ internal suspend fun AgyBridgeService.cloneRepositoryImpl(
         client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build().newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val err = runCatching { JSONObject(response.body?.string().orEmpty()).optString("error") }.getOrNull()
-                onLine("❌ Error: ${err?.takeIf { it.isNotBlank() } ?: "the server answered HTTP ${response.code} (is the bridge up to date?)"}")
+                onLine("Error: ${err?.takeIf { it.isNotBlank() } ?: "the server answered HTTP ${response.code} (is the bridge up to date?)"}")
                 return@withContext 1
             }
             var exit = -1
@@ -202,7 +202,7 @@ internal suspend fun AgyBridgeService.cloneRepositoryImpl(
             if (exit < 0) 1 else exit
         }
     } catch (e: Exception) {
-        onLine("❌ Error: ${e.message}")
+        onLine("Error: ${e.message}")
         1
     }
 }

@@ -274,7 +274,7 @@ internal object TermuxProcessEnvironment {
                 val scriptFile = TermuxBridgeAssets.prepareBundledHelper(context, scriptName)
                     ?: File(getBinDir(context), scriptName)
                 if (!scriptFile.isFile) {
-                    val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
+                    val msg = "Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
                     withContext(Dispatchers.Main) { onLogLine(msg) }
                     return@withContext LocalCommandResult(1, msg, elapsedRuntimeMillis(startTime))
                 }
@@ -333,7 +333,7 @@ internal object TermuxProcessEnvironment {
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            val message = "❌ Error executing command: ${failure.message}"
+            val message = "Error executing command: ${failure.message}"
             withContext(Dispatchers.Main) { onLogLine(message) }
             LocalCommandResult(1, message, elapsedRuntimeMillis(startNanos))
         }

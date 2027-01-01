@@ -277,7 +277,7 @@ private fun ArtifactMediaTile(
         value = withContext(Dispatchers.IO) { resolveLocalArtifactSize(appContext, artifact) }
     }
 
-    val tileShape = RoundedCornerShape(16.dp)
+    val tileShape = RoundedCornerShape(AgclioDesign.radii.md)
     val placeholderBg = if (isDark) {
         scheme.surfaceContainerHigh
     } else {

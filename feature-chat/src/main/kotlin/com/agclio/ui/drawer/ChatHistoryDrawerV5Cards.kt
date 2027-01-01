@@ -352,7 +352,7 @@ internal fun ChatHistoryV5WorkspaceSection(
                 .then(
                     if (sectionCollapsible && onToggleSectionExpanded != null) {
                         Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .clickable(role = Role.Button, onClick = onToggleSectionExpanded)
                     } else Modifier
                 )

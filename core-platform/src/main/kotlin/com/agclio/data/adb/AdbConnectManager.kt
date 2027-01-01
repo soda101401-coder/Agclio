@@ -331,7 +331,7 @@ object AdbConnectManager {
             _state.update {
                 it.copy(installing = false, installError = if (ok) null else appContext.getString(R.string.notification_adb_install_log, result.exitCode))
             }
-            if (ok) appendInstallLog("✓ ${_state.value.adbVersion ?: appContext.getString(R.string.notification_adb_installed)}")
+            if (ok) appendInstallLog("${_state.value.adbVersion ?: appContext.getString(R.string.notification_adb_installed)}")
         }
     }
 

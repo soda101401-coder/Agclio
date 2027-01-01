@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import com.agclio.theme.AgclioDesign
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
@@ -63,7 +64,7 @@ internal fun MetricSourceBadge(
     modifier: Modifier = Modifier
 ) {
     val tint = metricSourceColor(source)
-    val badgeShape = RoundedCornerShape(4.dp)
+    val badgeShape = RoundedCornerShape(AgclioDesign.radii.xs)
     Box(
         modifier = modifier
             .clip(badgeShape)

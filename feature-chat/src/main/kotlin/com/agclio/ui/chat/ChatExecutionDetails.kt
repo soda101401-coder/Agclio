@@ -190,7 +190,7 @@ internal fun ExecutionRecordDetails(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .clickable { showAllRecords = true }
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart

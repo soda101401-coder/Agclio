@@ -97,7 +97,9 @@ object Ios27Motion {
     const val PullTriggerArmPopDampingRatio = 0.58f
     const val PullTriggerReturnStiffness = PopupOpenStiffness
     const val PullTriggerReturnDampingRatio = PopupOpenDampingRatio
+    // ui-native: canonical iOS 27 touch-effect bezier easing token
     val TouchEffectEaseOut: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+    // ui-native: canonical iOS 27 touch-effect bezier easing token
     val TouchEffectEaseInOut: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
     fun touchEffectLiftSpring(tracking: Boolean): SpringSpec<Float> {
