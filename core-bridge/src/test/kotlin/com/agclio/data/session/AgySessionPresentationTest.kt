@@ -36,17 +36,24 @@ class AgySessionPresentationTest {
         assertEquals(0, row.waitingStepCount)
     }
 
-    @Test fun backgroundBusyRequiresAnExplicitIdleForegroundButNotFullyIdleNativeReply() {
-        fun snapshot(provider: ProviderId = ProviderId.AGY, phase: RunPhase = RunPhase.IDLE, payload: String) =
-            SessionSnapshot(
-                key = SessionKey("profile", provider, "chat"),
-                runState = RunState(phase),
-                nativeExt = Json.parseToJsonElement(payload),
-            )
-        assertTrue(snapshot(payload = """{"fullyIdle":false}""").agyHasBackgroundActivity())
-        assertFalse(snapshot(payload = """{"fullyIdle":true}""").agyHasBackgroundActivity())
-        assertFalse(snapshot(payload = """{}""").agyHasBackgroundActivity())
-        assertFalse(snapshot(phase = RunPhase.RUNNING, payload = """{"fullyIdle":false}""").agyHasBackgroundActivity())
-        assertFalse(snapshot(ProviderId.OPENCODE, payload = """{"fullyIdle":false}""").agyHasBackgroundActivity())
+    @Test fun backgroundBusyRequiresCanonicalProviderPresentationOnIdleAgySession() {
+        fun snapshot(
+            provider: ProviderId = ProviderId.AGY,
+            phase: RunPhase = RunPhase.IDLE,
+            backgroundActivity: Boolean? = null,
+            payload: String = "{}",
+        ) = SessionSnapshot(
+            key = SessionKey("profile", provider, "chat"),
+            runState = RunState(phase),
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = backgroundActivity?.let { SessionProviderPresentation(backgroundActivity = it) },
+            ),
+            nativeExt = Json.parseToJsonElement(payload),
+        )
+        assertTrue(snapshot(backgroundActivity = true).agyHasBackgroundActivity())
+        assertFalse(snapshot(backgroundActivity = false, payload = """{"fullyIdle":false}""").agyHasBackgroundActivity())
+        assertFalse(snapshot(backgroundActivity = null, payload = """{"fullyIdle":false}""").agyHasBackgroundActivity())
+        assertFalse(snapshot(phase = RunPhase.RUNNING, backgroundActivity = true).agyHasBackgroundActivity())
+        assertFalse(snapshot(ProviderId.OPENCODE, backgroundActivity = true).agyHasBackgroundActivity())
     }
 }

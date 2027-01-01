@@ -69,16 +69,25 @@ class NativeSendDeliveryTest {
         delivery.stage(route, conversation, txn, "steer", emptyList(), isSupplement = true)
         delivery.finish(txn, MessageDeliveryFeedback.Accepted)
         fun row() = delivery.messages(delivery.rows.value, conversation, conversation.id).single()
-        fun receipt(transaction: String, reason: String, execution: String = "exec-one", profile: String = "soda") =
-            SessionSnapshot(SessionKey(profile, ProviderId.ACP, conversation.id), nativeExt = buildJsonObject {
+        fun receipt(transaction: String, reason: String, profile: String = "soda") =
+            SessionSnapshot(
+                SessionKey(profile, ProviderId.ACP, conversation.id),
+                canonicalMeta = SessionCanonicalMeta(
+                    chatChrome = CanonicalChatChrome(acpSteerReceipts = mapOf(transaction to reason)),
+                ),
+            )
+        val rawLegacyOnly = SessionSnapshot(
+            SessionKey("soda", ProviderId.ACP, conversation.id),
+            nativeExt = buildJsonObject {
                 put("executionId", "exec-one")
-                put("acpSteerReceipts", buildJsonObject { put(transaction, buildJsonObject {
-                    put("executionId", execution); put("stopReason", reason)
-                }) })
-            })
+                put("acpSteerReceipts", buildJsonObject {
+                    put(txn, buildJsonObject { put("executionId", "exec-one"); put("stopReason", "end_turn") })
+                })
+            },
+        )
         assertEquals(SupplementDelivery.UNCONFIRMED, row().supplementDelivery)
+        delivery.reconcileAgyAcp(rawLegacyOnly, conversation)
         delivery.reconcileAgyAcp(receipt("other", "end_turn"), conversation)
-        delivery.reconcileAgyAcp(receipt(txn, "end_turn", execution = "exec-two"), conversation)
         delivery.reconcileAgyAcp(receipt(txn, "end_turn", profile = "another"), conversation)
         delivery.reconcileAgyAcp(receipt(txn, "cancelled"), conversation)
         assertEquals(SupplementDelivery.UNCONFIRMED, row().supplementDelivery)

@@ -568,98 +568,41 @@ fun ApprovalItem.toAgentApproval(): AgentApproval {
     )
 }
 
-fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
-    canonicalMeta.mcpToolProgress?.let { projected ->
-        return projected.associate { row ->
-            row.itemId to McpToolProgress(itemId = row.itemId, message = row.message, turnId = row.turnId)
-        }
+fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> =
+    canonicalMeta.mcpToolProgress.orEmpty().associate { row ->
+        row.itemId to McpToolProgress(itemId = row.itemId, message = row.message, turnId = row.turnId)
     }
-    val progressObj = nativeExt.objOrNull()?.get("mcpToolProgress")?.objOrNull() ?: return emptyMap()
-    return buildMap {
-        for ((entryKey, raw) in progressObj) {
-            val obj = raw.objOrNull() ?: continue
-            val message = obj.str("message") ?: continue
-            val itemId = obj.str("itemId") ?: entryKey
-            put(itemId, McpToolProgress(itemId = itemId, message = message, turnId = obj.str("turnId")))
-        }
-    }
-}
 
-fun SessionSnapshot.openCodeLastErrorCode(): Int? {
-    if (key.provider != ProviderId.OPENCODE) return null
-    canonicalMeta.providerPresentation?.let { return it.lastErrorCode }
-    return nativeExt.objOrNull()?.int("lastErrorCode")
-}
+fun SessionSnapshot.openCodeLastErrorCode(): Int? =
+    if (key.provider == ProviderId.OPENCODE) canonicalMeta.providerPresentation?.lastErrorCode else null
 
-fun SessionSnapshot.openCodeQuotaExhausted(): Boolean {
-    if (key.provider != ProviderId.OPENCODE) return false
-    canonicalMeta.providerPresentation?.let { return it.quotaExhausted }
-    return nativeExt.objOrNull()?.bool("quotaExhausted") == true ||
-        openCodeLastErrorCode() == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
-}
+fun SessionSnapshot.openCodeQuotaExhausted(): Boolean =
+    key.provider == ProviderId.OPENCODE && canonicalMeta.providerPresentation?.quotaExhausted == true
 
 fun SessionSnapshot.acpSessionTitle(): String? =
     canonicalMeta.title?.trim()?.takeIf { it.isNotEmpty() }
-        ?: nativeExt.objOrNull()?.str("title")?.trim()?.takeIf { it.isNotEmpty() }
 
-fun SessionSnapshot.acpSessionNotice(): String? {
-    if (key.provider != ProviderId.ACP) return null
-    canonicalMeta.providerPresentation?.let { return it.sessionNotice }
-    val raw = nativeExt.objOrNull()?.get("lastNotice") ?: return null
-    return when (raw) {
-        is JsonPrimitive -> raw.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-        is JsonObject -> raw.str("message") ?: raw.str("text") ?: raw.str("title")
-        else -> null
-    }
-}
+fun SessionSnapshot.acpSessionNotice(): String? =
+    if (key.provider == ProviderId.ACP) canonicalMeta.providerPresentation?.sessionNotice else null
 
 fun SessionSnapshot.openCodeShellActive(): Boolean =
-    key.provider == ProviderId.OPENCODE &&
-        (canonicalMeta.providerPresentation?.shellActive ?: (nativeExt.objOrNull()?.bool("shellActive") == true))
+    key.provider == ProviderId.OPENCODE && canonicalMeta.providerPresentation?.shellActive == true
 
 fun SessionSnapshot.openCodeRevertStaged(): Boolean =
-    key.provider == ProviderId.OPENCODE &&
-        (canonicalMeta.providerPresentation?.revertStaged ?: (nativeExt.objOrNull()?.bool("revertStaged") == true))
+    key.provider == ProviderId.OPENCODE && canonicalMeta.providerPresentation?.revertStaged == true
 
-fun SessionSnapshot.claudeActiveHookNotice(): String? {
-    if (key.provider != ProviderId.CLAUDE) return null
-    canonicalMeta.providerPresentation?.let { return it.activeHookNotice }
-    val hook = nativeExt.objOrNull()?.get("lastHookEvent")?.objOrNull() ?: return null
-    val subtype = hook.str("subtype") ?: return null
-    if (subtype != "hook_started" && subtype != "hook_progress") return null
-    return hook.str("hookName") ?: hook.str("hookEvent")
-}
+fun SessionSnapshot.claudeActiveHookNotice(): String? =
+    if (key.provider == ProviderId.CLAUDE) canonicalMeta.providerPresentation?.activeHookNotice else null
 
-fun SessionSnapshot.acpPromptSuggestions(): List<String> {
-    if (key.provider != ProviderId.ACP) return emptyList()
-    canonicalMeta.providerPresentation?.let { return it.promptSuggestions }
-    val arr = nativeExt.objOrNull()?.get("promptSuggestions") as? JsonArray ?: return emptyList()
-    return arr.mapNotNull { el ->
-        when (el) {
-            is JsonPrimitive -> el.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            is JsonObject -> (el.str("prompt") ?: el.str("text") ?: el.str("label"))?.trim()?.takeIf { it.isNotEmpty() }
-            else -> null
-        }
-    }.distinct().take(4)
-}
+fun SessionSnapshot.acpPromptSuggestions(): List<String> =
+    if (key.provider == ProviderId.ACP) canonicalMeta.providerPresentation?.promptSuggestions.orEmpty() else emptyList()
 
 /** AGY distinguishes a finished foreground turn from an entirely idle session. */
 fun SessionSnapshot.agyHasBackgroundActivity(): Boolean =
     key.provider == ProviderId.AGY && runState.phase == RunPhase.IDLE &&
-        (canonicalMeta.providerPresentation?.backgroundActivity ?: (nativeExt.objOrNull()?.bool("fullyIdle") == false))
+        canonicalMeta.providerPresentation?.backgroundActivity == true
 
-fun SessionSnapshot.isCompacting(): Boolean {
-    if (canonicalMeta.compacting) return true
-    val ext = nativeExt.objOrNull() ?: return false
-    if ((ext["compacting"] as? JsonPrimitive)?.booleanOrNull == true) return true
-    if (key.provider == ProviderId.ACP) {
-        val status = ext["compaction"]?.objOrNull()?.str("status")?.lowercase()
-        if (status == "started" || status == "in_progress" || status == "running" || status == "compacting") {
-            return true
-        }
-    }
-    return false
-}
+fun SessionSnapshot.isCompacting(): Boolean = canonicalMeta.compacting
 
 /** Existing Rust terminal receipt, checked against the same native owner; it may precede idle. */
 internal fun SessionSnapshot.nativeTerminalReceipt(): com.agclio.domain.model.AgentNativeTerminalReceipt? {
@@ -721,20 +664,14 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         pendingInputCount = projected.pendingInputCount
         attentionRequestIds = projected.attentionRequestIds
     } else {
-        val dshBlockingQuestions = if (key.provider == ProviderId.DSH) pendingApprovals.count { it.kind == "dsh_question" || it.kind == "dsh_plan_review" } else 0
-        phase = if (key.provider == ProviderId.DSH && runState.phase == RunPhase.WAITING_APPROVAL &&
-            pendingApprovals.isNotEmpty() && dshBlockingQuestions == pendingApprovals.size) AgentRunPhase.WAITING_INPUT
-        else if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
-            AgentRunPhase.COMPACTING
-        } else if (agyHasBackgroundActivity()) AgentRunPhase.GENERATING else {
-            rawPhase
-        }
+        phase = if (runState.phase != RunPhase.CANCELLING && canonicalMeta.compacting &&
+            (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)
+        ) AgentRunPhase.COMPACTING else rawPhase
         foregroundActive = rawPhase.isActive
         allTasksIdle = !phase.isActive
-        pendingApprovalCount = pendingApprovals.size - dshBlockingQuestions
-        pendingInputCount = dshBlockingQuestions.takeIf { key.provider == ProviderId.DSH }
-        attentionRequestIds = pendingApprovals.filter { it.blocksComposer() && it.requestId.isNotBlank() }
-            .map(::approvalAlertIdentity).distinct()
+        pendingApprovalCount = pendingApprovals.size
+        pendingInputCount = null
+        attentionRequestIds = emptyList()
     }
     val effectiveTurnId = runState.activeTurnId
     return AgentRunSnapshot(
@@ -772,7 +709,12 @@ internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     return finalizeChatMessageRows(projected)
 }
 
-/** Keep provider-specific whole-transcript semantics identical for full and incremental projection. */
-internal fun SessionSnapshot.finalizeChatMessageRows(projected: List<ChatMessage>): List<ChatMessage> =
-    if (key.provider == ProviderId.CODEX) codexReplyFooters(projected)
-    else foldClaudeSubagentMessages(messages, projected, key.provider)
+internal fun SessionMessage.isRustFoldedClaudeChild(): Boolean =
+    ((meta as? JsonObject)?.get("foldedIntoParentToolId") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true
+
+/** Filter out Claude subagent child rows already folded into their parent card by Rust. */
+internal fun SessionSnapshot.finalizeChatMessageRows(projected: List<ChatMessage>): List<ChatMessage> {
+    if (key.provider != ProviderId.CLAUDE || messages.size != projected.size || messages.isEmpty()) return projected
+    if (messages.none(SessionMessage::isRustFoldedClaudeChild)) return projected
+    return projected.filterIndexed { i, _ -> !messages[i].isRustFoldedClaudeChild() }
+}

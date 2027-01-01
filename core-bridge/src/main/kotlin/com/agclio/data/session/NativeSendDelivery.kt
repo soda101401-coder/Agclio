@@ -203,20 +203,10 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
     fun reconcileAgyAcp(snapshot: SessionSnapshot, conversation: Conversation?) {
         if (conversation?.acpProvider != "agy" || conversation.id != snapshot.key.conversationId ||
             snapshot.key.provider != ProviderId.ACP) return
-        val canonicalReceipts = snapshot.canonicalMeta.chatChrome?.acpSteerReceipts
-        val legacyExt = if (canonicalReceipts == null) snapshot.nativeExt as? JsonObject else null
-        val legacyExecution = (legacyExt?.get("executionId") as? JsonPrimitive)?.contentOrNull
-        val legacyReceipts = legacyExt?.get("acpSteerReceipts") as? JsonObject
-        if (canonicalReceipts == null && (legacyExecution == null || legacyReceipts == null)) return
+        val canonicalReceipts = snapshot.canonicalMeta.chatChrome?.acpSteerReceipts ?: return
+        if (canonicalReceipts.isEmpty()) return
         rows.update { all -> all.mapChangedValues { (txn, row) ->
-            val reason = if (canonicalReceipts != null) {
-                canonicalReceipts[txn]
-            } else {
-                val receipt = legacyReceipts?.get(txn) as? JsonObject
-                if ((receipt?.get("executionId") as? JsonPrimitive)?.contentOrNull == legacyExecution) {
-                    (receipt?.get("stopReason") as? JsonPrimitive)?.contentOrNull
-                } else null
-            }
+            val reason = canonicalReceipts[txn]
             if (row.origin.acpProvider != "agy" || !row.message.isSupplement ||
                 !current(row.route) || !row.hasOwner(conversation) ||
                 row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||

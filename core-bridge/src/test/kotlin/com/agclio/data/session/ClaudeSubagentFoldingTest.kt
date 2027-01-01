@@ -15,7 +15,7 @@ class ClaudeSubagentFoldingTest {
     private val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun foldsClaudeChildMessagesIntoOwningParentSubagentCard() {
+    fun ignoresLegacyClientSideParentToolUseIdScanningWithoutRustFoldTag() {
         val key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "claude-conv-1")
         val parentMsg = SessionMessage(
             id = "m-parent",
@@ -30,44 +30,22 @@ class ClaudeSubagentFoldingTest {
                     meta = buildJsonObject {
                         put("subagent_type", "Explore")
                         put("description", "Inspect bridge")
-                        put("prompt", "Find all delta handlers")
                     },
                 )
             ),
             blocks = listOf(MessageBlock.ToolCall("agent-tu-1")),
             updatedAtMs = 1000L,
         )
-        val childToolMsg = SessionMessage(
+        val untaggedChild = SessionMessage(
             id = "m-child-1",
             role = "assistant",
             text = "Scanning session_runtime",
-            toolCalls = listOf(
-                ToolRecord(
-                    id = "child-grep-1",
-                    kind = "search",
-                    name = "Grep",
-                    status = "completed",
-                    meta = buildJsonObject { put("parent_tool_use_id", "agent-tu-1") },
-                )
-            ),
             meta = buildJsonObject { put("parent_tool_use_id", "agent-tu-1") },
-            blocks = listOf(MessageBlock.ToolCall("child-grep-1"), MessageBlock.Text("Scanning session_runtime")),
             updatedAtMs = 1500L,
         )
-        val snap = SessionSnapshot(
-            key = key,
-            messages = listOf(parentMsg, childToolMsg),
-            updatedAtMs = 1500L,
-        )
-
+        val snap = SessionSnapshot(key = key, messages = listOf(parentMsg, untaggedChild), updatedAtMs = 1500L)
         val projected = snap.projectChatMessages()
-        assertEquals(1, projected.size)
-        assertEquals("m-parent", projected[0].id)
-        val card = projected[0].structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
-        assertEquals(1500L, card.timestampMs)
-        assertTrue(card.resultSummary.contains("1 次子工具"))
-        assertTrue(card.resultSummary.contains("Grep"))
-        assertTrue(card.resultSummary.contains("Scanning session_runtime"))
+        assertEquals(2, projected.size)
     }
 
     @Test

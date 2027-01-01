@@ -237,14 +237,15 @@ class SessionTranscriptProjectionTest {
             val codexStore = ChatSessionStore()
             val codex = RustAgentChatBackend(ProviderId.CODEX, AgclioSessionClient({"http://127.0.0.1:1"}), codexStore, parentScope = scope)
             val base = snapshot(ProviderId.CODEX, listOf(
-                SessionMessage("reply", "assistant", "Done", turnId = "active", streaming = false)
+                SessionMessage("reply", "assistant", "Done", turnId = "active", streaming = false,
+                    meta = buildJsonObject { put("replyFinal", false) })
             )).copy(runState = RunState(RunPhase.RUNNING, "active"))
             codex.applySnapshot(base)
             assertTrue(codexStore.messages.value.single().isReplyFragment)
-            val turnChanged = base.copy(revision = 2, runState = RunState(RunPhase.RUNNING, "next"))
-            assertSame(base.messages, turnChanged.messages)
-            codex.applySnapshot(turnChanged)
-            assertEquals(turnChanged.projectChatMessages(), codexStore.messages.value)
+            val finalized = base.copy(revision = 2, runState = RunState(RunPhase.RUNNING, "next"),
+                messages = listOf(base.messages.single().copy(meta = buildJsonObject { put("replyFinal", true) })))
+            codex.applySnapshot(finalized)
+            assertEquals(finalized.projectChatMessages(), codexStore.messages.value)
             assertFalse(codexStore.messages.value.single().isReplyFragment)
 
             val agyStore = ChatSessionStore()
@@ -255,7 +256,12 @@ class SessionTranscriptProjectionTest {
             ))
             agy.applySnapshot(local)
             assertFalse((agyStore.messages.value.single().structuredBlocks.single() as StructuredBlock.ArtifactDelivery).agyCloudPresentation)
-            val cloud = local.copy(revision = 2, nativeExt = buildJsonObject { put("cloud",true); put("cloudProjectId","project") })
+            val cloud = local.copy(
+                revision = 2,
+                canonicalMeta = local.canonicalMeta.copy(
+                    providerPresentation = SessionProviderPresentation(cloudProjectId = "project"),
+                ),
+            )
             assertSame(local.messages, cloud.messages)
             agy.applySnapshot(cloud)
             assertEquals(cloud.projectChatMessages(), agyStore.messages.value)
@@ -263,14 +269,22 @@ class SessionTranscriptProjectionTest {
         } finally { scope.cancel() }
     }
 
-    @Test fun claudeChildDeltaUpdatesTheExistingFoldedParentWithoutReprojectingItsRawRow() {
-        val parent = SessionMessage("parent", "assistant", "", toolCalls = listOf(
+    @Test fun claudeFoldedChildRemainsFilteredWhileParentChildActivityUpdates() {
+        fun parentWithSnippet(snippet: String, ts: Long) = SessionMessage("parent", "assistant", "", toolCalls = listOf(
             ToolRecord("agent-tu", "subagent", "Agent", "running",
-                meta = buildJsonObject { put("subagent_type","Explore"); put("description","Inspect") })
+                meta = buildJsonObject {
+                    put("subagent_type", "Explore")
+                    put("description", "Inspect")
+                    put("childActivity", buildJsonObject {
+                        put("toolCount", 1)
+                        put("lastTextSnippet", snippet)
+                        put("latestTimestampMs", ts)
+                    })
+                })
         ), blocks = listOf(MessageBlock.ToolCall("agent-tu")), updatedAtMs = 100)
         val child = SessionMessage("child", "assistant", "Started",
-            meta = buildJsonObject { put("parent_tool_use_id","agent-tu") }, updatedAtMs = 150)
-        val base = snapshot(ProviderId.CLAUDE, listOf(parent, child))
+            meta = buildJsonObject { put("foldedIntoParentToolId", "agent-tu") }, updatedAtMs = 150)
+        val base = snapshot(ProviderId.CLAUDE, listOf(parentWithSnippet("Started", 150), child))
         var maps = 0
         val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
             maps++
@@ -278,18 +292,12 @@ class SessionTranscriptProjectionTest {
         }
         val first = projector.project(base)
         assertEquals(1, first.size)
-        val after = base.copy(revision = 2, messages = listOf(parent, child.copy(text = "Actually finished", updatedAtMs = 200)))
+        val after = base.copy(revision = 2, messages = listOf(parentWithSnippet("Actually finished", 200), child))
         val projected = projector.project(after)
         assertEquals(3, maps)
         assertEquals(after.projectChatMessages(), projected)
         val card = projected.single().structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
         assertTrue(card.resultSummary.contains("Actually finished"))
-        val streamed = after.applyEnvelope(SessionEventEnvelope(after.key, after.bridgeEpoch, 3, 201,
-            SessionDelta.MessageAppend("child", "assistant", null, "!")))
-        val folded = projector.project(streamed)
-        assertEquals(streamed.projectChatMessages(), folded)
-        assertEquals(4, maps)
-        assertTrue(folded.single().structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single().resultSummary.contains("Actually finished!"))
     }
 
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {

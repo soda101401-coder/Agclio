@@ -44,22 +44,28 @@ class CliHostRuntimeParityTest {
     }
 
     @Test
-    fun acpCompactionAndPromptSuggestionsProjected() {
+    fun acpCompactionAndPromptSuggestionsProjectedFromCanonicalMetaOnly() {
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-29"),
             runState = RunState(phase = RunPhase.RUNNING),
+            canonicalMeta = SessionCanonicalMeta(
+                compacting = true,
+                providerPresentation = SessionProviderPresentation(
+                    promptSuggestions = listOf("Run unit tests", "Summarize diff"),
+                ),
+            ),
             nativeExt = buildJsonObject {
-                put("compaction", buildJsonObject { put("status", JsonPrimitive("in_progress")) })
-                put("promptSuggestions", buildJsonArray {
-                    add(JsonPrimitive("Run unit tests"))
-                    add(buildJsonObject { put("prompt", JsonPrimitive("Summarize diff")) })
-                    add(JsonPrimitive("Run unit tests"))
-                })
+                put("compaction", buildJsonObject { put("status", JsonPrimitive("idle")) })
+                put("promptSuggestions", buildJsonArray { add(JsonPrimitive("Stale legacy")) })
             },
         )
         assertTrue(acpSnap.isCompacting())
         assertTrue(acpSnap.toContextWindowState().isCompacting)
         assertEquals(AgentRunPhase.COMPACTING, acpSnap.toAgentRunSnapshot().phase)
         assertEquals(listOf("Run unit tests", "Summarize diff"), acpSnap.acpPromptSuggestions())
+
+        val rawOnly = acpSnap.copy(canonicalMeta = SessionCanonicalMeta())
+        assertEquals(false, rawOnly.isCompacting())
+        assertEquals(emptyList<String>(), rawOnly.acpPromptSuggestions())
     }
 }
