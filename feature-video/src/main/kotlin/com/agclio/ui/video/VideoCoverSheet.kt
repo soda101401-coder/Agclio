@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 
 @Composable
 internal fun VideoCoverSheet(

@@ -25,7 +25,7 @@ import com.agclio.core.video.VoiceoverProvider
 import com.agclio.core.video.WordAnchor
 import com.agclio.core.video.outputAtSource
 import com.agclio.core.video.sourceAtOutput
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import java.util.Locale
 
 internal sealed interface VideoSeekRequest {

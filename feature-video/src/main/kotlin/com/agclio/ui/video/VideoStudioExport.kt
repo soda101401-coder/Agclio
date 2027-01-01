@@ -13,7 +13,7 @@ import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.core.video.VideoMediaFolder
 import java.io.File
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -147,9 +147,10 @@ internal fun VideoExportSheet(
                             if (isNotEmpty()) append(" · ")
                             append("${q.width}×${q.height}")
                         }
-                        if (q?.videoFrameCount != null) {
+                        val frameCount = q?.videoFrameCount
+                        if (frameCount != null) {
                             if (isNotEmpty()) append(" · ")
-                            append(stringResource(R.string.video_export_frame_count, q.videoFrameCount))
+                            append(stringResource(R.string.video_export_frame_count, frameCount))
                         }
                         if (exportState.durationMs > 0L) {
                             if (isNotEmpty()) append(" · ")

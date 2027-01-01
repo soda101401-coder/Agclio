@@ -47,7 +47,7 @@ import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
 import androidx.compose.ui.res.stringResource
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 
 @Composable
 internal fun VideoAssetsSheet(

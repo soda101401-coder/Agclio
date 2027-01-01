@@ -1,6 +1,6 @@
 package com.agclio.ui.video
 
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.ShotSamplingMode

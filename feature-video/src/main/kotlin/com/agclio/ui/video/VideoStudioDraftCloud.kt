@@ -1,6 +1,6 @@
 package com.agclio.ui.video
 
-import com.agclio.ui.resources.R
+import com.agclio.core.resources.R
 import android.net.Uri
 import com.agclio.core.video.VideoDraftCloudSync
 import java.util.Locale
