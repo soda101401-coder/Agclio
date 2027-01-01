@@ -134,7 +134,7 @@ fn search_page(home: &Path, profile: &str, store: &SessionStore, request: Search
             results.push(unavailable(key));
             continue;
         }
-        let body = store.read_history_for_search(&key, capture_loaded, |path| read_cold(path, &key))
+        let body = store.read_history_for_search(&key, capture_loaded, |path| read_cold(path, &key), |header,rows| read_sql(header,rows,&key))
             .and_then(|source| match source {
                 // A known snapshot (including a rewound or hidden one) wins
                 // over stale mirror text. Uninitialized slots and absent
@@ -260,6 +260,18 @@ fn read_cold(path: &Path, key: &SessionKey) -> io::Result<SearchSource> {
         return Ok(SearchSource::Uninitialized);
     }
     Ok(SearchSource::Known { messages: snapshot.messages, read_bytes })
+}
+
+fn read_sql(header:&str,rows:&mut dyn Iterator<Item=io::Result<String>>,key:&SessionKey)->io::Result<(SearchSource,bool)>{
+    let mut snapshot:TextSnapshot=serde_json::from_str(header).map_err(io::Error::other)?;
+    if snapshot.key!=*key||!snapshot.messages.is_empty(){return Err(io::Error::new(io::ErrorKind::InvalidData,"history SQL snapshot owner mismatch"));}
+    let mut read_bytes=header.len() as u64;
+    if !snapshot.native_ext.take().unwrap_or_default().allowed()||!local_runtime(snapshot.canonical_meta.runtime_id.as_deref())||dot_metadata(snapshot.canonical_meta.cwd.as_deref().unwrap_or(""),snapshot.canonical_meta.title.as_deref().unwrap_or(""),""){
+        return Ok((SearchSource::Private{read_bytes},false));
+    }
+    for row in rows{let row=row?;read_bytes=read_bytes.saturating_add(row.len() as u64);snapshot.messages.push(serde_json::from_str(&row).map_err(io::Error::other)?);}
+    if snapshot.revision==0&&snapshot.messages.is_empty(){return Ok((SearchSource::Uninitialized,true))}
+    Ok((SearchSource::Known{messages:snapshot.messages,read_bytes},true))
 }
 
 fn capture_loaded(snapshot: &SessionSnapshot) -> SearchSource {
@@ -451,6 +463,34 @@ mod tests {
         assert_eq!(page(home.path(), &store, vec![codex.clone()], "实际正文").unwrap()[0].hit.as_ref().unwrap().message_id,"structured");
         assert!(page(home.path(), &store, vec![key("other",ProviderId::Codex,"same")], "中文").is_err());
         assert!(page(home.path(), &store, vec![codex.clone(),codex], "中文").is_err());
+    }
+
+    #[test]
+    fn sql_private_header_never_steps_body_and_public_budget_counts_every_payload(){
+        let home=tempfile::tempdir().unwrap();
+        let live=SessionStore::with_home_dir(home.path().to_owned());
+        let private=key("default",ProviderId::Codex,"private-sql-body");
+        let public=key("default",ProviderId::Codex,"public-sql-body");
+        for owner in [&private,&public]{
+            let mut snapshot=SessionSnapshot::empty(owner.clone());
+            snapshot.native_ext=json!({"hideFromConversationList":owner==&private});
+            snapshot.messages=serde_json::from_value(json!([{"id":"m","role":"assistant","text":"public text","thought":"x".repeat(1024*1024)},{"id":"m2","role":"user","text":"second"}])).unwrap();
+            live.replace_snapshot(snapshot);
+        }
+        drop(live);
+        let conn=crate::services::app_db::open_write(&home.path().join("agent-data/profiles/default")).unwrap();
+        let size=|id:&str| conn.query_row("SELECT length(CAST(header AS BLOB)) FROM runtime_snapshot WHERE conversation=?1",[id],|r|r.get::<_,u64>(0)).unwrap();
+        let public_payload_size:u64=conn.query_row("SELECT sum(length(CAST(payload AS BLOB))) FROM runtime_message WHERE conversation=?1",[&public.conversation_id],|r|r.get(0)).unwrap();
+        // Corrupt the denied body's first payload and count. A drain would now
+        // produce a type/count error, even though the header denies visibility.
+        conn.execute("UPDATE runtime_message SET payload=x'00' WHERE conversation=?1 AND ordinal=0",[&private.conversation_id]).unwrap();
+        conn.execute("DELETE FROM runtime_message WHERE conversation=?1 AND ordinal=1",[&private.conversation_id]).unwrap();
+        let cold=SessionStore::with_home_dir(home.path().to_owned());
+        let read=|owner:&SessionKey| cold.read_history_for_search(owner, |_|panic!("cold session materialized"), |_|panic!("unexpected legacy path"), |header,rows|read_sql(header,rows,owner));
+        assert!(matches!(read(&private).unwrap(),Some(SearchSource::Private{read_bytes}) if read_bytes==size(&private.conversation_id)));
+        assert!(matches!(read(&public).unwrap(),Some(SearchSource::Known{messages,read_bytes}) if messages.len()==2&&read_bytes==size(&public.conversation_id)+public_payload_size));
+        conn.execute("DELETE FROM runtime_message WHERE conversation=?1 AND ordinal=1",[&public.conversation_id]).unwrap();
+        assert!(read(&public).is_err(),"public path must enforce count consistency");
     }
 
     #[test]

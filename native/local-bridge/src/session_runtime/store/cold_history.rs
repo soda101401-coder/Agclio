@@ -15,7 +15,7 @@ const MAX_HEADER_BYTES: u64 = 32 * 1024;
 pub(super) struct RecoveryHeader {
     version: u32,
     pub(super) key: SessionKey,
-    revision: u64,
+    pub(super) revision: u64,
     updated_at_ms: i64,
     run_state: RunState,
     runtime_id: Option<String>,
@@ -43,7 +43,7 @@ pub(super) fn evidence_requires_recovery(snapshot: &SessionSnapshot) -> bool {
 }
 
 impl RecoveryHeader {
-    fn from_snapshot(snapshot: &SessionSnapshot) -> Self {
+    pub(super) fn from_snapshot(snapshot: &SessionSnapshot) -> Self {
         let requires_full_recovery = evidence_requires_recovery(snapshot);
         // Recovery candidates require the full actual body anyway, so their
         // prefix need not duplicate large approval or terminal metadata.
@@ -64,7 +64,7 @@ impl RecoveryHeader {
         }
     }
 
-    fn fits_budget(&self) -> bool {
+    pub(super) fn fits_budget(&self) -> bool {
         // Count encoded bytes using a capped sink; never allocate an additional
         // giant encoded header for an unusual native metadata receipt.
         struct Size(u64);
@@ -79,7 +79,7 @@ impl RecoveryHeader {
         serde_json::to_writer_pretty(Size(0), self).is_ok()
     }
 
-    fn valid_for(&self, path: &Path) -> bool {
+    pub(super) fn valid_for(&self, path: &Path) -> bool {
         self.version == HEADER_VERSION && self.fits_budget()
             && SessionKey::validated(&self.key.profile, self.key.provider, &self.key.conversation_id)
                 .is_ok_and(|key| key == self.key)

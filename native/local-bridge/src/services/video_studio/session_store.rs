@@ -174,6 +174,75 @@ impl From<&EditPlan> for VersionProjection {
     }
 }
 
+// Export receipts have no legacy durable source. Keep one scope per live
+// project incarnation so a late worker cannot attach an old receipt to a
+// restored/recreated draft with the same id and version.
+fn export_tables_exist(conn:&Connection)->io::Result<bool>{
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='video_export_scopes' AND type='table')",[],|r|r.get(0)).map_err(sql)
+}
+fn clear_export_receipts(conn:&Connection,id:&str)->io::Result<()>{
+    if export_tables_exist(conn)?{
+        conn.execute("DELETE FROM video_export_receipts WHERE plan_id=?1",[id]).map_err(sql)?;
+        conn.execute("DELETE FROM video_export_scopes WHERE plan_id=?1",[id]).map_err(sql)?;
+    }
+    Ok(())
+}
+pub(super) fn export_scope(dir:&Path,plan:&EditPlan)->io::Result<Option<String>>{
+    let mut conn=open_write(dir)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+    // Compare against the same ordinal selected by SessionRecord::plan.
+    let payload:Option<String>=tx.query_row("SELECT payload FROM video_session_versions WHERE plan_id=?1 AND version=?2 ORDER BY ordinal LIMIT 1",
+        params![plan.plan_id,plan.version],|r|r.get(0)).optional().map_err(sql)?;
+    if payload.as_deref()!=Some(encode(plan)?.as_str()){return Ok(None);}
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS video_export_scopes(plan_id TEXT PRIMARY KEY,scope TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS video_export_receipts(job_id TEXT PRIMARY KEY,plan_id TEXT NOT NULL,version INTEGER NOT NULL,
+          scope TEXT NOT NULL,worker TEXT NOT NULL,payload TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS video_export_receipts_owner ON video_export_receipts(plan_id);").map_err(sql)?;
+    let scope:Option<String>=tx.query_row("SELECT scope FROM video_export_scopes WHERE plan_id=?1",[&plan.plan_id],|r|r.get(0)).optional().map_err(sql)?;
+    let scope=match scope{
+        Some(scope)=>scope,
+        None=>{let scope=generate_plan_id();tx.execute("INSERT INTO video_export_scopes(plan_id,scope) VALUES(?1,?2)",params![plan.plan_id,scope]).map_err(sql)?;scope}
+    };
+    tx.commit().map_err(sql)?;
+    Ok(Some(scope))
+}
+pub(super) struct ExportReceiptRow{
+    pub(super) plan_id:String,
+    pub(super) version:u32,
+    pub(super) worker:String,
+    pub(super) payload:String,
+}
+// False means the exact admitted project incarnation was deleted/replaced.
+// A genuine completion may still be returned to the current Android worker,
+// but it must not become a durable receipt for the new project.
+pub(super) fn store_export_receipt(dir:&Path,job_id:&str,plan_id:&str,version:u32,scope:&str,worker:&str,payload:&str)->io::Result<bool>{
+    let mut conn=open_write(dir)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+    if !export_tables_exist(&tx)?{return Ok(false);}
+    let live:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM video_export_scopes s WHERE s.plan_id=?1 AND s.scope=?2
+          AND EXISTS(SELECT 1 FROM video_session_versions v WHERE v.plan_id=s.plan_id AND v.version=?3))",
+          params![plan_id,scope,version],|r|r.get(0)).map_err(sql)?;
+    if !live{return Ok(false);}
+    let n=tx.execute("INSERT OR IGNORE INTO video_export_receipts(job_id,plan_id,version,scope,worker,payload)
+            VALUES(?1,?2,?3,?4,?5,?6)",params![job_id,plan_id,version,scope,worker,payload]).map_err(sql)?;
+    if n==0{
+        let exact:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM video_export_receipts WHERE job_id=?1 AND plan_id=?2
+            AND version=?3 AND scope=?4 AND worker=?5 AND payload=?6)",params![job_id,plan_id,version,scope,worker,payload],
+            |r|r.get(0)).map_err(sql)?;
+        if !exact{return Err(invalid("Conflicting immutable export receipt"));}
+    }
+    tx.commit().map_err(sql)?;
+    Ok(true)
+}
+pub(super) fn read_export_receipt(dir:&Path,job_id:&str)->io::Result<Option<ExportReceiptRow>>{
+    let Some(conn)=open_read(dir)? else{return Ok(None);};
+    if !export_tables_exist(&conn)? {return Ok(None);}
+    conn.query_row("SELECT r.plan_id,r.version,r.worker,r.payload FROM video_export_receipts r
+        JOIN video_export_scopes s ON s.plan_id=r.plan_id AND s.scope=r.scope
+        WHERE r.job_id=?1 AND EXISTS(SELECT 1 FROM video_session_versions v WHERE v.plan_id=r.plan_id AND v.version=r.version)",
+        [job_id],|r|Ok(ExportReceiptRow{plan_id:r.get(0)?,version:r.get(1)?,worker:r.get(2)?,payload:r.get(3)?})).optional().map_err(sql)
+}
+
 fn write_rows(conn:&Connection,record:&SessionRecord,expected:Option<Stamp>,replace:bool)->io::Result<()> {
     let id=&record.plan_id;
     if !valid_plan_id(id) || record.versions.iter().any(|plan| plan.plan_id.as_str() != id.as_str()) {
@@ -187,6 +256,7 @@ fn write_rows(conn:&Connection,record:&SessionRecord,expected:Option<Stamp>,repl
     let current=stamp(conn,id)?;
     if current!=expected { return Err(io::Error::new(io::ErrorKind::WouldBlock,"video draft changed before commit")); }
     let (versions,requests)=if replace {
+        clear_export_receipts(conn,id)?;
         conn.execute("DELETE FROM video_session_versions WHERE plan_id=?1",[id]).map_err(sql)?;
         conn.execute("DELETE FROM video_session_requests WHERE plan_id=?1",[id]).map_err(sql)?;
         (0,0)
@@ -326,6 +396,7 @@ pub(super) fn delete(dir:&Path,id:&str)->io::Result<bool> {
     if !valid_plan_id(id) { return Err(invalid("invalid video draft owner")); }
     let mut conn=open_write(dir)?;
     let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+    clear_export_receipts(&tx,id)?;
     tx.execute("DELETE FROM video_session_versions WHERE plan_id=?1",[id]).map_err(sql)?;
     tx.execute("DELETE FROM video_session_requests WHERE plan_id=?1",[id]).map_err(sql)?;
     let removed=tx.execute("DELETE FROM video_sessions WHERE plan_id=?1",[id]).map_err(sql)?>0;

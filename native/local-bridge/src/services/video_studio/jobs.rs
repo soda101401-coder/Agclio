@@ -19,6 +19,7 @@ struct Entry {
     view: JobView,
     plan: Option<EditPlan>,
     worker: Option<String>,
+    export_scope: Option<String>,
     work: Option<crate::session_runtime::work_admission::WorkLease>,
     frames: Option<FrameWork>,
     voiceover: Option<VoiceoverWork>,
@@ -103,7 +104,7 @@ struct ArtifactQuality {
     color_transfer:Option<i32>,color_space:Option<i32>,color_range:Option<i32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JobView {
     pub(super) job_id: String,
@@ -368,7 +369,7 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
-        q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:Some(work),
+        q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,export_scope:None,work:Some(work),
             frames:Some(FrameWork{export_uri,samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,transcribe:None,updates});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
@@ -426,6 +427,7 @@ pub(super) async fn transcribe_media(
                 view: view.clone(),
                 plan,
                 worker: None,
+                export_scope: None,
                 work: Some(work),
                 frames: None,
                 voiceover: None,
@@ -488,6 +490,13 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
     let record = required_shared_record(state,plan_id).await?;
     let plan = record.plan(body.version.unwrap_or(record.active_version)).cloned()
         .ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Version not found"))?;
+    let store=state.store_dir.clone();
+    let (plan,scope)=tokio::task::spawn_blocking(move||{
+        let scope=session_store::export_scope(&store,&plan)?;
+        Ok::<_,io::Error>((plan,scope))
+    }).await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+        .map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Failed to bind export scope: {e}")))?;
+    let scope=scope.ok_or_else(||edit_error(StatusCode::CONFLICT,"Export draft changed before admission"))?;
     let view = JobView {
         job_id: generate_plan_id(), kind:JobKind::Export, plan_id: plan.plan_id.clone(), version: plan.version,
         resolution: body.resolution, include_srt: body.include_srt, ai_interpolation: body.ai_interpolation, output_duration_ms: plan.stats.output_duration_ms,
@@ -498,7 +507,7 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
         let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         queue.pending.push_back(view.job_id.clone());
-        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:Some(work),frames:None,voiceover:None,transcribe:None,updates });
+        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,export_scope:Some(scope),work:Some(work),frames:None,voiceover:None,transcribe:None,updates });
     }
     state.ws_hub.broadcast_v1("default","video.export.requested",&view);
     Ok(view)
@@ -512,7 +521,7 @@ pub(super) async fn wait_for_terminal(
     let clamped = wait_seconds.min(120);
     let mut rx = {
         let queue = state.jobs.inner.lock().await;
-        let entry = queue.entries.get(id).ok_or_else(missing)?;
+        let Some(entry)=queue.entries.get(id) else {drop(queue);return get_core(state,id).await;};
         if clamped == 0 || is_terminal(&entry.view.status) {
             return Ok(entry.view.clone());
         }
@@ -545,8 +554,24 @@ pub(super) fn queued_response(job:&JobView) -> Value {
     obj
 }
 
+async fn stored_export(state:&VideoStudioState,id:&str)->Result<Option<(JobView,String)>,EditError>{
+    if !valid_plan_id(id){return Ok(None);}
+    let store=state.store_dir.clone();let job_id=id.to_owned();
+    let row=tokio::task::spawn_blocking(move||session_store::read_export_receipt(&store,&job_id))
+        .await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+        .map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Failed to read export receipt: {e}")))?;
+    let Some(row)=row else{return Ok(None);};
+    let view:JobView=serde_json::from_str(&row.payload).map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    if view.job_id!=id || view.plan_id!=row.plan_id || view.version!=row.version || view.kind!=JobKind::Export
+        || !is_terminal(&view.status) || row.worker.is_empty()
+        || (view.status==JobStatus::Completed && !view.artifact.as_ref().is_some_and(|a| !a.file_uri.is_empty()&&a.size_bytes>0&&a.duration_ms>0)){
+        return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Invalid durable export receipt"));
+    }
+    Ok(Some((view,row.worker)))
+}
 pub(super) async fn get_core(state:&VideoStudioState,id:&str)->Result<JobView,EditError> {
-    state.jobs.inner.lock().await.entries.get(id).map(|e| e.view.clone()).ok_or_else(missing)
+    if let Some(view)=state.jobs.inner.lock().await.entries.get(id).map(|e|e.view.clone()){return Ok(view);}
+    stored_export(state,id).await?.map(|(view,_)|view).ok_or_else(missing)
 }
 
 #[derive(Debug, Deserialize)]
@@ -681,6 +706,7 @@ pub(super) async fn status(State(state):State<VideoStudioState>,AxumPath(id):Axu
 
 pub(super) async fn cancel_core(state:&VideoStudioState,id:&str)->Result<JobView,EditError> {
     let mut queue=state.jobs.inner.lock().await;
+    if !queue.entries.contains_key(id){drop(queue);return get_core(state,id).await;}
     let view = {
         let entry=queue.entries.get_mut(id).ok_or_else(missing)?;
         match entry.view.status {
@@ -732,8 +758,13 @@ pub(super) struct FinishBody {
 }
 
 async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<JobView,EditError> {
-    let mut queue = state.jobs.inner.lock().await;
-    let entry=queue.entries.get_mut(id).ok_or_else(missing)?;
+    let mut queue = state.jobs.inner.clone().lock_owned().await;
+    let Some(entry)=queue.entries.get_mut(id) else{
+        drop(queue);
+        let (view,worker)=stored_export(state,id).await?.ok_or_else(missing)?;
+        if worker!=body.worker_id{return Err(edit_error(StatusCode::CONFLICT,"Export job has a different worker"));}
+        return Ok(view);
+    };
     if entry.worker.as_deref()!=Some(body.worker_id.as_str()){
         return Err(edit_error(StatusCode::CONFLICT,"Export job has a different worker"));
     }
@@ -741,6 +772,25 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
     if is_terminal(&entry.view.status){return Ok(entry.view.clone());}
     if !matches!(entry.view.status,JobStatus::Running|JobStatus::Cancelling) || !is_terminal(&body.status) {
         return Err(edit_error(StatusCode::CONFLICT,"Invalid export job transition"));
+    }
+    if entry.view.kind==JobKind::Export {
+        let mut view=entry.view.clone();
+        if view.status==JobStatus::Cancelling || body.status==JobStatus::Cancelled {
+            view.status=JobStatus::Cancelled;view.error=None;
+        }else if body.status==JobStatus::Completed {
+            view.artifact=Some(body.artifact.filter(|a|!a.file_uri.is_empty()&&a.size_bytes>0&&a.duration_ms>0)
+                .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,"Completion needs a real exported artifact"))?);
+            view.status=JobStatus::Completed;
+        }else{
+            view.status=JobStatus::Failed;view.error=body.error.or_else(||Some("Android export failed".into()));
+        }
+        let scope=entry.export_scope.clone().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Missing export admission scope"))?;
+        let state=state.clone();
+        // Retain the existing serialized job transition across the durable write.
+        // The detached task completes it even if the HTTP acknowledgement is
+        // dropped. Nothing in the other frame/transcription lanes is persisted.
+        return tokio::spawn(finish_durable_export(state,queue,view,scope,body.worker_id))
+            .await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
     }
     if entry.view.status == JobStatus::Cancelling || body.status == JobStatus::Cancelled {
         entry.view.status=JobStatus::Cancelled;
@@ -766,9 +816,7 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
                 if let Some(result)=work.result.take(){let _=result.send(Ok(receipt));}
             }
         } else {
-            let artifact=body.artifact.filter(|a|!a.file_uri.is_empty() && a.size_bytes>0 && a.duration_ms>0)
-                .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,"Completion needs a real exported artifact"))?;
-            entry.view.artifact=Some(artifact);
+            return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Unexpected export completion route"));
         }
         entry.view.status=JobStatus::Completed;
     } else {
@@ -799,6 +847,23 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
         JobKind::Export => "video.export.finished",
     };
     state.ws_hub.broadcast_v1("default",event,&view);
+    Ok(view)
+}
+async fn finish_durable_export(state:VideoStudioState,mut queue:tokio::sync::OwnedMutexGuard<Queue>,view:JobView,scope:String,worker:String)->Result<JobView,EditError>{
+    let store=state.store_dir.clone();let saved=view.clone();
+    let persisted=tokio::task::spawn_blocking(move||{
+        let payload=serde_json::to_string(&saved).map_err(io::Error::other)?;
+        session_store::store_export_receipt(&store,&saved.job_id,&saved.plan_id,saved.version,&scope,&worker,&payload)
+    }).await.map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+        .map_err(|e|edit_error(StatusCode::INTERNAL_SERVER_ERROR,format!("Failed to persist export receipt: {e}")))?;
+    let entry=queue.entries.get_mut(&view.job_id).ok_or_else(missing)?;
+    entry.plan=None;entry.work=None;entry.view=view.clone();entry.updates.send_replace(view.clone());
+    // The SQLite receipt is now the terminal authority. Do not retain a
+    // second in-memory terminal history. A deleted/replaced project may still
+    // receive its in-flight worker acknowledgement without durable resurrection.
+    if persisted{queue.entries.remove(&view.job_id);}
+    drop(queue);
+    state.ws_hub.broadcast_v1("default","video.export.finished",&view);
     Ok(view)
 }
 pub(super) async fn finish(State(state):State<VideoStudioState>,headers:HeaderMap,AxumPath(id):AxumPath<String>,Json(body):Json<FinishBody>)->Response {

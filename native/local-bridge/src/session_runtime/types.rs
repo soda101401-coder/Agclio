@@ -82,6 +82,8 @@ impl SessionKey {
 
 pub fn valid_profile(profile: &str) -> bool {
     !profile.is_empty()
+        // Profile names are also directory components, not path aliases.
+        && !matches!(profile, "." | "..")
         && profile.len() <= 64
         && profile
             .bytes()

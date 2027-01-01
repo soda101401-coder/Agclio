@@ -4,6 +4,8 @@
 mod reference_history;
 mod cold_history;
 mod provider_presentation;
+mod sqlite_rows;
+mod snapshot_backend;
 mod connection_challenge;
 
 use super::{
@@ -49,6 +51,9 @@ struct SessionSlot {
     tx: broadcast::Sender<Arc<SessionEventEnvelope>>,
     last_touch_ms: i64,
     durable_revision: u64,
+    has_durable_snapshot: bool,
+    sqlite_ready: bool,
+    storage_dirty: sqlite_rows::Dirty,
     unpersisted_stream_bytes: usize,
     last_persist_ms: i64,
     projection_dirty: ProjectionDirty,
@@ -66,6 +71,9 @@ impl SessionSlot {
             tx,
             last_touch_ms: now,
             durable_revision: 0,
+            has_durable_snapshot: false,
+            sqlite_ready: false,
+            storage_dirty: sqlite_rows::Dirty::default(),
             unpersisted_stream_bytes: 0,
             last_persist_ms: now,
             projection_dirty: ProjectionDirty::ALL,
@@ -84,6 +92,11 @@ impl SessionSlot {
             tx,
             last_touch_ms,
             durable_revision,
+            has_durable_snapshot: true,
+            sqlite_ready: false,
+            // Recovery normalizes aborted streaming rows and native metadata.
+            // Persist all normalized messages on the first real mutation.
+            storage_dirty: sqlite_rows::Dirty::all(),
             unpersisted_stream_bytes: 0,
             last_persist_ms: last_touch_ms,
             projection_dirty: ProjectionDirty::ALL,
@@ -204,29 +217,14 @@ impl SessionStore {
         let persist_dir = home_dir.join(".agclio").join("session_runtime");
         let bridge_epoch = next_bridge_epoch();
         let mut map = SessionIndex::default();
-        if let Ok(entries) = fs::read_dir(&persist_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|s| s.to_str()) != Some("json") {
-                    continue;
-                }
-                if let Some(header) = cold_history::read_header(&path) {
-                    if !header.requires_full_recovery {
-                        let row = header.observation(bridge_epoch);
-                        map.cold.insert(row.key.clone(), row);
-                        continue;
-                    }
-                }
-                // Read genuinely interrupted/queued work using its complete owner
-                // receipt. Fall back to the original full decode if a header fails.
-                if let Some(mut snap) = read_snapshot(&path) {
-                    if snapshot_file_path(&persist_dir, &snap.key) != path { continue; }
-                    // Normalize crashed non-terminal snapshots on startup so clients never
-                    // reconnect to zombie Running/WaitingApproval/Cancelling states.
-                    normalize_recovered_snapshot(&mut snap);
-                    let key = snap.key.clone();
-                    map.loaded.insert(key, SessionSlot::from_snapshot(snap, bridge_epoch));
-                }
+        for entry in snapshot_backend::entries(&persist_dir) {
+            let (key,header)=match entry {Ok(entry)=>entry.parts(),Err(e)=>{eprintln!("runtime persisted directory row unavailable: {e}");continue}};
+            if let Some(header)=header.filter(|h|!h.requires_full_recovery) {
+                map.cold.insert(key,header.observation(bridge_epoch));continue;
+            }
+            if let Ok(Some(mut snap))=snapshot_backend::read(&persist_dir,&key) {
+                normalize_recovered_snapshot(&mut snap);
+                map.loaded.insert(key,SessionSlot::from_snapshot(snap,bridge_epoch));
             }
         }
         Self {
@@ -310,14 +308,14 @@ impl SessionStore {
     /// Extraction cannot use that synthetic Idle as native completion evidence.
     pub(crate) fn memory_completion_snapshot(&self,key:&SessionKey,epoch:u64)->Option<SessionSnapshot>{
         if self.bridge_epoch==epoch{return self.snapshot(key)}
-        let raw=read_snapshot(&snapshot_file_path(self.persist_dir.as_ref()?,key))?;
+        let raw=snapshot_backend::read(self.persist_dir.as_ref()?,key).ok()??;
         (raw.key==*key&&raw.bridge_epoch==epoch&&raw.run_state.phase==RunPhase::Idle&&
             raw.messages.iter().all(|m|!m.streaming)).then_some(raw)
     }
 
     fn restore_snapshot(&self, key: &SessionKey) -> Option<SessionSnapshot> {
         let dir = self.persist_dir.as_ref()?;
-        let mut snapshot = read_snapshot(&snapshot_file_path(dir, key))?;
+        let mut snapshot = snapshot_backend::read(dir,key).ok()??;
         if snapshot.key != *key {
             return None;
         }
@@ -477,6 +475,7 @@ impl SessionStore {
             super::turn_telemetry::enrich_usage_summary(&mut usage_enriched, &snapshot, self.pricing.as_ref());
             snapshot.usage = usage_enriched;
             let before = (self.run_changes.receiver_count()>0).then(|| super::run_directory::observation(&slot.snapshot));
+            slot.storage_dirty.merge(sqlite_rows::Dirty::replacement(&slot.snapshot,&snapshot));
             slot.snapshot = snapshot.clone();
             slot.projection_dirty = ProjectionDirty::default();
             if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
@@ -496,7 +495,7 @@ impl SessionStore {
             slot.push_event(event);
             snapshot
         };
-        self.persist_snapshot(&stored);
+        self.persist_current_checkpoint(&stored.key);
         if let Some(sync) = &self.sync {
             let failed = sync.sync_snapshot(&stored, expected.is_some());
             self.retry_projection(&stored.key, failed);
@@ -620,7 +619,17 @@ impl SessionStore {
                 .then(|| slot.snapshot.canonical_meta.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
-            apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
+            if matches!(&delta,SessionDelta::SnapshotReplaced{..}){
+                // Replacement reducer owns the whole new snapshot. Move (do not
+                // clone) the former vector and compare the normalized rows once.
+                let previous=std::mem::take(&mut slot.snapshot.messages);
+                apply_delta_to_snapshot(&mut slot.snapshot,&delta,next_rev,ts);
+                slot.storage_dirty.merge(sqlite_rows::Dirty::replacement_messages(&previous,&slot.snapshot.messages));
+            }else{
+                slot.storage_dirty.mark_delta(&slot.snapshot,&delta);
+                let folded_rows=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
+                slot.storage_dirty.mark_rows(folded_rows);
+            }
             let context_refresh = if matches!(&delta, SessionDelta::ConfigUpdated { .. }) {
                 let mut next_ctx = slot.snapshot.context_state.clone();
                 if let Some(model) = super::turn_telemetry::active_model_from_snapshot(&slot.snapshot) {
@@ -688,7 +697,7 @@ impl SessionStore {
             (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh)
         };
         if let Some(snap) = persisted_snap {
-            self.persist_snapshot(&snap);
+            self.persist_current_checkpoint(key);
             if let Some(sync) = &self.sync {
                 let failed = sync.sync_delta(&snap, &event.delta, dirty);
                 self.retry_projection(key, failed);
@@ -723,13 +732,27 @@ impl SessionStore {
 
     // The caller holds the persistence shard. Never write a captured snapshot
     // of a removed slot or a revision from before that lock was acquired.
-    fn persist_current_checkpoint(&self, key: &SessionKey) {
-        let latest = {
-            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            guard.loaded.get(key).filter(|slot| slot.snapshot.revision > slot.durable_revision)
-                .map(|slot| slot.snapshot.clone())
+    fn persist_current_checkpoint(&self,key:&SessionKey)->bool {
+        let Some(dir)=&self.persist_dir else{return false};
+        let (checkpoint,dirty,ready)={
+            let mut guard=self.inner.write().unwrap_or_else(|e|e.into_inner());
+            let Some(slot)=guard.loaded.get_mut(key) else{return false};
+            if slot.snapshot.revision<=slot.durable_revision{return false;}
+            let dirty=std::mem::take(&mut slot.storage_dirty);
+            let expected=slot.has_durable_snapshot.then_some(slot.durable_revision);
+            match sqlite_rows::Checkpoint::capture(&slot.snapshot,expected,&dirty){
+                Ok(batch)=>(batch,dirty,slot.sqlite_ready),
+                Err(e)=>{slot.storage_dirty.merge(dirty);eprintln!("runtime checkpoint capture failed: {e}");return false}
+            }
         };
-        if let Some(snapshot) = latest { self.persist_snapshot(&snapshot); }
+        let result=snapshot_backend::persist(dir,&checkpoint,ready);
+        let mut guard=self.inner.write().unwrap_or_else(|e|e.into_inner());
+        let Some(slot)=guard.loaded.get_mut(key) else{return false};
+        match result{
+            Ok(())=>{slot.durable_revision=checkpoint.revision;slot.has_durable_snapshot=true;slot.sqlite_ready=true;
+                if slot.snapshot.revision==checkpoint.revision{slot.unpersisted_stream_bytes=0;slot.last_persist_ms=now_ms();}true},
+            Err(error)=>{slot.storage_dirty.merge(dirty);eprintln!("[session_runtime] failed to persist snapshot for {}:{}: {}",key.provider,key.conversation_id,error);false}
+        }
     }
 
     pub fn remove_session(&self, key: &SessionKey) -> std::io::Result<()> {
@@ -737,11 +760,7 @@ impl SessionStore {
         {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             if let Some(dir) = &self.persist_dir {
-                match fs::remove_file(snapshot_file_path(dir, key)) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
-                }
+                snapshot_backend::remove(dir,key)?;
             }
             let had_loaded = guard.loaded.remove(key).is_some();
             let had_cold = guard.cold.remove(key).is_some();
@@ -797,19 +816,18 @@ impl SessionStore {
     pub(crate) fn workspace_claims(&self,runtime_id:Option<&str>)->std::io::Result<Vec<Option<String>>>{
         use std::collections::HashMap;
         let mut snapshots:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.iter().map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
-        if let Some(dir)=self.persist_dir.as_ref(){match fs::read_dir(dir){Ok(entries)=>for item in entries{let path=item?.path();if path.extension().and_then(|v|v.to_str())!=Some("json"){continue}let snapshot=read_snapshot(&path).ok_or_else(||std::io::Error::other("Unknown persisted workspace lease"))?;snapshots.entry(snapshot.key.clone()).or_insert(snapshot);},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}}
+        if let Some(dir)=self.persist_dir.as_ref(){for entry in snapshot_backend::entries(dir){let (key,_)=entry?.parts();
+            let snapshot=snapshot_backend::read(dir,&key)?.ok_or_else(||std::io::Error::other("Unknown persisted workspace lease"))?;snapshots.entry(key).or_insert(snapshot);}}
         Ok(snapshots.into_values().filter(|s|!s.canonical_meta.archived&&!s.canonical_meta.runtime_id.as_deref().zip(runtime_id).is_some_and(|(a,b)|a!=b)).filter_map(|s|match s.canonical_meta.cwd{Some(cwd)=>Some(Some(cwd)),None if matches!(s.run_state.phase,super::types::RunPhase::Starting|super::types::RunPhase::Running|super::types::RunPhase::WaitingApproval|super::types::RunPhase::Cancelling)=>Some(None),_=>None}).collect())
     }
     // At-rest MCP reads projection snapshots only; never list/wake native CLI.
     pub(super) fn external_snapshots(&self,profile:&str,runtime:&str)->Vec<SessionSnapshot>{
         let mut rows:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.iter()
             .filter(|(key,_)|key.profile==profile).map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
-        if let Some(dir)=self.persist_dir.as_ref(){if let Ok(entries)=fs::read_dir(dir){for item in entries.flatten(){
-            let path=item.path();if path.extension().and_then(|s|s.to_str())!=Some("json"){continue}
-            if let Some(mut snapshot)=read_snapshot(&path).filter(|s|s.key.profile==profile){
-                normalize_recovered_snapshot(&mut snapshot);rows.entry(snapshot.key.clone()).or_insert(snapshot);
-            }
-        }}}
+        if let Some(dir)=self.persist_dir.as_ref(){for entry in snapshot_backend::entries(dir).into_iter().flatten(){let (key,_)=entry.parts();
+            if key.profile!=profile||rows.contains_key(&key){continue;}
+            if let Ok(Some(mut snapshot))=snapshot_backend::read(dir,&key){normalize_recovered_snapshot(&mut snapshot);rows.insert(key,snapshot);}
+        }}
         rows.into_values().filter(|s|!s.canonical_meta.archived&&s.canonical_meta.runtime_id.as_deref()==Some(runtime)).collect()
     }
 
@@ -846,22 +864,7 @@ impl SessionStore {
         let mut flushed = 0usize;
         for key in dirty_keys {
             let _persistence = self.lock_persistence(&key);
-            let latest = {
-                let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-                guard.loaded.get(&key).and_then(|slot| {
-                    if slot.snapshot.revision > slot.durable_revision
-                        || slot.unpersisted_stream_bytes > 0
-                    {
-                        Some(slot.snapshot.clone())
-                    } else {
-                        None
-                    }
-                })
-            };
-            if let Some(snapshot) = latest {
-                self.persist_snapshot(&snapshot);
-                flushed += 1;
-            }
+            if self.persist_current_checkpoint(&key){flushed+=1;}
         }
         flushed
     }
@@ -883,45 +886,14 @@ impl SessionStore {
         })
     }
 
-    fn persist_snapshot(&self, snapshot: &SessionSnapshot) {
-        let Some(dir) = &self.persist_dir else {
-            return;
-        };
-        // Monotonic revision gate under the per-session persistence lock: never
-        // let a delayed throttled checkpoint overwrite a newer durable revision.
-        {
-            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let Some(slot) = guard.loaded.get(&snapshot.key) else { return; };
-            if snapshot.revision <= slot.durable_revision || snapshot.revision > slot.snapshot.revision {
-                return;
-            }
-        }
-        let path = snapshot_file_path(dir, &snapshot.key);
-        match cold_history::write_snapshot(&path, snapshot) {
-            Ok(()) => {
-                let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = guard.loaded.get_mut(&snapshot.key) {
-                    if snapshot.revision > slot.durable_revision {
-                        slot.durable_revision = snapshot.revision;
-                    }
-                    if snapshot.revision == slot.snapshot.revision {
-                        slot.unpersisted_stream_bytes = 0;
-                        slot.last_persist_ms = now_ms();
-                    }
-                }
-            }
-            Err(error) => {
-                eprintln!(
-                    "[session_runtime] failed to persist snapshot for {}:{}: {}",
-                    snapshot.key.provider, snapshot.key.conversation_id, error
-                );
-            }
-        }
+    #[cfg(test)]
+    fn persist_snapshot(&self,snapshot:&SessionSnapshot){
+        // Existing regression exercises the stale captured checkpoint guard.
+        // Production no longer accepts a captured full snapshot from outside
+        // the persistence shard.
+        let current=self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.get(&snapshot.key).is_some_and(|slot|slot.snapshot.revision==snapshot.revision);
+        if current{self.persist_current_checkpoint(&snapshot.key);}
     }
-}
-
-fn read_snapshot(path: &Path) -> Option<SessionSnapshot> {
-    serde_json::from_reader(std::io::BufReader::new(fs::File::open(path).ok()?)).ok()
 }
 
 fn should_persist_delta(delta: &SessionDelta) -> bool {
@@ -1046,7 +1018,7 @@ fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
         }
     }
     normalize_legacy_codex_reply_finals(snapshot);
-    fold_claude_subagent_digests(snapshot);
+    let _ = fold_claude_subagent_digests(snapshot);
 }
 
 /// Normalizes older persisted Codex snapshots that carry `turn_id`s without explicit
@@ -1163,9 +1135,10 @@ fn tool_is_claude_subagent_parent(tool: &ToolRecord) -> bool {
 /// Computes canonical Claude child-subagent activity digests on owning parent `ToolRecord`s
 /// (`meta["childActivity"]`) and tags folded child messages with `meta["foldedIntoParentToolId"]`.
 /// Orphaned child messages without a matching parent card remain untagged and visible.
-fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
+fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
+    let mut changed = Vec::new();
     if snapshot.key.provider != ProviderId::Claude || snapshot.messages.is_empty() {
-        return;
+        return changed;
     }
     let mut parent_tool_ids = std::collections::HashSet::<String>::new();
     for msg in &snapshot.messages {
@@ -1176,7 +1149,7 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
         }
     }
     if parent_tool_ids.is_empty() {
-        return;
+        return changed;
     }
 
     #[derive(Default)]
@@ -1187,13 +1160,13 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
         latest_timestamp_ms: i64,
     }
     let mut digests = std::collections::HashMap::<String, ChildDigest>::new();
-    for msg in &mut snapshot.messages {
+    for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let Some(parent_id) = claude_message_parent_tool_use_id(msg) else {
             continue;
         };
         if !parent_tool_ids.contains(&parent_id) {
             if let Value::Object(map) = &mut msg.meta {
-                map.remove("foldedIntoParentToolId");
+                if map.remove("foldedIntoParentToolId").is_some() { changed.push(ordinal); }
             }
             continue;
         }
@@ -1201,10 +1174,10 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
             msg.meta = serde_json::json!({});
         }
         if let Value::Object(map) = &mut msg.meta {
-            map.insert(
-                "foldedIntoParentToolId".to_owned(),
-                Value::String(parent_id.clone()),
-            );
+            if map.get("foldedIntoParentToolId").and_then(Value::as_str) != Some(parent_id.as_str()) {
+                map.insert("foldedIntoParentToolId".to_owned(), Value::String(parent_id.clone()));
+                changed.push(ordinal);
+            }
         }
         let entry = digests.entry(parent_id).or_default();
         entry.tool_count = entry.tool_count.saturating_add(msg.tool_calls.len() as u64);
@@ -1230,10 +1203,10 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
     }
 
     if digests.is_empty() {
-        return;
+        return changed;
     }
 
-    for msg in &mut snapshot.messages {
+    for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let mut touched = false;
         for tool in &mut msg.tool_calls {
             let Some(digest) = digests.get(&tool.id) else {
@@ -1266,8 +1239,10 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) {
         }
         if touched {
             msg.content_rev = msg.content_rev.saturating_add(1);
+            changed.push(ordinal);
         }
     }
+    changed
 }
 
 fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
@@ -1485,6 +1460,17 @@ pub(super) fn apply_delta_to_snapshot(
     revision: u64,
     ts_ms: i64,
 ) {
+    let _ = apply_delta_to_snapshot_with_fold_rows(snapshot,delta,revision,ts_ms);
+}
+
+// The existing reducer can touch more Claude rows than the direct message id.
+// Return only those additional changed ordinals to the persistence caller.
+fn apply_delta_to_snapshot_with_fold_rows(
+    snapshot: &mut SessionSnapshot,
+    delta: &SessionDelta,
+    revision: u64,
+    ts_ms: i64,
+) -> Vec<usize> {
     snapshot.revision = revision;
     snapshot.updated_at_ms = ts_ms;
     match delta {
@@ -1753,8 +1739,9 @@ pub(super) fn apply_delta_to_snapshot(
                 | SessionDelta::ToolRecordUpsert { .. }
         )
     {
-        fold_claude_subagent_digests(snapshot);
+        return fold_claude_subagent_digests(snapshot);
     }
+    Vec::new()
 }
 
 fn non_empty_trimmed(value: Option<&Value>) -> Option<String> {

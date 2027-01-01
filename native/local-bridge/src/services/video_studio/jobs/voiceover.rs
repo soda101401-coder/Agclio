@@ -56,6 +56,7 @@ pub(in crate::services::video_studio) async fn synthesize_voiceover(
                 view: view.clone(),
                 plan: Some(plan),
                 worker: None,
+                export_scope: None,
                 work: Some(work),
                 frames: None,
                 voiceover: Some(VoiceoverWork {

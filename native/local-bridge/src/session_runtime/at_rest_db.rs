@@ -164,6 +164,22 @@ mod tests {
         fn legacy_filename(&self)->String{"legacy.json".into()}
     }
     #[test]
+    fn profile_components_cannot_alias_the_parent_database() {
+        let dir=tempfile::tempdir().unwrap();
+        let headers=axum::http::HeaderMap::new();
+        for profile in [".",".."] {
+            assert!(crate::session_runtime::extract_context(&headers,Some(profile.into())).is_err());
+            assert!(crate::session_runtime::types::SessionKey::validated(profile,ProviderId::Acp,"fixture").is_err());
+            let row=Fixture{profile:profile.into(),runtime:None,scope:None,value:7};
+            assert!(upsert(dir.path(),&row).is_err());
+        }
+        assert!(!dir.path().join("agent-data").exists());
+        for profile in ["default", "Legacy.Profile_1", ".legacy"] {
+            assert!(crate::session_runtime::extract_context(&headers,Some(profile.into())).is_ok());
+            assert!(crate::session_runtime::types::SessionKey::validated(profile,ProviderId::Acp,"fixture").is_ok());
+        }
+    }
+    #[test]
     fn imports_legacy_once_exact_scope_and_retains_backup_without_resurrection() {
         let dir=tempfile::tempdir().unwrap();
         let root=profile_root(dir.path(),"default").unwrap();

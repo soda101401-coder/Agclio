@@ -65,19 +65,19 @@ fn evicted_slot_rejects_corrupt_durable_snapshot_and_does_not_mix_scope() {
     let mut initial = SessionSnapshot::empty(chosen.clone());
     initial.native_ext = json!({"value":"original"});
     store.replace_snapshot(initial);
-    let dir = home.path().join(".agclio/session_runtime");
-    let file = std::fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+    let root=home.path().join("agent-data/profiles/personal");
+    let conn=crate::services::app_db::open_write(&root).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(10));
     for index in 0..256 {
         let unrelated = SessionKey::validated("work", ProviderId::Codex, format!("other-{index}")).unwrap();
         let (_unused_receiver, _) = store.subscribe(&unrelated, None);
     }
     assert!(store.list_keys_for("personal", Some(ProviderId::Dsh)).contains(&chosen));
-    std::fs::write(&file, b"truncated{").unwrap();
+    conn.execute("UPDATE runtime_snapshot SET header='truncated{' WHERE provider='dsh' AND conversation='chosen'",[]).unwrap();
     assert!(store.snapshot(&chosen).is_none());
     let mut wrong = SessionSnapshot::empty(alternate.clone());
     wrong.native_ext = json!({"value":"other scope"});
-    std::fs::write(&file, serde_json::to_vec(&wrong).unwrap()).unwrap();
+    conn.execute("UPDATE runtime_snapshot SET header=?1 WHERE provider='dsh' AND conversation='chosen'",[serde_json::to_string(&wrong).unwrap()]).unwrap();
     assert!(store.snapshot(&chosen).is_none());
     let (_rx, opened) = store.subscribe(&chosen, None);
     assert!(matches!(opened, ReplayResult::FullSnapshot(snapshot) if snapshot.key == chosen && snapshot.native_ext.is_null()));
@@ -121,9 +121,8 @@ fn failed_snapshot_write_does_not_make_a_revision_evictable() {
     let store = SessionStore::with_home_dir(home.path().to_path_buf());
     let chosen = SessionKey::validated("default", ProviderId::Dsh, "write-fails").unwrap();
     store.replace_snapshot(SessionSnapshot::empty(chosen.clone()));
-    let persist_dir = home.path().join(".agclio/session_runtime");
-    std::fs::remove_dir_all(&persist_dir).unwrap();
-    std::fs::write(&persist_dir, b"not a directory").unwrap();
+    let conn=crate::services::app_db::open_write(&home.path().join("agent-data/profiles/default")).unwrap();
+    conn.execute_batch("CREATE TRIGGER fail_snapshot_write BEFORE UPDATE ON runtime_snapshot WHEN NEW.conversation='write-fails' BEGIN SELECT RAISE(ABORT,'injected write failure'); END;").unwrap();
     let mut intended = SessionSnapshot::empty(chosen.clone());
     intended.native_ext = json!({"kept":"last in-memory revision"});
     let updated = store.replace_snapshot(intended);
@@ -140,7 +139,7 @@ fn failed_snapshot_write_does_not_make_a_revision_evictable() {
 #[tokio::test]
 async fn delete_reports_native_accept_and_local_unlink_failure_separately() {
     use axum::{Json, body::to_bytes, extract::State, http::{HeaderMap, StatusCode}};
-    use std::{fs, sync::atomic::Ordering};
+    use std::sync::atomic::Ordering;
     use super::super::types::SessionCommand;
 
     async fn delete(runtime: &SessionRuntime, id: &str) -> (StatusCode, Value) {
@@ -168,24 +167,18 @@ async fn delete_reports_native_accept_and_local_unlink_failure_separately() {
     for key in [&blocked, &clean, &other, &refused] {
         store.replace_snapshot(SessionSnapshot::empty(key.clone()));
     }
-    let dir = home.path().join(".agclio/session_runtime");
     let start = MOCK_DELETES.load(Ordering::Relaxed);
-
-    // Make the target file exist but be an un-unlinkable directory. This is a
-    // deterministic genuine unlink error even if the host test runs as root.
-    let blocked_file = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()).find(|path| {
-        let snap: SessionSnapshot = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        snap.key == blocked
-    }).unwrap();
-    fs::remove_file(&blocked_file).unwrap();
-    fs::create_dir(&blocked_file).unwrap();
+    // Real SQL transaction deletion failure; the header/body delete must roll
+    // back, the native acceptance must still be reported separately.
+    let conn=crate::services::app_db::open_write(&home.path().join("agent-data/profiles/work")).unwrap();
+    conn.execute_batch("CREATE TRIGGER fail_snapshot_delete BEFORE DELETE ON runtime_snapshot WHEN OLD.conversation='blocked' BEGIN SELECT RAISE(ABORT,'injected deletion failure'); END;").unwrap();
     let (status, body) = delete(&runtime, &blocked.conversation_id).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["success"], false);
     assert!(body["error"].as_str().unwrap().contains("Session delete command completed, but the local session snapshot could not be removed"));
     assert_eq!(MOCK_DELETES.load(Ordering::Relaxed), start + 1);
     assert!(store.snapshot(&blocked).is_some(), "do not evict the local view on cleanup failure");
-    assert!(blocked_file.is_dir(), "do not attempt to delete the directory recursively");
+    assert_eq!(conn.query_row("SELECT count(*) FROM runtime_snapshot WHERE conversation='blocked'",[],|r|r.get::<_,i64>(0)).unwrap(),1,"failed SQL delete must retain authoritative row");
 
     let (status, body) = delete(&runtime, &clean.conversation_id).await;
     assert_eq!(status, StatusCode::OK);

@@ -356,3 +356,72 @@ async fn video_export_wait_seconds_returns_completed_artifact_in_one_call() {
     assert_eq!(payload["artifact"]["fileUri"],"content://agclio/video/fast_done.mp4");
     assert_eq!(payload["job"]["status"],"completed");
 }
+
+fn artifact_receipt(worker:&str)->FinishBody{
+    FinishBody{worker_id:worker.into(),status:JobStatus::Completed,
+        artifact:Some(Artifact{file_uri:"content://agclio/video/confirmed.mp4".into(),size_bytes:1024,duration_ms:3000,
+            srt_uri:None,quality:None,qa:None}),voiceover:None,transcribe:None,visual:None,error:None}
+}
+fn export_spec()->ExportBody{
+    ExportBody{version:Some(1),resolution:"source".into(),include_srt:false,ai_interpolation:false,wait_seconds:None}
+}
+
+#[tokio::test]
+async fn terminal_export_receipt_survives_bridge_restart_without_replaying_unknown(){
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+    let job=enqueue(&state,"p",export_spec()).await.unwrap();
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    finish_core(&state,&job.job_id,artifact_receipt("host")).await.unwrap();
+    assert!(!state.jobs.inner.lock().await.entries.contains_key(&job.job_id));
+    let unknown=enqueue(&state,"p",export_spec()).await.unwrap();
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(unknown.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    let restarted=test_state(dir.path());
+    let done=wait_for_terminal(&restarted,&job.job_id,20).await.unwrap();
+    assert_eq!(done.status,JobStatus::Completed);
+    assert_eq!(done.artifact.unwrap().file_uri,"content://agclio/video/confirmed.mp4");
+    assert!(finish_core(&restarted,&job.job_id,artifact_receipt("other")).await.is_err());
+    let mut retry=artifact_receipt("host");retry.artifact.as_mut().unwrap().file_uri="content://wrong/retry".into();
+    let same=finish_core(&restarted,&job.job_id,retry).await.unwrap();
+    assert_eq!(same.artifact.unwrap().file_uri,"content://agclio/video/confirmed.mp4");
+    assert!(get_core(&restarted,&unknown.job_id).await.is_err());
+    assert!(finish_core(&restarted,&unknown.job_id,artifact_receipt("host")).await.is_err());
+    assert!(claim_core(&restarted,ClaimBody{worker_id:"host".into(),job_id:None,kind:JobKind::Export}).await.unwrap().is_none());
+    assert_eq!(restarted.host_work.active_count(),0);
+}
+#[tokio::test]
+async fn deleted_and_recreated_project_cannot_inherit_late_export_receipts(){
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+    let complete=enqueue(&state,"p",export_spec()).await.unwrap();
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(complete.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    finish_core(&state,&complete.job_id,artifact_receipt("host")).await.unwrap();
+    let late=enqueue(&state,"p",export_spec()).await.unwrap();
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(late.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    delete_session_core(&state,"p").await.unwrap();
+    // Recreate precisely the same version/payload to exercise the incarnation
+    // fence, not merely a mismatched version/content check.
+    seed(&state,"p").await;
+    let fresh=enqueue(&state,"p",export_spec()).await.unwrap();
+    assert!(get_core(&state,&complete.job_id).await.is_err());
+    assert_eq!(finish_core(&state,&late.job_id,artifact_receipt("host")).await.unwrap().status,JobStatus::Completed);
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(fresh.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    finish_core(&state,&fresh.job_id,artifact_receipt("host")).await.unwrap();
+    let restarted=test_state(dir.path());
+    assert!(get_core(&restarted,&complete.job_id).await.is_err());
+    assert!(get_core(&restarted,&late.job_id).await.is_err());
+    assert_eq!(get_core(&restarted,&fresh.job_id).await.unwrap().status,JobStatus::Completed);
+}
+#[tokio::test]
+async fn export_receipt_commit_failure_keeps_native_work_and_can_retry_same_result(){
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+    let job=enqueue(&state,"p",export_spec()).await.unwrap();
+    claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().unwrap();
+    let db=crate::services::app_db::open_write(&state.store_dir).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_receipt BEFORE INSERT ON video_export_receipts BEGIN SELECT RAISE(ABORT,'injected failure');END;").unwrap();
+    assert!(finish_core(&state,&job.job_id,artifact_receipt("host")).await.is_err());
+    assert_eq!(get_core(&state,&job.job_id).await.unwrap().status,JobStatus::Running);
+    assert_eq!(state.host_work.active_count(),1);
+    db.execute_batch("DROP TRIGGER fail_receipt;").unwrap();
+    drop(db);
+    assert_eq!(finish_core(&state,&job.job_id,artifact_receipt("host")).await.unwrap().status,JobStatus::Completed);
+    assert_eq!(state.host_work.active_count(),0);
+}

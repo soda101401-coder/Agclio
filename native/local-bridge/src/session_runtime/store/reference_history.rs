@@ -10,6 +10,8 @@ impl SessionStore {
         &self, key: &SessionKey,
         loaded: impl FnOnce(&SessionSnapshot) -> T,
         cold: impl FnOnce(&Path) -> io::Result<T>,
+        // SQL callback returns false only when visibility is denied by the header.
+        sql: impl FnOnce(&str,&mut dyn Iterator<Item=io::Result<String>>)->io::Result<(T,bool)>,
     ) -> io::Result<Option<T>> {
         {
             let slots = self.inner.read().unwrap_or_else(|err| err.into_inner());
@@ -18,11 +20,7 @@ impl SessionStore {
             }
         }
         let Some(dir) = self.persist_dir.as_ref() else { return Ok(None); };
-        match cold(&super::snapshot_file_path(dir, key)) {
-            Ok(result) => Ok(Some(result)),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err),
-        }
+        super::snapshot_backend::search(dir,key,sql,cold)
     }
 }
 
