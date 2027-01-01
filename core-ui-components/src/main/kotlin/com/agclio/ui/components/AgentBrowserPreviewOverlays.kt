@@ -70,7 +70,6 @@ import com.agclio.data.webpreview.WebPreviewTabSummary
 import com.agclio.data.webpreview.WebPreviewViewport
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
-import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.designsystem.DsBlockScanIndicator
