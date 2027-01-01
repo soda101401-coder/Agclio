@@ -13,7 +13,7 @@ import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.core.video.VideoMediaFolder
 import java.io.File
-import java.util.Locale
+import com.agclio.ui.resources.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,7 +42,7 @@ internal fun VideoStudioController.startExport(aiInterpolation: Boolean = false)
                 resolution = resolution, includeSrt = includeSrt, scope = owner,
                 aiInterpolation = aiInterpolation).collect { next ->
                 if (stillSelected()) {
-                    check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换。" }
+                    check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched) }
                     state = state.copy(exportState = next)
                 }
             }
@@ -50,7 +50,7 @@ internal fun VideoStudioController.startExport(aiInterpolation: Boolean = false)
             throw cancelled
         } catch (failure: Exception) {
             if (stillSelected()) state = state.copy(exportState =
-                Media3VideoEngine.ExportState.Failed(failure.message ?: "硬件导出失败"))
+                Media3VideoEngine.ExportState.Failed(failure.message ?: str(R.string.video_export_hw_failed)))
         }
     }
 }
@@ -74,9 +74,9 @@ internal fun VideoStudioController.saveExportedToGallery(file: File) {
                 val targetUri = resolver.insert(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                     values,
-                ) ?: error("无法创建相册视频条目")
+                ) ?: error(str(R.string.video_export_gallery_create_failed))
                 try {
-                    val out = resolver.openOutputStream(targetUri) ?: error("无法写入相册")
+                    val out = resolver.openOutputStream(targetUri) ?: error(str(R.string.video_export_gallery_write_failed))
                     out.use { stream ->
                         file.inputStream().use { input -> input.copyTo(stream) }
                     }
@@ -92,9 +92,9 @@ internal fun VideoStudioController.saveExportedToGallery(file: File) {
         if (revision != exportRevision) return@launch
         state = state.copy(
             savedToGalleryMessage = if (saved.isSuccess) {
-                "已保存到相册 Movies/Agclio"
+                str(R.string.video_export_saved_movies)
             } else {
-                saved.exceptionOrNull()?.message ?: "保存相册失败"
+                saved.exceptionOrNull()?.message ?: str(R.string.video_export_save_gallery_failed)
             },
         )
     }
@@ -124,8 +124,8 @@ internal fun VideoStudioController.saveCoverToGallery(spec: CoverSpec, sourceBit
             }
             state = state.copy(
                 isSavingCover = false,
-                coverStatusMessage = "已保存高清封面到相册 Pictures/AgclioCovers",
-                syncBannerMessage = "高清封面已保存到相册",
+                coverStatusMessage = str(R.string.video_export_cover_saved_status),
+                syncBannerMessage = str(R.string.video_export_cover_saved_banner),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -133,7 +133,7 @@ internal fun VideoStudioController.saveCoverToGallery(spec: CoverSpec, sourceBit
             state = state.copy(
                 isSavingCover = false,
                 coverStatusMessage = null,
-                errorMessage = failure.message ?: "保存封面失败",
+                errorMessage = failure.message ?: str(R.string.video_export_cover_save_failed),
             )
         }
     }
@@ -174,19 +174,19 @@ internal fun VideoStudioController.applyCoverAsIntroFrame(spec: CoverSpec, sourc
             )
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
-            val secLabel = String.format(Locale.US, "%.2f 秒", durationMs / 1000.0)
+            val secLabel = str(R.string.video_export_sec_fmt, durationMs / 1000.0)
             state = state.copy(
                 isSavingCover = false,
-                coverStatusMessage = "已写入视频首帧（$secLabel）· 导出时自动生效",
+                coverStatusMessage = str(R.string.video_export_intro_cover_set_status_fmt, secLabel),
             )
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已写入视频首帧封面 · v${snapshot.activeVersion}",
+                syncNotice = str(R.string.video_export_intro_cover_set_banner_fmt, snapshot.activeVersion),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -195,7 +195,7 @@ internal fun VideoStudioController.applyCoverAsIntroFrame(spec: CoverSpec, sourc
                 state = state.copy(
                     isSavingCover = false,
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "写入视频首帧失败",
+                    errorMessage = failure.message ?: str(R.string.video_export_intro_cover_set_failed),
                 )
             }
         }
@@ -220,15 +220,15 @@ internal fun VideoStudioController.removeCoverIntroFrame() {
                 return@launch
             }
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
-            state = state.copy(isSavingCover = false, coverStatusMessage = "已移除视频首帧封面")
+            state = state.copy(isSavingCover = false, coverStatusMessage = str(R.string.video_export_intro_cover_removed_status))
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已移除视频首帧封面 · v${snapshot.activeVersion}",
+                syncNotice = str(R.string.video_export_intro_cover_removed_banner_fmt, snapshot.activeVersion),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -237,7 +237,7 @@ internal fun VideoStudioController.removeCoverIntroFrame() {
                 state = state.copy(
                     isSavingCover = false,
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "移除首帧封面失败",
+                    errorMessage = failure.message ?: str(R.string.video_export_intro_cover_remove_failed),
                 )
             }
         }

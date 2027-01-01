@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.ClipEditOp
@@ -130,13 +131,13 @@ internal fun VideoStudioController.runAutoReframe(targetAspect: AspectRatio = As
                 scope = owner,
             )
             if (!operations.isCurrent(revision)) return@launch
-            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { str(R.string.video_err_project_switched_refresh) }
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已完成主体追踪裁切 · ${reframe.keyframes.size} 个关键帧",
+                syncNotice = str(R.string.video_edits_reframe_done_fmt, reframe.keyframes.size),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -144,7 +145,7 @@ internal fun VideoStudioController.runAutoReframe(targetAspect: AspectRatio = As
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isAutoReframing = false,
-                    errorMessage = failure.message ?: "自动追踪裁切失败",
+                    errorMessage = failure.message ?: str(R.string.video_edits_reframe_failed),
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import android.net.Uri
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.CaptionPreset
@@ -134,7 +135,7 @@ internal fun VideoStudioController.openVoiceoverWithTranslatedCaptions() {
         }
         .joinToString("\n")
     if (captions.isEmpty() || translated.lines().size != captions.size) {
-        state = state.copy(errorMessage = "请先补全每条字幕的译文，再逐句配音")
+        state = state.copy(errorMessage = str(R.string.video_caption_translate_incomplete))
         return
     }
     state = state.copy(
@@ -160,7 +161,7 @@ internal fun VideoStudioController.importCaptionFont(uri: Uri) {
             state = state.copy(
                 importedFonts = fonts,
                 isImportingFont = false,
-                syncBannerMessage = "已导入字体 · ${font.displayName}",
+                syncBannerMessage = str(R.string.video_caption_font_imported_fmt, font.displayName),
             )
             if (state.plan != null) {
                 selectCaptionFont(font.fontId)
@@ -169,7 +170,7 @@ internal fun VideoStudioController.importCaptionFont(uri: Uri) {
             state = state.copy(
                 importedFonts = fonts,
                 isImportingFont = false,
-                errorMessage = err.message ?: "导入字体失败，请检查文件格式",
+                errorMessage = err.message ?: str(R.string.video_caption_font_import_failed),
             )
         }
     }

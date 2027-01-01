@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import android.net.Uri
 import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.AzureSpeechTtsClient
@@ -21,7 +22,7 @@ internal fun VideoStudioController.downloadSpleeterModel(useMirror: Boolean = fa
     state = state.copy(
         isDownloadingSpleeter = true,
         spleeterDownloadProgress = 0,
-        stemSeparationStatus = "正在下载 Spleeter 分离模型（约 38 MB）…",
+        stemSeparationStatus = str(R.string.video_audio_stem_downloading_init),
         errorMessage = null,
     )
     scope.launch {
@@ -31,7 +32,7 @@ internal fun VideoStudioController.downloadSpleeterModel(useMirror: Boolean = fa
             onProgress = { pct, _, _ ->
                 state = state.copy(
                     spleeterDownloadProgress = pct,
-                    stemSeparationStatus = "正在下载分离模型 $pct%…",
+                    stemSeparationStatus = str(R.string.video_audio_stem_downloading_pct_fmt, pct),
                 )
             },
         )
@@ -39,8 +40,8 @@ internal fun VideoStudioController.downloadSpleeterModel(useMirror: Boolean = fa
             isSpleeterInstalled = AppVoiceModels.isSpleeterInstalled(appContext),
             isDownloadingSpleeter = false,
             spleeterDownloadProgress = null,
-            stemSeparationStatus = if (ok) "分离模型已就绪，可离线拆人声与伴奏" else null,
-            errorMessage = if (ok) null else "下载 Spleeter 模型失败，请检查网络或稍后重试",
+            stemSeparationStatus = if (ok) str(R.string.video_audio_stem_ready) else null,
+            errorMessage = if (ok) null else str(R.string.video_audio_stem_download_failed),
         )
     }
 }
@@ -51,7 +52,7 @@ internal fun VideoStudioController.removeSpleeterModel() {
         AppVoiceModels.removeSpleeterModel(appContext)
         state = state.copy(
             isSpleeterInstalled = false,
-            stemSeparationStatus = "已清理分离模型（释放约 38 MB）",
+            stemSeparationStatus = str(R.string.video_audio_stem_cleared),
         )
     }
 }
@@ -62,7 +63,7 @@ internal fun VideoStudioController.separatePrimaryStems(mode: StemApplyMode) {
     val previous = sessionScope ?: return
     if (state.isSeparatingStems || state.isDownloadingSpleeter) return
     if (!AppVoiceModels.isSpleeterInstalled(appContext)) {
-        state = state.copy(errorMessage = "请先下载 Spleeter 人声/伴奏分离模型")
+        state = state.copy(errorMessage = str(R.string.video_audio_stem_model_required))
         return
     }
     val revision = beginOperation()
@@ -70,7 +71,7 @@ internal fun VideoStudioController.separatePrimaryStems(mode: StemApplyMode) {
         isSeparatingStems = true,
         isApplyingPatch = true,
         stemSeparationProgress = 0.02f,
-        stemSeparationStatus = "正在端侧分离人声与伴奏…",
+        stemSeparationStatus = str(R.string.video_audio_stem_separating_init),
         errorMessage = null,
     )
     activeJob = scope.launch {
@@ -86,14 +87,14 @@ internal fun VideoStudioController.separatePrimaryStems(mode: StemApplyMode) {
                         if (current(revision, owner) && state.isSeparatingStems) {
                             state = state.copy(
                                 stemSeparationProgress = frac,
-                                stemSeparationStatus = "正在分离人声与伴奏 ${(frac * 100f).toInt()}%…",
+                                stemSeparationStatus = str(R.string.video_audio_stem_separating_pct_fmt, (frac * 100f).toInt()),
                             )
                         }
                     }
                 },
             )
             if (!operations.isCurrent(revision)) return@launch
-            check(pipeline.isCurrentScope(owner)) { "剪辑工程所属连接已切换，请重新打开工程。" }
+            check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_connection_switched_reopen) }
             val clips = mutableListOf<com.agclio.core.video.AudioTrackClip>()
             if (mode == StemApplyMode.KEEP_VOCALS_ONLY || mode == StemApplyMode.SPLIT_BOTH_TRACKS) {
                 clips += com.agclio.core.video.AudioTrackClip(
@@ -141,12 +142,12 @@ internal fun VideoStudioController.separatePrimaryStems(mode: StemApplyMode) {
             )
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == currentPlan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
             val label = when (mode) {
-                StemApplyMode.KEEP_VOCALS_ONLY -> "已提取纯人声并静音原背景音"
-                StemApplyMode.KEEP_BGM_ONLY -> "已提取纯伴奏并消除原人声"
-                StemApplyMode.SPLIT_BOTH_TRACKS -> "已拆分为纯人声 + 纯伴奏双轨，可在音轨里独立调音量"
+                StemApplyMode.KEEP_VOCALS_ONLY -> str(R.string.video_audio_stem_vocals_only)
+                StemApplyMode.KEEP_BGM_ONLY -> str(R.string.video_audio_stem_bgm_only)
+                StemApplyMode.SPLIT_BOTH_TRACKS -> str(R.string.video_audio_stem_split_both)
             }
             state = state.copy(
                 isSeparatingStems = false,
@@ -163,7 +164,7 @@ internal fun VideoStudioController.separatePrimaryStems(mode: StemApplyMode) {
                     isApplyingPatch = false,
                     stemSeparationProgress = null,
                     stemSeparationStatus = null,
-                    errorMessage = err.message ?: "人声/伴奏分离失败",
+                    errorMessage = err.message ?: str(R.string.video_audio_stem_failed),
                 )
             }
         }
@@ -183,9 +184,9 @@ internal fun VideoStudioController.saveCustomTtsConfig(
         voiceoverProvider = VoiceoverProvider.CUSTOM_OPENAI,
         customTtsConfig = saved,
         syncBannerMessage = if (saved.isConfigured) {
-            "已保存通用配音配置 · ${saved.voice}"
+            str(R.string.video_audio_tts_openai_saved_fmt, saved.voice)
         } else {
-            "已更新通用配音配置"
+            str(R.string.video_audio_tts_openai_updated)
         },
     )
 }
@@ -203,9 +204,9 @@ internal fun VideoStudioController.saveAzureTtsConfig(
         voiceoverProvider = VoiceoverProvider.AZURE,
         azureTtsConfig = saved,
         syncBannerMessage = if (saved.isConfigured) {
-            "已保存微软语音配置 · ${saved.region}"
+            str(R.string.video_audio_tts_azure_saved_fmt, saved.region)
         } else {
-            "已更新微软语音配置"
+            str(R.string.video_audio_tts_azure_updated)
         },
     )
 }
@@ -278,7 +279,7 @@ internal fun VideoStudioController.synthesizeVoiceover(req: VoiceoverSubmitReque
             )
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
             state = state.copy(activeSheet = VideoStudioSheet.NONE)
             publish(
@@ -286,7 +287,7 @@ internal fun VideoStudioController.synthesizeVoiceover(req: VoiceoverSubmitReque
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已合成并挂载配音 · ${added.asset.label ?: added.asset.assetId} · v${added.snapshot.activeVersion}",
+                syncNotice = str(R.string.video_audio_vo_synthesized_fmt, added.asset.label ?: added.asset.assetId, added.snapshot.activeVersion),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -294,7 +295,7 @@ internal fun VideoStudioController.synthesizeVoiceover(req: VoiceoverSubmitReque
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isSynthesizingVoiceover = false,
-                    errorMessage = failure.message ?: "AI 配音合成失败",
+                    errorMessage = failure.message ?: str(R.string.video_audio_vo_synth_failed),
                 )
             }
         }
@@ -378,14 +379,14 @@ internal fun VideoStudioController.importPersonalBgm(
                 personalBgms = updated,
                 isImportingBgm = false,
                 activeSheet = VideoStudioSheet.BGM_LIBRARY,
-                syncBannerMessage = "已存入 BGM 曲库 · ${entry.title}",
+                syncBannerMessage = str(R.string.video_audio_bgm_saved_fmt, entry.title),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (err: Exception) {
             state = state.copy(
                 isImportingBgm = false,
-                errorMessage = err.message ?: "提取 BGM 失败",
+                errorMessage = err.message ?: str(R.string.video_audio_bgm_extract_failed),
             )
         }
     }
@@ -424,7 +425,7 @@ internal fun VideoStudioController.deletePersonalBgm(assetId: String) {
             }
             state = state.copy(
                 personalBgms = updated,
-                syncBannerMessage = "已从个人曲库移除 BGM",
+                syncBannerMessage = str(R.string.video_audio_bgm_removed),
             )
         }
     }
@@ -457,14 +458,14 @@ internal fun VideoStudioController.attachRecordedVoiceover(
             )
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已挂载现场录音配音 · v${snapshot.activeVersion}",
+                syncNotice = str(R.string.video_audio_rec_attached_fmt, snapshot.activeVersion),
             )
             if (recordedVoiceoverDraft(key) == clip) saveRecordedVoiceoverDraft(key, null)
             state = state.copy(activeSheet = VideoStudioSheet.NONE)
@@ -475,7 +476,7 @@ internal fun VideoStudioController.attachRecordedVoiceover(
                 state = state.copy(
                     isSynthesizingVoiceover = false,
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "挂载录音配音失败",
+                    errorMessage = failure.message ?: str(R.string.video_audio_rec_attach_failed),
                 )
             }
         } finally {

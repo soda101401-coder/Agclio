@@ -3,6 +3,7 @@ package com.agclio.ui.video
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -22,6 +23,7 @@ import com.agclio.core.video.VideoStudioPipeline
 import com.agclio.core.video.VideoVoiceoverSynthesizer
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.data.local.KeystoreSecretPrefs
+import com.agclio.ui.resources.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,9 @@ class VideoStudioController(
     internal val pipeline: VideoStudioPipeline = VideoStudioPipeline(context),
 ) {
     internal val appContext = context.applicationContext
+    internal fun str(@StringRes resId: Int, vararg formatArgs: Any): String =
+        if (formatArgs.isEmpty()) appContext.getString(resId)
+        else appContext.getString(resId, *formatArgs)
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     internal var activeJob: Job? = null
     internal var exportJob: Job? = null
@@ -140,7 +145,7 @@ class VideoStudioController(
         replaceSource: Boolean, audioNote: String? = state.audioSkippedReason, syncNotice: String? = null) {
         require(snapshot.plan.probe.contentUri == uri.toString() &&
             snapshot.activeVersion == snapshot.plan.version && snapshot.versionCount >= snapshot.activeVersion) {
-            "剪辑方案与源视频或版本不一致。"
+            str(R.string.video_err_plan_mismatch)
         }
         val previous = state
         val changedVersion = previous.plan?.planId != snapshot.plan.planId || previous.activeVersion != snapshot.activeVersion
@@ -214,7 +219,7 @@ class VideoStudioController(
 
     internal suspend fun selectedScope(previous: VideoBridgeClient.Scope): VideoBridgeClient.Scope {
         val owner = if (pipeline.isCurrentScope(previous)) previous else pipeline.captureScope()
-        require(owner.owner == previous.owner) { "剪辑工程所属存储已切换，请重新选择工程。" }
+        require(owner.owner == previous.owner) { str(R.string.video_err_storage_switched_reselect) }
         return owner
     }
 
@@ -236,7 +241,7 @@ class VideoStudioController(
             try {
                 val owner = pipeline.captureScope()
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val (asr, fallbackAsr) = withContext(Dispatchers.IO) { buildAsrPair(asrSettings) }
                 val result = pipeline.ingestVideo(
                     videoUri = uri,
@@ -249,13 +254,13 @@ class VideoStudioController(
                     },
                 )
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 publish(result.snapshot, owner, result.resolvedUri, replaceSource = true, audioNote = result.audioSkippedReason)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (operations.isCurrent(revision)) state = state.copy(ingestStage = null,
-                    errorMessage = failure.message ?: "视频解析失败，请重试")
+                    errorMessage = failure.message ?: str(R.string.video_state_parse_failed))
             }
         }
     }
@@ -277,18 +282,18 @@ class VideoStudioController(
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val snapshot = pipeline.applyPatchSnapshot(
                     plan.planId, patch.copy(expectedVersion = patch.expectedVersion ?: plan.version), scope = owner,
                 )
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { str(R.string.video_err_project_switched_refresh) }
                 publish(snapshot, owner, uri, replaceSource = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
-                    errorMessage = failure.message ?: "更新剪辑方案失败")
+                    errorMessage = failure.message ?: str(R.string.video_state_update_plan_failed))
             }
         }
     }
@@ -304,16 +309,16 @@ class VideoStudioController(
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val snapshot = pipeline.undoSession(plan.planId, scope = owner)
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { str(R.string.video_err_project_switched_refresh) }
                 publish(snapshot, owner, uri, replaceSource = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
-                    errorMessage = failure.message ?: "回滚版本失败")
+                    errorMessage = failure.message ?: str(R.string.video_state_rollback_failed))
             }
         }
     }
@@ -331,7 +336,7 @@ class VideoStudioController(
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val snapshot = pipeline.getSession(planId, scope = owner)
                 if (!current(revision, owner) || state.plan?.planId != planId ||
                     state.sourceUri != uri || state.activeVersion != initialVersion ||
@@ -340,7 +345,7 @@ class VideoStudioController(
                 if (versionChanged || snapshot.versionCount != state.versionCount || snapshot.plan != state.plan ||
                     snapshot.request != state.request || snapshot.parentVersion != state.parentVersion) {
                     publish(snapshot, owner, uri, replaceSource = false,
-                        syncNotice = if (versionChanged) "已同步智能体修改 · v${snapshot.activeVersion}" else state.syncBannerMessage)
+                        syncNotice = if (versionChanged) str(R.string.video_state_synced_agent_fmt, snapshot.activeVersion) else state.syncBannerMessage)
                 } else {
                     sessionScope = owner
                 }
@@ -410,25 +415,25 @@ class VideoStudioController(
             try {
                 val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val snapshot = pipeline.getSession(summary.planId, scope = owner)
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == summary.planId) { "剪辑工程已切换，请刷新。" }
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == summary.planId) { str(R.string.video_err_project_switched_refresh) }
                 // Summary URI may be stale. Only Rust's actual plan can attest the source.
                 val uri = snapshot.plan.probe.contentUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-                    ?: error("该历史工程缺少源视频，请重新选择视频文件。")
+                    ?: error(str(R.string.video_state_missing_source_video))
                 withContext(Dispatchers.IO) {
                     appContext.contentResolver.openFileDescriptor(uri, "r")?.use { }
-                        ?: error("该历史工程源视频已不可读，请重新选择视频文件。")
+                        ?: error(str(R.string.video_state_unreadable_source_video))
                 }
                 if (!operations.isCurrent(revision)) return@launch
-                check(pipeline.isCurrentScope(owner)) { "剪辑工程所属存储已切换。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_storage_switched) }
                 publish(snapshot, owner, uri, replaceSource = true, audioNote = null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
-                    errorMessage = failure.message ?: "恢复剪辑工程失败")
+                    errorMessage = failure.message ?: str(R.string.video_state_restore_failed))
             }
         }
     }
@@ -438,7 +443,7 @@ class VideoStudioController(
         scope.launch {
             try {
                 val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 val updated = pipeline.renameSession(
                     planId = planId,
                     title = newTitle.trim().ifEmpty { null },
@@ -451,13 +456,13 @@ class VideoStudioController(
                     }.sortedByDescending { it.updatedAtMs }
                     state = state.copy(
                         recentSessions = nextList,
-                        syncBannerMessage = "已重命名草稿",
+                        syncBannerMessage = str(R.string.video_state_draft_renamed),
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                state = state.copy(errorMessage = failure.message ?: "重命名草稿失败")
+                state = state.copy(errorMessage = failure.message ?: str(R.string.video_state_rename_draft_failed))
             }
         }
     }
@@ -468,7 +473,7 @@ class VideoStudioController(
         scope.launch {
             try {
                 val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
-                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
                 pipeline.deleteSession(planId = planId, scope = owner)
                 if (!pipeline.isCurrentScope(owner)) return@launch
                 recentScope = owner
@@ -501,7 +506,7 @@ class VideoStudioController(
                         savedToGalleryMessage = null,
                         audioSkippedReason = null,
                         errorMessage = null,
-                        syncBannerMessage = "已删除草稿",
+                        syncBannerMessage = str(R.string.video_state_draft_deleted),
                         workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT,
                         shotCards = emptyList(),
                         shotSheet = null,
@@ -518,13 +523,13 @@ class VideoStudioController(
                 } else {
                     state = state.copy(
                         recentSessions = remaining,
-                        syncBannerMessage = "已删除草稿",
+                        syncBannerMessage = str(R.string.video_state_draft_deleted),
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                state = state.copy(errorMessage = failure.message ?: "删除草稿失败")
+                state = state.copy(errorMessage = failure.message ?: str(R.string.video_state_delete_draft_failed))
             }
         }
     }
@@ -580,9 +585,9 @@ class VideoStudioController(
         state = state.copy(
             previewEngine = engine,
             syncBannerMessage = if (engine == PreviewRenderEngine.COMPOSITION_WYSIWYG) {
-                "已切换为 Media3 同源硬件预览（所见即所得）"
+                str(R.string.video_state_preview_switched_wysiwyg)
             } else {
-                "已切换为轻量兼容预览模式"
+                str(R.string.video_state_preview_switched_compat)
             },
         )
     }
@@ -593,7 +598,7 @@ class VideoStudioController(
         // Automatic fallback is scoped to the current source/project; only explicit choices are saved.
         state = state.copy(
             previewEngine = PreviewRenderEngine.EXOPLAYER_COMPAT,
-            syncBannerMessage = "当前工程同源预览暂不可用，已自动回退轻量兼容预览（$reason）",
+            syncBannerMessage = str(R.string.video_state_preview_fallback_fmt, reason),
         )
     }
 

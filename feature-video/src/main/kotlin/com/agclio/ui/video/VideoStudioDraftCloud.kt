@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import android.net.Uri
 import com.agclio.core.video.VideoDraftCloudSync
 import java.util.Locale
@@ -17,14 +18,14 @@ internal fun VideoStudioController.refreshRemoteDrafts() {
             state = state.copy(
                 isCloudSyncing = false,
                 remoteDrafts = items,
-                cloudSyncStatus = if (items.isEmpty()) "云端暂无视频草稿" else null,
+                cloudSyncStatus = if (items.isEmpty()) str(R.string.video_cloud_no_drafts) else null,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = failure.message ?: "读取云端草稿失败",
+                cloudSyncStatus = failure.message ?: str(R.string.video_cloud_load_failed),
             )
         }
     }
@@ -37,7 +38,7 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
     if (target == null) {
         state = state.copy(
             cloudSyncTarget = null,
-            cloudSyncStatus = "请先前往「设置 → 备份与云端」配置 S3 / R2 或 WebDAV",
+            cloudSyncStatus = str(R.string.video_cloud_config_required),
         )
         passphrase.fill('\u0000')
         return
@@ -45,13 +46,13 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
     state = state.copy(
         cloudSyncTarget = target,
         isCloudSyncing = true,
-        cloudSyncStatus = if (includePrimaryVideo) "正在打包原视频、加密并上传…" else "正在加密并上传轻工程包…",
+        cloudSyncStatus = if (includePrimaryVideo) str(R.string.video_cloud_uploading_full) else str(R.string.video_cloud_uploading_lite),
         errorMessage = null,
     )
     scope.launch {
         try {
             val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
-            check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+            check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
             val res = pipeline.uploadDraftToCloud(
                 planId = planId,
                 includePrimaryVideo = includePrimaryVideo,
@@ -59,11 +60,11 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
                 scope = owner,
             )
             val sizeMb = String.format(Locale.US, "%.1f MB", res.sizeBytes / (1024.0 * 1024.0))
-            val modeLabel = if (res.mode == "full") "完整包" else "轻工程包"
+            val modeLabel = if (res.mode == "full") str(R.string.video_cloud_mode_full) else str(R.string.video_cloud_mode_lite)
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = "已加密上传到 ${res.target.providerLabel} · $modeLabel ($sizeMb)",
-                syncBannerMessage = "已同步草稿到 ${res.target.providerLabel} · ${res.title}",
+                cloudSyncStatus = str(R.string.video_cloud_uploaded_status_fmt, res.target.providerLabel, modeLabel, sizeMb),
+                syncBannerMessage = str(R.string.video_cloud_synced_banner_fmt, res.target.providerLabel, res.title),
             )
             refreshRemoteDrafts()
         } catch (cancelled: CancellationException) {
@@ -71,7 +72,7 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
         } catch (failure: Exception) {
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = failure.message ?: "上传云端草稿失败",
+                cloudSyncStatus = failure.message ?: str(R.string.video_cloud_upload_failed),
             )
         }
     }.invokeOnCompletion { passphrase.fill('\u0000') }
@@ -82,20 +83,20 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteItem: VideoDraftC
     val previous = recentScope ?: sessionScope
     state = state.copy(
         isCloudSyncing = true,
-        cloudSyncStatus = "正在从云端下载并恢复草稿…",
+        cloudSyncStatus = str(R.string.video_cloud_restoring),
         errorMessage = null,
     )
     scope.launch {
         try {
             val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
-            check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+            check(pipeline.isCurrentScope(owner)) { str(R.string.video_err_service_env_switched_retry) }
             val restored = pipeline.restoreDraftFromCloud(remoteItem = remoteItem, passphrase = passphrase, scope = owner)
             val refreshed = runCatching { pipeline.listSessions(scope = owner) }.getOrDefault(state.recentSessions)
             val primaryUriStr = restored.snapshot.plan.probe.contentUri
             val note = if (restored.missingPrimarySource) {
-                "已恢复轻工程草稿（不含原视频），请重新关联原视频后导出。"
+                str(R.string.video_cloud_restored_lite)
             } else {
-                "已从云端恢复草稿并可直接继续剪辑"
+                str(R.string.video_cloud_restored_full)
             }
             state = state.copy(
                 isCloudSyncing = false,
@@ -117,7 +118,7 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteItem: VideoDraftC
         } catch (failure: Exception) {
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = failure.message ?: "恢复云端草稿失败",
+                cloudSyncStatus = failure.message ?: str(R.string.video_cloud_restore_failed),
             )
         }
     }.invokeOnCompletion { passphrase.fill('\u0000') }
@@ -132,14 +133,14 @@ internal fun VideoStudioController.deleteRemoteDraft(remoteItem: VideoDraftCloud
             state = state.copy(
                 isCloudSyncing = false,
                 remoteDrafts = state.remoteDrafts.filterNot { it.sameSelection(remoteItem) },
-                cloudSyncStatus = "已删除云端草稿",
+                cloudSyncStatus = str(R.string.video_cloud_deleted),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = failure.message ?: "删除云端草稿失败",
+                cloudSyncStatus = failure.message ?: str(R.string.video_cloud_delete_failed),
             )
         }
     }

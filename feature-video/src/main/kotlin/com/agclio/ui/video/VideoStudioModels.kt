@@ -1,6 +1,7 @@
 package com.agclio.ui.video
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.agclio.core.video.AzureSpeechTtsConfig
 import com.agclio.core.video.BrollConfig
@@ -24,6 +25,7 @@ import com.agclio.core.video.VoiceoverProvider
 import com.agclio.core.video.WordAnchor
 import com.agclio.core.video.outputAtSource
 import com.agclio.core.video.sourceAtOutput
+import com.agclio.ui.resources.R
 import java.util.Locale
 
 internal sealed interface VideoSeekRequest {
@@ -48,9 +50,9 @@ enum class CropPreset {
     LOWER_SUBJECT,
 }
 
-enum class PreviewRenderEngine(val prefValue: String, val label: String) {
-    COMPOSITION_WYSIWYG("composition_wysiwyg", "同源硬件（所见即所得）"),
-    EXOPLAYER_COMPAT("exoplayer_compat", "轻量兼容（低延迟）"),
+enum class PreviewRenderEngine(val prefValue: String, @StringRes val labelRes: Int) {
+    COMPOSITION_WYSIWYG("composition_wysiwyg", R.string.video_adjust_engine_wysiwyg),
+    EXOPLAYER_COMPAT("exoplayer_compat", R.string.video_adjust_engine_compat),
     ;
 
     companion object {

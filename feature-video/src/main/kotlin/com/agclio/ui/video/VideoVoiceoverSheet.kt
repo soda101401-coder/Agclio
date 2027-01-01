@@ -645,7 +645,7 @@ private fun CustomTtsSection(
             ) {
                 OpenAiCompatibleTtsClient.CURATED_PRESETS.forEach { preset ->
                     DsButton(
-                        text = preset.displayName.removeSuffix(" 自托管").removeSuffix(" 兼容接口"),
+                        text = preset.displayName.substringBefore(' '),
                         onClick = { onApplyPreset(preset) },
                         kind = DsButtonKind.SECONDARY,
                         size = DsButtonSize.COMPACT,

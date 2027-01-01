@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import android.content.Intent
 import android.net.Uri
 import com.agclio.core.video.AssetKind
@@ -66,12 +67,12 @@ internal fun VideoStudioController.addAuxiliaryAsset(uri: Uri, kind: AssetKind, 
                 )
             }
             if (!operations.isCurrent(revision)) return@launch
-            check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+            check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) { str(R.string.video_err_project_switched_refresh) }
             val label = added.asset.label ?: added.asset.assetId
             val notice = when {
-                useAsVoiceover -> "已导入主配音并完成本地转写 · $label"
-                kind == AssetKind.AUDIO -> "已导入音频并完成本地转写 · $label"
-                else -> "已加入素材池 · $label"
+                useAsVoiceover -> str(R.string.video_asset_imported_voiceover_fmt, label)
+                kind == AssetKind.AUDIO -> str(R.string.video_asset_imported_audio_fmt, label)
+                else -> str(R.string.video_asset_added_to_pool_fmt, label)
             }
             publish(
                 snapshot = added.snapshot,
@@ -89,7 +90,7 @@ internal fun VideoStudioController.addAuxiliaryAsset(uri: Uri, kind: AssetKind, 
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isAddingAsset = false,
-                    errorMessage = failure.message ?: "添加素材失败",
+                    errorMessage = failure.message ?: str(R.string.video_asset_add_failed),
                 )
             }
         }
@@ -101,9 +102,9 @@ internal fun VideoStudioController.saveBrollConfig(pexelsKey: String, pixabayKey
     state = state.copy(
         brollConfig = saved,
         syncBannerMessage = if (saved.hasLiveProvider) {
-            "已保存免费在线空镜 Key 并同步给智能体"
+            str(R.string.video_asset_broll_key_saved)
         } else {
-            "已清除在线空镜 Key，使用内置精选空镜"
+            str(R.string.video_asset_broll_key_cleared)
         },
     )
 }
@@ -120,7 +121,7 @@ internal fun VideoStudioController.insertStockBroll(item: BrollCatalogItem, asPi
             val owner = selectedScope(previous)
             if (!operations.isCurrent(revision)) return@launch
             val cached = VideoBrollLibrary.ensureDownloaded(appContext, item)
-                ?: error("下载空镜「${item.title}」失败，请检查网络后重试")
+                ?: error(str(R.string.video_asset_broll_download_failed_fmt, item.title))
             if (!operations.isCurrent(revision)) return@launch
             val added = withContext(Dispatchers.IO) {
                 pipeline.addAssetFromUri(
@@ -171,7 +172,7 @@ internal fun VideoStudioController.insertStockBroll(item: BrollCatalogItem, asPi
             }
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
             state = state.copy(isInsertingBroll = false, activeSheet = VideoStudioSheet.NONE)
             publish(
@@ -180,9 +181,9 @@ internal fun VideoStudioController.insertStockBroll(item: BrollCatalogItem, asPi
                 uri = uri,
                 replaceSource = false,
                 syncNotice = if (asPip) {
-                    "已叠入空镜画中画 · ${item.title}"
+                    str(R.string.video_asset_broll_pip_added_fmt, item.title)
                 } else {
-                    "已插入空镜切镜（保留原声）· ${item.title}"
+                    str(R.string.video_asset_broll_cutaway_added_fmt, item.title)
                 },
             )
         } catch (e: Throwable) {
@@ -190,7 +191,7 @@ internal fun VideoStudioController.insertStockBroll(item: BrollCatalogItem, asPi
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isInsertingBroll = false,
-                    errorMessage = e.message ?: "插入空镜失败",
+                    errorMessage = e.message ?: str(R.string.video_asset_broll_insert_failed),
                 )
             }
         }
@@ -209,7 +210,7 @@ internal fun VideoStudioController.addCatalogSticker(entry: StickerCatalogEntry)
             val owner = selectedScope(previous)
             if (!operations.isCurrent(revision)) return@launch
             val cached = VideoStickerLibrary.ensureDownloaded(appContext, entry.assetId)
-                ?: error("下载贴纸「${entry.title}」失败，请检查网络后重试")
+                ?: error(str(R.string.video_asset_sticker_download_failed_fmt, entry.title))
             check(cached.isFile)
             if (!operations.isCurrent(revision)) return@launch
             val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
@@ -236,14 +237,14 @@ internal fun VideoStudioController.addCatalogSticker(entry: StickerCatalogEntry)
             )
             if (!operations.isCurrent(revision)) return@launch
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
-                "剪辑工程已切换，请刷新。"
+                str(R.string.video_err_project_switched_refresh)
             }
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已添加贴纸「${entry.title}」· v${snapshot.activeVersion}",
+                syncNotice = str(R.string.video_asset_sticker_added_fmt, entry.title, snapshot.activeVersion),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -251,7 +252,7 @@ internal fun VideoStudioController.addCatalogSticker(entry: StickerCatalogEntry)
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "添加贴纸失败",
+                    errorMessage = failure.message ?: str(R.string.video_asset_sticker_add_failed),
                 )
             }
         }

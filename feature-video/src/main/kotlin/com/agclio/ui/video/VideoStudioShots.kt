@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.resources.R
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.ShotSamplingMode
@@ -34,7 +35,7 @@ internal fun VideoStudioController.indexAssetPool(onlyAssetId: String? = null) {
     val mode = state.shotSamplingMode
     state = state.copy(
         isIndexingShots = true,
-        indexProgressLabel = "正在准备镜头扫描…",
+        indexProgressLabel = str(R.string.video_shots_scan_preparing),
         errorMessage = null,
     )
     indexJob?.cancel()
@@ -50,7 +51,7 @@ internal fun VideoStudioController.indexAssetPool(onlyAssetId: String? = null) {
                     scope.launch {
                         if (state.plan?.planId == plan.planId && state.isIndexingShots) {
                             state = state.copy(
-                                indexProgressLabel = "正在扫描 $current/$total · $assetLabel",
+                                indexProgressLabel = str(R.string.video_shots_scan_progress_fmt, current, total, assetLabel),
                             )
                         }
                     }
@@ -63,7 +64,7 @@ internal fun VideoStudioController.indexAssetPool(onlyAssetId: String? = null) {
                     shotCards = summary.storyboard.shotCards,
                     shotSheet = summary.storyboard.shotSheet,
                     contactSheetCount = summary.storyboard.contactSheetCount,
-                    syncBannerMessage = "已索引 ${summary.shotCount} 个镜头 · 生成 ${summary.contactSheetCount} 张 3×3 拼图",
+                    syncBannerMessage = str(R.string.video_shots_scan_done_fmt, summary.shotCount, summary.contactSheetCount),
                 )
                 val nextQueued = pendingIndexAssetIds.removeFirstOrNull()
                 if (nextQueued != null) {
@@ -77,7 +78,7 @@ internal fun VideoStudioController.indexAssetPool(onlyAssetId: String? = null) {
                 state = state.copy(
                     isIndexingShots = false,
                     indexProgressLabel = null,
-                    errorMessage = failure.message ?: "素材镜头扫描失败",
+                    errorMessage = failure.message ?: str(R.string.video_shots_scan_failed),
                 )
                 val nextQueued = pendingIndexAssetIds.removeFirstOrNull()
                 if (nextQueued != null) {
@@ -99,11 +100,11 @@ internal fun VideoStudioController.batchExportLosslessSlices() {
         try {
             val res = pipeline.exportLosslessSlices(plan, cards)
             if (state.plan?.planId == plan.planId) {
-                val destHint = if (res.savedToGallery) "已存入相册 Movies/AgclioSlices" else "已保存到本地缓存"
+                val destHint = if (res.savedToGallery) str(R.string.video_shots_slice_dest_gallery) else str(R.string.video_shots_slice_dest_cache)
                 val msg = if (res.exportedCount > 0) {
-                    "无损切出 ${res.exportedCount} 个独立素材 · $destHint"
+                    str(R.string.video_shots_slice_done_fmt, res.exportedCount, destHint)
                 } else {
-                    "暂无可导出的保留切片，请先扫描素材"
+                    str(R.string.video_shots_slice_empty)
                 }
                 state = state.copy(
                     isSlicingExport = false,
@@ -116,7 +117,7 @@ internal fun VideoStudioController.batchExportLosslessSlices() {
             if (state.plan?.planId == plan.planId) {
                 state = state.copy(
                     isSlicingExport = false,
-                    errorMessage = failure.message ?: "批量无损切素材失败",
+                    errorMessage = failure.message ?: str(R.string.video_shots_slice_failed),
                 )
             }
         }
@@ -188,7 +189,7 @@ private fun VideoStudioController.saveShotSheetInternal(
                 state = state.copy(
                     shotSheet = previousSheet,
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "更新分镜表失败",
+                    errorMessage = failure.message ?: str(R.string.video_shots_update_sheet_failed),
                 )
             }
         }
@@ -208,13 +209,13 @@ internal fun VideoStudioController.compileShotSheet() {
             if (!operations.isCurrent(revision)) return@launch
             val snapshot = pipeline.compileShotSheetSnapshot(plan.planId, scope = owner)
             if (!operations.isCurrent(revision)) return@launch
-            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { str(R.string.video_err_project_switched_refresh) }
             publish(
                 snapshot = snapshot,
                 owner = owner,
                 uri = uri,
                 replaceSource = false,
-                syncNotice = "已编译分镜 · v${snapshot.activeVersion}",
+                syncNotice = str(R.string.video_shots_compiled_fmt, snapshot.activeVersion),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -222,7 +223,7 @@ internal fun VideoStudioController.compileShotSheet() {
             if (operations.isCurrent(revision)) {
                 state = state.copy(
                     isApplyingPatch = false,
-                    errorMessage = failure.message ?: "编译分镜表失败",
+                    errorMessage = failure.message ?: str(R.string.video_shots_compile_failed),
                 )
             }
         }

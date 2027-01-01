@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.CaptionBitmapOverlay
@@ -31,6 +32,7 @@ import com.agclio.core.video.SafeZone
 import com.agclio.core.video.TemplateRenderer
 import com.agclio.core.video.TextPlacement
 import com.agclio.core.video.VideoFontLibrary
+import com.agclio.ui.resources.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -84,7 +86,7 @@ internal fun TemplateLayers(
                 }
             }
             Image(
-                bitmap.asImageBitmap(), if (isTitle) "顶部文案" else "口播字幕",
+                bitmap.asImageBitmap(), stringResource(if (isTitle) R.string.video_tpl_layer_title else R.string.video_tpl_layer_caption),
                 modifier = Modifier.offset {
                     IntOffset(
                         (point.x * w - width.toPx() / 2).roundToInt(),
