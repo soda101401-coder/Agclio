@@ -304,3 +304,84 @@ fn identity_lookup_preserves_order_and_ambiguity_without_listing_orphans() {
         assert_eq!(select_thread(&root,"same",Some(provider)).unwrap().native_key.unwrap().provider,provider);
     }
 }
+
+#[test]
+fn cold_legacy_catalog_reads_binding_metadata_without_deserializing_body() {
+    let home=tempfile::tempdir().unwrap();
+    let root=conversations_root(home.path(),"default");
+    let mut owned:UnifiedThread=serde_json::from_value(json!({
+        "id":"bound-legacy","title":"visible metadata","primary_agent":"codex",
+        "engine_bindings":{"codex":"bound-legacy"},"updated_at":20
+    })).unwrap();
+    owned.messages=(0..1000).map(|i|UnifiedMessage{id:format!("m{i}"),role:"user".into(),content:"正文".repeat(512),
+        agent:"codex".into(),model:String::new(),created_at:i}).collect();
+    db::upsert(&root,&summarize_thread(&owned),&owned,None).unwrap();
+    let mut group=owned.clone();group.id="multi".into();
+    group.engine_bindings.insert("claude".into(),"second".into());
+    group.engine_bindings.insert("codex".into(),"multi".into());
+    group.messages.clear();
+    db::upsert(&root,&summarize_thread(&group),&group,None).unwrap();
+    let full=read_thread_file(&root,&owned.id).unwrap().unwrap();
+    assert_eq!(full,owned);
+    let metadata=db::existing_thread_metadata(&root,&owned.id).unwrap().unwrap();
+    assert!(metadata.messages.is_empty());
+    assert_eq!(metadata.engine_bindings,owned.engine_bindings);
+
+    let mut conn=rusqlite::Connection::open(root.parent().unwrap().join("app.sqlite3")).unwrap();
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    // A catalog read may happen inside its own write transaction. Metadata
+    // still identifies the exact old owner; an unrelated damaged body must
+    // not force a transcript read, or erase that metadata from the directory.
+    tx.execute("UPDATE history_messages SET payload='invalid' WHERE thread_id=?1 AND ordinal=0",[&owned.id]).unwrap();
+    tx.commit().unwrap();
+    assert!(read_thread_file(&root,&owned.id).is_err());
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    let rows=cold_catalog_rows(&root,"default").unwrap();
+    assert_eq!(rows.len(),1);
+    assert_eq!(rows[0].id,owned.id);
+    assert_eq!(rows[0].provider,Some(ProviderId::Codex));
+    assert_eq!(rows[0].title,owned.title);
+    tx.commit().unwrap();
+}
+
+#[test]
+fn filtered_recency_cursor_preserves_unicode_engine_workspace_ties_and_stops_at_limit() {
+    let home=tempfile::tempdir().unwrap();
+    let root=conversations_root(home.path(),"default");
+    let initial:UnifiedThread=serde_json::from_value(json!({"id":"seed","title":"seed","primary_agent":"codex"})).unwrap();
+    db::upsert(&root,&summarize_thread(&initial),&initial,None).unwrap();
+    let mut conn=rusqlite::Connection::open(root.parent().unwrap().join("app.sqlite3")).unwrap();
+    let tx=conn.transaction().unwrap();
+    {
+        let mut stmt=tx.prepare("INSERT INTO history_threads(id,native_id,updated_ms,modified_ms,summary,metadata,indexed)
+            VALUES(?1,NULL,?2,?2,?3,NULL,1)").unwrap();
+        for i in 0..10000i64 {
+            let summary=UnifiedThreadSummary{
+                id:format!("t{i:05}"),native_key:None,title:if i%5==0 {"İ中文".into()}else{"unrelated".into()},
+                primary_agent:"Codex".into(),workspace_uri:if i%7==0 {"/Other".into()}else{"/工作区".into()},
+                created_at:1,updated_at:i/2+1,message_count:10,preview:"prose".into(),engines:vec!["Claude".into()],
+            };
+            stmt.execute(rusqlite::params![summary.id,summary.updated_at,serde_json::to_string(&summary).unwrap()]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let query_plan=conn.query_row("EXPLAIN QUERY PLAN SELECT summary FROM history_threads WHERE indexed=1 ORDER BY updated_ms DESC,id",
+        [],|r|r.get::<_,String>(3)).unwrap();
+    assert!(query_plan.contains("history_recency"),"{query_plan}");
+    let original=read_index(&root).unwrap().threads;
+    let q="İ中文".to_lowercase();
+    let expected:Vec<_>=original.iter().filter(|t|matches_thread_list(t,&q,"claude","/工作区")).take(100).cloned().collect();
+    assert_eq!(expected.len(),100);
+    let mut examined=0;
+    let actual=db::recent_matching(&root,100,|t|{examined+=1;matches_thread_list(t,&q,"claude","/工作区")}).unwrap();
+    assert_eq!(actual,expected);
+    assert!(examined<1000,"only {examined} summaries needed, instead of {}",original.len());
+    // A rare/absent search still scans the same metadata rather than losing
+    // a late match or changing the Unicode comparison.
+    let rare=db::recent_matching(&root,1,|t|matches_thread_list(t,"seed","","")).unwrap();
+    assert_eq!(rare[0].id,"seed");
+    let absent=db::recent_matching(&root,3,|t|matches_thread_list(t,"no such text","","")).unwrap();
+    assert!(absent.is_empty());
+    assert_eq!(db::recent_matching(&root,0,|_|panic!("zero limit must not read summary")).unwrap().len(),0);
+    println!("filtered cursor examined {examined} / {} summaries for 100 Unicode+engine+workspace matches",original.len());
+}

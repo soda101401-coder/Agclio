@@ -140,6 +140,24 @@ pub(super) fn recent(root:&Path,limit:usize)->io::Result<Vec<UnifiedThreadSummar
     }
     Ok(rows)
 }
+/// Apply the exact Rust summary predicate in recency order, stopping the
+/// SQLite cursor after the requested number of matches. SQLite NOCASE/LIKE is
+/// not equivalent to Rust Unicode lowercasing, and LIMIT before filtering
+/// would drop older matches; neither is used here.
+pub(super) fn recent_matching(root:&Path,limit:usize,mut matches:impl FnMut(&UnifiedThreadSummary)->bool)->io::Result<Vec<UnifiedThreadSummary>> {
+    if limit==0 {return Ok(Vec::new())}
+    let Some(conn)=open(root)? else{return Ok(Vec::new())};
+    let mut stmt=conn.prepare("SELECT summary FROM history_threads WHERE indexed=1 ORDER BY updated_ms DESC,id").map_err(err)?;
+    let mut rows=Vec::new();
+    for row in stmt.query_map([],|r|r.get::<_,String>(0)).map_err(err)? {
+        let summary:UnifiedThreadSummary=serde_json::from_str(&row.map_err(err)?).map_err(json_err)?;
+        if matches(&summary) {
+            rows.push(summary);
+            if rows.len()==limit {break;}
+        }
+    }
+    Ok(rows)
+}
 // Catalog may call this while holding a write transaction in the shared database.
 // Never migrate, acquire a Rust history lock or change any SQLite state here.
 pub(super) fn existing_index(root:&Path) -> io::Result<Option<ThreadIndex>> {
@@ -147,21 +165,28 @@ pub(super) fn existing_index(root:&Path) -> io::Result<Option<ThreadIndex>> {
     if !initialized(&conn)? {return Ok(None)}
     read_index(&conn).map(Some)
 }
-pub(super) fn existing_thread(root:&Path,id:&str) -> io::Result<Option<UnifiedThread>> {
+/// Cold catalog ownership depends only on the legacy metadata's binding,
+/// never on message contents. Keep it read-only even when another subsystem
+/// holds an IMMEDIATE transaction on the shared database.
+pub(super) fn existing_thread_metadata(root:&Path,id:&str) -> io::Result<Option<UnifiedThread>> {
     let Some(conn)=app_db::open_read(dir(root)?)? else{return Ok(None)};
     if !initialized(&conn)? {return Ok(None)}
-    read_thread(&conn,id)
+    read_thread_metadata(&conn,id)
 }
 pub(super) fn thread(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
     let Some(conn)=open(root)? else {return Ok(None)};
     read_thread(&conn,id)
 }
+fn read_thread_metadata(conn:&Connection,id:&str) -> io::Result<Option<UnifiedThread>> {
+    let metadata: Option<Option<String>>=conn.query_row("SELECT metadata FROM history_threads WHERE id=?1",[id],|r|r.get(0)).optional().map_err(err)?;
+    let Some(Some(metadata))=metadata else {return Ok(None)};
+    let thread: UnifiedThread=serde_json::from_str(&metadata).map_err(json_err)?;
+    if thread.id != id {return Err(io::Error::new(io::ErrorKind::InvalidData,"history row identity mismatch"));}
+    Ok(Some(thread))
+}
 fn read_thread(conn:&Connection,id:&str) -> io::Result<Option<UnifiedThread>> {
     let tx=conn.unchecked_transaction().map_err(err)?;
-    let metadata: Option<Option<String>>=tx.query_row("SELECT metadata FROM history_threads WHERE id=?1",[id],|r|r.get(0)).optional().map_err(err)?;
-    let Some(Some(metadata))=metadata else {return Ok(None)};
-    let mut thread: UnifiedThread=serde_json::from_str(&metadata).map_err(json_err)?;
-    if thread.id != id {return Err(io::Error::new(io::ErrorKind::InvalidData,"history row identity mismatch"));}
+    let Some(mut thread)=read_thread_metadata(&tx,id)? else{return Ok(None)};
     let mut stmt=tx.prepare("SELECT payload FROM history_messages WHERE thread_id=?1 ORDER BY ordinal").map_err(err)?;
     for payload in stmt.query_map([id],|r|r.get::<_,String>(0)).map_err(err)? {
         thread.messages.push(serde_json::from_str(&payload.map_err(err)?).map_err(json_err)?);

@@ -291,7 +291,7 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
         } else {
             let Some(provider) = agent_provider(&summary.primary_agent) else { continue; };
             let Ok(key) = SessionKey::validated(profile, provider, &summary.id) else { continue; };
-            let thread=if from_db { db::existing_thread(root,&key.conversation_id) }
+            let thread=if from_db { db::existing_thread_metadata(root,&key.conversation_id) }
                 else { read_legacy_thread(root,&key.conversation_id) };
             match thread.map(|thread|thread.filter(|thread|legacy_belongs_to(thread,&key))) {
                 Ok(Some(_))=>{},
@@ -638,6 +638,25 @@ fn reply_err(err: io::Error) -> Response {
     (status, Json(json!({ "success": false, "error": err.to_string() }))).into_response()
 }
 
+fn matches_thread_list(t:&UnifiedThreadSummary,q:&str,agent_filter:&str,workspace_filter:&str)->bool {
+    if !agent_filter.is_empty()
+        && t.primary_agent.to_lowercase() != agent_filter
+        && !t.engines.iter().any(|e| e.to_lowercase() == agent_filter)
+    {
+        return false;
+    }
+    if !workspace_filter.is_empty()
+        && t.workspace_uri.to_lowercase() != workspace_filter
+    {
+        return false;
+    }
+    if q.is_empty() {
+        return true;
+    }
+    let hay = format!("{}\n{}\n{}\n{}",t.title,t.preview,t.primary_agent,t.workspace_uri).to_lowercase();
+    hay.contains(q)
+}
+
 async fn list_threads(
     State(state): State<SharedStoreState>,
     headers: HeaderMap,
@@ -668,33 +687,7 @@ async fn list_threads(
         if q.is_empty() && agent_filter.is_empty() && workspace_filter.is_empty() {
             return Ok(json!({"success":true,"threads":db::recent(&root,limit)?}));
         }
-        let filtered: Vec<UnifiedThreadSummary> = read_index(&root)?
-            .threads
-            .into_iter()
-            .filter(|t| {
-                if !agent_filter.is_empty()
-                    && t.primary_agent.to_lowercase() != agent_filter
-                    && !t.engines.iter().any(|e| e.to_lowercase() == agent_filter)
-                {
-                    return false;
-                }
-                if !workspace_filter.is_empty()
-                    && t.workspace_uri.to_lowercase() != workspace_filter
-                {
-                    return false;
-                }
-                if q.is_empty() {
-                    return true;
-                }
-                let hay = format!(
-                    "{}\n{}\n{}\n{}",
-                    t.title, t.preview, t.primary_agent, t.workspace_uri
-                )
-                .to_lowercase();
-                hay.contains(&q)
-            })
-            .take(limit)
-            .collect();
+        let filtered=db::recent_matching(&root,limit,|t|matches_thread_list(t,&q,&agent_filter,&workspace_filter))?;
 
         Ok(json!({ "success": true, "threads": filtered }))
     })
