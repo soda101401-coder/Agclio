@@ -241,7 +241,7 @@ impl Codex {
             Some((DeviceCapability::Phone, tool.to_owned()))
         } else if tool == DISCOVERY {
             let host = self.phone.get()?;
-            match resolve_phone_discovery(host.broker.phone_catalog_now(self.profile()), &args)? {
+            match resolve_phone_discovery(|| host.broker.phone_catalog_now(self.profile()), &args)? {
                 PhoneDiscoveryRequest::Reply(reply) => { discovery_result = Some(reply); None }
                 PhoneDiscoveryRequest::Call(tool, input) => {
                     args = input;
