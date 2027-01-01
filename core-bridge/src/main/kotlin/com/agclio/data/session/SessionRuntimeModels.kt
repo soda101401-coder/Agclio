@@ -269,6 +269,25 @@ data class SessionProviderPresentation(
     val revertStaged: Boolean = false,
 )
 
+/** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */
+@Serializable
+data class CanonicalRunProjection(
+    val phase: String,
+    val foregroundActive: Boolean,
+    val allTasksIdle: Boolean,
+    val pendingApprovalCount: Int = 0,
+    val pendingInputCount: Int? = null,
+    val attentionRequestIds: List<String> = emptyList(),
+)
+
+/** Authoritative MCP tool progress row from Rust; enclosing list absent means old bridge, empty means cleared. */
+@Serializable
+data class CanonicalMcpToolProgress(
+    val itemId: String,
+    val message: String,
+    val turnId: String? = null,
+)
+
 @Serializable
 data class SessionCanonicalMeta(
     val title: String? = null,
@@ -282,6 +301,8 @@ data class SessionCanonicalMeta(
     val queuedItems: List<SessionQueueEntry> = emptyList(),
     val queueDetailsComplete: Boolean = false,
     val providerPresentation: SessionProviderPresentation? = null,
+    val runProjection: CanonicalRunProjection? = null,
+    val mcpToolProgress: List<CanonicalMcpToolProgress>? = null,
 )
 
 @Serializable

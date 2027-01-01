@@ -2530,6 +2530,7 @@ class RustAgentChatBackend(
         }
         if (isFreshScope || previous.runState !== snap.runState ||
             approvalsChanged || compactingChanged ||
+            previous.canonicalMeta.runProjection != snap.canonicalMeta.runProjection ||
             (previous.nativeExt !== snap.nativeExt && (previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
                 previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()))) {
             val run = snap.toAgentRunSnapshot()

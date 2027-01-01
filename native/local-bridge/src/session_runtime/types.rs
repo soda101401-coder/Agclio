@@ -452,6 +452,30 @@ pub struct SessionProviderPresentation {
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
 /// so any UI shell (Compose, SwiftUI, Web, TUI) can render core chrome and controls
 /// without provider-specific JSON probing.
+/// Authoritative run-phase and approval/attention projection for cross-platform UI shells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalRunProjection {
+    pub phase: String,
+    pub foreground_active: bool,
+    pub all_tasks_idle: bool,
+    pub pending_approval_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_input_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attention_request_ids: Vec<String>,
+}
+
+/// Authoritative MCP tool progress indicator promoted out of `native_ext["mcpToolProgress"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalMcpToolProgress {
+    pub item_id: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCanonicalMeta {
@@ -477,6 +501,10 @@ pub struct SessionCanonicalMeta {
     pub queue_details_complete: bool,
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub provider_presentation: Option<SessionProviderPresentation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_projection: Option<CanonicalRunProjection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_tool_progress: Option<Vec<CanonicalMcpToolProgress>>,
 }
 
 impl SessionCanonicalMeta {
@@ -491,6 +519,8 @@ impl SessionCanonicalMeta {
             && self.queued_count == 0
             && self.queued_items.is_empty() && !self.queue_details_complete
             && self.provider_presentation.is_none()
+            && self.run_projection.is_none()
+            && self.mcp_tool_progress.is_none()
     }
 }
 

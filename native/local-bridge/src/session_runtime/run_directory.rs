@@ -14,6 +14,7 @@ pub(super) fn observation_without_voice(source: &SessionSnapshot) -> SessionSnap
     row.canonical_meta.compacting = source.canonical_meta.compacting;
     row.canonical_meta.archived = source.canonical_meta.archived;
     row.canonical_meta.runtime_id = source.canonical_meta.runtime_id.clone();
+    row.canonical_meta.run_projection = source.canonical_meta.run_projection.clone();
     // Only the run phase mapper's data; never send approval payloads, messages or tools.
     row.pending_approvals = source.pending_approvals.iter().map(|approval| ApprovalItem {
         request_id: approval.request_id.clone(), kind: approval.kind.clone(), title: String::new(),

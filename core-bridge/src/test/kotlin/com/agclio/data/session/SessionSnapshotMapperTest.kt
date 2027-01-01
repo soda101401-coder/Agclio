@@ -587,4 +587,50 @@ class SessionSnapshotMapperTest {
         assertEquals(null,newAcp.copy(key=SessionKey("default",ProviderId.CODEX,"wrong-provider")).acpSessionNotice())
     }
 
+    @Test
+    fun canonicalRunProjectionAndMcpToolProgressOverrideLegacyRawWhenPresent() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.DSH, "dsh-proj"),
+            runState = RunState(phase = RunPhase.IDLE),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"mcpToolProgress":{"legacy":{"message":"stale","turnId":"t0"}}}"""
+            ),
+            canonicalMeta = SessionCanonicalMeta(
+                runProjection = CanonicalRunProjection(
+                    phase = "WAITING_INPUT",
+                    foregroundActive = true,
+                    allTasksIdle = false,
+                    pendingApprovalCount = 0,
+                    pendingInputCount = 2,
+                    attentionRequestIds = listOf("0:|0:|0:|0:|12:dsh_question|3:q-1"),
+                ),
+                mcpToolProgress = listOf(
+                    CanonicalMcpToolProgress(itemId = "item-9", message = "Running query", turnId = "t9"),
+                ),
+            ),
+        )
+        val run = snap.toAgentRunSnapshot()
+        assertEquals(AgentRunPhase.WAITING_INPUT, run.phase)
+        assertTrue(run.foregroundActive)
+        assertEquals(false, run.allTasksIdle)
+        assertEquals(0, run.pendingApprovalCount)
+        assertEquals(2, run.pendingInputCount)
+        assertEquals(listOf("0:|0:|0:|0:|12:dsh_question|3:q-1"), run.attentionRequestIds)
+
+        val progress = snap.mcpToolProgress()
+        assertEquals(1, progress.size)
+        assertEquals("Running query", progress["item-9"]?.message)
+        assertEquals("t9", progress["item-9"]?.turnId)
+
+        // Explicit empty list clears legacy raw progress; null falls back for old bridge.
+        assertEquals(
+            emptyMap<String, McpToolProgress>(),
+            snap.copy(canonicalMeta = snap.canonicalMeta.copy(mcpToolProgress = emptyList())).mcpToolProgress(),
+        )
+        assertEquals(
+            "stale",
+            snap.copy(canonicalMeta = snap.canonicalMeta.copy(mcpToolProgress = null)).mcpToolProgress()["legacy"]?.message,
+        )
+    }
+
 }

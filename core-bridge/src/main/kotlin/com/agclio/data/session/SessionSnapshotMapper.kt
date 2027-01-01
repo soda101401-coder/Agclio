@@ -569,6 +569,11 @@ fun ApprovalItem.toAgentApproval(): AgentApproval {
 }
 
 fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
+    canonicalMeta.mcpToolProgress?.let { projected ->
+        return projected.associate { row ->
+            row.itemId to McpToolProgress(itemId = row.itemId, message = row.message, turnId = row.turnId)
+        }
+    }
     val progressObj = nativeExt.objOrNull()?.get("mcpToolProgress")?.objOrNull() ?: return emptyMap()
     return buildMap {
         for ((entryKey, raw) in progressObj) {
@@ -698,13 +703,35 @@ internal fun SessionSnapshot.nativeTerminalReceipt(): com.agclio.domain.model.Ag
 
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val rawPhase = runState.phase.toAgentRunPhase()
-    val dshBlockingQuestions = if (key.provider == ProviderId.DSH) pendingApprovals.count { it.kind == "dsh_question" || it.kind == "dsh_plan_review" } else 0
-    val phase = if (key.provider == ProviderId.DSH && runState.phase == RunPhase.WAITING_APPROVAL &&
-        pendingApprovals.isNotEmpty() && dshBlockingQuestions == pendingApprovals.size) AgentRunPhase.WAITING_INPUT
-    else if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
-        AgentRunPhase.COMPACTING
-    } else if (agyHasBackgroundActivity()) AgentRunPhase.GENERATING else {
-        rawPhase
+    val projected = canonicalMeta.runProjection
+    val phase: AgentRunPhase
+    val foregroundActive: Boolean
+    val allTasksIdle: Boolean
+    val pendingApprovalCount: Int
+    val pendingInputCount: Int?
+    val attentionRequestIds: List<String>
+    if (projected != null) {
+        phase = runCatching { AgentRunPhase.valueOf(projected.phase) }.getOrDefault(rawPhase)
+        foregroundActive = projected.foregroundActive
+        allTasksIdle = projected.allTasksIdle
+        pendingApprovalCount = projected.pendingApprovalCount
+        pendingInputCount = projected.pendingInputCount
+        attentionRequestIds = projected.attentionRequestIds
+    } else {
+        val dshBlockingQuestions = if (key.provider == ProviderId.DSH) pendingApprovals.count { it.kind == "dsh_question" || it.kind == "dsh_plan_review" } else 0
+        phase = if (key.provider == ProviderId.DSH && runState.phase == RunPhase.WAITING_APPROVAL &&
+            pendingApprovals.isNotEmpty() && dshBlockingQuestions == pendingApprovals.size) AgentRunPhase.WAITING_INPUT
+        else if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
+            AgentRunPhase.COMPACTING
+        } else if (agyHasBackgroundActivity()) AgentRunPhase.GENERATING else {
+            rawPhase
+        }
+        foregroundActive = rawPhase.isActive
+        allTasksIdle = !phase.isActive
+        pendingApprovalCount = pendingApprovals.size - dshBlockingQuestions
+        pendingInputCount = dshBlockingQuestions.takeIf { key.provider == ProviderId.DSH }
+        attentionRequestIds = pendingApprovals.filter { it.blocksComposer() && it.requestId.isNotBlank() }
+            .map(::approvalAlertIdentity).distinct()
     }
     val effectiveTurnId = runState.activeTurnId
     return AgentRunSnapshot(
@@ -715,15 +742,14 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         label = runState.statusText ?: if (runState.phase == RunPhase.CANCELLING) "正在取消..." else phase.defaultLabel(),
         updatedAtMs = updatedAtMs,
         notice = runState.error,
-        foregroundActive = rawPhase.isActive,
-        allTasksIdle = !phase.isActive,
-        pendingApprovalCount = pendingApprovals.size - dshBlockingQuestions,
-        pendingInputCount = dshBlockingQuestions.takeIf { key.provider == ProviderId.DSH },
+        foregroundActive = foregroundActive,
+        allTasksIdle = allTasksIdle,
+        pendingApprovalCount = pendingApprovalCount,
+        pendingInputCount = pendingInputCount,
         turnId = effectiveTurnId,
         terminalConfirmed = false,
         nativeTerminalReceipt = nativeTerminalReceipt(),
-        attentionRequestIds = pendingApprovals.filter { it.blocksComposer() && it.requestId.isNotBlank() }
-            .map(::approvalAlertIdentity).distinct(),
+        attentionRequestIds = attentionRequestIds,
         isCanceling = runState.phase == RunPhase.CANCELLING,
     )
 }

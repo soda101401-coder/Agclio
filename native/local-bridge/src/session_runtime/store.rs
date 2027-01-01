@@ -4,6 +4,7 @@
 mod reference_history;
 mod cold_history;
 mod provider_presentation;
+mod run_projection;
 mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
@@ -1372,9 +1373,17 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
     match &mut delta {
         SessionDelta::NativeExtPatched { patch } => super::voice_worker_link::capture_terminal(snapshot,patch),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
-            // Do not admit caller-supplied presentation as an independent
-            // state source, including when replaying a canonical-only event.
+            // Do not admit caller-supplied presentation or run projection as an
+            // independent state source, including when replaying a canonical-only event.
             canonical_meta.provider_presentation = provider_presentation::derive(snapshot);
+            canonical_meta.run_projection = Some(run_projection::derive_run_projection(
+                snapshot,
+                canonical_meta.compacting,
+                canonical_meta.runtime_id.as_deref(),
+            ));
+            canonical_meta.mcp_tool_progress = Some(run_projection::derive_mcp_tool_progress(
+                &snapshot.native_ext,
+            ));
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
@@ -1640,6 +1649,11 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 seal_streaming_messages(snapshot, snapshot.run_state.phase == RunPhase::Error);
                 clear_compacting_flag(snapshot);
             }
+            snapshot.canonical_meta.run_projection = Some(run_projection::derive_run_projection(
+                snapshot,
+                snapshot.canonical_meta.compacting,
+                snapshot.canonical_meta.runtime_id.as_deref(),
+            ));
         }
         SessionDelta::ApprovalAdded { approval } => {
             if let Some(existing) = snapshot
@@ -1663,6 +1677,11 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 snapshot.run_state.phase = RunPhase::Running;
                 snapshot.run_state.status_text = None;
             }
+            snapshot.canonical_meta.run_projection = Some(run_projection::derive_run_projection(
+                snapshot,
+                snapshot.canonical_meta.compacting,
+                snapshot.canonical_meta.runtime_id.as_deref(),
+            ));
         }
         SessionDelta::ApprovalResolved { request_id } => {
             let resolved_nonblocking = snapshot.pending_approvals.iter().any(|a|
@@ -1684,6 +1703,11 @@ fn apply_delta_to_snapshot_with_fold_rows(
                     snapshot.run_state.status_text = None;
                 }
             }
+            snapshot.canonical_meta.run_projection = Some(run_projection::derive_run_projection(
+                snapshot,
+                snapshot.canonical_meta.compacting,
+                snapshot.canonical_meta.runtime_id.as_deref(),
+            ));
         }
         SessionDelta::ContextUpdated { context_state } => {
             snapshot.context_state = context_state.clone();
@@ -1706,8 +1730,16 @@ fn apply_delta_to_snapshot_with_fold_rows(
         SessionDelta::SubagentRemoved { subagent_id } => snapshot.subagents.retain(|s| s.subagent_id != *subagent_id),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
             let presentation = provider_presentation::derive(snapshot);
+            let run_proj = Some(run_projection::derive_run_projection(
+                snapshot,
+                canonical_meta.compacting,
+                canonical_meta.runtime_id.as_deref(),
+            ));
+            let mcp_progress = Some(run_projection::derive_mcp_tool_progress(&snapshot.native_ext));
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
+            snapshot.canonical_meta.run_projection = run_proj;
+            snapshot.canonical_meta.mcp_tool_progress = mcp_progress;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1800,6 +1832,7 @@ pub(super) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<
 }
 
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
+    run_projection::hydrate_slash_commands(snapshot);
     let ext = &snapshot.native_ext;
     let title = non_empty_trimmed(ext.get("title"))
         .or_else(|| non_empty_trimmed(ext.pointer("/sessionInfo/title")));
@@ -1823,8 +1856,17 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     // Older wire snapshots can have count-only arrays. They stay count-only, never fabricated rows.
     let queued_count=if queue_details_complete||!queued_items.is_empty(){queued_items.len().min(u32::MAX as usize) as u32}else{extract_queued_count(ext)};
 
+    let runtime_id = canonical_runtime_id(snapshot.key.provider, ext);
+    let run_proj = Some(run_projection::derive_run_projection(
+        snapshot,
+        compacting,
+        runtime_id.as_deref(),
+    ));
+    let mcp_progress = Some(run_projection::derive_mcp_tool_progress(ext));
+    let presentation = provider_presentation::derive(snapshot);
+
     snapshot.canonical_meta = SessionCanonicalMeta {
-        runtime_id: canonical_runtime_id(snapshot.key.provider, ext),
+        runtime_id,
         title,
         cwd,
         archived,
@@ -1834,7 +1876,9 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         queued_count,
         queued_items,
         queue_details_complete,
-        provider_presentation: provider_presentation::derive(snapshot),
+        provider_presentation: presentation,
+        run_projection: run_proj,
+        mcp_tool_progress: mcp_progress,
     };
 }
 
