@@ -18,7 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / "core-platform/src/test/resources/linux/guest-bench.sh"
-EXECUTORS = ("crest", "burrow")
+EXECUTORS = ("crest", "burrow")  # historical default comparison order
+RUN_ENGINES = ("agclio_rt", "agclio_rt_baseline", "crest", "burrow", "root", "proot")
 CORE = {"exec_true_ms", "stat_10k_ms", "open_read_close_5k_ms", "fork_pipe_200_ms",
         "tree_walk_ms", "seq_io_mbps", "runtime_cold_ms"}
 PATHS = {"stat_10k_ms", "fstat_10k_ms", "open_read_close_5k_ms", "tree_walk_ms"}
@@ -129,8 +130,9 @@ def collect(executor, work, bind):
     return result
 
 
-def compare(folder):
-    data = {name: json.loads((folder / f"{name}.json").read_text()) for name in EXECUTORS}
+def compare(folder, engines=EXECUTORS):
+    base_engine = engines[0]
+    data = {name: json.loads((folder / f"{name}.json").read_text()) for name in engines}
     for name, record in data.items():
         if record["executor"].lower() != name:
             raise ValueError(f"{name}.json 执行器标记不符")
@@ -139,11 +141,11 @@ def compare(folder):
         if any(not record.get(key) for key in required):
             raise ValueError(f"{name} 缺少版本或环境信息")
         for key in (*required, "runner_sha256", "project"):
-            if record.get(key) != data["crest"].get(key):
-                raise ValueError(f"{name} 的 {key} 与 Crest 不一致")
+            if record.get(key) != data[base_engine].get(key):
+                raise ValueError(f"{name} 的 {key} 与基准执行器不一致")
     modes = [mode for mode in ("c", "shell") if all(mode in d for d in data.values())]
     if not modes:
-        raise ValueError("三组没有共同的探针模式，请统一 cc 环境")
+        raise ValueError("所选执行器没有共同的探针模式，请统一 cc 环境")
     summary = {}
     for mode in modes + ["python_ms"]:
         rows = {}
@@ -156,27 +158,79 @@ def compare(folder):
             else:
                 rounds = record[mode]["rounds"]
             rows[name] = medians(rounds)
-            if rows[name].keys() != rows["crest"].keys():
+            if rows[name].keys() != rows[base_engine].keys():
                 raise ValueError(f"{mode} 指标不一致，请核对 Node 等运行时")
         summary[mode] = {}
-        for metric in rows["crest"]:
+        for metric in rows[base_engine]:
             entry = {k: row[metric] for k, row in rows.items()}
-            for target, base in (("burrow", "crest"),):
+            for target, base in ((name, base_engine) for name in engines[1:]):
                 a, b = entry[target], entry[base]
                 entry[f"{target}_vs_{base}"] = round(a / b if metric == "seq_io_mbps" else b / a, 3)
             summary[mode][metric] = entry
     return summary
 
 
+def compare_suite(reports):
+    """Summarize repeated reports from the existing guest suite, not host proof."""
+    records = [json.loads(path.read_text()) for path in reports]
+    if not records:
+        raise ValueError("缺少真机报告")
+    identity = ("schema", "profile", "page_size", "guest-executor-suite.sh_sha256",
+                "guest-bench.sh_sha256", "guest-app-workloads.sh_sha256", "fixture_set_sha256")
+    for rec in records:
+        if rec.get("schema") != 2 or any(not rec.get(k) or rec[k] == "unknown" for k in identity):
+            raise ValueError("缺少新版脚本身份；旧报告继续使用历史比对入口")
+        if any(rec[k] != records[0][k] for k in identity):
+            raise ValueError("测试脚本、页大小或 profile 不同，不能直接比较")
+        if rec.get("executor") not in RUN_ENGINES:
+            raise ValueError("不认识的执行器标记")
+    out = {"host_identity_verified": False,
+           "notice": "仅按guest报告分组；必须另核实真实APP收据与同设备/rootfs/温度/二进制SHA",
+           "profile": records[0]["profile"], "page_size": records[0]["page_size"], "engines": {}}
+    for engine in sorted({r["executor"] for r in records}):
+        rows = [r for r in records if r["executor"] == engine]
+        cases = {}
+        metrics = {}
+        for row in rows:
+            for name,status in row.get("checks",{}).items():
+                cases.setdefault(name,{}).setdefault(status,0)
+                cases[name][status] += 1
+            for name,item in row.get("benchmarks",{}).items():
+                value = item["value"]
+                if not isinstance(value,(int,float)) or not math.isfinite(value) or value <= 0:
+                    continue
+                metrics.setdefault(name,[]).append((value,item["unit"]))
+        stat={}
+        for name,items in metrics.items():
+            if len(items)!=len(rows) or len({u for _,u in items})!=1:
+                continue
+            values=sorted(v for v,_ in items)
+            # Nearest-rank P95 is only descriptive of these observed samples,
+            # not a tail-latency claim for three historical benchmark rounds.
+            stat[name]={"n":len(values),"unit":items[0][1],"p50":statistics.median(values),
+                        "p95_nearest_rank":values[math.ceil(.95*len(values))-1],"samples":values}
+        out["engines"][engine]={"runs":len(rows),"checks":cases,"metrics":stat}
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=(*EXECUTORS, "compare"), help="当前执行器标签或汇总操作")
+    parser.add_argument("action", choices=(*RUN_ENGINES, "compare", "compare-suite"), help="当前执行器标签或汇总操作")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/linux-executors")
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp"))
     parser.add_argument("--bind-dir", type=Path, default=ROOT)
+    parser.add_argument("--engines", nargs="+", choices=RUN_ENGINES, default=list(EXECUTORS),
+                        help="历史compare的执行器顺序，第一项为基准")
+    parser.add_argument("--suite-report", type=Path, action="append", default=[],
+                        help="compare-suite: 可重复指定同一测试批次的guest JSON")
     args = parser.parse_args()
     if args.action == "compare":
-        print(json.dumps(compare(args.output_dir), indent=2))
+        if len(set(args.engines)) != len(args.engines) or len(args.engines)<2:
+            parser.error("--engines 需要至少两个不同执行器")
+        print(json.dumps(compare(args.output_dir,args.engines), indent=2))
+        return
+    if args.action == "compare-suite":
+        print(json.dumps(compare_suite(args.suite_report), ensure_ascii=False, indent=2))
         return
     path = args.output_dir / f"{args.action}.json"
     if path.exists():

@@ -1,13 +1,13 @@
 #!/bin/sh
-# Unified Linux guest verification and benchmark entrypoint for Crest and Burrow.
+# Unified Linux guest verification and benchmark entrypoint for Agclio APP.
 # --executor only labels the current guest. Verify the active executor and host
 # bindings separately; a local file probe cannot validate CLI chat or restart.
 # Provide existing, empty, disposable directories. For the agent probe, export
 # the active DSH_HOME and use: mktemp -d "$DSH_HOME/.agclio-probe-XXXXXX"
 # Usage:
-#   sh guest-executor-suite.sh --executor <crest|burrow> \
+#   sh guest-executor-suite.sh --executor <agclio_rt|agclio_rt_baseline|crest|burrow|root|proot> \
 #       [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>] \
-#       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
+#       [--profile smoke|core|extended] [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -18,12 +18,13 @@ RO_DIR=""
 SKIP_BENCH=0
 DIRECT_DNS=0
 JSON_OUT=""
+PROFILE=core
 
 usage() {
     cat >&2 <<'EOF'
-Usage: sh guest-executor-suite.sh --executor <crest|burrow>
+Usage: sh guest-executor-suite.sh --executor <agclio_rt|crest|burrow|root|proot>
        [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>]
-       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
+       [--profile smoke|core|extended] [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 EOF
     exit 2
 }
@@ -50,6 +51,11 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -gt 0 ] || usage
             RO_DIR=$1
             ;;
+        --profile)
+            shift
+            [ "$#" -gt 0 ] || usage
+            PROFILE=$1
+            ;;
         --skip-bench)
             SKIP_BENCH=1
             ;;
@@ -73,12 +79,15 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$EXECUTOR" in
-    crest|burrow) ;;
+    agclio-rt|rt) EXECUTOR=agclio_rt ;;
+    agclio_rt|agclio_rt_baseline|crest|burrow|root|proot) ;;
     *)
-        printf 'Error: --executor must be one of crest, burrow\n' >&2
+        printf 'Error: unknown executor label\n' >&2
         usage
         ;;
 esac
+
+case "$PROFILE" in smoke|core|extended) ;; *) usage;; esac
 
 WORK_DIR=$(mktemp -d /tmp/agclio-suite.XXXXXX) || exit 1
 project_scratch=
@@ -95,9 +104,11 @@ BIN_DIR="$WORK_DIR/bin"
 LOG_DIR="$WORK_DIR/logs"
 CHECKS_FILE="$WORK_DIR/checks.tsv"
 BENCH_FILE="$WORK_DIR/bench.tsv"
+EVIDENCE_FILE="$WORK_DIR/evidence.txt"
 mkdir -p "$BIN_DIR" "$LOG_DIR"
 : >"$CHECKS_FILE"
 : >"$BENCH_FILE"
+: >"$EVIDENCE_FILE"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -154,6 +165,9 @@ compile_c() {
     cc -O2 "$src" -o "$out" "$@" 2>"$LOG_DIR/$(basename "$out").compile.log"
 }
 
+# Historical case IDs and measurements stay unchanged for core/extended.
+PAGE_SIZE_VAL=""
+if [ "$PROFILE" != smoke ]; then
 # 1. Filesystem probe
 if [ ! -f "$SCRIPT_DIR/guest-filesystem-probe.c" ] || [ "$HAS_CC" -ne 1 ]; then
     emit_check "filesystem" "core" "missing"
@@ -515,6 +529,18 @@ if [ "$SKIP_BENCH" -eq 0 ] && [ -f "$SCRIPT_DIR/guest-bench.sh" ]; then
     fi
 fi
 
+else
+    emit_check profile historical-core skipped
+fi
+
+# Real offline workloads, in scratch only. This helper is sourced to reuse
+# the existing suite's status/output/cleanup contract, not a second runner.
+if [ -f "$SCRIPT_DIR/guest-app-workloads.sh" ]; then
+    . "$SCRIPT_DIR/guest-app-workloads.sh"
+else
+    emit_check workload offline-suite missing
+fi
+
 # 11. Optional JSON summary output
 json_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
@@ -534,13 +560,23 @@ if [ -n "$JSON_OUT" ]; then
 
     {
         printf '{\n'
-        printf '  "schema": 1,\n'
+        printf '  "schema": 2,\n'
+        printf '  "profile": "%s",\n' "$PROFILE"
+        printf '  "source": "guest-only; host execution receipt required",\n'
         printf '  "executor": "%s",\n' "$(json_escape "$EXECUTOR")"
         printf '  "executor_verified": false,\n'
         printf '  "mounts_verified": false,\n'
         printf '  "timestamp": "%s",\n' "$(json_escape "$ts")"
         printf '  "uname": "%s",\n' "$(json_escape "$un")"
         printf '  "page_size": %s,\n' "$PAGE_SIZE_VAL"
+        for identity_file in guest-executor-suite.sh guest-bench.sh guest-app-workloads.sh; do
+            digest=$(sha256sum "$SCRIPT_DIR/$identity_file" 2>/dev/null | awk '{print $1}')
+            case "$digest" in ''|*[!0-9a-f]*) digest=unknown;; esac
+            printf '  "%s_sha256": "%s",\n' "$identity_file" "$digest"
+        done
+        fixture_digest=$(cd "$SCRIPT_DIR" && sha256sum guest-*.c guest-*.sh guest-*.py 2>/dev/null | LC_ALL=C sort | sha256sum | awk '{print $1}')
+        case "$fixture_digest" in ''|*[!0-9a-f]*) fixture_digest=unknown;; esac
+        printf '  "fixture_set_sha256": "%s",\n' "$fixture_digest"
         printf '  "summary": {\n'
         printf '    "pass": %d,\n' "$PASS_COUNT"
         printf '    "fail": %d,\n' "$FAIL_COUNT"
@@ -566,7 +602,16 @@ if [ -n "$JSON_OUT" ]; then
                 "$(json_escape "$bm")" "$bv" "$(json_escape "$bu")"
             first=0
         done <"$BENCH_FILE"
-        printf '\n  }\n'
+        printf '\n  },\n'
+        printf '  "evidence": ['
+        first=1
+        while IFS= read -r item; do
+            [ -n "$item" ] || continue
+            if [ "$first" -eq 0 ]; then printf ',\n'; fi
+            printf '\n    "%s"' "$(json_escape "$item")"
+            first=0
+        done <"$EVIDENCE_FILE"
+        printf '\n  ]\n'
         printf '}\n'
     } >"$JSON_OUT"
 fi
