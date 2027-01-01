@@ -5,7 +5,7 @@ use core::arch::naked_asm;
 use core::panic::PanicInfo;
 
 use agclio_rt::auxv::read_pagesz_from_stack;
-use agclio_rt::domain::MountKind;
+use agclio_rt::domain::{classify_bind_kind, MountKind};
 use agclio_rt::elf::loader::{capture_host_auxv, ul_exec};
 use agclio_rt::fmt::{cstr_eq, format_probe_status, format_u64};
 use agclio_rt::startup_env::take_guest_env;
@@ -67,13 +67,7 @@ fn parse_bind_arg(spec: &[u8]) -> (&[u8], &[u8], MountKind) {
         (Some(c1), None) => (&spec[..c1], &spec[c1 + 1..], false),
         (Some(c1), Some(c2)) => (&spec[..c1], &spec[c1 + 1..c2], &spec[c2 + 1..] == b"ro"),
     };
-    let kind = if ro {
-        MountKind::ReadOnlyBind
-    } else if guest == b"/proc" || guest == b"/sys" || guest == b"/dev" {
-        MountKind::VirtualProcSys
-    } else {
-        MountKind::PersistentBind
-    };
+    let kind = classify_bind_kind(host, guest, ro);
     (host, guest, kind)
 }
 

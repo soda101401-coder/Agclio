@@ -18,9 +18,7 @@ class RustInteractionRequestProjectionTest {
         key = key,
         runState = RunState(phase = RunPhase.RUNNING),
         pendingApprovals = pending,
-        nativeExt = JsonObject(mapOf("interactionRequests" to JsonArray(requests.map {
-            SessionRuntimeJson.encodeToJsonElement(ApprovalItem.serializer(), it)
-        }))),
+        canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = requests.toList()),
     )
 
     @Test fun projectionDoesNotChangeBlockingStateOrWire() {
@@ -45,23 +43,25 @@ class RustInteractionRequestProjectionTest {
         assertNotSame(projected.last(), snapshot(continued).projectInteractionRequests().last())
     }
 
-    @Test fun rejectsAmbiguousMetadataAndAcceptsOnlyActualContinuedRequests() {
-        assertEquals(listOf(blocking), snapshot(continued, continued, blocking).projectInteractionRequests())
-        val active = snapshot(continued, pending = emptyList())
-        assertEquals("question-1", active.projectInteractionRequests().single().requestId)
-        assertTrue(snapshot(pending = emptyList()).projectInteractionRequests(active.projectInteractionRequests()).isEmpty())
-    }
+    @Test fun ignoresLegacyRawInteractionRequestsAndUsesCanonicalMeta() {
+        val legacyOnly = SessionSnapshot(
+            key = key,
+            runState = RunState(phase = RunPhase.RUNNING),
+            pendingApprovals = listOf(blocking),
+            nativeExt = JsonObject(mapOf("interactionRequests" to JsonArray(listOf(
+                SessionRuntimeJson.encodeToJsonElement(ApprovalItem.serializer(), continued),
+            )))),
+        )
+        assertEquals(listOf(blocking), legacyOnly.projectInteractionRequests())
 
-    @Test fun canonicalNonBlockingInteractionsOverrideLegacyRawAndEmptyListClears() {
-        val stale = snapshot(continued, pending = listOf(blocking))
         val rustItem = ApprovalItem("rust-q", "dsh_question", "From Rust")
-        val projected = stale.copy(
+        val projected = legacyOnly.copy(
             canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = listOf(rustItem)),
         ).projectInteractionRequests()
         assertEquals(listOf("allow-1", "rust-q"), projected.map { it.requestId })
         assertTrue(projected.last().nonBlockingInteraction)
 
-        val cleared = stale.copy(
+        val cleared = legacyOnly.copy(
             canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = emptyList()),
         ).projectInteractionRequests()
         assertEquals(listOf("allow-1"), cleared.map { it.requestId })

@@ -1,6 +1,8 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.session.CanonicalChatChrome
+import com.agclio.data.session.CanonicalMcpToolProgress
+import com.agclio.data.session.SessionProviderPresentation
 import com.agclio.data.session.PlanEntry
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionCanonicalMeta
@@ -29,7 +31,12 @@ class ChatSessionChromeTest {
 
     @Test
     fun replacementConversationDoesNotInheritVisibleChrome() {
-        val chrome = snapshot(ProviderId.ACP, """{"lastNotice":"native notice"}""")
+        val chrome = snapshot(ProviderId.ACP, "{}")
+            .copy(
+                canonicalMeta = SessionCanonicalMeta(
+                    providerPresentation = SessionProviderPresentation(sessionNotice = "native notice"),
+                ),
+            )
             .toChatSessionChrome()
 
         assertEquals("native notice", chrome.acpNotice)
@@ -40,25 +47,39 @@ class ChatSessionChromeTest {
 
     @Test
     fun onlyBoundProviderCanExposeItsNativeBanners() {
-        val ext = """{"lastNotice":"notice","shellActive":true,"revertStaged":true,"quotaExhausted":true,"lastHookEvent":{"subtype":"hook_started","hookName":"pre-tool"},"mcpToolProgress":{"id":{"message":"downloading"}}}"""
-        val openCode = snapshot(ProviderId.OPENCODE, ext).toChatSessionChrome()
+        val meta = SessionCanonicalMeta(
+            providerPresentation = SessionProviderPresentation(
+                sessionNotice = "notice",
+                shellActive = true,
+                revertStaged = true,
+                quotaExhausted = true,
+                activeHookNotice = "pre-tool",
+            ),
+            mcpToolProgress = listOf(CanonicalMcpToolProgress(itemId = "id", message = "downloading")),
+        )
+        val openCode = snapshot(ProviderId.OPENCODE, "{}").copy(canonicalMeta = meta).toChatSessionChrome()
         assertTrue(openCode.shellActive)
         assertTrue(openCode.revertStaged)
         assertTrue(openCode.quotaExhausted)
         assertNull(openCode.acpNotice)
         assertNull(openCode.claudeHook)
         assertNull(openCode.mcpProgress)
-        assertFalse(snapshot(ProviderId.CLAUDE, ext).toChatSessionChrome().shellActive)
-        assertEquals("pre-tool", snapshot(ProviderId.CLAUDE, ext).toChatSessionChrome().claudeHook)
-        assertEquals("downloading", snapshot(ProviderId.CODEX, ext).toChatSessionChrome().mcpProgress)
+        assertFalse(snapshot(ProviderId.CLAUDE, "{}").copy(canonicalMeta = meta).toChatSessionChrome().shellActive)
+        assertEquals("pre-tool", snapshot(ProviderId.CLAUDE, "{}").copy(canonicalMeta = meta).toChatSessionChrome().claudeHook)
+        assertEquals("downloading", snapshot(ProviderId.CODEX, "{}").copy(canonicalMeta = meta).toChatSessionChrome().mcpProgress)
     }
 
     @Test
     fun rustRunPhaseOwnsPromptSuggestionVisibility() {
-        val ext = """{"lastNotice":"notice","promptSuggestions":["hello",{"prompt":"follow up"}]}"""
-        val running = snapshot(ProviderId.ACP, ext, RunPhase.RUNNING).toChatSessionChrome()
-        val waiting = snapshot(ProviderId.ACP, ext, RunPhase.WAITING_APPROVAL).toChatSessionChrome()
-        val idle = snapshot(ProviderId.ACP, ext).toChatSessionChrome()
+        val meta = SessionCanonicalMeta(
+            providerPresentation = SessionProviderPresentation(
+                sessionNotice = "notice",
+                promptSuggestions = listOf("hello", "follow up"),
+            ),
+        )
+        val running = snapshot(ProviderId.ACP, "{}", RunPhase.RUNNING).copy(canonicalMeta = meta).toChatSessionChrome()
+        val waiting = snapshot(ProviderId.ACP, "{}", RunPhase.WAITING_APPROVAL).copy(canonicalMeta = meta).toChatSessionChrome()
+        val idle = snapshot(ProviderId.ACP, "{}").copy(canonicalMeta = meta).toChatSessionChrome()
         assertTrue(running.promptSuggestions.isEmpty())
         assertTrue(waiting.promptSuggestions.isEmpty())
         assertEquals(listOf("hello", "follow up"), idle.promptSuggestions)

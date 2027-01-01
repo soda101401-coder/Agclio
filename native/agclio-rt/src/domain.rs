@@ -96,6 +96,25 @@ pub fn path_under_prefix(path: &[u8], prefix: &[u8]) -> bool {
     path.len() == prefix.len() || path[prefix.len()] == b'/'
 }
 
+/// Classify an explicit bind. System subtrees are virtual only when the
+/// host and guest paths name the same real subtree, never an unrelated
+/// external bind that merely targets /dev, /proc or /sys.
+pub fn classify_bind_kind(host: &[u8], guest: &[u8], readonly: bool) -> MountKind {
+    if readonly {
+        return MountKind::ReadOnlyBind;
+    }
+    if host == guest
+        && [b"/proc".as_slice(), b"/sys", b"/dev"]
+            .iter()
+            .any(|prefix| path_under_prefix(guest, prefix))
+        && !guest.split(|&b| b == b'/').any(|component| component == b"." || component == b"..")
+    {
+        MountKind::VirtualProcSys
+    } else {
+        MountKind::PersistentBind
+    }
+}
+
 /// Return the parent directory slice of a normalized absolute path.
 pub fn parent_dir(path: &[u8]) -> &[u8] {
     let mut end = path.len();
@@ -192,6 +211,28 @@ pub fn normalize_android_data_alias(path: &[u8], out: &mut [u8]) -> Option<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_subtree_bind_requires_identity_and_component_boundary() {
+        for path in [
+            b"/dev".as_slice(), b"/dev/null", b"/dev/zero", b"/dev/random",
+            b"/dev/urandom", b"/dev/tty", b"/dev/ptmx", b"/dev/pts",
+            b"/proc", b"/proc/self/fd", b"/sys", b"/sys/class",
+        ] {
+            assert_eq!(classify_bind_kind(path, path, false), MountKind::VirtualProcSys);
+            assert_eq!(classify_bind_kind(path, path, true), MountKind::ReadOnlyBind);
+        }
+        for path in [
+            b"/devish".as_slice(), b"/process", b"/system", b"/dev/../data",
+            b"/proc/./self", b"/sysroot",
+        ] {
+            assert_eq!(classify_bind_kind(path, path, false), MountKind::PersistentBind);
+        }
+        assert_eq!(classify_bind_kind(b"/workspace/file", b"/dev/null", false), MountKind::PersistentBind);
+        assert_eq!(classify_bind_kind(b"/workspace", b"/dev", false), MountKind::PersistentBind);
+        assert_eq!(classify_bind_kind(b"/dev/null", b"/workspace/null", false), MountKind::PersistentBind);
+        assert_eq!(classify_bind_kind(b"/workspace/file", b"/dev/null", true), MountKind::ReadOnlyBind);
+    }
 
     fn agclio_mounts() -> [MountEntry<'static>; 6] {
         [

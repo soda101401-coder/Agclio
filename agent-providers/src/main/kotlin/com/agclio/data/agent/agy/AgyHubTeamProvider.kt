@@ -25,13 +25,11 @@ import com.agclio.data.session.AgclioV2ServicesClient
 import com.agclio.data.session.AgclioSessionClient
 import com.agclio.data.session.TeamDispatchClient
 import com.agclio.data.session.ProviderId
+import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.SessionKey
-import com.agclio.data.session.SessionRuntimeJson
 import com.agclio.data.session.toSessionAttachment
 import com.agclio.data.local.RustLocalBridge
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.agclio.data.preferences.AuthPreferences
@@ -93,7 +91,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
 
         val models = try {
             if (ownsLocal) prepareLocalAgyHub(binding)
-            withTimeoutOrNull(4_000) {
+            run {
                 val runtimeId = binding.runtime.id.takeIf { ownsLocal }
                 val pinned = AgyHubPinnedOperation.capture(runtimeId)
                 withContext(Dispatchers.IO + pinned) {
@@ -102,21 +100,23 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                             ?: return@withContext null
                         val host = currentHost()?.takeIf { it.isAlive && it.generation == owner.hostGeneration }
                             ?: return@withContext null
-                        val response = AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
-                            .providerControls(binding.profile, ProviderId.AGY, runtimeId = owner.runtimeId)
-                            .getOrThrow()
-                        pinned.verify()
-                        if (!binding.isLive() || currentHost() !== host ||
-                            !LocalServerManager.isCurrentAgyHubRpcBinding(owner)) return@withContext null
-                        // Do not admit another account's cached native model list.
-                        if (response.source != "native") return@withContext null
-                        val models = (response.catalog.nativeExt as? JsonObject)?.get("models")
-                            ?: return@withContext null
-                        SessionRuntimeJson.decodeFromJsonElement<List<AiModel>>(models)
+                        val client = AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
+                        val account = RustBridgeControlStore.controlAccountBinding(binding.profile, ProviderId.AGY, owner.runtimeId)
+                        readScopedAgyTeamModels(binding.profile, current = {
+                            pinned.verify()
+                            binding.isLive() && currentHost() === host && host.isAlive &&
+                                LocalServerManager.isCurrentAgyHubRpcBinding(owner) &&
+                                account == RustBridgeControlStore.controlAccountBinding(binding.profile, ProviderId.AGY, owner.runtimeId)
+                        }) { cacheOnly ->
+                            client.providerControls(binding.profile, ProviderId.AGY, runtimeId = owner.runtimeId,
+                                allowWake = !cacheOnly, cacheOnly = cacheOnly).getOrThrow()
+                        }
                     } else {
                         // Unmanaged remote Hubs retain their native catalog protocol.
-                        AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
-                            .getOrThrow().also { pinned.verify() }
+                        withTimeoutOrNull(4_000) {
+                            AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
+                                .getOrThrow().also { pinned.verify() }
+                        }
                     }
                 }
             }

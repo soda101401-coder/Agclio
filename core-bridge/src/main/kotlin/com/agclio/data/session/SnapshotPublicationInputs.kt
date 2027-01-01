@@ -11,15 +11,9 @@ internal fun SessionSnapshot.sameCatalogSignatureInputs(other: SessionSnapshot):
         canonicalMeta.cwd == other.canonicalMeta.cwd &&
         configOptions === other.configOptions && nativeExt === other.nativeExt
 
-/** Non-blocking interaction requests come from Rust canonicalMeta when present, falling back to legacy nativeExt. */
-internal fun SessionSnapshot.sameNativeInteractionInputs(other: SessionSnapshot): Boolean {
-    val a = canonicalMeta.nonBlockingInteractions
-    val b = other.canonicalMeta.nonBlockingInteractions
-    if (a != null || b != null) return a == b
-    return nativeExt === other.nativeExt ||
-        (nativeExt as? JsonObject)?.get("interactionRequests") ==
-            (other.nativeExt as? JsonObject)?.get("interactionRequests")
-}
+/** Non-blocking interaction requests come strictly from Rust canonicalMeta. */
+internal fun SessionSnapshot.sameNativeInteractionInputs(other: SessionSnapshot): Boolean =
+    canonicalMeta.nonBlockingInteractions == other.canonicalMeta.nonBlockingInteractions
 
 /** The session accounting projection trusts a store-issued usage receipt only
  * for its exact scope/revision. Receipt mint or invalidation may arrive without

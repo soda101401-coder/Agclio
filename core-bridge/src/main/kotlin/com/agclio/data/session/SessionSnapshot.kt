@@ -1,7 +1,5 @@
 package com.agclio.data.session
 
-import com.agclio.domain.model.ChatMessage
-import com.agclio.domain.model.MessageRole
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
@@ -87,30 +85,3 @@ internal fun SessionSnapshot.applyRunState(
 
 internal val SessionMessage.isReplyFragment: Boolean
     get() = ((meta as? JsonObject)?.get("replyFinal") as? JsonPrimitive)?.content == "false"
-
-/** Older cached snapshots have turn IDs but no per-item final marker. Never merge their text. */
-internal fun SessionSnapshot.codexReplyFooters(projected: List<ChatMessage>): List<ChatMessage> {
-    if (runState.activeTurnId.isNullOrBlank() && messages.size == projected.size &&
-        messages.all { msg ->
-            msg.role != "assistant" || msg.turnId.isNullOrBlank() ||
-                (msg.meta as? JsonObject)?.get("replyFinal") is JsonPrimitive
-        }
-    ) {
-        return projected
-    }
-    val seen = HashSet<String>()
-    val active = runState.activeTurnId
-    var result: MutableList<ChatMessage>? = null
-    for (index in projected.indices.reversed()) {
-        val message = projected[index]
-        val turn = message.nativeTurnId?.takeIf { it.isNotBlank() } ?: continue
-        if (message.role != MessageRole.ASSISTANT || message.isReplyFragment) continue
-        val toolOnly = message.content.isBlank() && message.toolCalls.isNotEmpty()
-        if (!toolOnly && message.content.isBlank()) continue
-        if (toolOnly || turn == active || !seen.add(turn)) {
-            if (result == null) result = projected.toMutableList()
-            result[index] = message.copy(isReplyFragment = true, responseDurationMs = null)
-        }
-    }
-    return result ?: projected
-}

@@ -1,9 +1,7 @@
 package com.agclio.data.session
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -39,13 +37,11 @@ class ScopedApprovalIdentityTest {
     }
 
     @Test fun continuedAndExplicitNonblockingAreNeverMadeBlockingByAndroid() {
-        val continued = buildJsonObject {
-            put("requestId", "q")
-            put("title", "continued")
-            put("kind", "dsh_question")
-        }
-        val native = buildJsonObject { put("interactionRequests", JsonArray(listOf(continued))) }
-        val snapshot = SessionSnapshot(SessionKey("a", ProviderId.DSH, "thread"), nativeExt = native)
+        val continued = ApprovalItem("q", "dsh_question", "continued")
+        val snapshot = SessionSnapshot(
+            SessionKey("a", ProviderId.DSH, "thread"),
+            canonicalMeta = SessionCanonicalMeta(nonBlockingInteractions = listOf(continued)),
+        )
         assertFalse(snapshot.projectInteractionRequests().single().blocksComposer())
         assertFalse(ApprovalItem("q", "question", "optional",
             buildJsonObject { put("presentation", buildJsonObject { put("isBlocking", JsonPrimitive(false)) }) }).blocksComposer())

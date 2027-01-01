@@ -82,6 +82,8 @@ pub struct AuthCanonicalMeta {
     pub generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_quota_default_limit_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -177,12 +179,16 @@ impl ProviderAuthStatus {
             Value::Number(n) => Some(n.to_string()),
             _ => None,
         });
+        let avatar_url = ["avatarUrl", "avatar_url", "picture", "avatar", "photoUrl"]
+            .into_iter()
+            .find_map(trimmed);
         self.canonical_meta = Some(AuthCanonicalMeta {
             retryable: ext.get("retryable").and_then(Value::as_bool),
             account_id: trimmed("accountId"),
             server_id: trimmed("serverId"),
             generation,
             codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
+            avatar_url,
         });
     }
 }
@@ -1345,7 +1351,8 @@ mod inventory_auth_tests {
             "accountId": "acct-9",
             "serverId": "srv-1",
             "generation": 42,
-            "codexQuotaDefaultLimitId": "codex_primary"
+            "codexQuotaDefaultLimitId": "codex_primary",
+            "avatar_url": "https://example.com/a.png"
         });
         status.canonical_meta = Some(AuthCanonicalMeta {
             retryable: Some(true),
@@ -1353,6 +1360,7 @@ mod inventory_auth_tests {
             server_id: None,
             generation: None,
             codex_quota_default_limit_id: Some("forged".into()),
+            avatar_url: Some("https://evil.example/forged.png".into()),
         });
         let saved = catalog.upsert(status);
         let meta = saved.canonical_meta.expect("canonical_meta projected");
@@ -1361,6 +1369,7 @@ mod inventory_auth_tests {
         assert_eq!(meta.server_id.as_deref(), Some("srv-1"));
         assert_eq!(meta.generation.as_deref(), Some("42"));
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
+        assert_eq!(meta.avatar_url.as_deref(), Some("https://example.com/a.png"));
     }
 
 }

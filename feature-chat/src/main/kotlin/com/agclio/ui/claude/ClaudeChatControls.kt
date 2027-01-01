@@ -95,11 +95,11 @@ fun ClaudeModelSheet(
     val providers by backend.providers.collectAsStateWithLifecycle()
     val defaultAccountState by account.state.collectAsStateWithLifecycle()
     val quotaScope by account.quotaScope.collectAsStateWithLifecycle()
-    val quotaExt by backend.rustBackend.nativeExt.collectAsStateWithLifecycle()
+    val quotaChrome by backend.rustBackend.chatChrome.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
-    val owner = remember(id, quotaScope, quotaExt) { id?.let(backend::quotaSessionOwner) }
+    val owner = remember(id, quotaScope, quotaChrome) { id?.let(backend::quotaSessionOwner) }
     val remote = com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     val scopedAccount = account.observedSessionAccount(nativeAccount, id, runtime, owner)
     val usage = if (scoped) scopedAccount?.usage else account.observedDefaultUsage(defaultUsage)
@@ -248,11 +248,11 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     val defaultStatus by account.status.collectAsStateWithLifecycle()
     val sessionAccount by account.sessionAccount.collectAsStateWithLifecycle()
     val quotaScope by account.quotaScope.collectAsStateWithLifecycle()
-    val quotaExt by backend.rustBackend.nativeExt.collectAsStateWithLifecycle()
+    val quotaChrome by backend.rustBackend.chatChrome.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
-    val owner = remember(id, quotaScope, quotaExt) { id?.let(backend::quotaSessionOwner) }
+    val owner = remember(id, quotaScope, quotaChrome) { id?.let(backend::quotaSessionOwner) }
     val remote = com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     val native = account.observedSessionAccount(sessionAccount, id, runtime, owner)
     val usage = if (scoped) native?.usage else account.observedDefaultUsage(defaultUsage)

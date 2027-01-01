@@ -1414,6 +1414,11 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage
                 Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
             canonical_meta.usage_projection =
                 usage_projection::retain(snapshot, canonical_meta.runtime_id.as_deref());
+            canonical_meta.terminal_receipt =
+                run_projection::derive_terminal_receipt(snapshot.key.provider, &snapshot.native_ext);
+            canonical_meta.owner_generation =
+                canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
+            canonical_meta.execution_id = canonical_execution_id(&snapshot.native_ext);
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
@@ -1786,6 +1791,11 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let chat_chrome =
                 Some(chat_chrome_projection::derive(snapshot, &canonical_meta.queued_items));
             let usage_projection = usage_projection::retain(snapshot, canonical_meta.runtime_id.as_deref());
+            let terminal_receipt =
+                run_projection::derive_terminal_receipt(snapshot.key.provider, &snapshot.native_ext);
+            let owner_generation =
+                canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
+            let execution_id = canonical_execution_id(&snapshot.native_ext);
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
@@ -1794,6 +1804,9 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.control_transitions = transitions;
             snapshot.canonical_meta.chat_chrome = chat_chrome;
             snapshot.canonical_meta.usage_projection = usage_projection;
+            snapshot.canonical_meta.terminal_receipt = terminal_receipt;
+            snapshot.canonical_meta.owner_generation = owner_generation;
+            snapshot.canonical_meta.execution_id = execution_id;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1894,7 +1907,30 @@ fn config_indicates_plan_mode(snapshot: &SessionSnapshot) -> bool {
 
 // Read only the original provider's proven runtime binding. These are
 // projections of native owner metadata, never a new owner registry.
-pub(super) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<String> {
+pub(super) fn canonical_owner_generation(provider: ProviderId, ext: &Value) -> Option<String> {
+    let owner_key = match provider {
+        ProviderId::Agy => "agyHub",
+        ProviderId::Codex => "codexOwner",
+        ProviderId::Claude => "claudeOwner",
+        ProviderId::Dsh => "dshOwner",
+        ProviderId::Opencode | ProviderId::Acp => return None,
+    };
+    match ext.get(owner_key).and_then(|o| o.get("generation"))? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn canonical_execution_id(ext: &Value) -> Option<String> {
+    match ext.get("executionId")? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+pub(crate) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<String> {
     let value = match provider {
         ProviderId::Codex => ext.pointer("/codexOwner/runtimeId"),
         ProviderId::Claude => ext.pointer("/claudeOwner/runtimeId"),
@@ -1916,6 +1952,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let archived = ext.get("archived").and_then(Value::as_bool).unwrap_or(false);
     let compacting = ext.get("compacting").and_then(Value::as_bool).unwrap_or(false);
     let plan_mode = ext.get("planMode").and_then(Value::as_bool).unwrap_or(false)
+        || ext.pointer("/plan/active").and_then(Value::as_bool).unwrap_or(false)
         || ext
             .get("currentMode")
             .and_then(Value::as_str)
@@ -1947,6 +1984,9 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let chat_chrome = Some(chat_chrome_projection::derive(snapshot, &queued_items));
     let presentation = provider_presentation::derive(snapshot);
     let usage_projection = usage_projection::retain(snapshot, runtime_id.as_deref());
+    let terminal_receipt = run_projection::derive_terminal_receipt(snapshot.key.provider, ext);
+    let owner_generation = canonical_owner_generation(snapshot.key.provider, ext);
+    let execution_id = canonical_execution_id(ext);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id,
@@ -1966,6 +2006,9 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         control_transitions: transitions,
         chat_chrome,
         usage_projection,
+        terminal_receipt,
+        owner_generation,
+        execution_id,
     };
 }
 

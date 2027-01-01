@@ -112,7 +112,7 @@ suspend fun RustAgentChatBackend.followAgyVoiceConversation(
         sessionCommandHeaders(from, start = false),
     ).getOrThrow()
     check(snapshot.key == key && snapshot.canonicalMeta.runtimeId == runtime &&
-        snapshot.nativeExt.agyCloudProjectId() == null) { "AGY voice conversation owner changed." }
+        snapshot.canonicalCloudProjectId() == null) { "AGY voice conversation owner changed." }
     return withContext(Dispatchers.Main.immediate) {
         if (!current()) return@withContext false
         onBound(to)

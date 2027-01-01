@@ -672,22 +672,14 @@ object RustBridgeControlStore {
     fun controlAccountBinding(profile: String, provider: ProviderId, runtime: String?): String? {
         val row = _scopedAuthCatalog.value.controlRow(RustPublicServices.sharedBridgeScope(), currentScopeKey(),
             profile.removePrefix("shared:"), provider, runtime) ?: return null
-        val ext = row.nativeExt as? JsonObject
-        val nativeAccountId = ((ext?.get("accountId") ?: ext?.get("serverId")) as? JsonPrimitive)?.contentOrNull
+        val nativeAccountId = row.resolvedAccountOrServerId
         return listOf(row.phase.name, nativeAccountId, row.email, row.accountLabel, row.authMode).joinToString("\u0000") { it.orEmpty() }
     }
 
     fun authStatusFor(kind: AgentKind): ProviderAuthStatus? = currentAuthRows(_scopedAuthCatalog.value)[kind.toProviderId()]
 
-    fun avatarUrlFor(kind: AgentKind): String? {
-        val ext = authStatusFor(kind)?.nativeExt as? JsonObject ?: return null
-        val keys = listOf("avatarUrl", "avatar_url", "picture", "avatar", "photoUrl")
-        for (key in keys) {
-            val value = (ext[key] as? JsonPrimitive)?.contentOrNull?.trim()
-            if (!value.isNullOrBlank()) return value
-        }
-        return null
-    }
+    fun avatarUrlFor(kind: AgentKind): String? =
+        authStatusFor(kind)?.canonicalMeta?.avatarUrl?.takeIf { it.isNotBlank() }
 
 
     @Synchronized

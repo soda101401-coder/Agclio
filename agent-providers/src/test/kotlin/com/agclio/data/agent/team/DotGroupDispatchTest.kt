@@ -23,6 +23,16 @@ class DotGroupDispatchTest {
     }
 
     @Test
+    fun nativeAgyExplicitModelNeverFallsBackToAnotherModelOrDefault() {
+        val director = TeamMemberProfile("agy:first", "Director", com.agclio.domain.model.AgentKind.AGY, "MODEL_PLACEHOLDER_M401")
+        val reviewer = director.copy(id = "agy:second", modelId = "MODEL_PLACEHOLDER_M556")
+        val default = director.copy(id = "agy", modelId = "")
+        assertEquals(reviewer, resolveExplicitNativeAgyGroupProfile(listOf(default, director, reviewer), reviewer.modelId))
+        assertNull(resolveExplicitNativeAgyGroupProfile(listOf(default, director), reviewer.modelId))
+        assertNull(resolveExplicitNativeAgyGroupProfile(listOf(reviewer.copy(available = false)), reviewer.modelId))
+    }
+
+    @Test
     fun serialSecondTurnUsesNativePromptWhenQueueUnsupported() = runBlocking {
         val child = RecordingChild(supportsQueue = false)
         val observed = mutableListOf<String>()

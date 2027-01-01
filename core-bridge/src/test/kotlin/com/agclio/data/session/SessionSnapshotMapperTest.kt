@@ -38,10 +38,7 @@ class SessionSnapshotMapperTest {
         val acpKey = nativeKey.copy(provider = ProviderId.ACP)
         val agy = com.agclio.domain.model.Conversation(id = "same", agent = AgentKind.AGY)
         val unresolved = agy.copy(acpProvider = "acp")
-        val receipt = buildJsonObject {
-            put("acpProvider", JsonPrimitive("agy"))
-            put("acpProviderName", JsonPrimitive("Antigravity"))
-        }
+        val receipt = SessionProviderPresentation(acpProvider = "agy", acpProviderName = "Antigravity")
         val restored = unresolved.withConfirmedAcpIdentity(acpKey, receipt)
         assertEquals("agy", restored.acpProvider)
         assertEquals("Antigravity", restored.acpProviderName)
@@ -50,7 +47,7 @@ class SessionSnapshotMapperTest {
         assertEquals(agy, agy.withConfirmedAcpIdentity(nativeKey, receipt))
         assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(nativeKey, receipt))
         assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey.copy(conversationId = "other"), receipt))
-        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey, buildJsonObject {}))
+        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey, SessionProviderPresentation()))
     }
 
     @Test
@@ -69,19 +66,36 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
-    fun nativeTerminalReceiptRequiresExactOwnerAndRealStatus() {
-        val ext = kotlinx.serialization.json.Json.parseToJsonElement(
+    fun nativeTerminalReceiptUsesCanonicalMetaAndIgnoresLegacyRawNativeExt() {
+        val legacyExt = kotlinx.serialization.json.Json.parseToJsonElement(
             """{"codexOwner":{"runtimeId":"r","generation":7},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
         )
-        val snap = SessionSnapshot(key = SessionKey("default", ProviderId.CODEX, "c"),
-            runState = RunState(phase = RunPhase.IDLE), nativeExt = ext)
-        assertEquals(AgentRunPhase.COMPLETED, snap.toAgentRunSnapshot().nativeTerminalReceipt?.phase)
-        val stale = kotlinx.serialization.json.Json.parseToJsonElement(
-            """{"codexOwner":{"runtimeId":"r","generation":8},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
+        val legacyOnly = SessionSnapshot(key = SessionKey("default", ProviderId.CODEX, "c"),
+            runState = RunState(phase = RunPhase.IDLE), nativeExt = legacyExt)
+        assertEquals(null, legacyOnly.toAgentRunSnapshot().nativeTerminalReceipt)
+
+        val canonical = legacyOnly.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                terminalReceipt = CanonicalTerminalReceipt(
+                    identity = "1:r|1:7|0:|4:turn",
+                    turnId = "turn",
+                    phase = "COMPLETED",
+                ),
+            ),
         )
-        assertEquals(null, snap.copy(nativeExt = stale).toAgentRunSnapshot().nativeTerminalReceipt)
-        val agy = SessionSnapshot(key = SessionKey("default", ProviderId.AGY, "c"), nativeExt =
-            kotlinx.serialization.json.Json.parseToJsonElement("""{"fullyIdle":false}"""))
+        assertEquals(AgentRunPhase.COMPLETED, canonical.toAgentRunSnapshot().nativeTerminalReceipt?.phase)
+        assertEquals("turn", canonical.toAgentRunSnapshot().nativeTerminalReceipt?.turnId)
+
+        val agy = SessionSnapshot(
+            key = SessionKey("default", ProviderId.AGY, "c"),
+            canonicalMeta = SessionCanonicalMeta(
+                runProjection = CanonicalRunProjection(
+                    phase = "GENERATING",
+                    foregroundActive = false,
+                    allTasksIdle = false,
+                ),
+            ),
+        )
         assertTrue(agy.toAgentRunSnapshot().phase.isActive)
         assertEquals(false, agy.toAgentRunSnapshot().foregroundActive)
     }
@@ -415,41 +429,35 @@ class SessionSnapshotMapperTest {
 
         val codexSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.CODEX, conversationId = "codex-mcp"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("mcpToolProgress", kotlinx.serialization.json.buildJsonObject {
-                    put("call-1", kotlinx.serialization.json.buildJsonObject {
-                        put("itemId", kotlinx.serialization.json.JsonPrimitive("call-1"))
-                        put("message", kotlinx.serialization.json.JsonPrimitive("Fetching schema…"))
-                        put("turnId", kotlinx.serialization.json.JsonPrimitive("t-9"))
-                    })
-                })
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                mcpToolProgress = listOf(
+                    CanonicalMcpToolProgress(itemId = "call-1", message = "Fetching schema…", turnId = "t-9"),
+                ),
+            ),
         )
         val progress = codexSnap.mcpToolProgress()
         assertEquals(1, progress.size)
         assertEquals("Fetching schema…", progress["call-1"]?.message)
         assertEquals("t-9", progress["call-1"]?.turnId)
-
-
     }
 
     @Test
     fun wave27OpenCodeQuotaAndAcpTitleProjection() {
         val openCodeSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.OPENCODE, conversationId = "oc-27"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("lastErrorCode", kotlinx.serialization.json.JsonPrimitive(-32003))
-                put("quotaExhausted", kotlinx.serialization.json.JsonPrimitive(true))
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(
+                    lastErrorCode = -32003,
+                    quotaExhausted = true,
+                ),
+            ),
         )
         assertEquals(-32003, openCodeSnap.openCodeLastErrorCode())
         assertEquals(true, openCodeSnap.openCodeQuotaExhausted())
 
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-27"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("title", kotlinx.serialization.json.JsonPrimitive("Refactor bridge"))
-            },
+            canonicalMeta = SessionCanonicalMeta(title = "Refactor bridge"),
         )
         assertEquals("Refactor bridge", acpSnap.acpSessionTitle())
     }
@@ -458,68 +466,51 @@ class SessionSnapshotMapperTest {
     fun wave28AcpNoticeOpenCodeShellRevertAndClaudeHookProjection() {
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-28"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("lastNotice", kotlinx.serialization.json.buildJsonObject {
-                    put("message", kotlinx.serialization.json.JsonPrimitive("Workspace indexed"))
-                })
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(sessionNotice = "Workspace indexed"),
+            ),
         )
         assertEquals("Workspace indexed", acpSnap.acpSessionNotice())
 
         val ocSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.OPENCODE, conversationId = "oc-28"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("shellActive", kotlinx.serialization.json.JsonPrimitive(true))
-                put("revertStaged", kotlinx.serialization.json.JsonPrimitive(true))
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(shellActive = true, revertStaged = true),
+            ),
         )
         assertEquals(true, ocSnap.openCodeShellActive())
         assertEquals(true, ocSnap.openCodeRevertStaged())
 
         val claudeRunningHook = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "cl-28"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("lastHookEvent", kotlinx.serialization.json.buildJsonObject {
-                    put("subtype", kotlinx.serialization.json.JsonPrimitive("hook_started"))
-                    put("hookName", kotlinx.serialization.json.JsonPrimitive("lint-check"))
-                })
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(activeHookNotice = "lint-check"),
+            ),
         )
         assertEquals("lint-check", claudeRunningHook.claudeActiveHookNotice())
 
         val claudeFinishedHook = claudeRunningHook.copy(
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("lastHookEvent", kotlinx.serialization.json.buildJsonObject {
-                    put("subtype", kotlinx.serialization.json.JsonPrimitive("hook_response"))
-                    put("hookName", kotlinx.serialization.json.JsonPrimitive("lint-check"))
-                })
-            },
+            canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()),
         )
         assertEquals(null, claudeFinishedHook.claudeActiveHookNotice())
     }
 
     @Test
-    fun codexOnlyExposesOneFooterAndItsNativeDurationAfterTheTurnStops() {
+    fun codexFooterUsesRustReplyFinalMarkerDirectly() {
         val key = SessionKey("default", ProviderId.CODEX, "c")
         val note = SessionMessage("n", "assistant", "checking", turnId = "t",
             meta = SessionRuntimeJson.parseToJsonElement("""{"phase":"commentary","replyFinal":false}"""))
         val answer = SessionMessage("a", "assistant", "done", turnId = "t",
             meta = SessionRuntimeJson.parseToJsonElement("""{"replyFinal":true,"responseDurationMs":4210}"""))
         val tools = SessionMessage("tools", "assistant", "", turnId = "t",
-            toolCalls = listOf(ToolRecord("cmd", "commandExecution", "shell", "completed")))
-        val active = SessionSnapshot(key, messages = listOf(note, tools, answer), runState = RunState(RunPhase.RUNNING, "t"))
-        val pending = active.projectChatMessages()
-        assertTrue(pending.all { it.isReplyFragment && it.replyDurationMs == null })
-        assertTrue((pending.first().structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.Text).isIntermediate)
-        val done = active.copy(runState = RunState()).projectChatMessages()
+            toolCalls = listOf(ToolRecord("cmd", "commandExecution", "shell", "completed")),
+            meta = SessionRuntimeJson.parseToJsonElement("""{"replyFinal":false}"""))
+        val done = SessionSnapshot(key, messages = listOf(note, tools, answer)).projectChatMessages()
         assertEquals(listOf("checking", "", "done"), done.map { it.content })
         assertEquals("cmd", done[1].toolCalls.single().id)
+        assertTrue((done.first().structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.Text).isIntermediate)
+        assertEquals("a", done.single { !it.isReplyFragment }.id)
         assertEquals(4210L, done.single { !it.isReplyFragment }.replyDurationMs)
-
-        val legacy = listOf(note, answer).map { it.copy(meta = kotlinx.serialization.json.JsonNull) }
-        val replay = SessionSnapshot(key, messages = legacy).projectChatMessages()
-        assertEquals("a", replay.single { !it.isReplyFragment }.id)
-        assertEquals(null, replay.last().replyDurationMs)
     }
 
     @Test
@@ -556,39 +547,43 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
-    fun providerPresentationPresenceOverridesStaleRawAndOldBridgeStillFallsBack() {
-        val oc = SessionSnapshot(
+    fun providerPresentationReadsCanonicalMetaOnlyAndIgnoresRawNativeExt() {
+        val rawOc = SessionSnapshot(
             key = SessionKey("default", ProviderId.OPENCODE, "oc-display"),
-            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"quotaExhausted":true,"shellActive":true,"revertStaged":true}"""),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"quotaExhausted":true,"shellActive":true,"revertStaged":true,"lastErrorCode":-32003}"""),
         )
-        assertTrue(oc.openCodeQuotaExhausted())
-        assertTrue(oc.openCodeShellActive())
-        assertTrue(oc.openCodeRevertStaged())
-        val clearOc = oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
-        assertEquals(false, clearOc.openCodeQuotaExhausted())
-        assertEquals(false, clearOc.openCodeShellActive())
-        assertEquals(false, clearOc.openCodeRevertStaged())
-        val acp = SessionSnapshot(
+        assertEquals(false, rawOc.openCodeQuotaExhausted())
+        assertEquals(false, rawOc.openCodeShellActive())
+        assertEquals(false, rawOc.openCodeRevertStaged())
+        assertEquals(null, rawOc.openCodeLastErrorCode())
+
+        val rawAcp = SessionSnapshot(
             key = SessionKey("default", ProviderId.ACP, "acp-display"),
-            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"lastNotice":{"message":"old"},"promptSuggestions":["old"]}"""),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"title":"Old","lastNotice":{"message":"old"},"promptSuggestions":["old"]}"""),
         )
-        assertEquals("old", acp.acpSessionNotice())
-        assertEquals(listOf("old"), acp.acpPromptSuggestions())
-        val clearAcp = acp.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
-        assertEquals(null, clearAcp.acpSessionNotice())
-        assertEquals(emptyList<String>(), clearAcp.acpPromptSuggestions())
-        val newAcp = acp.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(sessionNotice="new",promptSuggestions=listOf("new"))))
-        assertEquals("new",newAcp.acpSessionNotice())
-        assertEquals(listOf("new"),newAcp.acpPromptSuggestions())
-        val claude=SessionSnapshot(key=SessionKey("default",ProviderId.CLAUDE,"hook-display"),nativeExt=kotlinx.serialization.json.Json.parseToJsonElement("""{"lastHookEvent":{"subtype":"hook_started","hookName":"old"}}"""))
-        assertEquals("old",claude.claudeActiveHookNotice())
-        assertEquals(null,claude.copy(canonicalMeta=SessionCanonicalMeta(providerPresentation=SessionProviderPresentation())).claudeActiveHookNotice())
-        assertEquals("new",claude.copy(canonicalMeta=SessionCanonicalMeta(providerPresentation=SessionProviderPresentation(activeHookNotice="new"))).claudeActiveHookNotice())
-        assertEquals(null,newAcp.copy(key=SessionKey("default",ProviderId.CODEX,"wrong-provider")).acpSessionNotice())
+        assertEquals(null, rawAcp.acpSessionTitle())
+        assertEquals(null, rawAcp.acpSessionNotice())
+        assertEquals(emptyList<String>(), rawAcp.acpPromptSuggestions())
+
+        val newAcp = rawAcp.copy(canonicalMeta = SessionCanonicalMeta(
+            title = "Canonical",
+            providerPresentation = SessionProviderPresentation(sessionNotice = "new", promptSuggestions = listOf("new")),
+        ))
+        assertEquals("Canonical", newAcp.acpSessionTitle())
+        assertEquals("new", newAcp.acpSessionNotice())
+        assertEquals(listOf("new"), newAcp.acpPromptSuggestions())
+        assertEquals(null, newAcp.copy(key = SessionKey("default", ProviderId.CODEX, "wrong-provider")).acpSessionNotice())
+
+        val rawClaude = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CLAUDE, "hook-display"),
+            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"lastHookEvent":{"subtype":"hook_started","hookName":"old"}}"""),
+        )
+        assertEquals(null, rawClaude.claudeActiveHookNotice())
+        assertEquals("new", rawClaude.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(activeHookNotice = "new"))).claudeActiveHookNotice())
     }
 
     @Test
-    fun canonicalRunProjectionAndMcpToolProgressOverrideLegacyRawWhenPresent() {
+    fun canonicalRunProjectionAndMcpToolProgressIgnoreRawLegacyNativeExt() {
         val snap = SessionSnapshot(
             key = SessionKey("default", ProviderId.DSH, "dsh-proj"),
             runState = RunState(phase = RunPhase.IDLE),
@@ -622,33 +617,24 @@ class SessionSnapshotMapperTest {
         assertEquals("Running query", progress["item-9"]?.message)
         assertEquals("t9", progress["item-9"]?.turnId)
 
-        // Explicit empty list clears legacy raw progress; null falls back for old bridge.
         assertEquals(
             emptyMap<String, McpToolProgress>(),
-            snap.copy(canonicalMeta = snap.canonicalMeta.copy(mcpToolProgress = emptyList())).mcpToolProgress(),
-        )
-        assertEquals(
-            "stale",
-            snap.copy(canonicalMeta = snap.canonicalMeta.copy(mcpToolProgress = null)).mcpToolProgress()["legacy"]?.message,
+            snap.copy(canonicalMeta = snap.canonicalMeta.copy(mcpToolProgress = null)).mcpToolProgress(),
         )
     }
 
-
     @Test
-    fun extendedProviderPresentationOverridesLegacyNativeExtAndClearsCleanly() {
-        val agy = SessionSnapshot(
+    fun extendedProviderPresentationReadsCanonicalMetaOnly() {
+        val rawAgy = SessionSnapshot(
             key = SessionKey("default", ProviderId.AGY, "agy-ext"),
             runState = RunState(phase = RunPhase.IDLE),
             nativeExt = kotlinx.serialization.json.Json.parseToJsonElement(
                 """{"fullyIdle":false,"cloud":true,"cloudProjectId":"old-proj"}""",
             ),
         )
-        assertTrue(agy.agyHasBackgroundActivity())
-        assertTrue(agy.hasAgyCloudPresentation())
-        val clearedAgy = agy.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation()))
-        assertEquals(false, clearedAgy.agyHasBackgroundActivity())
-        assertEquals(false, clearedAgy.hasAgyCloudPresentation())
-        val updatedAgy = agy.copy(
+        assertEquals(false, rawAgy.agyHasBackgroundActivity())
+        assertEquals(false, rawAgy.hasAgyCloudPresentation())
+        val updatedAgy = rawAgy.copy(
             canonicalMeta = SessionCanonicalMeta(
                 providerPresentation = SessionProviderPresentation(
                     backgroundActivity = true,
@@ -658,12 +644,5 @@ class SessionSnapshotMapperTest {
         )
         assertTrue(updatedAgy.agyHasBackgroundActivity())
         assertTrue(updatedAgy.hasAgyCloudPresentation())
-        val oc = SessionSnapshot(
-            key = SessionKey("default", ProviderId.OPENCODE, "oc-err"),
-            nativeExt = kotlinx.serialization.json.Json.parseToJsonElement("""{"lastErrorCode":-32003}"""),
-        )
-        assertEquals(-32003, oc.openCodeLastErrorCode())
-        assertEquals(null, oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation())).openCodeLastErrorCode())
-        assertEquals(-32003, oc.copy(canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(lastErrorCode = -32003))).openCodeLastErrorCode())
     }
 }

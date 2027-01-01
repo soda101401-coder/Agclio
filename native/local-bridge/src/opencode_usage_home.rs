@@ -91,7 +91,26 @@ impl UsageHome {
             let env_marker = prefix
                 .windows(2)
                 .position(|v| v[0] == "/usr/bin/env" && v[1] == "-i");
-            if let Some(marker) = env_marker {
+            if let Some(marker) = prefix.iter().position(|v| v == "--guest-env") {
+                let shell = prefix.len().checked_sub(4)?;
+                let separator = shell.checked_sub(1)?;
+                if Path::new(prefix.first()?).file_name()?.to_str()? != "libagclio_rt.so"
+                    || marker < 2 || prefix[marker - 2] != "-w"
+                    || prefix[shell..] != ["/bin/sh", "-c", "umask 022; exec \"$@\"", "sh"]
+                    || prefix.get(separator)?.as_str() != "--"
+                    || marker >= separator
+                    || root_tokens_present(argv)
+                    || env_marker.is_some()
+                {
+                    return None;
+                }
+                launch_args = &prefix[..marker];
+                assignments = prefix[marker + 1..separator].iter()
+                    .map(String::as_str).collect::<Vec<_>>();
+                if assignments.iter().any(|v| !v.split_once('=').is_some_and(|(k, _)| !k.is_empty())) {
+                    return None;
+                }
+            } else if let Some(marker) = env_marker {
                 let shell = prefix.len().checked_sub(4)?;
                 if prefix[shell..] != ["/bin/sh", "-c", "umask 022; exec \"$@\"", "sh"]
                     || marker + 2 > shell
@@ -346,6 +365,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(crest_home.current_identity(), home.current_identity());
+        let mut rt = vec!["/app/native/libagclio_rt.so".to_owned(), "-b".into(), argv[2].clone(),
+            "-w".into(), "/workspace".into(), "--guest-env".into(), argv[6].clone(), "--".into()];
+        rt.extend_from_slice(&argv[7..]);
+        let rt_home = UsageHome::from_launch(&root, "work", "app:linux:debian", &config, &rt, &env)
+            .unwrap();
+        assert_eq!(rt_home.current_identity(), home.current_identity());
+        for invalid in ["OPENCODE_DB=/other.db", "OPENCODE_TEST_HOME=/other", "XDG_DATA_HOME=/duplicate", "--"] {
+            let mut malformed = rt.clone();
+            malformed.insert(7, invalid.into());
+            assert!(UsageHome::from_launch(&root, "work", "app:linux:debian", &config, &malformed, &env).is_none());
+        }
+        rt[7] = "not-a-separator".into();
+        assert!(UsageHome::from_launch(&root, "work", "app:linux:debian", &config, &rt, &env).is_none());
         argv[6] = "XDG_DATA_HOME=/opt/agclio/agent-data/profiles/personal/xdg/data".into();
         assert!(
             UsageHome::from_launch(&root, "work", "app:linux:debian", &config, &argv, &env)

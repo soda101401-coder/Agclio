@@ -7,7 +7,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::domain::{classify_linkat, parent_dir, LinkDisposition, MountEntry, MountKind, MAX_MOUNTS};
-use crate::elf::loader::{ul_exec, ul_exec_opened, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
+use crate::elf::loader::{ul_exec_trapped, ul_exec_opened, ExecWorkGuard, LoaderWork, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
 use crate::fmt::format_u64;
 use crate::path::{
     format_fixed8_u64, guest_to_host, host_to_guest, host_to_guest_exact, l2s_target_ino,
@@ -37,11 +37,22 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Lock-free 32-slot `.bss` scratch pool for `SIGSYS` handlers.
 /// Keeps per-trap stack frames under ~1 KiB even on small pthread stacks.
 #[repr(C)]
+struct PathWork {
+    raw:[u8;PATH_MAX],
+    base:[u8;PATH_MAX],
+    rem:[u8;PATH_MAX],
+    link:[u8;PATH_MAX],
+}
+impl PathWork {
+    const fn zeroed()->Self{Self{raw:[0;PATH_MAX],base:[0;PATH_MAX],rem:[0;PATH_MAX],link:[0;PATH_MAX]}}
+}
+#[repr(C)]
 struct ScratchSlot {
     g: [u8; PATH_MAX],
     h: [u8; PATH_MAX],
     cwd: [u8; PATH_MAX],
     aux: [u8; PATH_MAX],
+    path: PathWork,
 }
 
 impl ScratchSlot {
@@ -51,6 +62,7 @@ impl ScratchSlot {
             h: [0; PATH_MAX],
             cwd: [0; PATH_MAX],
             aux: [0; PATH_MAX],
+            path:PathWork::zeroed(),
         }
     }
 }
@@ -419,7 +431,6 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_CLONE3 as u32,
     SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
-    crate::exec_reclaim::SYS_SET_ROBUST_LIST as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
 ];
 
@@ -696,6 +707,26 @@ pub unsafe fn resolve_guest_path_to_host(
     guest_out: &mut [u8; PATH_MAX],
     host_out: &mut [u8; PATH_MAX],
 ) -> Result<(usize, usize, MountKind), isize> { unsafe {
+    let mut rem=[0u8;PATH_MAX];
+    let mut link_buf=[0u8;PATH_MAX];
+    resolve_guest_path_impl(cfg,base_guest,raw_path,follow_last,guest_out,host_out,&mut rem,&mut link_buf)
+}}
+
+#[inline(never)]
+pub(crate) unsafe fn resolve_guest_path_with_work(
+    cfg:&RuntimeConfig,base_guest:&[u8],raw_path:&[u8],follow_last:bool,
+    guest_out:&mut [u8;PATH_MAX],host_out:&mut [u8;PATH_MAX],
+    rem:&mut [u8;PATH_MAX],link_buf:&mut [u8;PATH_MAX],
+)->Result<(usize,usize,MountKind),isize>{unsafe{
+    resolve_guest_path_impl(cfg,base_guest,raw_path,follow_last,guest_out,host_out,rem,link_buf)
+}}
+
+#[inline(always)]
+unsafe fn resolve_guest_path_impl(
+    cfg:&RuntimeConfig,base_guest:&[u8],raw_path:&[u8],follow_last:bool,
+    guest_out:&mut [u8;PATH_MAX],host_out:&mut [u8;PATH_MAX],
+    rem:&mut [u8;PATH_MAX],link_buf:&mut [u8;PATH_MAX],
+)->Result<(usize,usize,MountKind),isize>{unsafe{
     if raw_path.is_empty() {
         guest_out[0] = 0;
         host_out[0] = 0;
@@ -706,7 +737,6 @@ pub unsafe fn resolve_guest_path_to_host(
     }
 
     // Right-aligned remaining path queue so symlink targets can be prepended in-place.
-    let mut rem = [0u8; PATH_MAX];
     let mut rem_pos = PATH_MAX - raw_path.len();
     rem[rem_pos..PATH_MAX].copy_from_slice(raw_path);
 
@@ -723,7 +753,6 @@ pub unsafe fn resolve_guest_path_to_host(
         cur_len = blen;
     }
 
-    let mut link_buf = [0u8; PATH_MAX];
     let mut symlinks_followed = 0usize;
 
     while rem_pos < PATH_MAX {
@@ -872,29 +901,30 @@ unsafe fn resolve_at_path_opts(
     follow_last: bool,
     guest_out: &mut [u8; PATH_MAX],
     host_out: &mut [u8; PATH_MAX],
+    work:&mut PathWork,
 ) -> Result<(usize, usize, MountKind), isize> { unsafe {
-    let mut raw = [0u8; PATH_MAX];
-    let rlen = read_user_cstr(user_ptr, &mut raw).ok_or(-ENAMETOOLONG)?;
+    let raw=&mut work.raw;
+    let rlen = read_user_cstr(user_ptr, raw).ok_or(-ENAMETOOLONG)?;
     if rlen == 0 {
         guest_out[0] = 0;
         host_out[0] = 0;
         return Ok((0, 0, MountKind::Rootfs));
     }
 
-    let mut base = [0u8; PATH_MAX];
+    let base=&mut work.base;
     let base_len = if raw[0] == b'/' {
         base[0] = b'/';
         1
     } else {
-        resolve_dirfd_base(cfg, dirfd, &mut base)?
+        resolve_dirfd_base(cfg, dirfd, base)?
     };
-    resolve_guest_path_to_host(
+    resolve_guest_path_with_work(
         cfg,
         &base[..base_len],
         &raw[..rlen],
         follow_last,
         guest_out,
-        host_out,
+        host_out,&mut work.rem,&mut work.link,
     )
 }}
 
@@ -1348,7 +1378,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             core::ptr::copy_nonoverlapping(g.as_ptr(), user_buf, glen + 1);
             (glen + 1) as isize
         }
-        SYS_CHDIR => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h) {
+        SYS_CHDIR => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h, &mut slot.path) {
             Ok(_) => {
                 let r = syscall1(SYS_CHDIR, h.as_ptr() as usize);
                 if r == 0 {
@@ -1358,17 +1388,17 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             }
             Err(e) => e,
         },
-        SYS_STATFS => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h) {
+        SYS_STATFS => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h, &mut slot.path) {
             Ok(_) => syscall2(SYS_STATFS, h.as_ptr() as usize, x[1] as usize),
             Err(e) => e,
         },
-        SYS_TRUNCATE => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h) {
+        SYS_TRUNCATE => match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, true, g, h, &mut slot.path) {
             Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
             Ok(_) => syscall2(SYS_TRUNCATE, h.as_ptr() as usize, x[1] as usize),
             Err(e) => e,
         },
         SYS_INOTIFY_ADD_WATCH => {
-            match resolve_at_path_opts(cfg, AT_FDCWD, x[1] as usize, true, g, h) {
+            match resolve_at_path_opts(cfg, AT_FDCWD, x[1] as usize, true, g, h, &mut slot.path) {
                 Ok(_) => syscall3(
                     SYS_INOTIFY_ADD_WATCH,
                     x[0] as usize,
@@ -1381,7 +1411,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         SYS_OPENAT => {
             let flags = x[2] as usize;
             let follow_last = (flags & O_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((_, hlen, kind)) => {
                     if kind == MountKind::ReadOnlyBind
                         && ((flags & 0o3) != 0 || (flags & O_CREAT) != 0 || (flags & O_TMPFILE_BIT) != 0)
@@ -1415,7 +1445,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         SYS_NEWFSTATAT => {
             let flags = x[3] as usize;
             let follow_last = (flags & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((0, _, _)) => syscall4(
                     SYS_NEWFSTATAT,
                     x[0] as usize,
@@ -1449,7 +1479,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         SYS_STATX => {
             let flags = x[2] as usize;
             let follow_last = (flags & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((0, _, _)) => syscall5(
                     SYS_STATX,
                     x[0] as usize,
@@ -1484,7 +1514,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         }
         SYS_FACCESSAT | SYS_FACCESSAT2 => {
             let follow_last = nr == SYS_FACCESSAT || (x[3] as usize & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok(_) => syscall4(
                     nr,
                     AT_FDCWD as usize,
@@ -1496,7 +1526,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             }
         }
         SYS_READLINKAT => {
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
                 Ok((glen, _, kind)) => {
                     if is_self_exe(&g[..glen]) && GUEST_EXEC_PATH_LEN > 0 {
                         let dst = x[2] as *mut u8;
@@ -1533,7 +1563,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             }
         }
         SYS_MKDIRAT => {
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => syscall3(SYS_MKDIRAT, AT_FDCWD as usize, h.as_ptr() as usize, x[2] as usize),
                 Err(e) => e,
@@ -1541,7 +1571,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         }
         SYS_UNLINKAT => {
             let flags = x[2] as usize;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok((_, _, kind)) => {
                     let mut ino=[0u8;64];
@@ -1560,7 +1590,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             }
         }
         SYS_SYMLINKAT => {
-            match resolve_at_path_opts(cfg, x[1] as isize, x[2] as usize, false, g, h) {
+            match resolve_at_path_opts(cfg, x[1] as isize, x[2] as usize, false, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => {
                     let r = syscall3(
@@ -1579,7 +1609,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         }
         SYS_FCHMODAT | SYS_FCHMODAT2 => {
             let follow_last = nr == SYS_FCHMODAT || (x[3] as usize & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => syscall4(
                     nr,
@@ -1597,7 +1627,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                 return syscall4(SYS_UTIMENSAT, x[0] as usize, 0, x[2] as usize, x[3] as usize);
             }
             let follow_last = (x[3] as usize & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => syscall4(
                     SYS_UTIMENSAT,
@@ -1611,7 +1641,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
         }
         SYS_FCHOWNAT => {
             let follow_last = (x[4] as usize & AT_SYMLINK_NOFOLLOW) == 0;
-            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h) {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => {
                     if cfg.fake_root {
@@ -1920,13 +1950,10 @@ unsafe fn handle_getdents64(x: &[u64; 31]) -> isize { unsafe {
                 break;
             }
             let name_ptr = entry.add(19);
-            let max_name = reclen - 19;
-            let mut nlen = 0usize;
-            while nlen < max_name && *name_ptr.add(nlen) != 0 {
-                nlen += 1;
-            }
-            let name = core::slice::from_raw_parts(name_ptr, nlen);
-            if name != b".agclio-l2s" {
+            let is_hidden = reclen >= 19 + 12
+                && *name_ptr == b'.'
+                && core::slice::from_raw_parts(name_ptr, 12) == b".agclio-l2s\0";
+            if !is_hidden {
                 if write_pos != read_pos {
                     core::ptr::copy(entry, dirp.add(write_pos), reclen);
                 }
@@ -1945,11 +1972,11 @@ unsafe fn handle_getdents64(x: &[u64; 31]) -> isize { unsafe {
 unsafe fn handle_rename(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
     let mut scratch = match ScratchGuard::acquire() {Ok(s)=>s,Err(e)=>return e};
     let slot = scratch.slot_mut();
-    let (_, _, sk) = match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, &mut slot.g, &mut slot.h) {
+    let (_, _, sk) = match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, &mut slot.g, &mut slot.h, &mut slot.path) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let (_, _, dk) = match resolve_at_path_opts(cfg, x[2] as isize, x[3] as usize, false, &mut slot.g, &mut slot.aux) {
+    let (_, _, dk) = match resolve_at_path_opts(cfg, x[2] as isize, x[3] as usize, false, &mut slot.g, &mut slot.aux, &mut slot.path) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -2239,12 +2266,12 @@ unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
     let dh = &mut slot.aux;
     let follow_src = (x[4] as usize & AT_SYMLINK_FOLLOW) != 0;
     let (sglen, _, _) =
-        match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_src, sg, sh) {
+        match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_src, sg, sh, &mut slot.path) {
             Ok(v) => v,
             Err(e) => return e,
         };
     let (dglen, _, _) =
-        match resolve_at_path_opts(cfg, x[2] as isize, x[3] as usize, false, dg, dh) {
+        match resolve_at_path_opts(cfg, x[2] as isize, x[3] as usize, false, dg, dh, &mut slot.path) {
             Ok(v) => v,
             Err(e) => return e,
         };
@@ -2344,7 +2371,7 @@ fn exec_at_proc_name(fd:isize,out:&mut [u8;48]) {
 // the actual fd. Unnamed, removed or unrepresentable identities are not
 // claimed until the runtime can retain their /proc metadata independently.
 #[inline(never)]
-unsafe fn exec_at_guest_name(cfg:&RuntimeConfig,fd:isize,st:&Kstat,guest:&mut [u8;PATH_MAX])->Result<usize,isize> {unsafe {
+unsafe fn exec_at_guest_name(cfg:&RuntimeConfig,fd:isize,st:&Kstat,guest:&mut [u8;PATH_MAX],loader:&mut LoaderWork)->Result<usize,isize> {unsafe {
     let mut scratch=ScratchGuard::acquire()?;
     let slot=scratch.slot_mut();
     let mut proc=[0u8;48];
@@ -2354,7 +2381,7 @@ unsafe fn exec_at_guest_name(cfg:&RuntimeConfig,fd:isize,st:&Kstat,guest:&mut [u
     if n<0{return Err(n);}
     if n==0 || n as usize>=PATH_MAX-1{return Err(-ENAMETOOLONG);}
     let len=host_to_guest_exact(cfg,&slot.h[..n as usize],guest).ok_or(-ENOSYS)?;
-    let _=resolve_guest_path_to_host(cfg,b"/",&guest[..len],true,&mut slot.g,&mut slot.aux)?;
+    let _=resolve_guest_path_with_work(cfg,b"/",&guest[..len],true,&mut slot.g,&mut slot.aux,&mut loader.resolve_rem,&mut loader.resolve_link)?;
     let mut named=core::mem::MaybeUninit::<Kstat>::uninit();
     let r=syscall4(SYS_NEWFSTATAT,AT_FDCWD as usize,slot.aux.as_ptr() as usize,
         named.as_mut_ptr() as usize,0);
@@ -2398,11 +2425,11 @@ unsafe fn exec_at_pin(dirfd:isize)->Result<isize,isize> {unsafe {
 }}
 
 #[inline(never)]
-unsafe fn exec_at_open_path(cfg:&RuntimeConfig,raw:&[u8],nofollow:bool,guest:&mut [u8;PATH_MAX])->Result<(isize,usize),isize> {unsafe {
+unsafe fn exec_at_open_path(cfg:&RuntimeConfig,raw:&[u8],nofollow:bool,guest:&mut [u8;PATH_MAX],loader:&mut LoaderWork)->Result<(isize,usize),isize> {unsafe {
     let mut scratch=ScratchGuard::acquire()?;
     let slot=scratch.slot_mut();
     let base_len=if raw[0]==b'/' {slot.cwd[0]=b'/';1} else {current_guest_cwd(cfg,&mut slot.cwd)};
-    let (len,_,kind)=resolve_guest_path_to_host(cfg,&slot.cwd[..base_len],raw,!nofollow,guest,&mut slot.h)?;
+    let (len,_,kind)=resolve_guest_path_with_work(cfg,&slot.cwd[..base_len],raw,!nofollow,guest,&mut slot.h,&mut loader.resolve_rem,&mut loader.resolve_link)?;
     let flags=O_RDONLY|O_CLOEXEC|if nofollow {O_NOFOLLOW}else{0};
     let mut fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,slot.h.as_ptr() as usize,flags,0);
     // Logical rootfs hardlinks are not guest symlinks, exactly as openat.
@@ -2420,22 +2447,25 @@ unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
     let dirfd=x[0] as i32 as isize;
     let flags=x[4] as u32 as usize;
     if flags&!(EXEC_AT_EMPTY_PATH|AT_SYMLINK_NOFOLLOW)!=0{return -EINVAL;}
-    let mut raw=[0u8;PATH_MAX];
-    let len=match crate::guest_memory::read_cstr(x[1] as usize,&mut raw,cfg.pagesz as usize) {
+    let mut work=match ExecWorkGuard::acquire(){Ok(v)=>v,Err(e)=>return e};
+    let addr=work.addr();
+    let (paths,loader)=work.parts();
+    let raw=&mut paths.raw;
+    let len=match crate::guest_memory::read_cstr(x[1] as usize,raw,cfg.pagesz as usize) {
         Ok(n)=>n,Err(e)=>return e,
     };
     let nofollow=flags&AT_SYMLINK_NOFOLLOW!=0;
     let argv=x[2] as *const *const u8;
     let envp=x[3] as *const *const u8;
-    let mut guest=[0u8;PATH_MAX];
+    let guest=&mut paths.guest;
 
     // Absolute paths ignore dirfd. AT_FDCWD uses the existing guest mapping
     // and can keep the ordinary script/interpreter path behavior.
     if len!=0 && (raw[0]==b'/' || dirfd==AT_FDCWD) {
-        let (fd,glen)=match exec_at_open_path(cfg,&raw[..len],nofollow,&mut guest){
+        let (fd,glen)=match exec_at_open_path(cfg,&raw[..len],nofollow,guest,loader){
             Ok(v)=>v,Err(e)=>return e,
         };
-        return match ul_exec_opened(cfg,&guest[..glen],&raw[..len],argv,envp,fd,true){
+        return match ul_exec_opened(cfg,&guest[..glen],&raw[..len],argv,envp,fd,true,loader,addr){
             Ok(v)=>match v{},Err(e)=>e,
         };
     }
@@ -2452,18 +2482,18 @@ unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
         const RESOLVE_NO_MAGICLINKS:u64=0x02;
         let how=[(O_RDONLY|O_CLOEXEC|if nofollow{O_NOFOLLOW}else{0}) as u64,
             0,RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS];
-        let f=openat2_beneath(cfg,dirfd,&raw,&how);
+        let f=openat2_beneath(cfg,dirfd,raw,&how);
         if f<0{return f;}
         f
     };
     let result=(||->Result<usize,isize>{
         let st=exec_at_stat(fd)?;
-        exec_at_guest_name(cfg,fd,&st,&mut guest)
+        exec_at_guest_name(cfg,fd,&st,guest,loader)
     })();
     let glen=match result{
         Ok(n)=>n,Err(e)=>{let _=syscall1(SYS_CLOSE,fd as usize);return e;}
     };
-    let mut execfn=[0u8;PATH_MAX+32];
+    let execfn=&mut paths.execfn;
     execfn[..8].copy_from_slice(b"/dev/fd/");
     let mut digits=[0u8;24];
     let decimal=format_u64(dirfd as u64,&mut digits);
@@ -2473,7 +2503,7 @@ unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
         execfn[n]=b'/';n+=1;
         execfn[n..n+len].copy_from_slice(&raw[..len]);n+=len;
     }
-    match ul_exec_opened(cfg,&guest[..glen],&execfn[..n],argv,envp,fd,false){
+    match ul_exec_opened(cfg,&guest[..glen],&execfn[..n],argv,envp,fd,false,loader,addr){
         Ok(v)=>match v{},Err(e)=>e,
     }
 }}
@@ -2481,16 +2511,19 @@ unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
 #[inline(never)]
 unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
     if nr==SYS_EXECVEAT{return handle_execveat(cfg,x);}
-    let mut raw = [0u8; PATH_MAX];
+    let mut work=match ExecWorkGuard::acquire(){Ok(v)=>v,Err(e)=>return e};
+    let addr=work.addr();
+    let (paths,loader)=work.parts();
+    let raw=&mut paths.raw;
     let (path_ptr, argv_ptr, envp_ptr) =
         (x[0] as usize, x[1] as *const *const u8, x[2] as *const *const u8);
-    let rlen = match read_user_cstr(path_ptr, &mut raw) {
+    let rlen = match read_user_cstr(path_ptr, raw) {
         Some(n) if n > 0 => n,
         _ => return -ENOENT,
     };
-    let mut cwd = [0u8; PATH_MAX];
-    let cwd_len = current_guest_cwd(cfg, &mut cwd);
-    match ul_exec(cfg, &cwd[..cwd_len], &raw[..rlen], argv_ptr, envp_ptr, false) {
+    let cwd=&mut paths.cwd;
+    let cwd_len = current_guest_cwd(cfg, cwd);
+    match ul_exec_trapped(cfg, &cwd[..cwd_len], &raw[..rlen], argv_ptr, envp_ptr, loader, addr) {
         Ok(infallible) => match infallible {},
         Err(e) => e,
     }
@@ -2539,7 +2572,7 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
             if r==0{crate::exec_reclaim::note_rseq(x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);}
             crate::exec_reclaim::end_pointer_registration(nr,r);r
         }
-        crate::exec_reclaim::SYS_SET_ROBUST_LIST|crate::exec_reclaim::SYS_TIMER_CREATE=>{
+        crate::exec_reclaim::SYS_TIMER_CREATE=>{
             crate::exec_reclaim::begin_pointer_registration();
             let r=syscall3(nr,x[0] as usize,x[1] as usize,x[2] as usize);
             crate::exec_reclaim::end_pointer_registration(nr,r);r

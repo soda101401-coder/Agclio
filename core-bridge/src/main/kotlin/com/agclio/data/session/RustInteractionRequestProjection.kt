@@ -1,26 +1,11 @@
 package com.agclio.data.session
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
 
-/** Both surfaces come from one authoritative snapshot, never from UI-invented state. */
-internal fun SessionSnapshot.nativeInteractionRequests(): List<ApprovalItem> {
-    canonicalMeta.nonBlockingInteractions?.let { projected ->
-        return projected.map { it.copy(nonBlockingInteraction = true) }
-    }
-    val raw = (nativeExt as? JsonObject)?.get("interactionRequests") as? JsonArray ?: return emptyList()
-    val decoded = raw.mapNotNull { element ->
-        runCatching { SessionRuntimeJson.decodeFromJsonElement<ApprovalItem>(element) }.getOrNull()
-            ?.takeIf { it.requestId.isNotBlank() && it.kind.isNotBlank() }
-            ?.copy(nonBlockingInteraction = true)
-    }
-    // Blocking records have their own authority. Never admit ambiguous IDs from metadata.
-    val blockingIds = pendingApprovals.mapTo(hashSetOf()) { it.requestId }
-    val counts = decoded.groupingBy { it.requestId }.eachCount()
-    return decoded.filter { it.requestId !in blockingIds && counts[it.requestId] == 1 }
-}
+/** Both surfaces come from one authoritative Rust snapshot, never from UI-invented state. */
+internal fun SessionSnapshot.nativeInteractionRequests(): List<ApprovalItem> =
+    canonicalMeta.nonBlockingInteractions.orEmpty().map { it.copy(nonBlockingInteraction = true) }
 
 /** Preserve exact UI DTO identity only within an already-confirmed key + bridge epoch. */
 fun SessionSnapshot.projectInteractionRequests(previous: List<ApprovalItem> = emptyList()): List<ApprovalItem> {

@@ -276,7 +276,7 @@ internal suspend fun RuntimeHostService.executePty(entry: Entry, pty: RuntimeHos
             else -> RuntimeHostPhase.NONZERO
         }
         if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
-        if (!outputComplete) detail = listOfNotNull(detail, "PTY output drain limit reached; final output may be incomplete").joinToString("; ")
+        if (!outputComplete) detail = listOfNotNull(detail, "PTY output drain incomplete; final output may be truncated").joinToString("; ")
     } catch (failure: Exception) {
         phase = when {
             launchAttempted -> RuntimeHostPhase.LOST

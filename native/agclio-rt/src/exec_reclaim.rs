@@ -102,7 +102,6 @@ impl RseqTuple{const fn new()->Self{Self{area:AtomicUsize::new(0),shape:AtomicU6
 static RSEQ_TUPLES:[RseqTuple;MAX_RSEQ_TUPLES]=[const{RseqTuple::new()};MAX_RSEQ_TUPLES];
 static RSEQ_LOST:AtomicBool=AtomicBool::new(false);
 static LIFECYCLE_INFLIGHT:AtomicUsize=AtomicUsize::new(0);
-static ROBUST_POSSIBLE:AtomicBool=AtomicBool::new(false);
 static TIMER_POSSIBLE:AtomicBool=AtomicBool::new(false);
 pub fn note_rseq(area:usize,len:usize,flags:usize,sig:usize){
     if flags&RSEQ_UNREGISTER!=0{return;}
@@ -121,9 +120,8 @@ pub fn note_rseq(area:usize,len:usize,flags:usize,sig:usize){
 }
 pub fn begin_pointer_registration(){LIFECYCLE_INFLIGHT.fetch_add(1,Ordering::AcqRel);}
 pub fn end_pointer_registration(nr:usize,result:isize){
-    if result==0 {
-        if nr==SYS_SET_ROBUST_LIST { ROBUST_POSSIBLE.store(true,Ordering::Release); }
-        if nr==SYS_TIMER_CREATE { TIMER_POSSIBLE.store(true,Ordering::Release); }
+    if result==0 && nr==SYS_TIMER_CREATE {
+        TIMER_POSSIBLE.store(true,Ordering::Release);
     }
     LIFECYCLE_INFLIGHT.fetch_sub(1,Ordering::AcqRel);
 }
@@ -148,7 +146,6 @@ fn lifecycle_available(protected:&[Span],incoming:&[Span],alt:Span)->bool{
 // honestly emulated by merely nulling the pointer. Only an empty list is
 // cleared here; otherwise keep the old address space.
 fn empty_robust_head(protected:&[Span],incoming:&[Span],alt:Span)->Option<usize>{
-    if !ROBUST_POSSIBLE.load(Ordering::Acquire){return Some(0);}
     let mut head=0usize;let mut len=0usize;
     let r=unsafe{syscall3(SYS_GET_ROBUST_LIST,0,&mut head as *mut usize as usize,&mut len as *mut usize as usize)};
     if r<0{return None;}
@@ -184,7 +181,6 @@ fn unregister_rseq()->bool{
 fn reset_pointer_state(robust:usize)->bool{
     if !unregister_rseq(){return false;}
     if robust!=0 && unsafe{syscall2(SYS_SET_ROBUST_LIST,0,24)}!=0{return false;}
-    ROBUST_POSSIBLE.store(false,Ordering::Release);
     unsafe{syscall1(SYS_SET_TID_ADDRESS,0)>=0}
 }
 
@@ -243,11 +239,16 @@ fn matching_part(old:ImageRx,mapped:ImageRx,immutable:bool)->Option<ImageRx> {
 // intersections with exactly the original file identity and backing offset.
 // New mappings, holes and permission changes never count as old RX.
 
+// Only used at single-threaded startup (record_monitor_floor) or inside
+// prepare() under mask_for_commit() + unshare(CLONE_VM). Keeps 16 KiB off
+// the 64 KiB SIGSYS altstack and reads typical /proc/self/maps in one syscall.
+static mut MAPS_BUF:[u8;16384]=[0u8;16384];
+
 fn walk_maps(mut visit:impl FnMut(ImageRx,bool,&[u8])->bool)->bool {
     const MAPS:&[u8]=b"/proc/self/maps\0";
     let fd=unsafe { syscall4(SYS_OPENAT,AT_FDCWD as usize,MAPS.as_ptr() as usize,O_RDONLY|O_CLOEXEC,0) };
     if fd<0{return false;}
-    let mut buf=[0u8;2048];
+    let buf=unsafe { &mut *(&raw mut MAPS_BUF) };
     let mut line=[0u8;128];
     let mut used=0usize;
     let mut complete=true;
@@ -256,14 +257,31 @@ fn walk_maps(mut visit:impl FnMut(ImageRx,bool,&[u8])->bool)->bool {
         let n=unsafe {syscall3(SYS_READ,fd as usize,buf.as_mut_ptr() as usize,buf.len())};
         if n<0 {complete=false;break;}
         if n==0 {break;}
-        for &b in &buf[..n as usize]{
-            if b==b'\n'{
-                let Some((mapped,immutable))=parse_map(&line[..used]) else{complete=false;break;};
+        let mut pos=0usize;
+        let end=n as usize;
+        while pos<end {
+            let chunk=&buf[pos..end];
+            if let Some(nl)=chunk.iter().position(|&b|b==b'\n'){
+                let slice=if used==0 {
+                    &chunk[..nl.min(line.len())]
+                } else {
+                    let avail=line.len()-used;
+                    let take=nl.min(avail);
+                    if take>0 {line[used..used+take].copy_from_slice(&chunk[..take]);used+=take;}
+                    &line[..used]
+                };
+                let Some((mapped,immutable))=parse_map(slice) else{complete=false;break;};
                 if mapped.span.0<prev_hi {complete=false;break;}
                 prev_hi=mapped.span.1;
-                if !visit(mapped,immutable,&line[..used]){complete=false;break;}
+                if !visit(mapped,immutable,slice){complete=false;break;}
                 used=0;
-            }else if used<line.len(){line[used]=b;used+=1;}
+                pos+=nl+1;
+            } else {
+                let avail=line.len()-used;
+                let take=chunk.len().min(avail);
+                if take>0 {line[used..used+take].copy_from_slice(&chunk[..take]);used+=take;}
+                break;
+            }
         }
         if !complete{break;}
     }

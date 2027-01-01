@@ -488,7 +488,8 @@ class DotGroupRuntime internal constructor(
                     // ACP preparation resolves the exact selected registry provider on Rust.
                     // Do not enumerate other providers or substitute a cached model/identity.
                     val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
-                    else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName)
+                    else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName,
+                        exactNativeAgy = kind == AgentKind.AGY)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
                     val prompt = dotWorkConversationPrompt(initialPrompt(), pureChat, firstNativeTurn = true)
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
@@ -561,8 +562,10 @@ class DotGroupRuntime internal constructor(
         available: List<TeamMemberProfile>,
         modelId: String,
         displayName: String,
+        exactNativeAgy: Boolean = false,
     ): TeamMemberProfile? {
         if (available.isEmpty()) return null
+        if (exactNativeAgy && modelId.isNotBlank()) return resolveExplicitNativeAgyGroupProfile(available, modelId)
         val target = modelId.trim()
         if (target.isEmpty()) {
             return available.firstOrNull { it.acpProviderId == null } ?: available.first()
@@ -625,3 +628,7 @@ internal suspend fun NativeTeamChild.runSerializedDotTurn(
 
 /** Native providers decide whether an explicitly selected effort/variant is supported. */
 internal fun nativeTeamReasoningEffort(value: String?): String? = value?.trim()?.takeIf(String::isNotEmpty)
+
+/** Native AGY model IDs are opaque, including MODEL_PLACEHOLDER values. */
+internal fun resolveExplicitNativeAgyGroupProfile(available: List<TeamMemberProfile>, modelId: String): TeamMemberProfile? =
+    available.firstOrNull { it.available && it.agentKind == AgentKind.AGY && it.acpProviderId == null && it.modelId == modelId.trim() }

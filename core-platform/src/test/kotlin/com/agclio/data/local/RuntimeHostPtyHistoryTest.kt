@@ -98,6 +98,55 @@ class RuntimeHostPtyHistoryTest {
         assertEquals(8192L, history.read(0).end)
     }
 
+    private fun closedOutputProcess(alive: Boolean, failInRead: Boolean, message: String = "Stream closed"): Process {
+        val input = object : InputStream() {
+            override fun available(): Int = if (failInRead) 1 else throw java.io.IOException(message)
+            override fun read(): Int = throw java.io.IOException(message)
+        }
+        return object : Process() {
+            override fun getInputStream() = input
+            override fun getOutputStream() = ByteArrayOutputStream()
+            override fun getErrorStream() = ByteArrayInputStream(byteArrayOf())
+            override fun waitFor() = 139
+            override fun exitValue() = if (alive) throw IllegalThreadStateException() else 139
+            override fun destroy() = Unit
+            override fun isAlive() = alive
+        }
+    }
+
+    @Test fun exitedClosedPipeReportsIncompleteOutputInsteadOfThrowing() = runBlocking {
+        for (failInRead in listOf(false, true)) {
+            val process = closedOutputProcess(false, failInRead)
+            assertFalse(drainRuntimePtyOutput(process, RuntimeHostPtyHistory()))
+            assertEquals(139, process.exitValue())
+        }
+    }
+
+    @Test fun activeClosedPipeAndOtherIoErrorsStillFail() = runBlocking {
+        for (process in listOf(closedOutputProcess(true, false), closedOutputProcess(true, true),
+            closedOutputProcess(false, false, "permission denied"))) {
+            assertTrue(runCatching { drainRuntimePtyOutput(process, RuntimeHostPtyHistory()) }.exceptionOrNull() is java.io.IOException)
+        }
+    }
+
+    @Test fun handshakeTimerCannotCloseAfterSuccess() {
+        val success = RuntimeHandshakeDeadline()
+        assertTrue(success.complete()); assertFalse(success.expire()); assertFalse(success.timedOut())
+        val timeout = RuntimeHandshakeDeadline()
+        assertTrue(timeout.expire()); assertFalse(timeout.complete()); assertTrue(timeout.timedOut())
+        repeat(100) {
+            val deadline = RuntimeHandshakeDeadline()
+            val gate = java.util.concurrent.CountDownLatch(1)
+            val expired = java.util.concurrent.atomic.AtomicBoolean()
+            val timer = Thread { gate.await(); expired.set(deadline.expire()) }
+            timer.start(); gate.countDown()
+            val completed = deadline.complete()
+            timer.join()
+            assertNotEquals(completed, expired.get())
+            assertEquals(expired.get(), deadline.timedOut())
+        }
+    }
+
     @Test fun boundedInputRejectsOverload() {
         val pty = RuntimeHostPty()
         repeat(32) { pty.write(byteArrayOf(3)) }

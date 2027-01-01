@@ -40,8 +40,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 
 /**
  * Unified UI-facing state projections owned by [ChatViewModel].
@@ -164,13 +162,12 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
     return UnifiedSlashCommands.mergeBackendCommands(rust, transportCatalog)
 }
 
-/** Only these native fields can affect the slash choices in projectChatControls. */
+/** Only these Rust-hydrated fields can affect the slash choices in projectChatControls. */
 internal data class FocusedSlashCatalogSignal(
     val key: SessionKey,
     val bridgeEpoch: Long,
     val runtimeId: String?,
     val commands: List<SlashCommand>,
-    val nativeFallback: JsonArray?,
 )
 
 internal fun observeSlashMenuChanges(
@@ -178,11 +175,8 @@ internal fun observeSlashMenuChanges(
     acpControls: Flow<AgentChatControls?>,
 ): Flow<Pair<FocusedSlashCatalogSignal?, Pair<String, AgentConnection>?>> {
     val catalog = snapshots.map { snapshot -> snapshot?.let {
-        val ext = it.nativeExt as? JsonObject
         FocusedSlashCatalogSignal(
             it.key, it.bridgeEpoch, it.canonicalMeta.runtimeId, it.slashCommands,
-            if (it.slashCommands.isEmpty()) (ext?.get("slashCommands") as? JsonArray)
-                ?: (ext?.get("availableCommands") as? JsonArray) else null,
         )
     } }.distinctUntilChanged()
     // ACP live commands require READY. A connection-only transition need not emit a

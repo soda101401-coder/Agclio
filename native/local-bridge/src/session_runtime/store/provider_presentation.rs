@@ -20,8 +20,15 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
     let mut projection=SessionProviderPresentation::default();
     match snapshot.key.provider {
         ProviderId::Acp=>{
+            projection.acp_provider=trimmed(&ext["acpProvider"]).or_else(||trimmed(&ext["providerId"]));
+            projection.acp_provider_name=trimmed(&ext["acpProviderName"]).or_else(||trimmed(&ext["providerName"]));
             let notice=&ext["lastNotice"];
             projection.session_notice=if notice.is_object(){nonblank(&notice["message"]).or_else(||nonblank(&notice["text"])).or_else(||nonblank(&notice["title"]))}else{trimmed(notice)};
+            if notice.is_object() {
+                projection.session_notice_is_toast=notice["sessionUpdate"].as_str()==Some("notice");
+                projection.session_notice_severity=trimmed(&notice["severity"]);
+                projection.session_notice_detail=nonblank(&notice["description"]);
+            }
             if let Some(suggestions)=ext["promptSuggestions"].as_array(){
                 for suggestion in suggestions{
                     let text=if suggestion.is_object(){nonblank(&suggestion["prompt"]).or_else(||nonblank(&suggestion["text"])).or_else(||nonblank(&suggestion["label"])).map(|s|s.trim().to_owned())}else{trimmed(suggestion)};
@@ -43,9 +50,18 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
         }
         ProviderId::Agy=>{
             projection.background_activity=ext["fullyIdle"].as_bool()==Some(false)||ext["fullyIdle"].as_str()==Some("false");
+            projection.cloud=ext["cloud"].as_bool();
             if boolean(&ext["cloud"]) {
                 projection.cloud_project_id=trimmed(&ext["cloudProjectId"]);
             }
+            projection.cloud_account=trimmed(&ext["cloudAccount"]);
+        }
+        ProviderId::Codex=>{
+            projection.cloud=ext["cloud"].as_bool();
+            if boolean(&ext["cloud"]) {
+                projection.cloud_project_id=trimmed(&ext["cloudProjectId"]);
+            }
+            projection.cloud_account=trimmed(&ext["cloudAccount"]);
         }
         _=>return None,
     }
@@ -112,7 +128,7 @@ mod tests{
         assert!(p.background_activity);
         assert_eq!(p.cloud_project_id.as_deref(),Some("proj-42"));
         store.apply_delta(&agy,SessionDelta::NativeExtPatched{patch:json!({"fullyIdle":true,"cloud":false})});
-        assert_eq!(store.snapshot(&agy).unwrap().canonical_meta.provider_presentation,Some(SessionProviderPresentation::default()));
+        assert_eq!(store.snapshot(&agy).unwrap().canonical_meta.provider_presentation,Some(SessionProviderPresentation{cloud:Some(false),..Default::default()}));
         let oc=key(ProviderId::Opencode);
         store.apply_delta(&oc,SessionDelta::NativeExtPatched{patch:json!({"lastErrorCode":-32003})});
         let op=store.snapshot(&oc).unwrap().canonical_meta.provider_presentation.unwrap();

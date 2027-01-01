@@ -328,8 +328,6 @@ class RustAgentChatBackend(
 
     private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
-    private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
-    val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
     private val _chatChrome = MutableStateFlow<CanonicalChatChrome?>(null)
     val chatChrome: StateFlow<CanonicalChatChrome?> = _chatChrome.asStateFlow()
 
@@ -519,68 +517,34 @@ class RustAgentChatBackend(
     fun promotedDraftSelection(conversationId: String): DraftControlSelection? =
         draftPanelPromotion?.let { promotedDraftSelection(it.owner, conversationId) }
 
-    fun currentCloudAccount(): String? {
-        val snap = lastSnapshot.value
-        snap?.canonicalMeta?.chatChrome?.let { return it.cloudAccount }
-        return (snap?.nativeExt as? JsonObject)?.get("cloudAccount")
-            ?.let { (it as? JsonPrimitive)?.contentOrNull }
-            ?.trim()?.takeIf { it.isNotEmpty() }
-    }
+    fun currentCloudAccount(): String? =
+        lastSnapshot.value?.canonicalMeta?.chatChrome?.cloudAccount
 
-    fun hasDshInternalSubagent(id: String): Boolean {
-        val snap = lastSnapshot.value
-        snap?.canonicalMeta?.chatChrome?.let { return id in it.dshInternalSubagentIds }
-        val catalog = (snap?.nativeExt as? JsonObject)?.get("dshSubagentCatalog") as? JsonArray
-        return catalog?.any { row ->
-            val entry = row as? JsonObject
-            entry?.get("id") == JsonPrimitive(id) && entry["mode"] != JsonPrimitive("external")
-        } == true
-    }
+    fun hasDshInternalSubagent(id: String): Boolean =
+        lastSnapshot.value?.canonicalMeta?.chatChrome?.dshInternalSubagentIds?.contains(id) == true
 
-    private fun resolveAgyHubOwner(snap: SessionSnapshot?): CanonicalAgyHubOwner? {
-        snap?.canonicalMeta?.chatChrome?.let { return it.agyHubOwner }
-        val hub = (snap?.nativeExt as? JsonObject)?.get("agyHub") as? JsonObject ?: return null
-        val runtimeId = (hub["runtimeId"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
-        val generation = (hub["generation"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
-        return if (runtimeId != null || generation != null) CanonicalAgyHubOwner(runtimeId, generation) else null
-    }
+    private fun resolveAgyHubOwner(snap: SessionSnapshot?): CanonicalAgyHubOwner? =
+        snap?.canonicalMeta?.chatChrome?.agyHubOwner
 
     fun currentAgyHubOwner(): CanonicalAgyHubOwner? = resolveAgyHubOwner(lastSnapshot.value)
 
     fun observeAgyHubOwner(): Flow<CanonicalAgyHubOwner?> =
         lastSnapshot.map(::resolveAgyHubOwner).distinctUntilChanged()
 
-    fun observeClaudeQuotaSignal(): Flow<Any?> = lastSnapshot.map { snap ->
-        snap?.canonicalMeta?.chatChrome?.let { return@map it.claudeQuotaSignal }
-        val ext = snap?.nativeExt as? JsonObject
-        ext?.get("claudeOwner") to ext?.get("rateLimit")
-    }.distinctUntilChanged()
+    fun observeClaudeQuotaSignal(): Flow<Any?> =
+        lastSnapshot.map { it?.canonicalMeta?.chatChrome?.claudeQuotaSignal }.distinctUntilChanged()
 
-    fun currentClaudeOwnerSignal(): Any? {
-        val snap = lastSnapshot.value
-        snap?.canonicalMeta?.chatChrome?.let { return it.claudeOwnerSignal }
-        return (snap?.nativeExt as? JsonObject)?.get("claudeOwner")
-    }
+    fun currentClaudeOwnerSignal(): Any? =
+        lastSnapshot.value?.canonicalMeta?.chatChrome?.claudeOwnerSignal
 
-    fun observeDshActivePermission(): Flow<String> = lastSnapshot.map { snap ->
-        snap?.canonicalMeta?.chatChrome?.let { return@map it.dshActivePermission.orEmpty() }
-        val perms = (snap?.nativeExt as? JsonObject)?.get("permissions") as? JsonObject
-        (perms?.get("currentValue") as? JsonPrimitive)?.contentOrNull.orEmpty()
-    }.distinctUntilChanged()
+    fun observeDshActivePermission(): Flow<String> =
+        lastSnapshot.map { it?.canonicalMeta?.chatChrome?.dshActivePermission.orEmpty() }.distinctUntilChanged()
 
-    fun observeDshReasoningEffort(): Flow<String> = lastSnapshot.map { snap ->
-        snap?.canonicalMeta?.chatChrome?.let { return@map it.dshReasoningEffort.orEmpty() }
-        val ms = (snap?.nativeExt as? JsonObject)?.get("modelSelection") as? JsonObject
-        val next = ms?.get("next") as? JsonObject
-        (next?.get("reasoningEffort") as? JsonPrimitive)?.contentOrNull.orEmpty()
-    }.distinctUntilChanged()
+    fun observeDshReasoningEffort(): Flow<String> =
+        lastSnapshot.map { it?.canonicalMeta?.chatChrome?.dshReasoningEffort.orEmpty() }.distinctUntilChanged()
 
-    fun currentDshOwnerRuntimeId(): String? {
-        val snap = lastSnapshot.value
-        snap?.canonicalMeta?.chatChrome?.let { return it.dshOwnerRuntimeId }
-        val owner = (snap?.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject
-        return (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
-    }
+    fun currentDshOwnerRuntimeId(): String? =
+        lastSnapshot.value?.canonicalMeta?.chatChrome?.dshOwnerRuntimeId
 
     private fun retirePromotedControl(key: SessionKey, optionId: String?) {
         val promotion = draftPanelPromotion?.takeIf { it.nativeKey == key && isDraftControlPromotion(it.owner, key.conversationId) } ?: return
@@ -1651,8 +1615,8 @@ class RustAgentChatBackend(
                     }
                     return@launch
                 }
-                if (cloudOwner != null && (created.nativeExt.agyCloudProjectId() != focused?.cloudProjectId ||
-                    ((created.nativeExt as? JsonObject)?.get("cloudAccount") as? JsonPrimitive)?.contentOrNull != cloudOwner.account)) {
+                if (cloudOwner != null && (created.canonicalCloudProjectId() != focused?.cloudProjectId ||
+                    created.canonicalMeta.providerPresentation?.cloudAccount != cloudOwner.account)) {
                     reportNotSent("Native Cloud did not confirm the selected project and account; no message was sent.")
                     return@launch
                 }
@@ -2615,8 +2579,7 @@ class RustAgentChatBackend(
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
         val compactingChanged = isFreshScope ||
-            ((previous.canonicalMeta !== snap.canonicalMeta || previous.nativeExt !== snap.nativeExt) &&
-                previous.isCompacting() != snap.isCompacting())
+            previous.canonicalMeta.compacting != snap.canonicalMeta.compacting
         if (requiresTranscriptProjection(previous, snap)) {
             if (prepared != null) {
                 transcriptProjection = prepared.projection
@@ -2629,8 +2592,8 @@ class RustAgentChatBackend(
         if (isFreshScope || previous.runState !== snap.runState ||
             approvalsChanged || compactingChanged ||
             previous.canonicalMeta.runProjection != snap.canonicalMeta.runProjection ||
-            (previous.nativeExt !== snap.nativeExt && (previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
-                previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()))) {
+            previous.canonicalMeta.terminalReceipt != snap.canonicalMeta.terminalReceipt ||
+            previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive
@@ -2671,10 +2634,10 @@ class RustAgentChatBackend(
         // A same-route native session receipt restores its exact provider,
         // while a native AGY receipt can never opt into ACP.
         if (provider == ProviderId.ACP &&
-            (nativeExtChanged || store.currentConversation.value?.acpProvider == "acp") &&
+            (canonicalMetaChanged || store.currentConversation.value?.acpProvider == "acp") &&
             focus?.takeIf(::isCurrentFocus)?.key == snap.key) {
             store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
-                it.withConfirmedAcpIdentity(snap.key, snap.nativeExt)
+                it.withConfirmedAcpIdentity(snap.key, snap.canonicalMeta.providerPresentation)
             }
         }
         // The same immutable control inputs on a token update do not require
@@ -2699,18 +2662,12 @@ class RustAgentChatBackend(
                 changed
             } else false
         }
-        if (nativeExtChanged) {
-            _nativeExt.value = snap.nativeExt
+        if (canonicalMetaChanged) {
             _chatChrome.value = snap.canonicalMeta.chatChrome
             if (policy.syncCloudSnapshotFromNativeExt) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
-                it.withAgyCloudSnapshot(snap.nativeExt)
+                it.withAgyCloudSnapshot(snap.canonicalMeta.providerPresentation)
             }
-        }
-        if (canonicalMetaChanged || nativeExtChanged) {
-            val extPlanActive = ((snap.nativeExt as? JsonObject)?.get("plan") as? JsonObject)
-                ?.get("active")
-                ?.let { (it as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) } == true
-            _planModeActive.value = snap.canonicalMeta.planMode || extPlanActive
+            _planModeActive.value = snap.canonicalMeta.planMode
             snap.acpSessionTitle()?.let { updatedTitle ->
                 val current = store.currentConversation.value
                 if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
@@ -2754,7 +2711,6 @@ class RustAgentChatBackend(
         _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
         _planModeActive.value = false
-        _nativeExt.value = JsonNull
         _chatChrome.value = null
         _acpControls.value = null
         if (policy.clearModelsOnProjectionReset) {

@@ -54,7 +54,7 @@ fun RustAgentChatBackend.artifactDeliveryScope(
 
     fun route() = presentedDeliveryRoute(
         owner.key.provider, delivery,
-        nativeCloud = nativeExt.value.agyCloudProjectId() != null ||
+        nativeCloud = lastSnapshot.value?.canonicalCloudProjectId() != null ||
             currentConversation.value?.let { it.id == owner.key.conversationId && it.isCloud } == true,
         localHost = !AuthPreferences.isRemoteEndpoint() && owner.route.scope == RustPublicServices.sharedBridgeScope(),
     )

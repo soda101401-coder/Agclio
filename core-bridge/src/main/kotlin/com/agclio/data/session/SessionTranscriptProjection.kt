@@ -1,7 +1,6 @@
 package com.agclio.data.session
 
 import com.agclio.domain.model.ChatMessage
-import com.agclio.domain.model.StructuredBlock
 
 /**
  * Incremental, view-local projection of the immutable native transcript. The Rust
@@ -27,8 +26,6 @@ internal class SessionTranscriptProjection(
     private var rendered: List<ChatMessage> = emptyList()
     private var sourceMessages: List<SessionMessage>? = null
     private var historyWindow: HistoryWindow? = null
-    private var activeTurn: String? = null
-    private var claudeHasParentCards = false
 
     fun project(snapshot: SessionSnapshot): List<ChatMessage> {
         val cloudPresentation = snapshot.hasAgyCloudPresentation()
@@ -59,35 +56,20 @@ internal class SessionTranscriptProjection(
             val raw = patch[changedIndex]
             val prior = priorRows.getOrNull(changedIndex)
             val provider = snapshot.key.provider
-            val currentTurn = snapshot.runState.activeTurnId
-            // For Codex, active-turn rows never modify the reverse scan's
-            // 'seen' set. Updating one cannot change any other footer, as long
-            // as neither its old nor new row belongs to another turn.
-            val codexLocal = provider == ProviderId.CODEX && currentTurn != null &&
-                currentTurn == activeTurn && raw.turnId == currentTurn &&
-                (prior == null || prior.raw.turnId == currentTurn)
-            if ((provider != ProviderId.CLAUDE || !claudeHasParentCards) &&
-                (provider != ProviderId.CODEX || codexLocal)) {
+            if (provider != ProviderId.CLAUDE || !raw.isRustFoldedClaudeChild()) {
                 val mapped = if (prior != null && prior.raw == raw) prior.mapped else
                     mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation)
-                // In Claude, no parent activity card means child folding is
-                // the identity function. New or existing parent cards use the
-                // full cross-row algorithm, including orphan reconciliation.
-                if (provider != ProviderId.CLAUDE || mapped.structuredBlocks.none { it is StructuredBlock.SubagentActivity }) {
-                    val finalRow = if (codexLocal) snapshot.codexReplyFooters(listOf(mapped)).single() else mapped
-                    // Exact reducer evidence already identified the only row. Reuse
-                    // the immutable backing list across consecutive changes instead
-                    // of copying both full transcripts on every streamed fragment.
-                    rows = SingleRowOverlay(priorRows, changedIndex, Row(raw, mapped))
-                    if (changedIndex == rendered.size || rendered[changedIndex] != finalRow) {
-                        rendered = RenderedTranscriptDeltaList(rendered, changedIndex, finalRow)
-                    }
-                    approvals = nextApprovals
-                    sourceMessages = snapshot.messages
-                    historyWindow = snapshot.historyWindow
-                    activeTurn = currentTurn
-                    return rendered
+                // Exact reducer evidence already identified the only row. Reuse
+                // the immutable backing list across consecutive changes instead
+                // of copying both full transcripts on every streamed fragment.
+                rows = SingleRowOverlay(priorRows, changedIndex, Row(raw, mapped))
+                if (changedIndex == rendered.size || rendered[changedIndex] != mapped) {
+                    rendered = RenderedTranscriptDeltaList(rendered, changedIndex, mapped)
                 }
+                approvals = nextApprovals
+                sourceMessages = snapshot.messages
+                historyWindow = snapshot.historyWindow
+                return rendered
             }
         }
         val nextRows = snapshot.messages.mapIndexed { index, raw ->
@@ -96,13 +78,7 @@ internal class SessionTranscriptProjection(
                     raw.toolCalls.none { it.id in changedApprovals })) prior
             else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation))
         }
-        val finalized = finalizeRows(snapshot, nextRows.map { it.mapped })
-        // Legacy Codex footer inference / Claude subagent condensation may copy rows on
-        // every pass. Reuse equal final rows so the UI parser and lazy-list keep their identity.
-        val nextRendered = if (sameOwner &&
-            (snapshot.key.provider == ProviderId.CODEX || snapshot.key.provider == ProviderId.CLAUDE)) {
-            finalized.mapIndexed { index, row -> rendered.getOrNull(index)?.takeIf { it == row } ?: row }
-        } else finalized
+        val nextRendered = finalizeRows(snapshot, nextRows.map { it.mapped })
         key = snapshot.key
         epoch = snapshot.bridgeEpoch
         runtimeId = snapshot.canonicalMeta.runtimeId
@@ -112,9 +88,6 @@ internal class SessionTranscriptProjection(
         rendered = nextRendered
         sourceMessages = snapshot.messages
         historyWindow = snapshot.historyWindow
-        activeTurn = snapshot.runState.activeTurnId
-        claudeHasParentCards = snapshot.key.provider == ProviderId.CLAUDE &&
-            nextRows.any { row -> row.mapped.structuredBlocks.any { it is StructuredBlock.SubagentActivity } }
         return nextRendered
     }
 
@@ -144,8 +117,6 @@ internal class SessionTranscriptProjection(
         rendered = emptyList()
         sourceMessages = null
         historyWindow = null
-        activeTurn = null
-        claudeHasParentCards = false
     }
 }
 
@@ -173,5 +144,4 @@ fun exactTranscriptChangedIndex(
     ?.changedIndex
 
 internal fun SessionSnapshot.hasAgyCloudPresentation(): Boolean =
-    key.provider == ProviderId.AGY &&
-        (canonicalMeta.providerPresentation?.let { it.cloudProjectId != null } ?: (nativeExt.agyCloudProjectId() != null))
+    key.provider == ProviderId.AGY && canonicalMeta.providerPresentation?.let { it.cloud == true || it.cloudProjectId != null } == true

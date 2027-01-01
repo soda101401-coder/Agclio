@@ -111,7 +111,7 @@ internal fun promoteSessionDraft(
     text: String,
     attachmentName: String?,
 ): Conversation {
-    val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
+    val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.canonicalCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
         title = automaticTitleSeed(com.agclio.data.remote.PromptExpansion.cleanTitle(text)).ifEmpty { attachmentName?.takeIf(String::isNotBlank) ?: "Conversation" },
@@ -185,11 +185,18 @@ internal fun JsonElement.agyCloudProjectId(): String? {
     return (ext["cloudProjectId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
 }
 
-/** Apply only a native cloud/local declaration. A partial frame must not drop the existing cloud identity. */
-internal fun Conversation.withAgyCloudSnapshot(ext: JsonElement): Conversation {
-    val cloud = ((ext as? JsonObject)?.get("cloud") as? JsonPrimitive)?.booleanOrNull ?: return this
+/** Empty project ID is a native cloud session whose project is not yet known, not a local workspace. */
+internal fun SessionSnapshot.canonicalCloudProjectId(): String? {
+    val presentation = canonicalMeta.providerPresentation ?: return null
+    if (presentation.cloud != true) return null
+    return presentation.cloudProjectId.orEmpty()
+}
+
+/** Apply only a native cloud/local declaration from Rust presentation. A partial frame must not drop existing cloud identity. */
+internal fun Conversation.withAgyCloudSnapshot(presentation: SessionProviderPresentation?): Conversation {
+    val cloud = presentation?.cloud ?: return this
     if (!cloud) return copy(cloudProjectId = null)
-    val project = ext.agyCloudProjectId().orEmpty()
+    val project = presentation.cloudProjectId.orEmpty()
     return copy(cloudProjectId = project.ifBlank { cloudProjectId.orEmpty() }, workspaceUri = "", workingDirectory = null)
 }
 

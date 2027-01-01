@@ -49,7 +49,7 @@ class FocusedSlashMenuChangesTest {
         assertEquals(1, signals.size)
         snapshots.value = base.copy(revision = 100, slashCommands = listOf(SlashCommand("review"), SlashCommand("status")))
         runCurrent()
-        assertEquals(listOf("review","status"), signals.last().first!!.commands.map { it.name })
+        assertEquals(listOf("review", "status"), signals.last().first!!.commands.map { it.name })
         assertEquals(2, signals.size)
         snapshots.value = snapshots.value!!.copy(bridgeEpoch = 2)
         runCurrent()
@@ -63,9 +63,12 @@ class FocusedSlashMenuChangesTest {
         assertNull(signals.last().first)
     }
 
-    @Test fun nativeFallbackAndAcpReadinessTriggerEvenWithoutAnotherSnapshot() = runTest {
-        val base = SessionSnapshot(SessionKey("work", ProviderId.ACP, "thread"), bridgeEpoch = 1,
-            nativeExt = buildJsonObject { put("availableCommands", JsonArray(listOf(JsonPrimitive("compact")))) })
+    @Test fun rustSlashCommandsAndAcpReadinessTriggerWhileLegacyNativeExtIsIgnored() = runTest {
+        val base = SessionSnapshot(
+            SessionKey("work", ProviderId.ACP, "thread"),
+            bridgeEpoch = 1,
+            slashCommands = listOf(SlashCommand("compact")),
+        )
         val snapshots = MutableStateFlow<SessionSnapshot?>(base)
         val controls = MutableStateFlow<AgentChatControls?>(AgentChatControls("thread", AgentConnection.CONNECTING))
         val signals = mutableListOf<Pair<FocusedSlashCatalogSignal?, Pair<String, AgentConnection>?>>()
@@ -81,11 +84,15 @@ class FocusedSlashMenuChangesTest {
         runCurrent()
         assertEquals(2, signals.size)
         assertEquals("thread" to AgentConnection.READY, signals.last().second)
+        // Legacy nativeExt availableCommands alone must not trigger a slash menu rebuild.
         snapshots.value = base.copy(revision = 1, nativeExt = buildJsonObject {
             put("availableCommands", JsonArray(listOf(JsonPrimitive("compact"), JsonPrimitive("clear")))) })
         runCurrent()
+        assertEquals(2, signals.size)
+        snapshots.value = base.copy(revision = 2, slashCommands = listOf(SlashCommand("compact"), SlashCommand("clear")))
+        runCurrent()
         assertEquals(3, signals.size)
-        assertEquals(JsonArray(listOf(JsonPrimitive("compact"), JsonPrimitive("clear"))), signals.last().first!!.nativeFallback)
+        assertEquals(listOf("compact", "clear"), signals.last().first!!.commands.map { it.name })
         controls.value = controls.value!!.copy(connection = AgentConnection.DISCONNECTED)
         runCurrent()
         assertEquals(4, signals.size)

@@ -67,10 +67,66 @@ pub(crate) struct Codex {
     last_activity: Arc<std::sync::Mutex<std::time::Instant>>,
 }
 
+// Only bounded, structured OS status; never attach raw stderr/user paths to UI errors.
+fn exit_diagnostic(reason: &str, status: Option<std::process::ExitStatus>) -> String {
+    use std::os::unix::process::ExitStatusExt;
+    status.and_then(|status| {
+        status.code().map(|code| format!("{reason} (runtime exit code {code})"))
+            .or_else(|| status.signal().map(|signal| format!("{reason} (runtime signal {signal})")))
+    }).unwrap_or_else(|| reason.to_owned())
+}
+
+// Only recognize documented RT stderr lines, and emit freshly formatted labels.
+// A CLI may itself print these strings, so this is reported (not authenticated)
+// diagnostics rather than proof of the failing syscall. Never echo raw bytes.
+fn reported_rt_failure(tail: &[u8]) -> Option<String> {
+    tail.split_inclusive(|b| *b == b'\n').rev().find_map(|raw| {
+        let line = std::str::from_utf8(raw.strip_suffix(b"\n")?).ok()?;
+        match line {
+            "agclio-rt: invalid --guest-env entries or missing command" =>
+                Some("RT reported invalid guest environment".to_owned()),
+            "agclio-rt: fatal panic" => Some("RT reported fatal panic".to_owned()),
+            "agclio-rt: missing -r <rootfs>" => Some("RT reported missing rootfs".to_owned()),
+            _ => [("agclio-rt: seccomp setup failed: err:", "seccomp setup"),
+                  ("agclio-rt: ul_exec failed: err:", "guest ELF load")].iter().find_map(|(prefix, category)| {
+                let errno = line.strip_prefix(prefix)?;
+                if errno.is_empty() || errno.len() > 4 || !errno.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let errno = errno.parse::<u16>().ok().filter(|n| (1..=4095).contains(n))?;
+                Some(format!("RT reported {category} failure (errno {errno})"))
+            }),
+        }
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn rt_failure_reports_only_fixed_labels_and_numeric_errno() {
+    assert_eq!(reported_rt_failure(b"private /data/user/0/token\nagclio-rt: ul_exec failed: err:8\n").as_deref(),
+        Some("RT reported guest ELF load failure (errno 8)"));
+    assert_eq!(reported_rt_failure(b"agclio-rt: seccomp setup failed: err:13 TOKEN=secret\n"), None);
+    assert_eq!(reported_rt_failure(b"agclio-rt: invalid --guest-env entries or missing command\n").as_deref(),
+        Some("RT reported invalid guest environment"));
+    assert_eq!(reported_rt_failure(b"agclio-rt: ul_exec failed: err:8"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn exit_diagnostic_preserves_only_observed_status() {
+    use std::os::unix::process::ExitStatusExt;
+    let reason = "Codex CLI closed its protocol output";
+    assert_eq!(exit_diagnostic(reason, Some(std::process::ExitStatus::from_raw(139 << 8))),
+        format!("{reason} (runtime exit code 139)"));
+    assert_eq!(exit_diagnostic(reason, Some(std::process::ExitStatus::from_raw(11))),
+        format!("{reason} (runtime signal 11)"));
+    assert_eq!(exit_diagnostic(reason, None), reason);
+}
+
 #[derive(Default)]
 struct Session {
     running: bool,
-    exit_reason: Option<&'static str>,
+    exit_reason: Option<String>,
     next_id: u64,
     next_seq: u64,
     events: VecDeque<(u64, Utf8Bytes)>,
@@ -341,9 +397,10 @@ impl Codex {
         let (mut child, writer, mut reader, mut errors) = launch_runtime(
             std::path::Path::new(core), std::path::Path::new(&plan.cwd), &launch, record.as_deref()
         ).await?;
+        let rt_launch = std::path::Path::new(&plan.argv[0]).file_name().and_then(|name| name.to_str()) == Some("libagclio_rt.so");
         let stderr_tail: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
         let tail_sink = stderr_tail.clone();
-        let drain = tokio::spawn(async move {
+        let mut drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
             while let Ok(n) = errors.read(&mut buf).await {
                 if n == 0 {
@@ -412,23 +469,42 @@ impl Codex {
                     Err(_) => break Some("Codex protocol stream read failed"),
                 }
             };
+            // EOF can precede the natural supervisor exit by a few milliseconds.
+            // Observe status before sending any cleanup signal; never report a
+            // status induced by our own termination as the original failure.
+            let natural_status = if reason == Some("Codex CLI closed its protocol output") && !*receiver.stop_requested.borrow() {
+                tokio::time::timeout(Duration::from_millis(150), child.wait()).await.ok().and_then(Result::ok)
+            } else { None };
+            let mut detail = reason.map(|reason| exit_diagnostic(reason, natural_status));
+            if rt_launch && reason.is_some() && !*receiver.stop_requested.borrow() {
+                // After a real exit, allow the bounded stderr drain to finish.
+                if natural_status.is_some() {
+                    let _ = tokio::time::timeout(Duration::from_millis(25), &mut drain).await;
+                }
+                if let Some(reported) = reported_rt_failure(&stderr_tail.lock().await) {
+                    if let Some(detail) = detail.as_mut() {
+                        detail.push_str("; ");
+                        detail.push_str(&reported);
+                    }
+                }
+            }
             {
                 let mut session = receiver.inner.lock().await;
                 session.running = false;
                 receiver.running.store(false, Ordering::Release);
-                session.exit_reason = reason;
+                session.exit_reason = detail.clone();
                 session.calls.clear();
                 session.pending.clear();
                 session.turns.clear_on_exit();
                 session.subscribed.clear();
                 session.team_roots.clear();
                 session.login_start = None;
-                let frame = receiver.state_frame(&session, "exited", reason);
+                let frame = receiver.state_frame(&session, "exited", detail.as_deref());
                 let _ = receiver.events.send(frame.clone());
             };
             // Take the single sender, then finish it after all previously
             // admitted frames, without making OS process reaping wait on UI/storage.
-            receiver.finish_projector(reason.unwrap_or("Codex app-server stopped before a native terminal receipt").to_owned());
+            receiver.finish_projector(detail.clone().unwrap_or_else(|| "Codex app-server stopped before a native terminal receipt".to_owned()));
             drop((reader, line));
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
@@ -455,8 +531,8 @@ impl Codex {
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
             let cleanup = server.stop().await;
-            let reason = server.inner.lock().await.exit_reason;
-            let message = match reason {
+            let reason = server.inner.lock().await.exit_reason.clone();
+            let message = match reason.as_deref() {
                 Some("Codex CLI closed its protocol output") =>
                     "Codex app-server process exited before protocol initialization".to_owned(),
                 Some(reason) => format!("Codex app-server protocol initialization failed: {reason}"),
@@ -563,7 +639,7 @@ impl Codex {
                 },
                 Ok(Err(_)) => {
                     let session = self.inner.lock().await;
-                    let reason = session.exit_reason.unwrap_or("Codex app-server response channel closed");
+                    let reason = session.exit_reason.as_deref().unwrap_or("Codex app-server response channel closed");
                     unknown_outcome(&format!("{}: {reason}", request["method"].as_str().unwrap_or("Codex RPC")))
                 }
                 Err(_) => unknown_outcome(&format!(

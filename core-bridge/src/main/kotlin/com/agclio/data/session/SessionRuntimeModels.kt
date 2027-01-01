@@ -262,6 +262,9 @@ data class SessionQueueEntry(val id:String,val text:String,val attachmentCount:I
 @Serializable
 data class SessionProviderPresentation(
     val sessionNotice: String? = null,
+    val sessionNoticeSeverity: String? = null,
+    val sessionNoticeDetail: String? = null,
+    val sessionNoticeIsToast: Boolean = false,
     val activeHookNotice: String? = null,
     val promptSuggestions: List<String> = emptyList(),
     val quotaExhausted: Boolean = false,
@@ -270,6 +273,10 @@ data class SessionProviderPresentation(
     val lastErrorCode: Int? = null,
     val backgroundActivity: Boolean = false,
     val cloudProjectId: String? = null,
+    val cloud: Boolean? = null,
+    val cloudAccount: String? = null,
+    val acpProvider: String? = null,
+    val acpProviderName: String? = null,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */
@@ -322,6 +329,17 @@ data class SessionCanonicalMeta(
     val controlTransitions: List<CanonicalControlTransition>? = null,
     val chatChrome: CanonicalChatChrome? = null,
     val usageProjection: CanonicalUsageProjection? = null,
+    val terminalReceipt: CanonicalTerminalReceipt? = null,
+    val ownerGeneration: String? = null,
+    val executionId: String? = null,
+)
+
+/** Authoritative owner-verified terminal turn receipt projected by Rust. */
+@Serializable
+data class CanonicalTerminalReceipt(
+    val identity: String,
+    val turnId: String,
+    val phase: String,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */
