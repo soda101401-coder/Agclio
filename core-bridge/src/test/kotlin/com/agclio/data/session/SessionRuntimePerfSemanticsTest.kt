@@ -8,6 +8,77 @@ class SessionRuntimePerfSemanticsTest {
     private fun SessionSnapshot.deliver(delta: SessionDelta): SessionSnapshot =
         applyEnvelope(SessionEventEnvelope(key, revision = revision + 1, tsMs = updatedAtMs + 1, delta = delta))
 
+
+    // Assert the actual allocation-sharing contract, not only equal list values.
+    private fun backingOf(list: List<*>): List<*> =
+        SingleRowOverlay::class.java.getDeclaredField("base").let { field ->
+            field.isAccessible = true
+            field.get(list) as List<*>
+        }
+
+    @Test fun consecutiveDeltasShareOneImmutableBackingWithoutHoldingOverlayChains() {
+        val untouched = SessionMessage("kept", "user", "stable")
+        val duplicate = SessionMessage("duplicate", "assistant", "second")
+        val source = mutableListOf(
+            untouched, SessionMessage("duplicate", "assistant", "first"), duplicate,
+        )
+        val start = SessionSnapshot(key = key, messages = source)
+        val first = start.deliver(SessionDelta.MessageAppend("duplicate", "assistant", null, "+"))
+        assertEquals(1, (first.messages as SingleMessageDeltaList).changedIndex)
+        assertTrue((first.messages as SingleMessageDeltaList).follows(start.messages))
+        val immutableBase = backingOf(first.messages)
+        source[0] = untouched.copy(text = "external change")
+        assertSame(untouched, first.messages[0])
+
+        var current = first
+        repeat(50) {
+            val prior = current
+            current = prior.deliver(SessionDelta.MessageAppend("duplicate", "assistant", null, "x"))
+            val delta = current.messages as SingleMessageDeltaList
+            assertTrue(delta.follows(prior.messages))
+            assertEquals(1, delta.changedIndex)
+            assertSame(immutableBase, backingOf(delta))
+            assertFalse(backingOf(delta) is SingleRowOverlay<*>)
+            assertSame(duplicate, delta[2])
+        }
+        assertFalse((current.messages as SingleMessageDeltaList).follows(first.messages))
+        assertEquals("first+", first.messages[1].text)
+        assertEquals("first+" + "x".repeat(50), current.messages[1].text)
+
+        // Switching rows materializes the previous replacement just once.
+        val switched = current.deliver(SessionDelta.MessageAppend("kept", "user", null, "!"))
+        assertNotSame(immutableBase, backingOf(switched.messages))
+        assertEquals(current.messages[1].text, switched.messages[1].text)
+        assertEquals("stable!", switched.messages[0].text)
+        assertSame(untouched, current.messages[0])
+        val appended = switched.deliver(SessionDelta.MessageAppend("new", "assistant", null, "new"))
+        val appendedAgain = appended.deliver(SessionDelta.MessageAppend("new", "assistant", null, "!"))
+        assertSame(backingOf(appended.messages), backingOf(appendedAgain.messages))
+        assertEquals(listOf("stable!", current.messages[1].text, "second", "new!"),
+            appendedAgain.messages.map { it.text })
+        assertEquals("new", appended.messages.last().text)
+        assertTrue(runCatching { appendedAgain.messages[appendedAgain.messages.size] }.isFailure)
+    }
+
+    @Test fun singleNativeTextOrThoughtTailSharesFullTextButDistinctBlocksKeepTheirOrder() {
+        val empty = SessionSnapshot(key = key)
+        val text = empty.deliver(SessionDelta.MessageAppend("text", "assistant", null, "start"))
+            .deliver(SessionDelta.MessageAppend("text", "assistant", null, " end")).messages.single()
+        assertSame(text.text, (text.blocks.single() as MessageBlock.Text).text)
+        val thought = empty.deliver(SessionDelta.ThoughtAppend("think", null, "start"))
+            .deliver(SessionDelta.ThoughtAppend("think", null, " end")).messages.single()
+        assertSame(thought.thought, (thought.blocks.single() as MessageBlock.Reasoning).text)
+
+        val prefix = MessageBlock.Text("older ")
+        val multi = SessionSnapshot(key = key, messages = listOf(SessionMessage(
+            "multi", "assistant", "older tail", blocks = listOf(prefix, MessageBlock.ToolCall("tool"), MessageBlock.Text("tail")),
+        )))
+        val changed = multi.deliver(SessionDelta.MessageAppend("multi", "assistant", null, "+")).messages.single()
+        assertEquals("older tail+", changed.text)
+        assertEquals("tail+", (changed.blocks.last() as MessageBlock.Text).text)
+        assertSame(prefix, changed.blocks.first())
+    }
+
     @Test fun streamingTextAndThoughtKeepFirstMatchAndPreviousSnapshotsImmutable() {
         val prefix = MessageBlock.ToolCall("tool")
         val first = SessionMessage("duplicate", "assistant", "one", blocks = listOf(prefix, MessageBlock.Text("one")))

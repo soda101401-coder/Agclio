@@ -75,12 +75,12 @@ internal class SessionTranscriptProjection(
                 // full cross-row algorithm, including orphan reconciliation.
                 if (provider != ProviderId.CLAUDE || mapped.structuredBlocks.none { it is StructuredBlock.SubagentActivity }) {
                     val finalRow = if (codexLocal) snapshot.codexReplyFooters(listOf(mapped)).single() else mapped
-                    rows = ArrayList(priorRows).apply {
-                        if (changedIndex == size) add(Row(raw, mapped)) else set(changedIndex, Row(raw, mapped))
-                    }
-                    rendered = ArrayList(rendered).apply {
-                        if (changedIndex == size) add(finalRow)
-                        else if (get(changedIndex) != finalRow) set(changedIndex, finalRow)
+                    // Exact reducer evidence already identified the only row. Reuse
+                    // the immutable backing list across consecutive changes instead
+                    // of copying both full transcripts on every streamed fragment.
+                    rows = SingleRowOverlay(priorRows, changedIndex, Row(raw, mapped))
+                    if (changedIndex == rendered.size || rendered[changedIndex] != finalRow) {
+                        rendered = SingleRowOverlay(rendered, changedIndex, finalRow)
                     }
                     approvals = nextApprovals
                     sourceMessages = snapshot.messages

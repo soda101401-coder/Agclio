@@ -611,7 +611,7 @@ class SessionSnapshotMapperTest {
         )
         val run = snap.toAgentRunSnapshot()
         assertEquals(AgentRunPhase.WAITING_INPUT, run.phase)
-        assertTrue(run.foregroundActive)
+        assertEquals(true, run.foregroundActive)
         assertEquals(false, run.allTasksIdle)
         assertEquals(0, run.pendingApprovalCount)
         assertEquals(2, run.pendingInputCount)
