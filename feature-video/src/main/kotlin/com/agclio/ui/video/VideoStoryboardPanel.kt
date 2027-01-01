@@ -51,6 +51,8 @@ import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
 import com.agclio.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.ui.res.stringResource
+import com.agclio.ui.resources.R
 
 /**
  * Reviewable Shot-Sheet checkpoint panel allowing per-sentence approve / replace / skip
@@ -85,15 +87,15 @@ internal fun VideoStoryboardPanel(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 Text(
-                    text = "当前工程尚未生成分镜表",
+                    text = stringResource(R.string.video_storyboard_empty_title),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = if (shotCards.isNotEmpty()) {
-                        "素材池已索引 ${shotCards.size} 个镜头，可由智能体按口播文稿自动排布分镜并逐条确认。"
+                        stringResource(R.string.video_storyboard_empty_desc_indexed, shotCards.size)
                     } else {
-                        "添加 B-roll 或由智能体扫描素材并按口播文稿排布分镜后，可在此逐条通过、换镜或跳过。"
+                        stringResource(R.string.video_storyboard_empty_desc_unindexed)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -111,20 +113,20 @@ internal fun VideoStoryboardPanel(
                             blockCount = 4,
                         )
                         Text(
-                            text = "正在扫描素材镜头…",
+                            text = stringResource(R.string.video_storyboard_scanning),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         DsButton(
-                            text = if (shotCards.isEmpty()) "扫描素材建镜头卡" else "重新扫描镜头",
+                            text = if (shotCards.isEmpty()) stringResource(R.string.video_storyboard_scan_build) else stringResource(R.string.video_storyboard_rescan),
                             onClick = onIndexAssetPool,
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                         DsButton(
-                            text = "让智能体生成分镜表",
+                            text = stringResource(R.string.video_storyboard_generate_agent),
                             onClick = onAskAiForStoryboard,
                             kind = DsButtonKind.PRIMARY,
                             size = DsButtonSize.COMPACT,
@@ -144,14 +146,14 @@ internal fun VideoStoryboardPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = shotSheet.title.ifBlank { "分镜确认表" },
+                        text = shotSheet.title.ifBlank { stringResource(R.string.video_storyboard_default_title) },
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (contactSheetCount > 0) "生效 $activeCount / ${shotSheet.entries.size} 条 · 镜头 ${shotCards.size} · 拼图 ${contactSheetCount} 张" else "生效 $activeCount / ${shotSheet.entries.size} 条 · 素材镜头 ${shotCards.size} 个",
+                        text = if (contactSheetCount > 0) stringResource(R.string.video_storyboard_stats_with_sheets, activeCount, shotSheet.entries.size, shotCards.size, contactSheetCount) else stringResource(R.string.video_storyboard_stats_no_sheets, activeCount, shotSheet.entries.size, shotCards.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -163,7 +165,7 @@ internal fun VideoStoryboardPanel(
                     )
                 } else {
                     DsButton(
-                        text = "编译新版本",
+                        text = stringResource(R.string.video_storyboard_compile),
                         onClick = onCompileSheet,
                         kind = DsButtonKind.PRIMARY,
                         size = DsButtonSize.COMPACT,
@@ -208,10 +210,10 @@ private fun ShotSheetEntryCard(
     val cardShape = DsSquircleShape(AgclioDesign.radii.md)
     val isSkipped = entry.status == ShotEntryStatus.SKIPPED
     val statusLabel = when (entry.status) {
-        ShotEntryStatus.PROPOSED -> "待确认"
-        ShotEntryStatus.APPROVED -> "已通过"
-        ShotEntryStatus.REPLACED -> "已换镜"
-        ShotEntryStatus.SKIPPED -> "已跳过"
+        ShotEntryStatus.PROPOSED -> stringResource(R.string.video_storyboard_status_proposed)
+        ShotEntryStatus.APPROVED -> stringResource(R.string.video_storyboard_status_approved)
+        ShotEntryStatus.REPLACED -> stringResource(R.string.video_storyboard_status_replaced)
+        ShotEntryStatus.SKIPPED -> stringResource(R.string.video_storyboard_status_skipped)
     }
     val statusBg = when (entry.status) {
         ShotEntryStatus.APPROVED, ShotEntryStatus.REPLACED -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
@@ -225,8 +227,9 @@ private fun ShotSheetEntryCard(
     }
 
     val rangeText = "${VideoStudioUiLogic.formatTimecode(entry.outStartMs)}–${VideoStudioUiLogic.formatTimecode(entry.outEndMs)}"
+    val primaryTrackLabel = stringResource(R.string.video_storyboard_primary_track)
     val shotLabel = buildString {
-        append(if (entry.assetId == PRIMARY_ASSET_ID) "主轨" else entry.assetId)
+        append(if (entry.assetId == PRIMARY_ASSET_ID) primaryTrackLabel else entry.assetId)
         val summary = matchedCard?.summary?.takeIf { it.isNotBlank() }
         if (summary != null) {
             append(" · ")
@@ -276,7 +279,7 @@ private fun ShotSheetEntryCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = "词锚定",
+                            text = stringResource(R.string.video_storyboard_word_anchor),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -324,7 +327,7 @@ private fun ShotSheetEntryCard(
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
             UniformShotActionPill(
-                label = "通过",
+                label = stringResource(R.string.video_storyboard_action_approve),
                 selected = entry.status == ShotEntryStatus.APPROVED,
                 enabled = true,
                 onClick = onApprove,
@@ -333,7 +336,7 @@ private fun ShotSheetEntryCard(
                     .fillMaxHeight(),
             )
             UniformShotActionPill(
-                label = "换镜头",
+                label = stringResource(R.string.video_storyboard_action_replace),
                 selected = entry.status == ShotEntryStatus.REPLACED,
                 enabled = canPickShot,
                 onClick = onReplace,
@@ -342,7 +345,7 @@ private fun ShotSheetEntryCard(
                     .fillMaxHeight(),
             )
             UniformShotActionPill(
-                label = "跳过",
+                label = stringResource(R.string.video_storyboard_action_skip),
                 selected = entry.status == ShotEntryStatus.SKIPPED,
                 enabled = true,
                 onClick = onSkip,
@@ -423,7 +426,7 @@ internal fun VideoShotPickerSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
         DsSheetHeader(
-            title = "替换镜头",
+            title = stringResource(R.string.video_storyboard_replace_title),
             showDefaultClose = true,
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
@@ -440,7 +443,7 @@ internal fun VideoShotPickerSheet(
         ) {
             if (allTags.isNotEmpty()) {
                 val tagOptions = remember(allTags) {
-                    listOf(DsSegmentOption<String?>(null, "全部")) +
+                    listOf(DsSegmentOption<String?>(null, stringResource(R.string.video_sticker_cat_all))) +
                         allTags.map { DsSegmentOption<String?>(it, it) }
                 }
                 DsCategoryStrip(
@@ -449,13 +452,13 @@ internal fun VideoShotPickerSheet(
                     onSelect = { tag ->
                         selectedTag = if (tag != null && selectedTag == tag) null else tag
                     },
-                    overflowContentDescription = "全部标签",
+                    overflowContentDescription = stringResource(R.string.video_storyboard_all_tags),
                 )
             }
 
             if (filtered.isEmpty()) {
                 Text(
-                    text = "当前筛选下暂无可选镜头",
+                    text = stringResource(R.string.video_storyboard_no_matching_shots),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = AgclioDesign.spacing.lg),
@@ -508,38 +511,43 @@ internal fun VideoShotPickerSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            val primaryTrackLabel = stringResource(R.string.video_storyboard_primary_track)
+                            val actionSuffix = stringResource(R.string.video_storyboard_kind_action)
+                            val staticFmt = stringResource(R.string.video_storyboard_kind_static_fmt)
+                            val discardSuffix = stringResource(R.string.video_storyboard_kind_discard)
+                            val scaleLabel = when (card.shotScale) {
+                                ShotScale.CLOSE_UP -> stringResource(R.string.video_storyboard_scale_closeup)
+                                ShotScale.MEDIUM -> stringResource(R.string.video_storyboard_scale_medium)
+                                ShotScale.WIDE -> stringResource(R.string.video_storyboard_scale_wide)
+                                ShotScale.DETAIL -> stringResource(R.string.video_storyboard_scale_detail)
+                                ShotScale.UNKNOWN, null -> ""
+                            }
+                            val textSuffix = stringResource(R.string.video_storyboard_tag_text)
+                            val blurrySuffix = stringResource(R.string.video_storyboard_tag_blurry)
                             val meta = buildString {
                                 card.contactSheetLabel?.takeIf { it.isNotBlank() }?.let {
                                     append(it)
                                     append(" · ")
                                 }
-                                append(if (card.assetId == PRIMARY_ASSET_ID) "主轨" else card.assetId)
+                                append(if (card.assetId == PRIMARY_ASSET_ID) primaryTrackLabel else card.assetId)
                                 when (card.shotKind) {
-                                    ShotKind.ACTION -> append(" · 动作")
+                                    ShotKind.ACTION -> append(actionSuffix)
                                     ShotKind.STATIC_HOLD -> {
                                         val sec = (card.staticSpanMs ?: (card.endMs - card.startMs)) / 1000.0
-                                        append(String.format(java.util.Locale.US, " · 静景 %.1fs", sec))
+                                        append(String.format(java.util.Locale.US, staticFmt, sec))
                                     }
-                                    ShotKind.DISCARD -> append(" · 废片")
+                                    ShotKind.DISCARD -> append(discardSuffix)
                                     null -> {}
                                 }
-                                card.shotScale?.takeIf { it != ShotScale.UNKNOWN }?.let { scale ->
+                                if (scaleLabel.isNotEmpty()) {
                                     append(" · ")
-                                    append(
-                                        when (scale) {
-                                            ShotScale.CLOSE_UP -> "特写"
-                                            ShotScale.MEDIUM -> "中景"
-                                            ShotScale.WIDE -> "全景"
-                                            ShotScale.DETAIL -> "细节"
-                                            ShotScale.UNKNOWN -> ""
-                                        },
-                                    )
+                                    append(scaleLabel)
                                 }
                                 if (card.hasEmbeddedText == true) {
-                                    append(" · 含字")
+                                    append(textSuffix)
                                 }
                                 if (card.sharpnessScore?.let { it < 0.25f } == true) {
-                                    append(" · 偏糊")
+                                    append(blurrySuffix)
                                 }
                                 if (card.tags.isNotEmpty()) {
                                     append(" · ")

@@ -46,6 +46,8 @@ import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
+import androidx.compose.ui.res.stringResource
+import com.agclio.ui.resources.R
 
 @Composable
 internal fun VideoAssetsSheet(
@@ -86,7 +88,7 @@ internal fun VideoAssetsSheet(
     DsSnapBottomSheet(
         onDismiss = onDismiss,
     ) { dismiss ->
-        SheetHeader(title = "素材池", onDone = dismiss)
+        SheetHeader(title = stringResource(R.string.video_assets_title), onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,7 +98,7 @@ internal fun VideoAssetsSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             DsButton(
-                text = "配音与直接录音（AI 配音 / 麦克风口播）",
+                text = stringResource(R.string.video_assets_voiceover_entry),
                 onClick = onOpenOnlineVoiceover,
                 kind = DsButtonKind.PRIMARY,
                 enabled = !isAddingAsset,
@@ -107,7 +109,7 @@ internal fun VideoAssetsSheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 DsButton(
-                    text = "导入本地配音",
+                    text = stringResource(R.string.video_assets_import_local_vo),
                     onClick = onImportVoiceover,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -115,7 +117,7 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 DsButton(
-                    text = "内置音效（18）",
+                    text = stringResource(R.string.video_assets_builtin_sfx),
                     onClick = onOpenBuiltinSfx,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -128,7 +130,7 @@ internal fun VideoAssetsSheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
                 DsButton(
-                    text = "我的 BGM 曲库",
+                    text = stringResource(R.string.video_assets_my_bgm),
                     onClick = onOpenBgmLibrary,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -136,7 +138,7 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 DsButton(
-                    text = "在线贴纸库（26）",
+                    text = stringResource(R.string.video_assets_online_stickers),
                     onClick = onOpenStickerSheet,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -145,14 +147,14 @@ internal fun VideoAssetsSheet(
                 )
             }
             DsButton(
-                text = "空镜库（B-roll / Pexels / Pixabay）",
+                text = stringResource(R.string.video_assets_broll_library),
                 onClick = onOpenBrollSheet,
                 kind = DsButtonKind.SECONDARY,
                 size = DsButtonSize.COMPACT,
                 enabled = !isAddingAsset,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSectionHeader("导入辅助素材")
+            DsSectionHeader(stringResource(R.string.video_assets_import_section))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -160,7 +162,7 @@ internal fun VideoAssetsSheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 DsButton(
-                    text = "B-roll 视频",
+                    text = stringResource(R.string.video_assets_broll_video),
                     onClick = onAddVideoAsset,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -168,7 +170,7 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 DsButton(
-                    text = "BGM / 音效",
+                    text = stringResource(R.string.video_assets_bgm_sfx),
                     onClick = onAddAudioAsset,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -176,7 +178,7 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 DsButton(
-                    text = "贴图 / 图片",
+                    text = stringResource(R.string.video_assets_overlay_image),
                     onClick = onAddImageAsset,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -193,7 +195,7 @@ internal fun VideoAssetsSheet(
                 ) {
                     DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
                     Text(
-                        text = "正在解析并加入素材池…",
+                        text = stringResource(R.string.video_assets_importing),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,13 +213,13 @@ internal fun VideoAssetsSheet(
             )
 
             if (secondaryAssets.isNotEmpty()) {
-                DsSectionHeader("已挂载素材（${secondaryAssets.size}）")
+                DsSectionHeader(stringResource(R.string.video_assets_mounted_section, secondaryAssets.size))
                 DsSettingsGroup(count = secondaryAssets.size) { index ->
                     val asset = secondaryAssets[index]
                     val kindLabel = when (asset.kind) {
-                        AssetKind.VIDEO -> "视频"
-                        AssetKind.AUDIO -> "音频"
-                        AssetKind.IMAGE -> "图片"
+                        AssetKind.VIDEO -> stringResource(R.string.video_assets_kind_video)
+                        AssetKind.AUDIO -> stringResource(R.string.video_assets_kind_audio)
+                        AssetKind.IMAGE -> stringResource(R.string.video_assets_kind_image)
                     }
                     val dur = if (asset.probe.durationMs > 0L) {
                         " · ${VideoStudioUiLogic.formatShortDuration(asset.probe.durationMs)}"
@@ -233,12 +235,12 @@ internal fun VideoAssetsSheet(
                 }
             }
 
-            DsSectionHeader("镜头识别与 3×3 拼图索引")
+            DsSectionHeader(stringResource(R.string.video_assets_shot_index_section))
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(ShotSamplingMode.ECO, "省流"),
-                    DsSegmentOption(ShotSamplingMode.AUTO, "自动"),
-                    DsSegmentOption(ShotSamplingMode.FINE, "精细"),
+                    DsSegmentOption(ShotSamplingMode.ECO, stringResource(R.string.video_assets_mode_eco)),
+                    DsSegmentOption(ShotSamplingMode.AUTO, stringResource(R.string.video_assets_mode_auto)),
+                    DsSegmentOption(ShotSamplingMode.FINE, stringResource(R.string.video_assets_mode_fine)),
                 ),
                 selected = shotSamplingMode,
                 onSelect = onSelectSamplingMode,
@@ -247,9 +249,9 @@ internal fun VideoAssetsSheet(
                 size = DsSlidingSelectorSize.Slim,
             )
             val modeDesc = when (shotSamplingMode) {
-                ShotSamplingMode.ECO -> "长素材优先，降低抽帧密度，节省视觉 Token"
-                ShotSamplingMode.AUTO -> "按时长动态抽帧，自动切分长镜头并剔除模糊帧"
-                ShotSamplingMode.FINE -> "0.5 秒高密扫描，适合快切广告与动作卡点"
+                ShotSamplingMode.ECO -> stringResource(R.string.video_assets_mode_eco_desc)
+                ShotSamplingMode.AUTO -> stringResource(R.string.video_assets_mode_auto_desc)
+                ShotSamplingMode.FINE -> stringResource(R.string.video_assets_mode_fine_desc)
             }
             DsCard(
                 containerColor = dsGroupedCardColor(),
@@ -275,9 +277,9 @@ internal fun VideoAssetsSheet(
                     ) {
                         Text(
                             text = if (isIndexingShots) {
-                                indexProgressLabel ?: "正在扫描镜头并合成拼图…"
+                                indexProgressLabel ?: stringResource(R.string.video_assets_scanning_sheets)
                             } else {
-                                "扫描并生成 3×3 镜头拼图"
+                                stringResource(R.string.video_assets_scan_build_sheets)
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -288,8 +290,8 @@ internal fun VideoAssetsSheet(
                         val filteredCount = (shotCards.size - keepCount).coerceAtLeast(0)
                         Text(
                             text = if (shotCards.isNotEmpty() || contactSheetCount > 0) {
-                                val filterNote = if (filteredCount > 0) "（过滤 $filteredCount 段废片/重复）" else ""
-                                "有效切片 $keepCount 个$filterNote · $contactSheetCount 张 3×3 拼图"
+                                val filterNote = if (filteredCount > 0) stringResource(R.string.video_assets_filter_note_fmt, filteredCount) else ""
+                                stringResource(R.string.video_assets_slices_summary_fmt, keepCount, filterNote, contactSheetCount)
                             } else {
                                 modeDesc
                             },
@@ -307,7 +309,7 @@ internal fun VideoAssetsSheet(
                                 blockCount = 4,
                             )
                             DsButton(
-                                text = "取消",
+                                text = stringResource(R.string.video_drafts_cancel),
                                 onClick = onCancelIndexAssetPool,
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
@@ -315,7 +317,7 @@ internal fun VideoAssetsSheet(
                         }
                     } else {
                         Text(
-                            text = "扫描",
+                            text = stringResource(R.string.video_assets_scan_btn),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -345,12 +347,12 @@ internal fun VideoAssetsSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = if (isSlicingExport) "正在零重编码切出素材…" else "无损批量切出独立素材",
+                                text = if (isSlicingExport) stringResource(R.string.video_assets_slicing_export) else stringResource(R.string.video_assets_lossless_slice_title),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "零画质损失导出 $exportableCount 个有效切片至相册 Movies/AgclioSlices",
+                                text = stringResource(R.string.video_assets_lossless_slice_desc, exportableCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -362,7 +364,7 @@ internal fun VideoAssetsSheet(
                             )
                         } else {
                             Text(
-                                text = "切出",
+                                text = stringResource(R.string.video_assets_slice_btn),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -372,7 +374,7 @@ internal fun VideoAssetsSheet(
             }
 
             DsButton(
-                text = "更换主视频",
+                text = stringResource(R.string.video_assets_replace_primary),
                 onClick = {
                     dismiss()
                     onReplacePrimaryVideo()

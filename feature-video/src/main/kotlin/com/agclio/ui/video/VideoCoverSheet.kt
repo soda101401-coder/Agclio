@@ -68,6 +68,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.agclio.ui.resources.R
 
 @Composable
 internal fun VideoCoverSheet(
@@ -210,7 +212,7 @@ internal fun VideoCoverSheet(
         onDismiss = onDismiss,
         dismissible = !isSavingCover,
     ) { dismiss ->
-        SheetHeader(title = "视频封面制作", onDone = if (isSavingCover) null else dismiss)
+        SheetHeader(title = stringResource(R.string.video_cover_title), onDone = if (isSavingCover) null else dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -240,7 +242,7 @@ internal fun VideoCoverSheet(
                     if (rendered != null) {
                         Image(
                             bitmap = rendered.asImageBitmap(),
-                            contentDescription = "封面预览",
+                            contentDescription = stringResource(R.string.video_cover_preview_desc),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -254,7 +256,7 @@ internal fun VideoCoverSheet(
             }
 
             // Frame source selector (smart recommendations + timeline scrub + gallery picker)
-            DsSectionHeader("封面底图")
+            DsSectionHeader(stringResource(R.string.video_cover_base_image))
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(AgclioDesign.spacing.md),
@@ -267,11 +269,11 @@ internal fun VideoCoverSheet(
                     ) {
                         Text(
                             text = if (customImageUri != null) {
-                                "当前使用相册图片"
+                                stringResource(R.string.video_cover_using_gallery)
                             } else if (isLoadingCandidates) {
-                                "正在挑选清晰推荐帧…"
+                                stringResource(R.string.video_cover_picking_frames)
                             } else {
-                                "推荐清晰帧（点击切换）"
+                                stringResource(R.string.video_cover_recommended_frames)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -279,14 +281,14 @@ internal fun VideoCoverSheet(
                         Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                             if (customImageUri != null) {
                                 DsButton(
-                                    text = "用视频帧",
+                                    text = stringResource(R.string.video_cover_use_video_frame),
                                     onClick = onClearCustomImage,
                                     kind = DsButtonKind.TEXT,
                                     size = DsButtonSize.COMPACT,
                                 )
                             }
                             DsButton(
-                                text = "相册选图",
+                                text = stringResource(R.string.video_cover_pick_gallery),
                                 onClick = onPickCustomImage,
                                 kind = DsButtonKind.SECONDARY,
                                 size = DsButtonSize.COMPACT,
@@ -345,7 +347,7 @@ internal fun VideoCoverSheet(
 
                     if (customImageUri == null) {
                         LabeledSliderRow(
-                            label = "精调帧位置",
+                            label = stringResource(R.string.video_cover_fine_frame_pos),
                             valueText = formatCoverTime(selectedTimeMs),
                             value = selectedTimeMs.toFloat(),
                             valueRange = 0f..sourceDurationMs.toFloat(),
@@ -357,7 +359,7 @@ internal fun VideoCoverSheet(
             }
 
             // Aspect ratio
-            DsSectionHeader("封面比例")
+            DsSectionHeader(stringResource(R.string.video_cover_ratio_section))
             UniformOptionGrid(
                 options = CoverAspect.entries.map { it to it.label },
                 selected = aspect,
@@ -365,7 +367,7 @@ internal fun VideoCoverSheet(
             )
 
             // Template
-            DsSectionHeader("封面模板")
+            DsSectionHeader(stringResource(R.string.video_cover_template_section))
             UniformOptionGrid(
                 options = CoverTemplate.entries.map { it to it.label },
                 selected = template,
@@ -374,7 +376,7 @@ internal fun VideoCoverSheet(
 
             if (template != CoverTemplate.RAW_FRAME) {
                 // Accent color swatches
-                DsSectionHeader("强调色")
+                DsSectionHeader(stringResource(R.string.video_cover_accent_section))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
@@ -425,12 +427,12 @@ internal fun VideoCoverSheet(
                 }
 
                 // Cover copy fields
-                DsSectionHeader("封面文案")
+                DsSectionHeader(stringResource(R.string.video_cover_copy_section))
                 DsTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = "主标题",
-                    placeholder = "输入醒目短标题（支持换行，最多 3 行）",
+                    label = stringResource(R.string.video_cover_main_title),
+                    placeholder = stringResource(R.string.video_cover_main_title_placeholder),
                     singleLine = false,
                     minLines = 1,
                     maxLines = 3,
@@ -443,16 +445,16 @@ internal fun VideoCoverSheet(
                     DsTextField(
                         value = badge,
                         onValueChange = { badge = it },
-                        label = "角标标签",
-                        placeholder = "如：干货 / 必看",
+                        label = stringResource(R.string.video_cover_badge_label),
+                        placeholder = stringResource(R.string.video_cover_badge_placeholder),
                         singleLine = true,
                         modifier = Modifier.weight(0.42f),
                     )
                     DsTextField(
                         value = subtitle,
                         onValueChange = { subtitle = it },
-                        label = "副标题",
-                        placeholder = "补充亮点或核心结论",
+                        label = stringResource(R.string.video_cover_subtitle_label),
+                        placeholder = stringResource(R.string.video_cover_subtitle_placeholder),
                         singleLine = true,
                         modifier = Modifier.weight(0.58f),
                     )
@@ -464,7 +466,7 @@ internal fun VideoCoverSheet(
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     LabeledSliderRow(
-                        label = "字号缩放",
+                        label = stringResource(R.string.video_cover_font_scale),
                         valueText = "${(fontScale * 100f).toInt()}%",
                         value = fontScale,
                         valueRange = 0.75f..1.35f,
@@ -473,7 +475,7 @@ internal fun VideoCoverSheet(
                     )
                     SheetRowDivider()
                     LabeledSliderRow(
-                        label = "底图压暗",
+                        label = stringResource(R.string.video_cover_scrim_darken),
                         valueText = "${(scrimStrength * 100f).toInt()}%",
                         value = scrimStrength,
                         valueRange = 0f..1f,
@@ -482,11 +484,11 @@ internal fun VideoCoverSheet(
                     )
                     SheetRowDivider()
                     LabeledSliderRow(
-                        label = "纵向位置",
+                        label = stringResource(R.string.video_cover_vertical_pos),
                         valueText = when {
-                            verticalBias < -0.05f -> "偏上"
-                            verticalBias > 0.05f -> "偏下"
-                            else -> "标准"
+                            verticalBias < -0.05f -> stringResource(R.string.video_cover_pos_high)
+                            verticalBias > 0.05f -> stringResource(R.string.video_cover_pos_low)
+                            else -> stringResource(R.string.video_cover_pos_standard)
                         },
                         value = verticalBias,
                         valueRange = -0.25f..0.25f,
@@ -497,12 +499,12 @@ internal fun VideoCoverSheet(
             }
 
             // Intro freeze-frame duration selector
-            DsSectionHeader("首帧定格时长（写入视频开头时生效）")
+            DsSectionHeader(stringResource(R.string.video_cover_intro_duration_section))
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(150L, "0.15 秒"),
-                    DsSegmentOption(300L, "0.3 秒"),
-                    DsSegmentOption(500L, "0.5 秒"),
+                    DsSegmentOption(150L, stringResource(R.string.video_cover_dur_150ms)),
+                    DsSegmentOption(300L, stringResource(R.string.video_cover_dur_300ms)),
+                    DsSegmentOption(500L, stringResource(R.string.video_cover_dur_500ms)),
                 ),
                 selected = introDurationMs,
                 onSelect = { introDurationMs = it },
@@ -522,7 +524,7 @@ internal fun VideoCoverSheet(
             // Dual output actions
             val currentSource = sourceBitmap
             DsButton(
-                text = if (isSavingCover) "正在生成高清封面…" else "保存高清封面到相册",
+                text = if (isSavingCover) stringResource(R.string.video_cover_saving) else stringResource(R.string.video_cover_save_gallery),
                 onClick = {
                     if (currentSource != null) {
                         onSaveCoverToGallery(spec, currentSource)
@@ -537,7 +539,7 @@ internal fun VideoCoverSheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 DsButton(
-                    text = if (hasIntroCover) "更新视频首帧" else "写入视频首帧",
+                    text = if (hasIntroCover) stringResource(R.string.video_cover_update_intro) else stringResource(R.string.video_cover_write_intro),
                     onClick = {
                         if (currentSource != null) {
                             onApplyIntroCover(spec, currentSource, introDurationMs)
@@ -549,7 +551,7 @@ internal fun VideoCoverSheet(
                 )
                 if (hasIntroCover) {
                     DsButton(
-                        text = "移除首帧",
+                        text = stringResource(R.string.video_cover_remove_intro),
                         onClick = onRemoveIntroCover,
                         enabled = !isSavingCover,
                         kind = DsButtonKind.OUTLINE,

@@ -38,6 +38,10 @@ import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsTextField
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.agclio.ui.resources.R
 
 private enum class AiEditExecutionMode {
     DIRECT,
@@ -81,6 +85,7 @@ private fun groupQuotedTokens(tokens: List<Token>): List<QuotedTokenSpan> {
 }
 
 private fun buildVideoAgentPrompt(
+    context: Context,
     planId: String,
     fileName: String,
     planVersion: Int,
@@ -94,9 +99,7 @@ private fun buildVideoAgentPrompt(
         append("planId=")
         append(planId)
         if (fileName.isNotBlank()) {
-            append(" · 文件「")
-            append(fileName)
-            append("」")
+            append(context.getString(R.string.video_ai_prompt_file_fmt, fileName))
         }
         append(" · v")
         append(planVersion)
@@ -106,19 +109,20 @@ private fun buildVideoAgentPrompt(
         append(aspectRatioLabel)
     }
     val quoteBlock = if (quotedSpans.isNotEmpty()) {
-        val rendered = quotedSpans.joinToString("；") { span ->
+        val sep = context.getString(R.string.video_ai_prompt_quote_sep)
+        val rendered = quotedSpans.joinToString(sep) { span ->
             val range = if (span.startId == span.endId) "#${span.startId}" else "#${span.startId}..#${span.endId}"
-            "$range「${span.previewText}」"
+            context.getString(R.string.video_ai_prompt_quote_item_fmt, range, span.previewText)
         }
-        "\n重点引用片段：$rendered"
+        context.getString(R.string.video_ai_prompt_quote_block_fmt, rendered)
     } else {
         ""
     }
     val modeDirective = when (mode) {
-        AiEditExecutionMode.DIRECT -> "请通过 agclio-video 直接执行修改，完成后简洁汇报新版本号与前后时长/片段变化。"
-        AiEditExecutionMode.PROPOSE -> "请先读取当前状态与文稿并给出剪辑方案和预期改动，等我确认后再调用 video_plan 修改。"
+        AiEditExecutionMode.DIRECT -> context.getString(R.string.video_ai_prompt_mode_direct)
+        AiEditExecutionMode.PROPOSE -> context.getString(R.string.video_ai_prompt_mode_propose)
     }
-    return "请使用 video-edit 工作流处理当前视频工程（$mediaSummary）。$quoteBlock\n需求：$userTask\n$modeDirective"
+    return context.getString(R.string.video_ai_prompt_template, mediaSummary, quoteBlock, userTask, modeDirective)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -137,34 +141,33 @@ internal fun VideoAiEditSheet(
     onSubmitInstruction: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var instruction by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(AiEditExecutionMode.DIRECT) }
     val quotedSpans = remember(quotedTokens) { groupQuotedTokens(quotedTokens) }
-    val presets = remember(hasTranscript) {
-        if (hasTranscript) {
-            listOf(
-                "紧凑口播 · 去口癖与长停顿" to "做紧凑口播精剪：先查看 video_inspect 和 video_transcript，再应用 style=tight，去除口癖、重录废句和长停顿并开启轻推镜。",
-                "信息流广告 · 节奏包装与贴图" to "按信息流广告预设包装：应用 shortFormPreset=feed_ad、9:16 竖屏、重点词高亮字幕，并在核心卖点词锚定贴图与闪白转场。",
-                "按口播文稿生成分镜表" to "先扫描素材池镜头卡，再按口播文稿逐句生成可审核分镜表（video_storyboard set_sheet），等我在分镜页确认后再编译版本。",
-                "16:9 转 9:16 自动主体追踪" to "把当前横屏素材用 16:9→9:16 自动追踪裁切并平滑关键帧运镜，同时开启安全区与口播字幕。",
-                "仅删重录废句 · 保留自然气口" to "先读取 video_transcript，只帮我删除重录废句和明显卡壳，保留自然停顿气口，不要强行压缩节奏。",
-                "自动精剪并准备 1080p 导出" to "按标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，确认无误再触发 1080p 导出。",
-            )
-        } else {
-            listOf(
-                "切掉静音停顿 · 紧凑节奏" to "当前工程无逐词文稿，请查看 video_inspect 后应用 style=tight 并开启去停顿与轻推镜，尽量压缩静音空档。",
-                "9:16 竖屏 · 轻推镜" to "把画幅改为 9:16 竖屏，保持自然节奏并开启轻推镜，关闭字幕避免空占位。",
-                "16:9 横屏 · 自然节奏" to "把画幅改为 16:9 横屏，应用 natural 自然节奏并保留平滑过渡。",
-                "检查方案并准备 1080p 导出" to "检查当前剪辑方案与保留片段，汇报总时长与剪除静音占比，无问题再触发 1080p 导出。",
-            )
-        }
+    val presets = if (hasTranscript) {
+        listOf(
+            stringResource(R.string.video_ai_preset_tight_title) to stringResource(R.string.video_ai_preset_tight_prompt),
+            stringResource(R.string.video_ai_preset_feed_ad_title) to stringResource(R.string.video_ai_preset_feed_ad_prompt),
+            stringResource(R.string.video_ai_preset_storyboard_title) to stringResource(R.string.video_ai_preset_storyboard_prompt),
+            stringResource(R.string.video_ai_preset_reframe_title) to stringResource(R.string.video_ai_preset_reframe_prompt),
+            stringResource(R.string.video_ai_preset_retakes_title) to stringResource(R.string.video_ai_preset_retakes_prompt),
+            stringResource(R.string.video_ai_preset_export_title) to stringResource(R.string.video_ai_preset_export_prompt),
+        )
+    } else {
+        listOf(
+            stringResource(R.string.video_ai_preset_notrans_tight_title) to stringResource(R.string.video_ai_preset_notrans_tight_prompt),
+            stringResource(R.string.video_ai_preset_notrans_916_title) to stringResource(R.string.video_ai_preset_notrans_916_prompt),
+            stringResource(R.string.video_ai_preset_notrans_169_title) to stringResource(R.string.video_ai_preset_notrans_169_prompt),
+            stringResource(R.string.video_ai_preset_notrans_export_title) to stringResource(R.string.video_ai_preset_notrans_export_prompt),
+        )
     }
     val subtitleText = "v$planVersion · $durationLabel · $aspectRatioLabel" +
-        if (savedLabel.isNotBlank()) "（已省 $savedLabel）" else ""
+        if (savedLabel.isNotBlank()) stringResource(R.string.video_ai_saved_suffix, savedLabel) else ""
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        title = "智能剪辑",
+        title = stringResource(R.string.video_dock_ai_edit),
         subtitle = subtitleText,
         skipPartiallyExpanded = true,
     ) {
@@ -179,8 +182,8 @@ internal fun VideoAiEditSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(AiEditExecutionMode.DIRECT, "直接剪辑"),
-                    DsSegmentOption(AiEditExecutionMode.PROPOSE, "先给方案"),
+                    DsSegmentOption(AiEditExecutionMode.DIRECT, stringResource(R.string.video_ai_mode_direct)),
+                    DsSegmentOption(AiEditExecutionMode.PROPOSE, stringResource(R.string.video_ai_mode_propose)),
                 ),
                 selected = mode,
                 onSelect = { mode = it },
@@ -195,9 +198,9 @@ internal fun VideoAiEditSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DsSectionHeader("已引用片段（${quotedTokens.size} 词）")
+                        DsSectionHeader(stringResource(R.string.video_ai_quoted_header, quotedTokens.size))
                         DsButton(
-                            text = "清空",
+                            text = stringResource(R.string.video_caption_clear),
                             onClick = onClearQuotedTokens,
                             kind = DsButtonKind.TEXT,
                             size = DsButtonSize.COMPACT,
@@ -235,7 +238,7 @@ internal fun VideoAiEditSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                DsSectionHeader("快捷指令")
+                DsSectionHeader(stringResource(R.string.video_ai_quick_commands))
                 presets.forEachIndexed { index, (title, task) ->
                     DsSheetActionRow(
                         title = title,
@@ -244,6 +247,7 @@ internal fun VideoAiEditSheet(
                         onClick = {
                             onSubmitInstruction(
                                 buildVideoAgentPrompt(
+                                    context = context,
                                     planId = planId,
                                     fileName = fileName,
                                     planVersion = planVersion,
@@ -265,11 +269,11 @@ internal fun VideoAiEditSheet(
             DsTextField(
                 value = instruction,
                 onValueChange = { instruction = it },
-                label = "自定义剪辑要求",
+                label = stringResource(R.string.video_ai_custom_label),
                 placeholder = if (quotedSpans.isNotEmpty()) {
-                    "例如：删掉上面引用的片段，或把这段里的口误替掉…"
+                    stringResource(R.string.video_ai_custom_placeholder_quoted)
                 } else {
-                    "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…"
+                    stringResource(R.string.video_ai_custom_placeholder_default)
                 },
                 singleLine = false,
                 minLines = 3,
@@ -278,12 +282,13 @@ internal fun VideoAiEditSheet(
             )
 
             DsButton(
-                text = if (mode == AiEditExecutionMode.DIRECT) "交给智能体剪辑" else "让智能体先给方案",
+                text = if (mode == AiEditExecutionMode.DIRECT) stringResource(R.string.video_ai_submit_direct) else stringResource(R.string.video_ai_submit_propose),
                 onClick = {
                     val trimmed = instruction.trim()
                     val task = trimmed.ifEmpty { presets.first().second }
                     onSubmitInstruction(
                         buildVideoAgentPrompt(
+                            context = context,
                             planId = planId,
                             fileName = fileName,
                             planVersion = planVersion,
