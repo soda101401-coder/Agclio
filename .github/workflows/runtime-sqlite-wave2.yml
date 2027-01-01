@@ -1,0 +1,15 @@
+name: Signed Agclio candidate APK
+on:
+  push:
+    branches: ['ci/runtime-sqlite-wave2']
+permissions:
+  contents: write
+jobs:
+  app:
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      build_type: signed-fast
+      source_sha: 'ec4c5f2fc5734b0a6fb7e6d7f98be760b7d196c9'
+      private_apk_certificate: ''
+      publish: false
+    secrets: inherit
