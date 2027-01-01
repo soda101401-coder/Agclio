@@ -10,6 +10,15 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<SharedTools.EnvToolStatus>,val binding:SharedTools.Binding) {
+    /** Same selection and managed generation as the executable resolved from this fresh view. */
+    fun exactManagedVersion(expectedRuntimeId: String, toolId: String, executable: String): String? {
+        if (runtimeId != expectedRuntimeId) return null
+        val row = tools.firstOrNull { it.toolId == toolId } ?: return null
+        if (row.environmentId != runtimeId || row.path != executable ||
+            !row.installed || !row.compatible || !row.managedImport || row.hostPath.isNullOrBlank()) return null
+        return row.version?.takeIf(String::isNotBlank)
+    }
+
     /** Exact guest executable already resolved through mounted store links by Rust. */
     fun executableHostFile(path: String): File? = tools.firstOrNull {
         it.path == path && it.installed && it.compatible && it.environmentId == runtimeId

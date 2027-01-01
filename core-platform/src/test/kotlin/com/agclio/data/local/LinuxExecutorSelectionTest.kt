@@ -22,6 +22,33 @@ class LinuxExecutorSelectionTest {
             LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
         })
 
+    @Test fun settingsProjectionDistinguishesPackagedSelectionAndMigration() {
+        val crest = availability(agclioRt = true, metadata = "CREST")
+            .copy(executorOwner = LinuxExecutor.CREST.name)
+        val choices = LinuxExecutorSelector.settingsOptions(crest, installed = true)
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), choices[LinuxExecutorPreference.AUTO])
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), choices[LinuxExecutorPreference.CREST])
+        assertEquals(LinuxExecutorSettingsOption(true, false, true), choices[LinuxExecutorPreference.AGCLIO_RT])
+
+        val rt = LinuxExecutorSelector.settingsOptions(
+            crest.copy(hardlinkMetadata = "AGCLIO_RT", executorOwner = LinuxExecutor.AGCLIO_RT.name),
+            installed = true
+        )
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), rt[LinuxExecutorPreference.AGCLIO_RT])
+        // The current migration backend cannot convert RT metadata to Crest.
+        assertEquals(LinuxExecutorSettingsOption(true, false, false), rt[LinuxExecutorPreference.CREST])
+
+        val retired = LinuxExecutorSelector.settingsOptions(
+            crest.copy(hardlinkMetadata = "CLEAR", executorOwner = "PROOT"), installed = true
+        )
+        assertEquals(LinuxExecutorSettingsOption(true, false, false), retired[LinuxExecutorPreference.AUTO])
+        val unavailable = LinuxExecutorSelector.settingsOptions(
+            crest.copy(agclioRtPackaged = false), installed = false
+        )
+        assertEquals(LinuxExecutorSettingsOption(false, false, false), unavailable[LinuxExecutorPreference.AGCLIO_RT])
+        assertEquals(LinuxExecutorSettingsOption(true, true, false), unavailable[LinuxExecutorPreference.CREST])
+    }
+
     @Test fun oldPoliciesAreStrict() {
         assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
         assertEquals(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorSelector.preference(LinuxExecPolicy.AGCLIO_RT))

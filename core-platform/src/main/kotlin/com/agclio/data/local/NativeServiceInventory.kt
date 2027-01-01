@@ -31,7 +31,7 @@ internal object NativeServiceInventoryReader {
     private fun JSONObject.generation(): Long? = number("generation")
     private fun JSONObject.exitCode(): Int? = (opt("exitCode") as? Number)?.toInt()
     private fun JSONObject.runtimeId(name: String = "runtimeId"): String? =
-        optString(name).takeIf { it.isNotBlank() }
+        (opt(name) as? String)?.takeIf(String::isNotBlank)
 
     fun codex(value: JSONObject): List<NativeServiceEntry> {
         val rows = value.getJSONArray("instances")
@@ -72,6 +72,27 @@ internal object NativeServiceInventoryReader {
         }
     }
 
+    private fun dsh(value: JSONObject): List<NativeServiceEntry> {
+        val agent = RuntimeExecutionAgent.DSH
+        check(value.getBoolean("success")) { "Rust DSH inventory unavailable" }
+        val rows = value.getJSONArray("instances")
+        if (rows.length() == 0) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val runtimeId = checkNotNull(row.runtimeId())
+            val executionId = row.runtimeId("executionId")
+            // An occupied native lock has no phase or execution ID. It is not stopped.
+            val phase = if (executionId == null) NativeServicePhase.UNKNOWN else when (row.optString("phase")) {
+                "live" -> NativeServicePhase.LIVE
+                "stopping" -> NativeServicePhase.STOPPING
+                "reaped" -> NativeServicePhase.REAPED
+                "failed" -> NativeServicePhase.FAILED
+                else -> NativeServicePhase.UNKNOWN
+            }
+            NativeServiceEntry(agent, phase, row.generation(), sessionId = executionId, runtimeId = runtimeId)
+        }
+    }
+
     fun claude(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.CLAUDE
         val entries = value.getJSONArray("sessions")
@@ -92,7 +113,8 @@ internal object NativeServiceInventoryReader {
             }
             val pending = row.number("pendingTurns")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
             NativeServiceEntry(agent, phase, row.generation(), id,
-                pendingTurns = pending.takeIf { phase == NativeServicePhase.LIVE }, exitCode = row.exitCode())
+                pendingTurns = pending.takeIf { phase == NativeServicePhase.LIVE }, exitCode = row.exitCode(),
+                runtimeId = row.runtimeId())
         }
     }
 
@@ -176,6 +198,9 @@ internal object NativeServiceInventoryReader {
                 if (openCodeJson.optBoolean("success", true)) openCode(openCodeJson)
                 else listOf(NativeServiceEntry(RuntimeExecutionAgent.OPENCODE, NativeServicePhase.UNKNOWN))
             }
+        }
+        rows += query(RuntimeExecutionAgent.DSH) {
+            dsh(value.getJSONObject("dsh"))
         }
         value.optJSONObject("acp")?.let { rows += acp(it) }
         return rows

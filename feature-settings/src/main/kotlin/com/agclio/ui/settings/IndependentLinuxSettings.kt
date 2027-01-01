@@ -22,6 +22,7 @@ import com.agclio.data.local.LinuxEnvironmentManager.ExecutorSwitchStage
 import com.agclio.data.local.LinuxEnvironmentUnconfirmedException
 import com.agclio.data.local.LinuxExecPolicy
 import com.agclio.data.local.LinuxExecutorPreference
+import com.agclio.data.local.LinuxExecutorSettingsSnapshot
 import com.agclio.data.local.LinuxInstallPhase
 import com.agclio.data.local.LinuxMaintenanceOperation
 import com.agclio.ui.designsystem.DsConfirmDialog
@@ -222,7 +223,6 @@ internal fun LinuxExecutorSection(
     val preference = remember(selected, executorRevision) {
         LinuxEnvironmentManager.executorPreference(context, selected)
     }
-    var openPolicy by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
     val executorScope = rememberCoroutineScope()
     var savingExecutor by remember(selected) { mutableStateOf(false) }
     var switchStage by remember(selected) { mutableStateOf<ExecutorSwitchStage?>(null) }
@@ -232,6 +232,10 @@ internal fun LinuxExecutorSection(
     var verifiedRootReport by remember(selected) { mutableStateOf<RootDiagnosticReport?>(null) }
     var retryTarget by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
     var localRefresh by remember(selected) { mutableStateOf(0) }
+    var executorSettings by remember(selected, selectedStatus, executorRevision, preference, refreshKey, localRefresh) {
+        mutableStateOf<LinuxExecutorSettingsSnapshot?>(null)
+    }
+    val openPolicy = executorSettings?.openPolicy
 
     fun executorFailureMessage(failure: Exception): String? = when (failure) {
         is LinuxEnvironmentUnconfirmedException -> context.getString(R.string.linux_executor_cleanup_unconfirmed)
@@ -239,22 +243,19 @@ internal fun LinuxExecutorSection(
         else -> failure.message
     }
 
-    LaunchedEffect(selected, selectedStatus, preference, refreshKey, localRefresh) {
-        openPolicy = null
-        if (LinuxEnvironmentManager.installed(context, selected)) {
-            checkingPolicy = true
-            try {
-                openPolicy = withTimeout(8_000L) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
-                    }
+    LaunchedEffect(selected, selectedStatus, executorRevision, preference, refreshKey, localRefresh) {
+        checkingPolicy = true
+        try {
+            executorSettings = withTimeout(8_000L) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    LinuxEnvironmentManager.executorSettingsSnapshot(context, selected, preference)
                 }
-            } catch (_: TimeoutCancellationException) {
-                executorError = context.getString(R.string.linux_inspect_executor_timeout)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { executorError = failure.message }
-            finally { checkingPolicy = false }
-        }
+            }
+        } catch (_: TimeoutCancellationException) {
+            executorError = context.getString(R.string.linux_inspect_executor_timeout)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { executorError = failure.message }
+        finally { checkingPolicy = false }
     }
 
     LaunchedEffect(preference, openPolicy, savingExecutor) {
@@ -297,7 +298,6 @@ internal fun LinuxExecutorSection(
                             context, selected, choice, verifiedRoot = rootReport,
                         )
                     }
-                    openPolicy = null
                     localRefresh++
                     onChanged()
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -326,8 +326,7 @@ internal fun LinuxExecutorSection(
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.linux_executor_title))
         val choiceOptions = LinuxExecutorPreference.entries.map { choice ->
-            val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
-            val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
+            val option = executorSettings?.options?.get(choice)
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.AGCLIO_RT -> "Agclio-RT"
@@ -338,16 +337,14 @@ internal fun LinuxExecutorSection(
             DsSegmentOption(
                 value = choice,
                 label = title,
-                enabled = (available || requiresMigration) && !busy && !savingExecutor
+                enabled = option != null && (option.available || option.requiresMigration) && !busy && !savingExecutor
             )
         }
-        val selectedPackaged = LinuxEnvironmentManager.canExecute(context, preference)
-        val selectedAvailable = LinuxEnvironmentManager.canSelectExecutor(context, selected, preference)
-        val selectedRequiresMigration = !selectedAvailable && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, preference)
+        val selectedOption = executorSettings?.options?.get(preference)
         val selectedSubtitle = when {
-            !selectedPackaged -> stringResource(R.string.linux_executor_not_available)
-            selectedRequiresMigration -> stringResource(R.string.linux_executor_migration_hint)
-            !selectedAvailable -> stringResource(R.string.linux_executor_format_incompatible)
+            selectedOption?.packaged == false -> stringResource(R.string.linux_executor_not_available)
+            selectedOption?.requiresMigration == true -> stringResource(R.string.linux_executor_migration_hint)
+            selectedOption?.available == false -> stringResource(R.string.linux_executor_format_incompatible)
             preference == LinuxExecutorPreference.AUTO -> if (openPolicy != null)
                 stringResource(
                     R.string.linux_executor_auto_resolved,
@@ -433,7 +430,6 @@ internal fun LinuxExecutorSection(
                             onStage = { switchStage = it },
                             verifiedRoot = if (targetChoice == LinuxExecutorPreference.ROOT) verifiedRootReport else null,
                         )
-                        openPolicy = null
                         localRefresh++
                         onChanged()
                     } catch (cancelled: CancellationException) {

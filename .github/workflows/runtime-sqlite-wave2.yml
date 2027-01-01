@@ -1,0 +1,54 @@
+name: APP executor management targeted CI
+on:
+  push:
+    branches: ['ci/runtime-sqlite-wave2']
+permissions:
+  contents: read
+concurrency:
+  group: app-executor-management-targeted
+  cancel-in-progress: false
+jobs:
+  kotlin-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Compile affected settings and run targeted platform tests
+        run: |
+          set -euo pipefail
+          ./gradlew :core-platform:testDebugUnitTest \
+            --tests 'com.agclio.data.local.NativeServiceInventoryTest' \
+            --tests 'com.agclio.data.local.SharedToolBindingTest' \
+            --tests 'com.agclio.data.local.LinuxExecutorSelectionTest' \
+            :feature-settings:compileDebugKotlin \
+            --no-parallel --max-workers=2 --console=plain
+      - name: Verify all three test classes actually ran
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          root=pathlib.Path('core-platform/build/test-results/testDebugUnitTest')
+          names=('NativeServiceInventoryTest','SharedToolBindingTest','LinuxExecutorSelectionTest')
+          total=0
+          for n in names:
+              candidates=list(root.glob('TEST-*.'+n+'.xml'))
+              assert len(candidates)==1,(n,candidates)
+              suite=E.parse(candidates[0]).getroot()
+              count=int(suite.attrib['tests'])
+              assert count>0 and int(suite.attrib['failures'])==0 and int(suite.attrib['errors'])==0,(n,suite.attrib)
+              assert int(suite.attrib.get('skipped','0'))==0,(n,suite.attrib)
+              total+=count
+              print(n,count,'passed')
+          print('Targeted Kotlin total:',total,'passed')
+          PY

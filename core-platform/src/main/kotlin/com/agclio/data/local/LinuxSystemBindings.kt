@@ -156,7 +156,7 @@ internal object LinuxSystemBindings {
     internal fun hardlinkRecord(root: File): String =
         "agclio-proot-l2s-v1\nroot=${root.canonicalPath}\nbacking=${File(hardlinkStore(root), "backing").canonicalPath}\n"
 
-    internal fun hardlinkMetadata(root: File): HardlinkMetadata = runCatching {
+    internal fun hardlinkMetadata(root: File, readOwner: () -> String? = { executorOwner(root) }): HardlinkMetadata = runCatching {
         val parent = requireNotNull(root.parentFile).toPath()
         if (!Files.isDirectory(parent, NOFOLLOW_LINKS) ||
             !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
@@ -171,7 +171,7 @@ internal object LinuxSystemBindings {
             if (!Files.isDirectory(agclioStore, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
             Files.newDirectoryStream(agclioStore).use { it.iterator().hasNext() }
         }
-        val owner = executorOwner(root)
+        val owner = readOwner()
         if (Files.notExists(store, NOFOLLOW_LINKS)) {
             // Executors write their own persistent link groups into this rootfs.
             // A store is created before the first emulated launch; a mere

@@ -120,6 +120,10 @@ object LinuxEnvironmentManager {
     fun requiresHardlinkMigration(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean =
         requiresHardlinkMigrationImpl(context, distro, preference)
 
+    /** Read one executor/metadata snapshot on the caller's IO dispatcher. */
+    fun executorSettingsSnapshot(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference):
+        LinuxExecutorSettingsSnapshot = executorSettingsSnapshotImpl(context, distro, preference)
+
     /** Resolve the configured choice for a new operation; explicit choices never fall back. */
     fun configuredExecutorPolicy(context: Context, distro: LinuxTerminalRuntime): LinuxExecPolicy? =
         selectExecutor(context, distro, executorPreference(context, distro)).executor?.let(LinuxExecutorSelector::policy)
