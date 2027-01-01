@@ -87,6 +87,7 @@ object ChatFeedCache {
 
     private val lock = Any()
     private data class MessageKey(val conversationId: String, val id: String)
+    private data class StreamKey(val message: MessageKey, val blockId: String?)
     private data class CachedMessage(val message: ChatMessage, val items: List<ChatFeedItem>)
     private fun keyOf(msg: ChatMessage) = MessageKey(msg.conversationId, msg.id)
     private val lruCache = object : LinkedHashMap<MessageKey, CachedMessage>(64, 0.75f, true) {
@@ -204,11 +205,7 @@ object ChatFeedCache {
             val keys = messages.mapTo(HashSet(), ::keyOf)
             items.keys.retainAll(keys)
             if (streamingParsers.isNotEmpty()) {
-                streamingParsers.keys.removeAll { streamKey ->
-                    val sep = streamKey.indexOf('#')
-                    val msgKey = if (sep >= 0) streamKey.substring(0, sep) else streamKey
-                    msgKey !in keys
-                }
+                streamingParsers.keys.removeAll { it.message !in keys }
             }
         }
 
@@ -225,23 +222,24 @@ object ChatFeedCache {
             }
         }
 
-        private val streamingParsers = HashMap<String, IncrementalMarkdownParser>()
+        private val streamingParsers = HashMap<StreamKey, IncrementalMarkdownParser>()
 
         internal fun activeStreamingParserCount(): Int = streamingParsers.size
 
         internal fun parseStreamingMarkdown(
-            streamKey: String,
+            message: ChatMessage,
+            blockId: String?,
             content: String,
             toolCalls: List<ToolCall> = emptyList()
         ): List<MarkdownBlock> {
-            val incremental = streamingParsers.getOrPut(streamKey) { IncrementalMarkdownParser() }
+            val key = StreamKey(keyOf(message), blockId)
+            val incremental = streamingParsers.getOrPut(key) { IncrementalMarkdownParser() }
             return incremental.parse(content, toolCalls)
         }
 
-        private fun evictStreamingParsers(msgKey: String) {
+        private fun evictStreamingParsers(msgKey: MessageKey) {
             if (streamingParsers.isEmpty()) return
-            val prefix = "$msgKey#"
-            streamingParsers.keys.removeAll { it.startsWith(prefix) }
+            streamingParsers.keys.removeAll { it.message == msgKey }
         }
 
         internal fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
@@ -366,7 +364,7 @@ object ChatFeedCache {
                     val md = sb.markdown
                     if (md.isNotBlank()) {
                         val parsed = if (isStreaming && sb === lastBlock && sessionParser != null) {
-                            sessionParser.parseStreamingMarkdown("${keyOf(msg)}#prose#${sb.id}", md)
+                            sessionParser.parseStreamingMarkdown(msg, sb.id, md)
                         } else {
                             parseProse(md, retain = !isStreaming || sb !== lastBlock)
                         }
@@ -523,7 +521,7 @@ object ChatFeedCache {
         }
         if (contentToParse.isNotEmpty() || msg.toolCalls.isNotEmpty()) {
             val blocks = if (isStreaming && sessionParser != null) {
-                sessionParser.parseStreamingMarkdown("${keyOf(msg)}#legacy", contentToParse, msg.toolCalls)
+                sessionParser.parseStreamingMarkdown(msg, null, contentToParse, msg.toolCalls)
             } else {
                 parseMarkdownBlocks(contentToParse, msg.toolCalls)
             }

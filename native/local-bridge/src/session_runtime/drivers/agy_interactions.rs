@@ -368,26 +368,59 @@ fn advertised_command_name(info: &Value) -> Option<&str> {
         .then_some(name)
 }
 
-fn command_definition<'a>(response: &'a Value, name: &str) -> Option<&'a Value> {
-    let matches: Vec<_> = response["commands"].as_array()?.iter().filter(|cmd| {
-        native_command_type(&cmd["info"]).is_some() && advertised_command_name(&cmd["info"])
-            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
-    }).collect();
-    let official: Vec<_> = matches.iter().copied().filter(|cmd| native_command_type(&cmd["info"]) == Some("command")
-        && cmd["info"]["plugin"]["name"].as_str().unwrap_or_default().is_empty()).collect();
-    match (official.as_slice(), matches.as_slice()) {
-        ([only], _) => Some(*only),
-        ([], [only]) => Some(*only),
-        _ => None,
+#[derive(Default)]
+struct CommandCandidates<'a> {
+    first: Option<&'a Value>,
+    official: Option<&'a Value>,
+    count: usize,
+    official_count: usize,
+}
+
+impl<'a> CommandCandidates<'a> {
+    fn include(&mut self, row: &'a Value) {
+        let Some(kind) = native_command_type(&row["info"]) else { return; };
+        self.count += 1;
+        self.first.get_or_insert(row);
+        if kind == "command" && row["info"]["plugin"]["name"].as_str().unwrap_or_default().is_empty() {
+            self.official_count += 1;
+            self.official.get_or_insert(row);
+        }
+    }
+
+    fn winner(self) -> Option<&'a Value> {
+        match (self.official_count, self.count) {
+            (1, _) => self.official,
+            (0, 1) => self.first,
+            _ => None,
+        }
     }
 }
 
+fn command_definition<'a>(response: &'a Value, name: &str) -> Option<&'a Value> {
+    let mut candidates = CommandCandidates::default();
+    for row in response["commands"].as_array()?.iter().filter(|cmd| {
+        advertised_command_name(&cmd["info"]).is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+    }) {
+        candidates.include(row);
+    }
+    candidates.winner()
+}
+
 pub(crate) fn project_slash_catalog(response: &Value) -> Vec<Value> {
-    let mut seen = std::collections::HashSet::new();
-    response["commands"].as_array().into_iter().flatten().filter_map(|row| {
-        let name = advertised_command_name(&row["info"])?;
-        if !seen.insert(name.to_ascii_lowercase()) { return None; }
-        let definition = command_definition(response, name)?;
+    // Preserve native first-seen ordering, while computing the same execution
+    // eligibility once per command rather than searching the whole catalog per name.
+    let mut positions = std::collections::HashMap::new();
+    let mut candidates = Vec::<CommandCandidates<'_>>::new();
+    for row in response["commands"].as_array().into_iter().flatten() {
+        let Some(name) = advertised_command_name(&row["info"]) else { continue; };
+        let index = *positions.entry(name.to_ascii_lowercase()).or_insert_with(|| {
+            candidates.push(CommandCandidates::default());
+            candidates.len() - 1
+        });
+        candidates[index].include(row);
+    }
+    candidates.into_iter().filter_map(|choice| {
+        let definition = choice.winner()?;
         let info = &definition["info"];
         let actual = advertised_command_name(info)?;
         let hint = definition["arguments"].as_array().into_iter().flatten().filter_map(|field| {
@@ -955,6 +988,27 @@ mod unified_approval_tests {
 #[cfg(test)]
 mod compact_catalog_tests {
     use super::*;
+
+    #[test]
+    fn aggregate_slashes_preserves_execution_winners_and_first_seen_order() {
+        let unknown = json!({"info":{"name":"FIRST","type":9}});
+        let skill = json!({"info":{"name":"first","type":2,"plugin":{"name":"extension"}}});
+        let other = json!({"info":{"name":"other","type":2}});
+        let official = json!({"info":{"name":"First","type":1},"arguments":[{"name":"topic","required":true}]});
+        let ambiguous = json!({"info":{"name":"duplicate","type":1}});
+        let input = json!({"commands":[unknown, other.clone(), skill, official.clone(),
+            ambiguous.clone(), ambiguous, {"info":{"name":"bad/name","type":1}}]});
+        let projected = project_slash_catalog(&input);
+        assert_eq!(projected.iter().map(|row| row["command"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["/First","/other"]);
+        assert_eq!(projected[0]["argumentHint"], "<topic>");
+        assert_eq!(command_definition(&input,"first"), Some(&official));
+        assert_eq!(command_definition(&input,"other"), Some(&other));
+        assert!(command_definition(&input,"duplicate").is_none());
+        assert!(resolve_native_slash_items(&input,"/duplicate").is_err());
+        let actual = resolve_native_slash_items(&input,"/FIRST chosen").unwrap();
+        assert_eq!(actual[0]["item"]["slashCommand"]["info"], official["info"]);
+    }
 
     #[test]
     fn native_compact_catalog_and_execution_agree() {

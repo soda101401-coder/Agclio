@@ -94,9 +94,16 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
 
     fun bind(txn: String?, conv: Conversation?, id: String): String? {
         txn ?: return null
-        val row = owner(txn, conv) ?: return null
-        rows.update { all -> all[txn]?.let { all + (txn to it.copy(nativeId = id)) } ?: all }
-        return row.message.renderClientId
+        conv ?: return null
+        while (true) {
+            val all = rows.value
+            val row = all[txn]?.takeIf { current(it.route) && it.hasOwner(conv) &&
+                it.origin.acpProvider == conv.acpProvider } ?: return null
+            // A late create/retry cannot redirect this editor intent to another native thread.
+            val bound = row.nativeId
+            if (bound != null) return row.message.renderClientId.takeIf { bound == id }
+            if (rows.compareAndSet(all, all + (txn to row.copy(nativeId = id)))) return row.message.renderClientId
+        }
     }
 
     fun finish(txn: String?, feedback: MessageDeliveryFeedback, ifPending: Boolean = false) {

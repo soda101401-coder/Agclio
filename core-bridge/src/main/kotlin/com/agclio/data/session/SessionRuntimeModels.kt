@@ -597,24 +597,47 @@ sealed class WsServerFrame {
 data class SessionSyncReceipt(val key: SessionKey, val bridgeEpoch: Long, val revision: Long)
 
 /**
- * The pure reducer already knows the exact updated row. Carry that evidence
- * with the immutable list, not in the wire payload or a second message cache.
+ * An immutable one-row replacement/append over an owned, array-backed list.
+ * Consecutive changes to the same row reuse its base; a different row flattens
+ * the prior replacement once. No overlay chain retains previous feed revisions.
+ */
+internal open class SingleRowOverlay<T>(
+    previous: List<T>,
+    val changedIndex: Int,
+    private val changedRow: T,
+) : AbstractList<T>(), RandomAccess {
+    // The input is statically List<T>; an earlier overlay has that same row type.
+    @Suppress("UNCHECKED_CAST")
+    private val base: List<T> = (previous as? SingleRowOverlay<T>)?.let { prior ->
+        if (prior.changedIndex == changedIndex) prior.base else prior.mutableCopy()
+    } ?: ArrayList(previous)
+
+    override val size: Int = maxOf(base.size, changedIndex + 1)
+    override fun get(index: Int): T = if (index == changedIndex) changedRow else base[index]
+    fun mutableCopy(): MutableList<T> = ArrayList(base).apply {
+        if (changedIndex == base.size) add(changedRow) else set(changedIndex, changedRow)
+    }
+}
+
+/**
+ * The pure reducer knows the exact updated row. Carry that evidence with the
+ * immutable list, not in the wire payload or a second message cache.
  * Weak predecessor identity prevents retained streaming revisions linking into
  * a history chain; a missed/conflated frame simply takes full projection.
  */
 internal class SingleMessageDeltaList(
     previous: List<SessionMessage>,
-    private val content: List<SessionMessage>,
-    val changedIndex: Int,
-) : AbstractList<SessionMessage>(), RandomAccess {
+    changedIndex: Int,
+    message: SessionMessage,
+) : SingleRowOverlay<SessionMessage>(previous, changedIndex, message) {
     private val predecessor = java.lang.ref.WeakReference(previous)
     fun follows(previous: List<SessionMessage>?): Boolean =
         previous != null && predecessor.get() === previous
-    // Keep the next streaming reducer's shallow copy on the array-backed
-    // content; do not iterate this read-only wrapper for every token.
-    fun mutableCopy(): MutableList<SessionMessage> = ArrayList(content)
-    override val size: Int get() = content.size
-    override fun get(index: Int): SessionMessage = content[index]
+
+    // The reducer selected the FIRST match (or appended a new ID). Repeated
+    // changes to that exact ID can reuse its index without scanning earlier rows.
+    fun firstMessageIndex(messageId: String): Int =
+        if (this[changedIndex].id == messageId) changedIndex else indexOfFirst { it.id == messageId }
 }
 
 /** Batch-copy only when a match exists; retain every matching legacy record and the immutable source. */
@@ -647,10 +670,10 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.MessageAppend -> {
-            val next = (messages as? SingleMessageDeltaList)?.mutableCopy() ?: messages.toMutableList()
-            val idx = next.indexOfFirst { it.id == delta.messageId }
-            if (idx >= 0) {
-                val cur = next[idx]
+            val idx = (messages as? SingleMessageDeltaList)?.firstMessageIndex(delta.messageId)
+                ?: messages.indexOfFirst { it.id == delta.messageId }
+            val updatedRow = if (idx >= 0) {
+                val cur = messages[idx]
                 val nextText = cur.text + delta.delta
                 val updatedBlocks = when {
                     delta.delta.isEmpty() -> cur.blocks
@@ -658,7 +681,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         val last = cur.blocks.last()
                         if (last is MessageBlock.Text) {
                             ArrayList(cur.blocks).apply {
-                                set(lastIndex, MessageBlock.Text(last.text + delta.delta))
+                                set(lastIndex, MessageBlock.Text(if (last.text === cur.text) nextText else last.text + delta.delta))
                             }
                         } else cur.blocks + MessageBlock.Text(delta.delta)
                     }
@@ -668,7 +691,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         if (nextText.isNotEmpty()) add(MessageBlock.Text(nextText))
                     }
                 }
-                next[idx] = cur.copy(
+                cur.copy(
                     text = nextText,
                     blocks = updatedBlocks,
                     contentRev = if (delta.delta.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
@@ -676,20 +699,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     updatedAtMs = ts,
                 )
             } else {
-                next.add(
-                    SessionMessage(
-                        id = delta.messageId,
-                        role = delta.role,
-                        text = delta.delta,
-                        blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList(),
-                        contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
-                        turnId = delta.turnId,
-                        streaming = true,
-                        updatedAtMs = ts,
-                    )
+                SessionMessage(
+                    id = delta.messageId,
+                    role = delta.role,
+                    text = delta.delta,
+                    blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList(),
+                    contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
+                    turnId = delta.turnId,
+                    streaming = true,
+                    updatedAtMs = ts,
                 )
             }
-            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, next, if (idx >= 0) idx else next.lastIndex), updatedAtMs = ts)
+            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, if (idx >= 0) idx else messages.size, updatedRow), updatedAtMs = ts)
         }
         is SessionDelta.MessageFinish -> {
             val next = messages.updateMatching({ it.id == delta.messageId }) { msg ->
@@ -716,10 +737,10 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.ThoughtAppend -> {
-            val next = (messages as? SingleMessageDeltaList)?.mutableCopy() ?: messages.toMutableList()
-            val idx = next.indexOfFirst { it.id == delta.messageId }
-            if (idx >= 0) {
-                val cur = next[idx]
+            val idx = (messages as? SingleMessageDeltaList)?.firstMessageIndex(delta.messageId)
+                ?: messages.indexOfFirst { it.id == delta.messageId }
+            val updatedRow = if (idx >= 0) {
+                val cur = messages[idx]
                 val nextThought = (cur.thought ?: "") + delta.delta
                 val updatedBlocks = when {
                     delta.delta.isEmpty() -> cur.blocks
@@ -727,7 +748,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         val last = cur.blocks.last()
                         if (last is MessageBlock.Reasoning) {
                             ArrayList(cur.blocks).apply {
-                                set(lastIndex, MessageBlock.Reasoning(last.text + delta.delta))
+                                set(lastIndex, MessageBlock.Reasoning(if (last.text === cur.thought) nextThought else last.text + delta.delta))
                             }
                         } else cur.blocks + MessageBlock.Reasoning(delta.delta)
                     }
@@ -737,7 +758,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         if (cur.text.isNotEmpty()) add(MessageBlock.Text(cur.text))
                     }
                 }
-                next[idx] = cur.copy(
+                cur.copy(
                     thought = nextThought,
                     blocks = updatedBlocks,
                     contentRev = if (delta.delta.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
@@ -745,21 +766,19 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     updatedAtMs = ts,
                 )
             } else {
-                next.add(
-                    SessionMessage(
-                        id = delta.messageId,
-                        role = "assistant",
-                        text = "",
-                        thought = delta.delta,
-                        blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Reasoning(delta.delta)) else emptyList(),
-                        contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
-                        turnId = delta.turnId,
-                        streaming = true,
-                        updatedAtMs = ts,
-                    )
+                SessionMessage(
+                    id = delta.messageId,
+                    role = "assistant",
+                    text = "",
+                    thought = delta.delta,
+                    blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Reasoning(delta.delta)) else emptyList(),
+                    contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
+                    turnId = delta.turnId,
+                    streaming = true,
+                    updatedAtMs = ts,
                 )
             }
-            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, next, if (idx >= 0) idx else next.lastIndex), updatedAtMs = ts)
+            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, if (idx >= 0) idx else messages.size, updatedRow), updatedAtMs = ts)
         }
         is SessionDelta.ToolRecordUpsert -> {
             val next = messages.toMutableList()
