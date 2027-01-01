@@ -253,7 +253,7 @@ internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
                     }
                 }
             }
-            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
         }
 
         com.agclio.ui.settings.SettingsSection(title = stringResource(R.string.agclio_codex_settings_stored_memory)) {
@@ -300,7 +300,7 @@ internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
                 statusError?.takeIf {
                     !initialReadPending && (summaryText != null || (summaryError != null && summaryError != it))
                 }?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-                shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+                shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
             }
         }
     }

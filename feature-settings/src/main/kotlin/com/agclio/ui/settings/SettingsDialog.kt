@@ -3,6 +3,8 @@ package com.agclio.ui.settings
 
 
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import com.agclio.theme.AppColors
 import com.agclio.core.resources.R
 import com.agclio.data.remote.AgyHubClient
@@ -246,11 +248,11 @@ fun SettingsDialog(
 
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     com.agclio.ui.components.ProvideBouncyOverscroll {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(canvasBg)
                 .appPredictiveBackForeground(rootBackProgress),
-            color = canvasBg
         ) {
             AppPageNavDisplay(
                 backStack = sectionStack,

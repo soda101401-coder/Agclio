@@ -1,5 +1,7 @@
 package com.agclio.ui.ide
 
+import androidx.compose.foundation.border
+import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.core.resources.R
 import com.agclio.data.daemon.GitApiClient
 import com.agclio.data.daemon.IdeApiClient
@@ -113,17 +115,21 @@ internal fun IdeOpenTabsBar(
         ) {
             items(openTabs, key = { it.path }) { tab ->
                 val isSelected = tab.path == activeTabPath
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) dsSoftSelectedFill() else Color.Transparent,
-                    border = if (isSelected) BorderStroke(
-                        AgclioDesign.borders.hairline,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                    ) else null,
+                val tabShape = DsSquircleShape(AgclioDesign.radii.md)
+                Box(
                     modifier = Modifier
                         .heightIn(min = 34.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { IdeDaemonManager.setActiveTabPath(tab.path) }
+                        .clip(tabShape)
+                        .background(if (isSelected) dsSoftSelectedFill() else Color.Transparent)
+                        .then(
+                            if (isSelected) Modifier.border(
+                                AgclioDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                tabShape
+                            ) else Modifier
+                        )
+                        .clickable { IdeDaemonManager.setActiveTabPath(tab.path) },
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -215,12 +221,11 @@ internal fun IdeFindInFileBar(
             imm?.showSoftInput(composeView, InputMethodManager.SHOW_IMPLICIT)
         } catch (_: Exception) {}
     }
-    Surface(
-        color = com.agclio.theme.AppColors.current.editorPanel,
-        shadowElevation = 0.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .dsFloatingControlElevation(shape = RectangleShape, isDark = isAppInDarkTheme())
+            .background(com.agclio.theme.AppColors.current.editorPanel)
     ) {
         Row(
             modifier = Modifier
@@ -354,7 +359,7 @@ internal fun ColumnScope.IdeEditorContentArea(
         DsHintBanner(
             text = autoUpdateNotification ?: lastAutoUpdateText,
             icon = DsRoundedIcons.Refresh,
-            tone = DsStatusTone.NEUTRAL,
+            tone = DsStatusTone.SUCCESS,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
@@ -681,26 +686,23 @@ internal fun IdeRunnerTerminalOverlay(
         )
         val topCornerRadius by animateDpAsState(
             targetValue = if (isRunnerMaximized) 0.dp else 14.dp,
-            animationSpec = if (reducedMotion || isDragging) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f),
+            animationSpec = if (isDragging) snap() else AppMotion.Springs.runnerCornerSettle(reducedMotion),
             label = "runner_corner_radius"
         )
         val panelHeightDp = with(density) { (maxHeightPx * animatedHeightFraction).toDp() }
 
         val runnerShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(panelHeightDp)
+                .clip(runnerShape)
+                .background(com.agclio.theme.AppColors.current.editorBg)
                 .dsSurfaceInnerRim(
                     shape = runnerShape,
                     tier = DsSurfaceRimTier.TACTILE,
                     enabled = !isRunnerMaximized
-                ),
-            shape = runnerShape,
-            color = com.agclio.theme.AppColors.current.editorBg,
-            border = null,
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp
+                )
         ) {
             androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
                 if (isRunnerMaximized) {

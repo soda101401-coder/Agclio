@@ -17,7 +17,7 @@
     <string name="agclio_chat_approval_network">要访问网络吗？</string>
     <string name="agclio_chat_approval_search">要执行搜索吗？</string>
     <string name="agclio_chat_approval_read_file">要读取文件吗？</string>
-    <string name="agclio_chat_approval_session_auto_review">本次会话自动审查（实验）</string>
+    <string name="agclio_chat_approval_session_auto_review">本次会话自动审查</string>
     <string name="agclio_chat_approval_session_full_access">本次会话完全访问</string>
     <string name="agclio_chat_dsh_plan_review">请审阅执行计划</string>
     <string name="agclio_chat_dsh_reply_needed">DeepSeek 需要你的回复</string>

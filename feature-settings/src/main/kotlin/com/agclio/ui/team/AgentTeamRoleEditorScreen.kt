@@ -503,7 +503,7 @@ internal fun AgentTeamRoleEditorScreen(
             if (availableModels.isEmpty()) {
                 DsHintBanner(
                     text = stringResource(R.string.agent_team_editor_model_empty_hint),
-                    tone = DsStatusTone.NEUTRAL,
+                    tone = DsStatusTone.WARNING,
                 )
             }
         }

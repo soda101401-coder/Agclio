@@ -500,14 +500,11 @@ private fun ReactionInteractiveEmojiCell(
         } else {
             delay(18L + staggerIndex * 22L)
             launch {
-                enterAlpha.animateTo(1f, tween(150))
+                enterAlpha.animateTo(1f, AppMotion.Optical.fadeIn(AppMotion.Durations.REACTION_PICKER_FADE, reducedMotion))
             }
             enterScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.56f,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = AppMotion.Springs.reactionPickerCellEnter(reducedMotion),
             )
         }
     }

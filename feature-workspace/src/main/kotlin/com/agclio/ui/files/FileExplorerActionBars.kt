@@ -195,11 +195,7 @@ internal fun ClipboardBar(
     val barShape = RoundedCornerShape(AgclioDesign.radii.cardGroup + 6.dp * p)
     val barBase = dsGroupedCardColor()
     val barGlass = dsMaterialHasBackdrop()
-    Surface(
-        shape = barShape,
-        color = if (barGlass) Color.Transparent else dsMaterialCardColor(barBase),
-        border = null,
-        shadowElevation = AgclioDesign.elevation.flat,
+    Box(
         modifier = Modifier
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp)
             .fillMaxWidth(1f - 0.28f * p)
@@ -209,6 +205,8 @@ internal fun ClipboardBar(
                 backdropBase = barBase,
                 pressedScale = 1.01f,
             )
+            .clip(barShape)
+            .background(if (barGlass) Color.Transparent else dsMaterialCardColor(barBase))
             .clickable(enabled = p > 0.25f) { onExpandDock() }
     ) {
         Row(

@@ -91,7 +91,7 @@
     <string name="claude_providers_page_retries_when_a_request_fails_0_10">"请求失败时重试（0-10）"</string>
     <string name="claude_providers_page_default_3">"默认值：3"</string>
     <string name="claude_providers_page_rate_limits_rejected_keys_and_network_errors">"随着等待时间的增加，速率限制、拒绝密钥和网络错误都会被重试。0 = 立即失败。"</string>
-    <string name="claude_providers_page_disable_experimental_betas">"禁用实验性测试版"</string>
+    <string name="claude_providers_page_disable_experimental_betas">"禁用预览测试版"</string>
     <string name="claude_providers_page_turn_on_if_the_provider_answers_400">"服务商因未知字段或 Beta 请求头返回 400 时开启。"</string>
     <string name="claude_providers_page_headers_one_per_line">"标题（每行一个）"</string>
     <string name="claude_providers_page_x_title_agclio_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>

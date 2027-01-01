@@ -16,7 +16,7 @@
     <string name="onboarding_executor_recommended">推荐</string>
     <string name="onboarding_executor_root_desc">原生内核执行，性能最佳</string>
     <string name="onboarding_executor_crest_desc">免 Root 默认，稳定均衡</string>
-    <string name="onboarding_executor_burrow_desc">实验性用户态兼容执行器</string>
+    <string name="onboarding_executor_burrow_desc">用户态兼容执行器</string>
     <string name="onboarding_executor_auto_desc">按设备环境自动选择</string>
 
     <string name="onboarding_mirror_section">Linux 镜像源</string>

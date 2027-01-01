@@ -53,7 +53,7 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsPasswordField
-import com.agclio.ui.designsystem.DsPresetChip
+import com.agclio.ui.designsystem.DsCategoryStrip
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSheetFooterNote
@@ -197,25 +197,16 @@ internal fun VideoBrollSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    ) {
-                        DsPresetChip(
-                            label = "全部",
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                        )
-                        BrollCategory.entries.forEach { cat ->
-                            DsPresetChip(
-                                label = cat.label,
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat },
-                            )
-                        }
+                    val categoryOptions = remember {
+                        listOf(DsSegmentOption<BrollCategory?>(null, "全部")) +
+                            BrollCategory.entries.map { cat -> DsSegmentOption<BrollCategory?>(cat, cat.label) }
                     }
+                    DsCategoryStrip(
+                        items = categoryOptions,
+                        selected = selectedCategory,
+                        onSelect = { selectedCategory = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

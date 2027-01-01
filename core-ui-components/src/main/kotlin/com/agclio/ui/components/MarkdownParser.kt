@@ -121,7 +121,7 @@ private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
         }
     } catch (_: Exception) {}
 
-    val clean = raw.removePrefix("⚠️").trim()
+    val clean = raw.removePrefix("\u26A0\uFE0F").trim()
     val lines = clean.lines()
     val firstLine = lines.firstOrNull() ?: "智能体执行出错"
     val rest = if (lines.size > 1) lines.drop(1).joinToString("\n").trim() else ""

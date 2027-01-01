@@ -196,6 +196,7 @@ fun NewChatOfflinePromptCard(
     com.agclio.ui.designsystem.DsHintBanner(
         text = "${stringResource(R.string.conversation_loading_skeleton_you_seem_to_be_offline)} · ${stringResource(R.string.conversation_loading_skeleton_no_internet_connection_detected_you_can_still)}",
         icon = DsRoundedIcons.Disconnected,
+        tone = com.agclio.ui.designsystem.DsStatusTone.WARNING,
         modifier = modifier.padding(horizontal = 24.dp)
     )
 }

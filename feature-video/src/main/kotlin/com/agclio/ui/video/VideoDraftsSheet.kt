@@ -28,7 +28,7 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsHairlineDivider
-import com.agclio.ui.designsystem.DsModalDialog
+import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSheetActionRow
 import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsIconButton
@@ -187,14 +187,13 @@ internal fun VideoDraftsSheet(
     }
 
     uploadingTarget?.let { target ->
-        DsModalDialog(
-            onDismissRequest = { uploadingTarget = null },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        DsSnapBottomSheet(
+            onDismiss = { uploadingTarget = null },
+        ) { _ ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AgclioDesign.spacing.lg),
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {

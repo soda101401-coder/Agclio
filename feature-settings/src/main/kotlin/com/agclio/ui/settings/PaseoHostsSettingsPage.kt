@@ -392,7 +392,6 @@ private fun PaseoHostDetailSheet(
     DsSnapBottomSheet(
         onDismiss = { if (!busy) onDismiss() },
         dismissible = !busy,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismissSheet ->
         Column(
             modifier = Modifier

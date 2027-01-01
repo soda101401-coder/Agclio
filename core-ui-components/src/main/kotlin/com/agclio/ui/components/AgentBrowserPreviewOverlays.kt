@@ -70,6 +70,7 @@ import com.agclio.data.webpreview.WebPreviewTabSummary
 import com.agclio.data.webpreview.WebPreviewViewport
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
+import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.designsystem.DsBlockScanIndicator
@@ -177,10 +178,11 @@ internal fun AgentBrowserActionOverlay(
     modifier: Modifier = Modifier,
 ) {
     val progress = remember(action.ts) { Animatable(0f) }
+    val reducedMotion = AgclioDesign.reducedMotion
     val ringColor = MaterialTheme.colorScheme.primary
-    LaunchedEffect(action.ts) {
+    LaunchedEffect(action.ts, reducedMotion) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = tween(durationMillis = AppMotion.Durations.WEB_PREVIEW_ACTION_RIPPLE))
+        progress.animateTo(1f, animationSpec = AppMotion.Optical.webPreviewActionRipple(reducedMotion))
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         val sx = size.width / action.vw.coerceAtLeast(1f)

@@ -355,6 +355,7 @@ fun YouTubeVideoView(
     var customViewCallback by remember { mutableStateOf<android.webkit.WebChromeClient.CustomViewCallback?>(null) }
 
     if (customFullscreenView != null) {
+        // ui-native: WebView CustomViewCallback fullscreen window requires edge-to-edge dialog host
         com.agclio.ui.designsystem.DsModalDialog(
             onDismissRequest = {
                 try {

@@ -1,5 +1,7 @@
 package com.agclio.ui.settings.marketplace
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import com.agclio.theme.AgclioDesign
 import com.agclio.core.resources.R
 import com.agclio.data.agent.claude.ClaudeConfigManager
@@ -77,10 +79,18 @@ internal fun ClaudeOfficialPlaza(
         inventory.keys.any { it.endsWith("@${PlazaPicks.CLAUDE_MARKET}") }
     val hint = stringResource(R.string.ext_plaza_claude_conditions)
     if (manager != null) {
-        DsHintBanner(hint, tone = DsStatusTone.NEUTRAL)
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     when {
-        manager == null -> DsHintBanner(stringResource(R.string.ext_plaza_claude_browse_only), tone = DsStatusTone.NEUTRAL)
+        manager == null -> Text(
+            text = stringResource(R.string.ext_plaza_claude_browse_only),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         native == null -> DsButton(
             stringResource(R.string.ext_plaza_claude_reload), { manager.loadPlugins() },
             kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT

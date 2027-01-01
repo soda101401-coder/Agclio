@@ -93,7 +93,7 @@ private fun CodexPermissionContent(backend: CodexSessionFacade, active: Conversa
         } else if (selected != null && actual?.profileId != null && actual.profileId != selected) {
             DsHintBanner(
                 text = res.getString(R.string.codex_preset_changed, res.codexNativeProfileLabel(selected)),
-                tone = DsStatusTone.NEUTRAL
+                tone = DsStatusTone.WARNING
             )
         }
 

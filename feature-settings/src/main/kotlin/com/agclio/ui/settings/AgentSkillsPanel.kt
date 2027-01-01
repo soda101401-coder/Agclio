@@ -290,8 +290,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             }
         }
     }
-    val addSkillBody: @Composable (inSheet: Boolean) -> Unit = { inSheet ->
-    val insetMod = if (inSheet) Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal) else Modifier
+    val addSkillBody: @Composable (insetMod: Modifier, localImportActions: @Composable () -> Unit) -> Unit = { insetMod, localImportActions ->
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsActionSearchField(
             value = source,
@@ -312,43 +311,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             modifier = insetMod,
         )
         if (skillsTarget.remoteUrl == null && skillsTarget.runtimeId != null) {
-            if (inSheet) {
-                Column(Modifier.padding(top = AgclioDesign.spacing.xs)) {
-                    DsSheetActionRow(
-                        title = stringResource(R.string.extension_import_skill_file),
-                        icon = DsRoundedIcons.File,
-                        enabled = !inspecting && !installing,
-                        onClick = {
-                            if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
-                        }
-                    )
-                    DsSheetDivider()
-                    DsSheetActionRow(
-                        title = stringResource(R.string.extension_import_skill_folder),
-                        icon = DsRoundedIcons.FolderOpen,
-                        enabled = !inspecting && !installing,
-                        onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
-                    )
-                }
-            } else {
-                DsSettingsRow(
-                    title = stringResource(R.string.extension_import_skill_file),
-                    icon = DsRoundedIcons.File,
-                    showChevron = true,
-                    enabled = !inspecting && !installing,
-                    onClick = {
-                        if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
-                    }
-                )
-                DsInsetDivider()
-                DsSettingsRow(
-                    title = stringResource(R.string.extension_import_skill_folder),
-                    icon = DsRoundedIcons.FolderOpen,
-                    showChevron = true,
-                    enabled = !inspecting && !installing,
-                    onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
-                )
-            }
+            localImportActions()
         }
         if (inspecting || findError != null || found != null) {
         Column(insetMod, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -451,7 +414,27 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     }
     if (showAdd && !showInstalled) {
-        SettingsContentCard { addSkillBody(false) }
+        SettingsContentCard {
+            addSkillBody(Modifier) {
+                DsSettingsRow(
+                    title = stringResource(R.string.extension_import_skill_file),
+                    icon = DsRoundedIcons.File,
+                    showChevron = true,
+                    enabled = !inspecting && !installing,
+                    onClick = {
+                        if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                    }
+                )
+                DsInsetDivider()
+                DsSettingsRow(
+                    title = stringResource(R.string.extension_import_skill_folder),
+                    icon = DsRoundedIcons.FolderOpen,
+                    showChevron = true,
+                    enabled = !inspecting && !installing,
+                    onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
+                )
+            }
+        }
     }
     if (showAdd && showInstalled && addSheetOpen) {
         DsBottomSheet(
@@ -466,7 +449,25 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     .padding(bottom = AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                addSkillBody(true)
+                addSkillBody(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)) {
+                    Column(Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                        DsSheetActionRow(
+                            title = stringResource(R.string.extension_import_skill_file),
+                            icon = DsRoundedIcons.File,
+                            enabled = !inspecting && !installing,
+                            onClick = {
+                                if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                            }
+                        )
+                        DsSheetDivider()
+                        DsSheetActionRow(
+                            title = stringResource(R.string.extension_import_skill_folder),
+                            icon = DsRoundedIcons.FolderOpen,
+                            enabled = !inspecting && !installing,
+                            onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
+                        )
+                    }
+                }
             }
         }
     }

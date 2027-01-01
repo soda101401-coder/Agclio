@@ -2,6 +2,8 @@
 
 package com.agclio.ui.settings
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
@@ -484,7 +486,12 @@ private fun RemoteBackupArchivesSheet(
         if (loading && busyMessage == null) {
             DsLoadingRow("正在获取云端备份列表…")
         } else if (items.isEmpty() && errorText == null) {
-            DsHintBanner(text = "远端暂无备份文件，点击右上角上传按钮即可加密上传。", tone = DsStatusTone.NEUTRAL)
+            Text(
+                text = "远端暂无备份文件，点击右上角上传按钮即可加密上传。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.sm),
+            )
         } else {
             items.forEach { item ->
                 key(item.remoteId) {

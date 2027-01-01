@@ -159,6 +159,8 @@ object AppMotion {
         const val COMPOSER_GLOW_BREATH_HALF_CYCLE = 2200
         const val RUN_COMPLETION_POP = 230.0
         const val WEB_PREVIEW_ACTION_RIPPLE = 750
+        const val REACTION_BADGE_SQUASH = 85
+        const val REACTION_PICKER_FADE = 150
         const val CRASH_BOB_HALF_CYCLE = 1400
         const val CRASH_STAR_CYCLE = 2600
         const val CRASH_BLINK_CYCLE = 3400
@@ -497,6 +499,22 @@ object AppMotion {
         fun switchLift(reduced: Boolean = false): FiniteAnimationSpec<Float> =
             if (reduced) snap() else spring(dampingRatio = 0.68f, stiffness = 420f)
 
+        /** 群聊/圆桌表情回应角标新落点弹出弹簧。 */
+        fun reactionBadgePop(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap() else spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium)
+
+        /** 群聊/圆桌表情回应角标受击回弹弹簧。 */
+        fun reactionBadgeBounce(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap() else spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMediumLow)
+
+        /** 表情选择器单元格错峰弹入弹簧。 */
+        fun reactionPickerCellEnter(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap() else spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium)
+
+        /** IDE 底部运行面板顶部圆角临界阻尼收口弹簧。 */
+        fun <T> runnerCornerSettle(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
+
         /** 顶栏下拉上下文 HUD 松手归位弹簧（打开与关闭均随弹窗动效档位切换）。 */
         fun topBarHudSettle(
             style: PopupMotionStyle,
@@ -550,6 +568,9 @@ object AppMotion {
             fadeOut(durationMs = Durations.NORMAL, reducedMotion = reducedMotion)
 
         fun glassLuminance(): TweenSpec<Float> = tween(durationMillis = 500)
+
+        fun webPreviewActionRipple(reducedMotion: Boolean = false): TweenSpec<Float> =
+            tween(durationMillis = Durations.resolve(Durations.WEB_PREVIEW_ACTION_RIPPLE, reducedMotion))
     }
 
     fun glassLuminanceTween(): TweenSpec<Float> = Optical.glassLuminance()

@@ -115,9 +115,10 @@ fun IdeExecutionRunnerSheet(
     val ptySession = sessionState.value
     val isExited = ptySession?.isExited?.collectAsStateWithLifecycle()?.value ?: false
 
-    Surface(
-        color = AppColors.current.editorBg,
-        modifier = modifier.fillMaxSize()
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(AppColors.current.editorBg)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header Bar

@@ -383,9 +383,10 @@ class MainActivity : ComponentActivity() {
                 ) {
                     com.agclio.ui.components.AppNotificationHost {
                     CompositionLocalProvider(com.agclio.navigation.LocalAppNavigator provides appNavigator) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = workspaceSurface ?: MaterialTheme.colorScheme.background
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(workspaceSurface ?: MaterialTheme.colorScheme.background)
                     ) {
                         if (showOnboardingNow) {
                             com.agclio.ui.onboarding.OnboardingFlowScreen(

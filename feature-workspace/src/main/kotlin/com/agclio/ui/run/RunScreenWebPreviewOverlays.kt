@@ -134,10 +134,11 @@ internal fun AgentActionCanvasOverlay(
     modifier: Modifier = Modifier,
 ) {
     val progress = remember(action.ts) { Animatable(0f) }
+    val reducedMotion = AgclioDesign.reducedMotion
     val ringColor = AppColors.current.info
-    LaunchedEffect(action.ts) {
+    LaunchedEffect(action.ts, reducedMotion) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = tween(durationMillis = AppMotion.Durations.WEB_PREVIEW_ACTION_RIPPLE))
+        progress.animateTo(1f, animationSpec = AppMotion.Optical.webPreviewActionRipple(reducedMotion))
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         val sx = size.width / action.vw.coerceAtLeast(1f)

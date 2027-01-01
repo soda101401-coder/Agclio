@@ -152,19 +152,13 @@ internal fun TeamDotReactionBadgeHost(
             badgeScale.snapTo(0.28f)
             badgeScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.48f,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = AppMotion.Springs.reactionBadgePop(reducedMotion),
             )
         } else {
-            badgeScale.animateTo(0.76f, tween(85, easing = FastOutSlowInEasing))
+            badgeScale.animateTo(0.76f, AppMotion.standardTween(AppMotion.Durations.REACTION_BADGE_SQUASH, reducedMotion))
             badgeScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.44f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = AppMotion.Springs.reactionBadgeBounce(reducedMotion),
             )
         }
     }

@@ -5,7 +5,7 @@
     <string name="agent_secondary_running">运行中</string>
     <string name="agent_secondary_service_actions">服务与安装</string>
     <string name="agent_secondary_advanced">高级设置</string>
-    <string name="agent_secondary_shared_server">共享 App Server（实验）</string>
+    <string name="agent_secondary_shared_server">共享后台服务</string>
     <string name="agent_secondary_shared_server_detail">与官方终端界面共用服务，重启 Codex 后生效。</string>
     <string name="agent_secondary_shared_off">关闭共享模式</string>
     <string name="agent_secondary_shared_on">启用共享模式</string>

@@ -313,7 +313,7 @@ internal fun RootAccessSettingsScreen(
             if (report?.isGrantedFull == true && targetDistro == null) {
                 DsHintBanner(
                     text = stringResource(R.string.linux_root_mode_install_distro_first),
-                    tone = DsStatusTone.NEUTRAL,
+                    tone = DsStatusTone.WARNING,
                 )
             }
         }

@@ -1,5 +1,9 @@
 package com.agclio.ui.ide
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsActivityIndicator
 import com.agclio.ui.designsystem.DsCard
@@ -200,16 +204,18 @@ fun ImageAssetViewer(
                     )
                 }
                 imageSource == null || imageState is AsyncImagePainter.State.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(AgclioDesign.radii.lg),
-                        color = AppColors.current.editorPanel.copy(alpha = 0.92f),
-                        contentColor = AppColors.current.editorText,
-                        modifier = Modifier.padding(24.dp)
+                    Box(
+                        modifier = Modifier
+                            .padding(24.dp)
+                            .clip(DsSquircleShape(AgclioDesign.radii.lg))
+                            .background(AppColors.current.editorPanel.copy(alpha = 0.92f))
                     ) {
-                        DsEmptyState(
-                            icon = DsRoundedIcons.ImageOff,
-                            title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
-                        )
+                        CompositionLocalProvider(LocalContentColor provides AppColors.current.editorText) {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.ImageOff,
+                                title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
+                            )
+                        }
                     }
                 }
                 else -> {}

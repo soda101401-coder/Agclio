@@ -421,40 +421,31 @@ internal fun GitRefsTabContent(
         }
     }
 
-    // Delete Branch Sheet (with optional -D force toggle)
+    // Delete Branch Confirm (with optional -D force toggle)
     deletingBranch?.let { branch ->
         var forceDelete by remember(branch.name) { mutableStateOf(false) }
-        DsBottomSheet(onDismiss = { deletingBranch = null }, animateContentSize = true) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        DsConfirmDialog(
+            title = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch),
+            message = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch_msg, branch.name),
+            confirmLabel = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            confirmEnabled = !busy,
+            onDismiss = { deletingBranch = null },
+            onConfirm = {
+                val force = forceDelete
+                deletingBranch = null
+                onDeleteBranch(branch.name, force)
+            },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { forceDelete = !forceDelete },
             ) {
-                Text(text = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch), style = AgclioDesign.typography.pageTitle)
+                DsCheckbox(checked = forceDelete, onCheckedChange = { forceDelete = it })
                 Text(
-                    text = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch_msg, branch.name),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { forceDelete = !forceDelete },
-                ) {
-                    DsCheckbox(checked = forceDelete, onCheckedChange = { forceDelete = it })
-                    Text(
-                        text = stringResource(WorkspaceR.string.workspace_git_refs_force_delete),
-                        style = AgclioDesign.typography.rowTitle,
-                    )
-                }
-                DsButton(
-                    text = stringResource(WorkspaceR.string.workspace_git_refs_delete_branch),
-                    kind = DsButtonKind.DANGER,
-                    enabled = !busy,
-                    onClick = {
-                        val force = forceDelete
-                        deletingBranch = null
-                        onDeleteBranch(branch.name, force)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    text = stringResource(WorkspaceR.string.workspace_git_refs_force_delete),
+                    style = AgclioDesign.typography.rowTitle,
                 )
             }
         }

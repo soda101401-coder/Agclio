@@ -1,5 +1,6 @@
 package com.agclio.ui.settings
 
+import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.core.resources.R
 import com.agclio.theme.*
 import com.agclio.ui.designsystem.*
@@ -140,7 +141,12 @@ internal fun ChatPaletteControls() {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(stringResource(R.string.chat_palette_preview), style = AgclioDesign.typography.rowSubtitle)
-                Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = previewBg, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(DsSquircleShape(AgclioDesign.radii.lg))
+                        .background(previewBg)
+                ) {
                     Column(
                         Modifier.padding(AgclioDesign.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)

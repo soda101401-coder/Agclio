@@ -283,7 +283,11 @@ internal fun McpDiscoveryContent(
 
             McpPlazaSource.REGISTRY -> {
                 if (query.trim().isNotEmpty() && query.trim().length < 3) {
-                    DsHintBanner(stringResource(R.string.ext_plaza_registry_min_chars), tone = DsStatusTone.NEUTRAL)
+                    Text(
+                        text = stringResource(R.string.ext_plaza_registry_min_chars),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 registryError?.let {
                     DsHintBanner(
@@ -370,7 +374,11 @@ internal fun McpDiscoveryContent(
             }
 
             McpPlazaSource.MODELSCOPE -> {
-                DsHintBanner(stringResource(R.string.ext_plaza_modelscope_hint), tone = DsStatusTone.NEUTRAL)
+                Text(
+                    text = stringResource(R.string.ext_plaza_modelscope_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 modelScopeError?.let {
                     DsHintBanner(
                         text = it,
