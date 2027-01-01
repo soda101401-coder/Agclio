@@ -469,7 +469,7 @@ private fun TeamDotRoomConversation(
         // Same progressive fade as the regular chat toolbar, over Dot's own canvas.
         overlayHeaderSolidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
         overlayHeaderBackdrop = LocalMaterialPageActive.current ?: isBrowserSurfaceVisible,
-        overlayHeaderPreferCanvasFadeInLight = true,
+        overlayHeaderFadeFrostedBoundary = true,
         header = {
             val activeExec = rememberDotActiveExecution(controller, state.activeThreadId)
             val activeVideoLive = videoPreview.value

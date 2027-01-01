@@ -299,7 +299,7 @@ internal fun ChatScreenScaffold(
                                             edge = DsEdge.Top,
                                             backdrop = materialVisible,
                                             solidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
-                                            preferCanvasFadeInLight = true,
+                                            fadeFrostedBoundary = true,
                                         )
                                 )
                             }
