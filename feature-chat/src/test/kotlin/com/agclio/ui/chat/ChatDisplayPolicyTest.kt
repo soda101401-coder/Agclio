@@ -776,4 +776,64 @@ class ChatDisplayPolicyTest {
         val standaloneError = display(listOf(prompt, error), ChatDisplayMode.STANDARD)
         assertEquals(listOf(prompt, error), standaloneError)
     }
+
+    @Test
+    fun sessionParserUsesIncrementalMarkdownForStreamingStructuredAndLegacyReplies() {
+        val parser = ChatFeedCache.SessionParser()
+        val p1 = "First finalized paragraph."
+        val p2 = "Second finalized paragraph."
+
+        // 1. StructuredBlock.Text streaming path
+        val s1 = ChatMessage(
+            id = "stream-struct",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            isStreaming = true,
+            structuredBlocks = listOf(
+                StructuredBlock.Text(id = "t1", sequence = 0, markdown = "$p1\n\n$p2\n\nTail a")
+            )
+        )
+        val s2 = s1.copy(
+            structuredBlocks = listOf(
+                StructuredBlock.Text(id = "t1", sequence = 0, markdown = "$p1\n\n$p2\n\nTail ab")
+            )
+        )
+        val s3 = s1.copy(
+            structuredBlocks = listOf(
+                StructuredBlock.Text(id = "t1", sequence = 0, markdown = "$p1\n\n$p2\n\nTail abc")
+            )
+        )
+        parser.getOrParse(s1)
+        val r2 = parser.getOrParse(s2).filterIsInstance<ChatFeedItem.AssistantBlock>()
+        val r3 = parser.getOrParse(s3).filterIsInstance<ChatFeedItem.AssistantBlock>()
+        assertEquals(1, parser.activeStreamingParserCount())
+        assertEquals(3, r3.size)
+        // Finalized prefix blocks are reused by reference across streaming appends.
+        assertSame(r2[0].block, r3[0].block)
+        assertSame(r2[1].block, r3[1].block)
+        // Finalizing evicts the streaming incremental parser.
+        val sDone = s3.copy(isStreaming = false)
+        parser.getOrParse(sDone)
+        assertEquals(0, parser.activeStreamingParserCount())
+
+        // 2. Legacy markdown streaming path
+        val l1 = ChatMessage(
+            id = "stream-legacy",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            isStreaming = true,
+            content = "$p1\n\n$p2\n\nLegacy a"
+        )
+        val l2 = l1.copy(content = "$p1\n\n$p2\n\nLegacy ab")
+        val l3 = l1.copy(content = "$p1\n\n$p2\n\nLegacy abc")
+        parser.getOrParse(l1)
+        val lr2 = parser.getOrParse(l2).filterIsInstance<ChatFeedItem.AssistantBlock>()
+        val lr3 = parser.getOrParse(l3).filterIsInstance<ChatFeedItem.AssistantBlock>()
+        assertEquals(1, parser.activeStreamingParserCount())
+        assertSame(lr2[0].block, lr3[0].block)
+        assertSame(lr2[1].block, lr3[1].block)
+        // Evicting from retained list also frees incremental parsers.
+        parser.retain(emptyList())
+        assertEquals(0, parser.activeStreamingParserCount())
+    }
 }

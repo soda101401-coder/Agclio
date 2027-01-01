@@ -10,6 +10,7 @@ import com.agclio.domain.model.OperationSummaryCount
 import com.agclio.domain.model.StructuredBlock
 import com.agclio.domain.model.ToolCall
 import com.agclio.domain.model.ToolType
+import com.agclio.ui.components.IncrementalMarkdownParser
 import com.agclio.ui.components.MarkdownBlock
 import com.agclio.ui.components.diagnosticText
 import com.agclio.ui.components.diagnosticOnlyFooterText
@@ -202,6 +203,13 @@ object ChatFeedCache {
             }
             val keys = messages.mapTo(HashSet(), ::keyOf)
             items.keys.retainAll(keys)
+            if (streamingParsers.isNotEmpty()) {
+                streamingParsers.keys.removeAll { streamKey ->
+                    val sep = streamKey.indexOf('#')
+                    val msgKey = if (sep >= 0) streamKey.substring(0, sep) else streamKey
+                    msgKey !in keys
+                }
+            }
         }
 
         /** Snapshot immutable blocks on the parser's dispatcher; never parse again just to warm a cache. */
@@ -217,11 +225,34 @@ object ChatFeedCache {
             }
         }
 
+        private val streamingParsers = HashMap<String, IncrementalMarkdownParser>()
+
+        internal fun activeStreamingParserCount(): Int = streamingParsers.size
+
+        internal fun parseStreamingMarkdown(
+            streamKey: String,
+            content: String,
+            toolCalls: List<ToolCall> = emptyList()
+        ): List<MarkdownBlock> {
+            val incremental = streamingParsers.getOrPut(streamKey) { IncrementalMarkdownParser() }
+            return incremental.parse(content, toolCalls)
+        }
+
+        private fun evictStreamingParsers(msgKey: String) {
+            if (streamingParsers.isEmpty()) return
+            val prefix = "$msgKey#"
+            streamingParsers.keys.removeAll { it.startsWith(prefix) }
+        }
+
         internal fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
             val key = keyOf(msg)
             items[key]?.takeIf { it.message === msg || it.message == msg }?.let { return it.items }
-            val parsed = if (msg.isStreaming) parseMessageItems(msg, isStreaming = true)
-                else ChatFeedCache.getOrParse(msg)
+            val parsed = if (msg.isStreaming) {
+                parseMessageItems(msg, isStreaming = true, sessionParser = this)
+            } else {
+                evictStreamingParsers(key)
+                ChatFeedCache.getOrParse(msg)
+            }
             return parsed.also { items[key] = CachedMessage(msg, it) }
         }
     }
@@ -255,7 +286,11 @@ object ChatFeedCache {
         )
     }
 
-    private fun parseMessageItems(msg: ChatMessage, isStreaming: Boolean): List<ChatFeedItem> {
+    private fun parseMessageItems(
+        msg: ChatMessage,
+        isStreaming: Boolean,
+        sessionParser: SessionParser? = null
+    ): List<ChatFeedItem> {
         val msgItems = mutableListOf<ChatFeedItem>()
         when (msg.role) {
             MessageRole.SYSTEM -> {
@@ -269,9 +304,9 @@ object ChatFeedCache {
             MessageRole.USER -> msgItems.add(userRow(msg))
             MessageRole.ASSISTANT -> {
                 if (msg.structuredBlocks.isNotEmpty()) {
-                    emitStructuredBlocks(msg, isStreaming, msgItems)
+                    emitStructuredBlocks(msg, isStreaming, msgItems, sessionParser)
                 } else {
-                    emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
+                    emitLegacyMarkdownBlocks(msg, isStreaming, msgItems, sessionParser)
                 }
                 if (!isStreaming) assistantResourceDeliveries(msg).forEach { delivery ->
                     msgItems.add(ChatFeedItem.Structured(messageId = msg.id, block = delivery))
@@ -305,7 +340,8 @@ object ChatFeedCache {
     private fun emitStructuredBlocks(
         msg: ChatMessage,
         isStreaming: Boolean,
-        out: MutableList<ChatFeedItem>
+        out: MutableList<ChatFeedItem>,
+        sessionParser: SessionParser? = null
     ) {
         var blockIdx = 0
         val orderedBlocks = msg.structuredBlocks.inSequenceOrder()
@@ -329,7 +365,11 @@ object ChatFeedCache {
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
                     if (md.isNotBlank()) {
-                        val parsed = parseProse(md, retain = !isStreaming || sb !== lastBlock)
+                        val parsed = if (isStreaming && sb === lastBlock && sessionParser != null) {
+                            sessionParser.parseStreamingMarkdown("${keyOf(msg)}#prose#${sb.id}", md)
+                        } else {
+                            parseProse(md, retain = !isStreaming || sb !== lastBlock)
+                        }
                         for (i in parsed.indices) {
                             out.add(
                                 ChatFeedItem.AssistantBlock(
@@ -465,7 +505,8 @@ object ChatFeedCache {
     private fun emitLegacyMarkdownBlocks(
         msg: ChatMessage,
         isStreaming: Boolean,
-        out: MutableList<ChatFeedItem>
+        out: MutableList<ChatFeedItem>,
+        sessionParser: SessionParser? = null
     ) {
         val durMs = msg.thoughtDurationMs
         val durTag = if (durMs != null && durMs > 0) ":$durMs" else ""
@@ -481,7 +522,11 @@ object ChatFeedCache {
             msg.content
         }
         if (contentToParse.isNotEmpty() || msg.toolCalls.isNotEmpty()) {
-            val blocks = parseMarkdownBlocks(contentToParse, msg.toolCalls)
+            val blocks = if (isStreaming && sessionParser != null) {
+                sessionParser.parseStreamingMarkdown("${keyOf(msg)}#legacy", contentToParse, msg.toolCalls)
+            } else {
+                parseMarkdownBlocks(contentToParse, msg.toolCalls)
+            }
             val lastToolIndex = blocks.indexOfLast { it is MarkdownBlock.AgentTool }
             for (i in blocks.indices) {
                 val block = blocks[i]
