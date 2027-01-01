@@ -59,23 +59,38 @@ internal class UiSnapshot private constructor(
         if (previous == null || previous.token != since || previous.scope != scope ||
             previous.truncated || truncated || rows.isEmpty()) return full()
 
+        val diff = StringBuilder(header).append("Diff (old>new; use new ids only):")
+        fun result(): String {
+            val fullLength = header.length + rows.entries.sumOf { it.key.length + it.value.length + 4 }
+            return if (diff.length < fullLength) diff.toString() else full()
+        }
+
+        // A fresh traversal with identical ordered fingerprints needs only an ID remap.
+        // Comparing in order preserves FIFO pairing even for duplicate rows.
+        if (fingerprints.size == previous.fingerprints.size) {
+            val before = previous.fingerprints.values.iterator()
+            if (fingerprints.values.all { it == before.next() }) {
+                val ids = previous.fingerprints.keys.iterator()
+                for (id in fingerprints.keys) diff.append(' ').append(ids.next()).append('>').append(id)
+                diff.append('\n')
+                return result()
+            }
+        }
+
         // Never reuse an e-id. Pair unchanged rows with their new ids, including duplicates.
         val old = mutableMapOf<String, ArrayDeque<String>>()
         previous.fingerprints.forEach { (id, fp) -> old.getOrPut(fp) { ArrayDeque() }.addLast(id) }
-        val remap = mutableListOf<String>()
         val added = mutableListOf<String>()
         for ((id, fp) in fingerprints) {
             val was = old[fp]?.removeFirstOrNull()
-            if (was == null) added.add(id) else remap.add("$was>$id")
+            if (was == null) added.add(id) else diff.append(' ').append(was).append('>').append(id)
         }
         val union = previous.fingerprints.size + added.size
-        if (1.0 - remap.size.toDouble() / union > CHURN_THRESHOLD) return full()
-        val diff = buildString {
-            append(header)
-            append("Diff (old>new; use new ids only): ").append(remap.joinToString(" ")).append('\n')
-            for (ids in old.values) for (id in ids) append("- [$id]\n")
-            for (id in added) append("+ [$id] ").append(rows.getValue(id)).append('\n')
-        }
-        return if (diff.length < header.length + rows.entries.sumOf { it.key.length + it.value.length + 4 }) diff else full()
+        val matched = fingerprints.size - added.size
+        if (1.0 - matched.toDouble() / union > CHURN_THRESHOLD) return full()
+        diff.append('\n')
+        for (ids in old.values) for (id in ids) diff.append("- [$id]\n")
+        for (id in added) diff.append("+ [$id] ").append(rows.getValue(id)).append('\n')
+        return result()
     }
 }

@@ -13,6 +13,7 @@ internal class AndroidUiTreeRead {
     private var walkEnd = start
     private var childNs = 0L
     private var childCalls = 0
+    private var siblingHints = 0
 
     fun activeRoot(service: AutomationAccessibilityService): AccessibilityNodeInfo? =
         root(service, PREFETCH)
@@ -22,8 +23,10 @@ internal class AndroidUiTreeRead {
     }
 
     fun child(node: AccessibilityNodeInfo, index: Int): AccessibilityNodeInfo? {
+        val flags = childPrefetch(index, node.childCount)
+        if (flags != PREFETCH) siblingHints++
         val before = System.nanoTime()
-        val child = node.getChild(index, PREFETCH)
+        val child = node.getChild(index, flags)
         childNs += System.nanoTime() - before
         childCalls++
         return child
@@ -37,7 +40,8 @@ internal class AndroidUiTreeRead {
         val end = System.nanoTime()
         Log.d("AndroidPhoneHost", "treeMs=${(end - start) / 1_000_000} rootsMs=${(rootsEnd - start) / 1_000_000} " +
             "childrenMs=${childNs / 1_000_000} walkOtherMs=${(walkEnd - rootsEnd - childNs) / 1_000_000} " +
-            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls rows=$rows truncated=$truncated display=$displayId")
+            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls siblingHints=$siblingHints " +
+            "rows=$rows truncated=$truncated display=$displayId")
     }
 
     companion object {
@@ -60,6 +64,14 @@ internal class AndroidUiTreeRead {
         // before the next getChild can interrupt prefetch. No application-level node cache.
         const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or
             AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
+
+        // A parent at the edge of a framework batch may have no children cached. On the
+        // first child miss, ask for the group once. Android includes the parent and
+        // fetches siblings before descendants, so skip groups that exceed one batch.
+        fun childPrefetch(index: Int, childCount: Int): Int =
+            if (index == 0 && childCount in 2 until AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES)
+                PREFETCH or AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
+            else PREFETCH
     }
 }
 

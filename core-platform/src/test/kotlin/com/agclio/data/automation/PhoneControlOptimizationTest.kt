@@ -1,5 +1,6 @@
 package com.agclio.data.automation
 
+import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -11,6 +12,54 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneControlOptimizationTest {
+    @Test
+    fun siblingPrefetchIsBoundedAndOnlyRequestedAtTheFirstChild() {
+        val limit = AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES
+        val base = AndroidUiTreeRead.PREFETCH
+        val grouped = base or AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
+        assertEquals(base, AndroidUiTreeRead.childPrefetch(0, 1))
+        assertEquals(grouped, AndroidUiTreeRead.childPrefetch(0, 2))
+        assertEquals(grouped, AndroidUiTreeRead.childPrefetch(0, limit - 1))
+        assertEquals(base, AndroidUiTreeRead.childPrefetch(1, limit - 1))
+        assertEquals(base, AndroidUiTreeRead.childPrefetch(0, limit))
+    }
+
+    @Test
+    fun identicalRowsRemapDuplicatesInOrderWithFreshIds() {
+        val label = "Repeated control with a long accessibility description"
+        val old = UiSnapshot.capture("scope", mapOf("bg1e1" to label, "bg1e2" to label), false)
+        val rows = mapOf("bg1e8" to label, "bg1e9" to label)
+        val next = UiSnapshot.capture("scope", rows, false)
+        assertEquals(
+            "Snapshot ${next.token}\nDiff (old>new; use new ids only): bg1e1>bg1e8 bg1e2>bg1e9\n",
+            next.render(rows, old, old.token),
+        )
+        assertFalse(next.hasId("bg1e1"))
+        assertFalse(next.accepts(old.token, "scope"))
+        assertEquals(next.render(rows, null, ""), next.render(rows, old, "stale"))
+    }
+
+    @Test
+    fun sameSizeChangesMatchByContentAndReportReplacements() {
+        val first = "First control with a long accessibility description"
+        val second = "Second control with a long accessibility description"
+        val old = UiSnapshot.capture("scope", mapOf("e1" to first, "e2" to second, "e3" to first), false)
+        val rows = mapOf("e4" to second, "e5" to first, "e6" to "new")
+        val next = UiSnapshot.capture("scope", rows, false)
+        assertEquals(
+            "Snapshot ${next.token}\nDiff (old>new; use new ids only): e2>e4 e1>e5\n- [e3]\n+ [e6] new\n",
+            next.render(rows, old, old.token),
+        )
+    }
+
+    @Test
+    fun unchangedShortRowsStillPreferSmallerFullOutput() {
+        val old = UiSnapshot.capture("scope", mapOf("e1" to "OK"), false)
+        val rows = mapOf("e2" to "OK")
+        val next = UiSnapshot.capture("scope", rows, false)
+        assertEquals("Snapshot ${next.token}\n[e2] OK\n", next.render(rows, old, old.token))
+    }
+
     @Test
     fun compactButtonNeedsOneUnambiguousLabel() {
         assertEquals("Search", soleLabel(" Search ", "Search"))
