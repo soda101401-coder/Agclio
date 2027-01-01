@@ -1248,12 +1248,16 @@ impl ProviderDriver for CodexDriver {
             if matches!(action, "team_deliver" | "team_release") {
                 return self.team_action(&self.session_context(ctx, key, false)?, key, action, &params).await;
             }
-            let (action,params)=if matches!(action,"send_queued_now"|"delete_queued") {
+            if action == "send_queued_now" {
+                let id = params["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| DriverError::bad_request("Missing queued submission id"))?;
+                return self.send_queued_now(ctx, key, id).await;
+            }
+            let (action,params)=if action=="delete_queued" {
                 let id=params["id"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("Missing queued submission id"))?;
                 let snapshot=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Native queue is not loaded"))?;
                 let row=snapshot.canonical_meta.queued_items.iter().find(|r|r.id==id).ok_or_else(||DriverError::conflict("Queue changed; refresh before editing"))?;
-                if action=="send_queued_now"&&!row.can_send_now||action=="delete_queued"&&!row.can_delete{return Err(DriverError::conflict("Queue operation not currently available"));}
-                (if action=="send_queued_now"{"queue_start"}else{"queue_delete"},json!({"queuedSubmissionId":id}))
+                if !row.can_delete{return Err(DriverError::conflict("Queue operation not currently available"));}
+                ("queue_delete",json!({"queuedSubmissionId":id}))
             }else{(action,params)};
             let (method, rpc_params, timeout) = resolve_codex_native_action(action, &key.conversation_id, params)?;
             let thread = rpc_params["threadId"].as_str();

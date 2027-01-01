@@ -457,13 +457,12 @@ private fun QueuedRow(
                             if (msg.interruptsCurrentTurn) R.string.queued_messages_card_interrupt_and_send
                             else R.string.queued_messages_card_send_early
                         )
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .heightIn(min = 28.dp)
                                 .pressScaleFeedback(sendInteraction, pressedScale = 0.94f)
                                 .clip(CircleShape)
                                 .background(pillBg)
-                                .semantics { contentDescription = sendLabel }
                                 .clickable(
                                     interactionSource = sendInteraction,
                                     indication = LocalIndication.current,
@@ -471,13 +470,21 @@ private fun QueuedRow(
                                     onClick = { onSendNow(msg.id) }
                                 )
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.SendEarly,
                                 contentDescription = null,
                                 tint = accent,
                                 modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = sendLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1
                             )
                         }
                     }

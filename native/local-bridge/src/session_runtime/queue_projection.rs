@@ -13,7 +13,10 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
     match snapshot.key.provider{
         ProviderId::Codex=>{
             if let Some(data)=ext["codexQueue"].as_array(){complete=ext["codexQueueComplete"].as_bool().unwrap_or(true);
-                for item in data {if let Some(id)=item["id"].as_str(){rows.extend(row(id,item["text"].as_str().unwrap_or(""),item["attachmentCount"].as_u64().unwrap_or(0),snapshot.run_state.phase==RunPhase::Idle,true,false,"AFTER_TURN"));}}
+                let can_send_now=snapshot.run_state.phase==RunPhase::Idle
+                    ||(matches!(snapshot.run_state.phase,RunPhase::Running|RunPhase::WaitingApproval)
+                        &&snapshot.run_state.active_turn_id.as_deref().is_some_and(|id|!id.is_empty()));
+                for item in data {if let Some(id)=item["id"].as_str(){rows.extend(row(id,item["text"].as_str().unwrap_or(""),item["attachmentCount"].as_u64().unwrap_or(0),can_send_now,true,false,"AFTER_TURN"));}}
             }
         },
         ProviderId::Claude=>{
@@ -84,5 +87,12 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
   let agy=make(ProviderId::Agy,json!({"agyQueueObservedEpoch":7,"agyQueueComplete":true,"agyQueuedSlots":[{"id":"ok","text":"real","canSendNow":true,"canDelete":true}],"agyQueueAttempts":{"ok":true}}));let(q,c)=project(&agy);assert!(c&&!q[0].can_send_now&&q[0].delivery=="SYNC_PENDING");
   let oc=make(ProviderId::Opencode,json!({"inbox":{"i":{"id":"i","text":"C","delivery":"queue"}}}));assert_eq!(project(&oc).0[0].id,"i");
   let acp=make(ProviderId::Acp,json!({"queuedMessages":["not native"]}));assert_eq!(project(&acp),(Vec::new(),false));
+  let mut cx_run=make(ProviderId::Codex,json!({"codexQueue":[{"id":"q1","text":"hi","attachmentCount":0}],"codexQueueComplete":true}));
+  cx_run.run_state.phase=RunPhase::Running;cx_run.run_state.active_turn_id=Some("t1".into());
+  assert!(project(&cx_run).0[0].can_send_now);
+  cx_run.run_state.phase=RunPhase::WaitingApproval;
+  assert!(project(&cx_run).0[0].can_send_now);
+  cx_run.run_state.active_turn_id=None;
+  assert!(!project(&cx_run).0[0].can_send_now);
  }
 }

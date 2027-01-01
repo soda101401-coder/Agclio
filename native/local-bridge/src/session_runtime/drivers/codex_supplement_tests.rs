@@ -105,3 +105,87 @@ async fn replay_native_codex_supplement_answer_and_stale_terminal() {
     }
     assert!(store.snapshot(&SessionKey::validated("personal", ProviderId::Codex, "fixture-thread").unwrap()).is_none());
 }
+
+#[tokio::test]
+async fn send_queued_now_promotes_active_turn_and_rolls_back_definite_rejection() {
+    let calls = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let mode = Arc::new(Mutex::new("ok"));
+    let recorded = calls.clone();
+    let mode_ref = mode.clone();
+    let handler: MockRpcFn = Arc::new(move |method, params| {
+        recorded.lock().unwrap().push((method.to_owned(), params.clone()));
+        match method {
+            "thread/queue/list" => json!({"success":true,"result":{"data":[{
+                "id":"q-1",
+                "clientUserMessageId":"client-1",
+                "responsesapiClientMetadata":{"trace":"abc"},
+                "input":[{"type":"text","text":"Promote me"}]
+            }]}}),
+            "thread/queue/delete" => json!({"success":true,"result":{"deleted":true}}),
+            "turn/steer" => match *mode_ref.lock().unwrap() {
+                "ok" => json!({"success":true,"result":{"turnId":"turn-1"}}),
+                "reject" => json!({"success":false,"error":"Turn rejected steer","outcome":"notDispatched"}),
+                "unknown" => json!({"success":false,"error":"Transport timed out","outcome":"unknown"}),
+                _ => unreachable!(),
+            },
+            "thread/queue/add" => json!({"success":true,"result":{"queuedSubmission":{"id":"q-2"}}}),
+            "thread/queue/start" => json!({"success":true,"result":{"started":true}}),
+            _ => panic!("Unexpected native operation: {method}"),
+        }
+    });
+    let store = SessionStore::new();
+    let driver = CodexDriver::new(CodexSource::Mock(handler, None), store.clone());
+    let key = SessionKey::validated("default", ProviderId::Codex, "thread-q").unwrap();
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+    store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState {
+        phase: RunPhase::Running, active_turn_id: Some("turn-1".into()), ..RunState::default()
+    }});
+    store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+        "codexQueue":[{"id":"q-1","text":"Promote me","attachmentCount":0}],
+        "codexQueueComplete":true
+    })});
+    assert!(store.snapshot(&key).unwrap().canonical_meta.queued_items[0].can_send_now);
+
+    // 1. Happy path: list -> delete -> steer (preserving clientUserMessageId & metadata)
+    driver.native_action(&ctx, &key, "send_queued_now", json!({"id":"q-1"})).await.unwrap();
+    {
+        let log = calls.lock().unwrap();
+        assert_eq!(log.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+            vec!["thread/queue/list", "thread/queue/delete", "turn/steer"]);
+        assert_eq!(log[2].1["expectedTurnId"], "turn-1");
+        assert_eq!(log[2].1["clientUserMessageId"], "client-1");
+        assert_eq!(log[2].1["responsesapiClientMetadata"]["trace"], "abc");
+    }
+
+    // 2. Definite rejection rolls back via thread/queue/add
+    calls.lock().unwrap().clear();
+    *mode.lock().unwrap() = "reject";
+    assert!(driver.native_action(&ctx, &key, "send_queued_now", json!({"id":"q-1"})).await.is_err());
+    {
+        let log = calls.lock().unwrap();
+        assert_eq!(log.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+            vec!["thread/queue/list", "thread/queue/delete", "turn/steer", "thread/queue/add"]);
+        assert_eq!(log[3].1["clientUserMessageId"], "client-1");
+        assert_eq!(log[3].1["responsesapiClientMetadata"]["trace"], "abc");
+    }
+
+    // 3. Unknown outcome does NOT duplicate via thread/queue/add
+    calls.lock().unwrap().clear();
+    *mode.lock().unwrap() = "unknown";
+    assert!(driver.native_action(&ctx, &key, "send_queued_now", json!({"id":"q-1"})).await.is_err());
+    {
+        let log = calls.lock().unwrap();
+        assert_eq!(log.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+            vec!["thread/queue/list", "thread/queue/delete", "turn/steer"]);
+    }
+
+    // 4. Idle falls back to thread/queue/start
+    calls.lock().unwrap().clear();
+    store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState {
+        phase: RunPhase::Idle, active_turn_id: None, ..RunState::default()
+    }});
+    driver.native_action(&ctx, &key, "send_queued_now", json!({"id":"q-1"})).await.unwrap();
+    assert_eq!(calls.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+        vec!["thread/queue/start"]);
+}
