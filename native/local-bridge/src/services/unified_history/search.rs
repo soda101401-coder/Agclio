@@ -479,8 +479,8 @@ mod tests {
         }
         drop(live);
         let conn=crate::services::app_db::open_write(&home.path().join("agent-data/profiles/default")).unwrap();
-        let size=|id:&str| conn.query_row("SELECT length(CAST(header AS BLOB)) FROM runtime_snapshot WHERE conversation=?1",[id],|r|r.get::<_,u64>(0)).unwrap();
-        let public_payload_size:u64=conn.query_row("SELECT sum(length(CAST(payload AS BLOB))) FROM runtime_message WHERE conversation=?1",[&public.conversation_id],|r|r.get(0)).unwrap();
+        let size=|id:&str| conn.query_row("SELECT length(CAST(header AS BLOB)) FROM runtime_snapshot WHERE conversation=?1",[id],|r|r.get::<_,i64>(0).map(|v|v as u64)).unwrap();
+        let public_payload_size:u64=conn.query_row("SELECT sum(length(CAST(payload AS BLOB))) FROM runtime_message WHERE conversation=?1",[&public.conversation_id],|r|r.get::<_,i64>(0).map(|v|v as u64)).unwrap();
         // Corrupt the denied body's first payload and count. A drain would now
         // produce a type/count error, even though the header denies visibility.
         conn.execute("UPDATE runtime_message SET payload=x'00' WHERE conversation=?1 AND ordinal=0",[&private.conversation_id]).unwrap();
