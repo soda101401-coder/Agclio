@@ -30,7 +30,6 @@ import com.agclio.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -272,33 +271,22 @@ internal fun ChatTimeline(
                         val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
                             (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
-                        // Observe the actual completed layout, not the requested dock padding.
-                        // Geometry-only changes need correction only if the previously followed list
-                        // no longer reaches the bottom after its natural inset-driven measure.
-                        val currentDensity = androidx.compose.ui.platform.LocalDensity.current
-                        val requestTail by rememberUpdatedState<() -> Unit> {
-                            val layout = listState.layoutInfo
+                        val currentDensity = LocalDensity.current
+                        val following = state.shouldAutoScroll && !state.isUserDragging
+                        SideEffect {
                             if (tailAnchor.shouldRequest(
-                                    feedItems, bottomIndex,
-                                    with(currentDensity) { layout.beforeContentPadding.toDp() },
-                                    with(currentDensity) { layout.afterContentPadding.toDp() },
-                                    chatFontScale,
-                                    state.shouldAutoScroll && !state.isUserDragging && !listState.isScrollInProgress,
-                                    isAtBottom = layout.totalItemsCount > 0 && !listState.canScrollForward,
-                                    viewportHeightPx = layout.viewportSize.height,
+                                    feedItems, bottomIndex, chatFontScale,
+                                    following && !listState.isScrollInProgress,
+                                    isAtBottom = listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward,
                                 )) {
                                 listState.requestScrollToItem(bottomIndex)
                             }
                         }
-                        SideEffect { requestTail() }
-                        LaunchedEffect(listState) {
-                            snapshotFlow {
-                                val layout = listState.layoutInfo
-                                Triple(layout.beforeContentPadding, layout.afterContentPadding, layout.viewportSize.height)
-                            }.collect { requestTail() }
-                        }
                         val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
                             bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
+                        }
+                        val tailResize = remember(listState, timelinePadding, bottomIndex, following) {
+                            chatTailResize(listState, timelinePadding, bottomIndex, following)
                         }
                         val customDensity = remember(currentDensity, chatFontScale) {
                             androidx.compose.ui.unit.Density(
@@ -330,22 +318,12 @@ internal fun ChatTimeline(
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
                                 val chatBounce = pullUpState.rememberChatBounce(listState)
-                                val visibleIndexSnapshot = remember(listState, previewRouteVisible) {
-                                    derivedStateOf {
-                                        if (!previewRouteVisible) {
-                                            ChatVisibleIndexWindow.EMPTY
-                                        } else {
-                                            val layout = listState.layoutInfo
-                                            ChatVisibleIndexWindow.from(
-                                                layout.visibleItemsInfo, layout.viewportStartOffset, layout.viewportEndOffset,
-                                                listState.isScrollInProgress,
-                                            )
-                                        }
-                                    }
+                                val previews = remember(listState, previewRouteVisible) {
+                                    ChatTimelinePreviews(listState, previewRouteVisible)
                                 }
                                 LazyColumn(
                                     state = listState,
-                                    modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
+                                    modifier = Modifier.fillMaxSize().then(chatBounce.modifier).then(tailResize),
                                     contentPadding = timelinePadding,
                                     userScrollEnabled = chatBounce.userScrollEnabled,
                                     overscrollEffect = chatBounce.overscrollEffect
@@ -367,19 +345,7 @@ internal fun ChatTimeline(
                                                 )
                                             }
                                         }
-                                        val previewWindow = remember(visibleIndexSnapshot, index, previewRouteVisible) {
-                                            derivedStateOf {
-                                                if (!previewRouteVisible) return@derivedStateOf com.agclio.ui.components.ChatPreviewWindow(false, false)
-                                                val window = visibleIndexSnapshot.value
-                                                com.agclio.ui.components.previewWindow(
-                                                    index,
-                                                    window.minIndex,
-                                                    window.maxIndex,
-                                                    window.visible,
-                                                    window.scrolling,
-                                                )
-                                            }
-                                        }
+                                        val previewWindow = remember(previews, index) { previews.item(index) }
                                         CompositionLocalProvider(com.agclio.ui.components.LocalChatPreviewWindow provides previewWindow) {
                                         when (feedItem) {
                                         is ChatFeedItem.Summary -> {
@@ -602,7 +568,7 @@ internal fun ChatTimeline(
                                             }
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
                                             val previewState = if (feedItem.message.isReplyFragment) null
-                                                else rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
+                                                else rememberFooterPreview(feedItem, autoPreviewWorkspace)
                                             val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null } != false)
                                             val diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds }
                                             val previewMatch = previewState?.match
@@ -822,30 +788,4 @@ internal fun ChatTimeline(
         isAgyChat = isAgyChat,
         hasMessages = messages.isNotEmpty()
     )
-}
-
-internal data class ChatVisibleIndexWindow(
-    val visible: Set<Int>,
-    val minIndex: Int?,
-    val maxIndex: Int?,
-    val scrolling: Boolean,
-) {
-    companion object {
-        val EMPTY = ChatVisibleIndexWindow(emptySet(), null, null, false)
-        fun from(items: List<LazyListItemInfo>, viewportStart: Int, viewportEnd: Int, scrolling: Boolean): ChatVisibleIndexWindow {
-            var minIndex = Int.MAX_VALUE
-            var maxIndex = Int.MIN_VALUE
-            val visible = buildSet(items.size) {
-                items.forEach { item ->
-                    if (item.offset < viewportEnd && item.offset + item.size > viewportStart) {
-                        add(item.index)
-                        if (item.index < minIndex) minIndex = item.index
-                        if (item.index > maxIndex) maxIndex = item.index
-                    }
-                }
-            }
-            return ChatVisibleIndexWindow(visible, minIndex.takeUnless { visible.isEmpty() },
-                maxIndex.takeUnless { visible.isEmpty() }, scrolling)
-        }
-    }
 }

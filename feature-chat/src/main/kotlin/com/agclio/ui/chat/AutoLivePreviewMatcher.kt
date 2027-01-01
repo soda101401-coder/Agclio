@@ -41,11 +41,9 @@ private val failedLegacyStatuses = setOf("FAILED", "ERROR", "REJECTED", "DECLINE
  * Performs local filesystem checks and should be invoked off the main thread.
  */
 internal fun resolveAutoLivePreview(
-    message: ChatMessage,
+    rawPaths: List<String>,
     workspaceUri: String?
 ): AutoLivePreviewMatch? {
-    if (hasExplicitInteractivePreviewFence(message)) return null
-    val rawPaths = extractModifiedPaths(message)
     if (rawPaths.isEmpty()) return null
 
     val workspaceRoot = workspaceUri
@@ -230,27 +228,32 @@ private fun File.canonicalOrAbsolute(): File =
 /** A resolved null is distinct from deciding whether to swap an existing footer for a preview. */
 internal data class FooterPreview(val match: AutoLivePreviewMatch?)
 
+private val noPreview = FooterPreview(null)
+
 @Composable
-internal fun rememberFooterPreview(message: ChatMessage, workspaceUri: String?): FooterPreview? {
-    val paths = remember(message) {
-        if (hasExplicitInteractivePreviewFence(message)) emptyList()
-        else modifiedPreviewPaths(message)
-    }
-    if (paths.isEmpty()) return FooterPreview(null)
+internal fun rememberFooterPreview(footer: ChatFeedItem.AssistantFooter, workspaceUri: String?): FooterPreview? {
+    val paths = footer.previewPaths
+    if (paths.isEmpty()) return noPreview
+    val message = footer.message
     val prepare = com.agclio.ui.components.LocalChatPreviewWindow.current?.value?.prepare ?: true
     return key(message.conversationId, message.id, workspaceUri, paths) {
         var resolved by remember { mutableStateOf<FooterPreview?>(null) }
         LaunchedEffect(prepare) {
             if (prepare && resolved == null) {
-                resolved = FooterPreview(withContext(Dispatchers.IO) { resolveAutoLivePreview(message, workspaceUri) })
+                resolved = FooterPreview(withContext(Dispatchers.IO) { resolveAutoLivePreview(paths, workspaceUri) })
             }
         }
         resolved
     }
 }
 
-internal fun modifiedPreviewPaths(message: ChatMessage): List<String> =
-    extractModifiedPaths(message).filter { raw ->
+internal fun modifiedPreviewPaths(message: ChatMessage): List<String> {
+    if (message.structuredBlocks.isEmpty() && message.toolCalls.isEmpty()) return emptyList()
+    val paths = extractModifiedPaths(message)
+    val hasWebEdit = paths.any { raw ->
         val extension = raw.trim().substringAfterLast('.', "").lowercase()
         extension in htmlExtensions || extension in companionWebExtensions
     }
+    // Preserve the original edit order for canonical paths, including symlinks.
+    return if (hasWebEdit && !hasExplicitInteractivePreviewFence(message)) paths else emptyList()
+}

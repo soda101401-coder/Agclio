@@ -21,6 +21,24 @@ class AutoLivePreviewMatcherTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private fun resolveMessagePreview(message: ChatMessage, workspace: String) =
+        resolveAutoLivePreview(ChatFeedItem.AssistantFooter(message).previewPaths, workspace)
+
+    @Test
+    fun footerHoldsOnlyEligiblePreviewCandidatesWithoutReadingFiles() {
+        val message = ChatMessage(
+            id = "footer", conversationId = "chat", role = MessageRole.ASSISTANT, content = "done",
+            structuredBlocks = listOf(StructuredBlock.FileDiff(
+                id = "diff", entries = listOf(FileDiffEntry(path = "src/index.html", changeType = "modify")),
+            )),
+        )
+        val footer = ChatFeedItem.AssistantFooter(message)
+        assertEquals(listOf("src/index.html"), footer.previewPaths)
+        assertEquals(emptyList<String>(), footer.copy(message = message.copy(isReplyFragment = true)).previewPaths)
+        assertEquals(emptyList<String>(), footer.copy(message = message.copy(content = "```live_preview\n```")).previewPaths)
+        assertEquals(emptyList<String>(), footer.copy(message = message.copy(structuredBlocks = emptyList())).previewPaths)
+    }
+
     @Test
     fun scopedPresentedPathCannotTriggerUnscopedAutoPreview() {
         val workspace = tempFolder.newFolder("presented")
@@ -30,8 +48,8 @@ class AutoLivePreviewMatcherTest {
             id = "m", conversationId = "chat", role = MessageRole.ASSISTANT, content = "",
             structuredBlocks = listOf(artifact.copy(requiresWorkspaceVerification = true)),
         )
-        assertNull(resolveAutoLivePreview(row, workspace.absolutePath))
-        assertNotNull(resolveAutoLivePreview(row.copy(structuredBlocks = listOf(artifact)), workspace.absolutePath))
+        assertNull(resolveMessagePreview(row, workspace.absolutePath))
+        assertNotNull(resolveMessagePreview(row.copy(structuredBlocks = listOf(artifact)), workspace.absolutePath))
     }
 
     @Test
@@ -51,7 +69,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        val match = resolveAutoLivePreview(msg, "file://${workspace.absolutePath}")
+        val match = resolveMessagePreview(msg, "file://${workspace.absolutePath}")
         assertNotNull(match)
         assertEquals(page.canonicalPath, match!!.htmlFilePath)
         assertEquals("pricing.html", match.title)
@@ -87,7 +105,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        val match = resolveAutoLivePreview(msg, workspace.absolutePath)
+        val match = resolveMessagePreview(msg, workspace.absolutePath)
         assertNotNull(match)
         assertEquals(index.canonicalPath, match!!.htmlFilePath)
         assertEquals("landing/index.html", match.title)
@@ -117,7 +135,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        val match = resolveAutoLivePreview(msg, workspace.absolutePath)
+        val match = resolveMessagePreview(msg, workspace.absolutePath)
         assertNotNull(match)
         assertEquals(dashboard.canonicalPath, match!!.htmlFilePath)
         assertEquals("dashboard.html", match.title)
@@ -147,7 +165,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        val match = resolveAutoLivePreview(msg, workspace.absolutePath)
+        val match = resolveMessagePreview(msg, workspace.absolutePath)
         assertNull(match)
     }
 
@@ -168,7 +186,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        assertNull(resolveAutoLivePreview(msg, workspace.absolutePath))
+        assertNull(resolveMessagePreview(msg, workspace.absolutePath))
     }
 
     @Test
@@ -195,7 +213,7 @@ class AutoLivePreviewMatcherTest {
             )
         )
 
-        val match = resolveAutoLivePreview(msg, workspace.absolutePath)
+        val match = resolveMessagePreview(msg, workspace.absolutePath)
         assertNotNull(match)
         assertEquals(sub.canonicalPath, match!!.htmlFilePath)
         assertEquals("preview.html", match.title)

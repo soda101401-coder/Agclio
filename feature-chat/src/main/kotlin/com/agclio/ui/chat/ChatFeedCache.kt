@@ -68,7 +68,10 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
     @Immutable
-    data class AssistantFooter(val message: ChatMessage, val diagnosticText: String? = null) : ChatFeedItem("footer_${message.id}", "FOOTER")
+    data class AssistantFooter(val message: ChatMessage, val diagnosticText: String? = null) : ChatFeedItem("footer_${message.id}", "FOOTER") {
+        // The feed parser runs off the UI thread and caches completed rows.
+        internal val previewPaths = if (message.isReplyFragment) emptyList() else modifiedPreviewPaths(message)
+    }
     @Immutable
     data class TurnDiffSummary(val messageId: String, val block: StructuredBlock.FileDiff) : ChatFeedItem("turn_diff_summary_${messageId}_${block.id}", "TURN_DIFF_SUMMARY")
     @Immutable
