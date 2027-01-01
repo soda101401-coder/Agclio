@@ -1127,7 +1127,9 @@ async fn agy_standard_prompt_steering_writes_immediately_and_preserves_primary_u
     assert_eq!(snapshot.run_state.active_turn_id.as_deref(), Some(turn));
     // Native text is visible before either RPC completes. A second user
     // correction can also be written while the earlier supplement runs.
-    assert!(host.inject_stdout_for_test(owner, "work", &json!({
+    // A normal notification is projected and remains forwardable to the
+    // legacy client. The bool is "consume frame", not "projection succeeded".
+    assert!(!host.inject_stdout_for_test(owner, "work", &json!({
         "jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session",
             "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Acknowledged the correction."}}}
     }).to_string()));
@@ -1208,7 +1210,8 @@ async fn dot_priority_without_native_steer_waits_for_real_cancel_then_prompts_sa
     assert_eq!(active.run_state.phase,RunPhase::Running);
     assert_eq!(active.run_state.active_turn_id.as_deref(),Some(turn));
     assert!(active.native_ext["teamTurnReceipt"].is_null(),"original cancel must not close the logical DOT turn");
-    assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","method":"session/update",
+    // The projected notification remains forwardable; verify the actual text below.
+    assert!(!host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","method":"session/update",
         "params":{"sessionId":"session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here is your answer."}}}}).to_string()));
     assert!(store.snapshot(&key).unwrap().messages.iter().any(|m|m.role=="assistant"&&m.text=="Here is your answer."));
     assert!(host.inject_stdout_for_test(owner,"work",&json!({"jsonrpc":"2.0","id":next["id"],"result":{"stopReason":"end_turn"}}).to_string()));

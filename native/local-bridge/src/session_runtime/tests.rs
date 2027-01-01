@@ -439,7 +439,10 @@ fn projects_claude_opencode_and_acp_native_events() {
     );
     let cl_snap = store.snapshot(&claude_key).unwrap();
     assert_eq!(cl_snap.messages[0].text, "Hi Claude");
-    assert_eq!(cl_snap.usage.total_tokens, 15);
+    assert_eq!(cl_snap.usage.input_tokens, 10);
+    assert_eq!(cl_snap.usage.cached_input_tokens, 2);
+    assert_eq!(cl_snap.usage.output_tokens, 5);
+    assert_eq!(cl_snap.usage.total_tokens, 17);
     assert_eq!(cl_snap.run_state.phase, RunPhase::Idle);
 
     // 2. OpenCode native message list projection
