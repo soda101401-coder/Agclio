@@ -1,5 +1,7 @@
 package com.agclio.ui.components
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSurfaceRimTier
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -367,20 +368,21 @@ fun AttachmentCardFrame(
         modifier
     }
     val cardShape = RoundedCornerShape(cornerRadius)
-    Surface(
-        modifier = sizedModifier
-            .then(
-                if (elevated) {
-                    Modifier.dsFloatingControlElevation(shape = cardShape, isDark = isDark)
-                } else {
-                    Modifier
-                }
-            )
-            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
-        shape = cardShape,
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        shadowElevation = 0.dp,
-        content = content,
-    )
+    CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+        Box(
+            modifier = sizedModifier
+                .then(
+                    if (elevated) {
+                        Modifier.dsFloatingControlElevation(shape = cardShape, isDark = isDark)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(cardShape)
+                .background(dsGroupedCardColor(), cardShape)
+                .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
+        ) {
+            content()
+        }
+    }
 }

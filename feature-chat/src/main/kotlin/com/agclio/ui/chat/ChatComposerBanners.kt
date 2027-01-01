@@ -5,6 +5,11 @@
 
 package com.agclio.ui.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.data.agent.AgentChatControls
 import com.agclio.data.agent.AgentConnection
@@ -21,7 +26,6 @@ import com.agclio.ui.designsystem.DsExpandableContent
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsStatusTone
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -383,39 +386,39 @@ internal fun ComposerCompactChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
-    Surface(
-        modifier = modifier.then(if (onClick != null) Modifier.pressScaleFeedback(interaction) else Modifier),
-        shape = pillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(
-            width = AgclioDesign.borders.hairline,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        ),
-        tonalElevation = AgclioDesign.elevation.flat,
-        shadowElevation = AgclioDesign.elevation.flat,
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 32.dp)
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Box(
+            modifier = modifier
+                .then(if (onClick != null) Modifier.pressScaleFeedback(interaction) else Modifier)
                 .clip(pillShape)
-                .then(
-                    if (onClick != null) {
-                        Modifier.clickable(
-                            interactionSource = interaction,
-                            indication = LocalIndication.current,
-                            role = Role.Button,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    }
+                .background(containerColor, pillShape)
+                .border(
+                    width = AgclioDesign.borders.hairline,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    shape = pillShape,
                 )
-                .padding(contentPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            content = content,
-        )
+        ) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .then(
+                        if (onClick != null) {
+                            Modifier.clickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                role = Role.Button,
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                content = content,
+            )
+        }
     }
 }
 

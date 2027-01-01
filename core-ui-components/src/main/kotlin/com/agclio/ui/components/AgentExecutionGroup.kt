@@ -1,5 +1,9 @@
 package com.agclio.ui.components
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
@@ -13,13 +17,11 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.designsystem.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -154,13 +156,15 @@ internal fun ChatInlineStatusCard(
     val titleColor = if (active) liveForeground else scheme.onSurface
     val chevronRotation = AppMotion.disclosureRotation(expanded)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = cardBg,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(AgclioDesign.borders.hairline, cardBorder),
+    val cardShape = RoundedCornerShape(AgclioDesign.radii.md)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardBg, cardShape)
+            .border(AgclioDesign.borders.hairline, cardBorder, cardShape),
     ) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -242,6 +246,7 @@ internal fun ChatInlineStatusCard(
                 }
             }
         }
+            }
     }
 }
 

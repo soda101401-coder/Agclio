@@ -1,5 +1,6 @@
 package com.agclio.ui.drawer
 
+import androidx.compose.foundation.border
 import com.agclio.ui.chat.conversationDisplayTitle
 import com.agclio.data.session.displayConversationTitle
 
@@ -25,7 +26,6 @@ import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.LocalPageFooterHeight
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
 import android.util.Log
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -47,7 +47,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -150,17 +149,25 @@ private fun HistorySearchFilterSurface(
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(8.dp)
-    Surface(
-        shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
-        modifier = Modifier.clip(shape)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                shape,
+            )
+            .border(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                shape,
+            )
             .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onClick),
-        content = content
-    )
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -458,10 +465,12 @@ internal fun SearchChatsDialog(
                                         if (conv.workspaceUri.isNotBlank()) {
                                             val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
                                             val name = clean.substringAfterLast('/').ifBlank { fallbackWorkspaceName }
-                                            Surface(
-                                                modifier = Modifier.weight(1f, fill = false),
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            val wsBadgeShape = RoundedCornerShape(4.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .clip(wsBadgeShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), wsBadgeShape)
                                             ) {
                                                 Row(
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -486,10 +495,12 @@ internal fun SearchChatsDialog(
                                         }
 
                                         if (conv.modelId.isNotBlank()) {
-                                            Surface(
-                                                modifier = Modifier.weight(1f, fill = false),
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant
+                                            val modelBadgeShape = RoundedCornerShape(4.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .clip(modelBadgeShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant, modelBadgeShape)
                                             ) {
                                                 Text(
                                                     text = conv.modelId.substringAfterLast('/'),

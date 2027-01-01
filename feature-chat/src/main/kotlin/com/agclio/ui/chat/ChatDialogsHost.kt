@@ -5,6 +5,8 @@
 
 package com.agclio.ui.chat
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import com.agclio.ui.components.openExternalUrl
 
 import com.agclio.theme.DsPopupTriggerState
@@ -457,10 +459,12 @@ private fun TerminatedToolDialogHost(viewModel: ChatViewModel) {
             onDismiss = { viewModel.dismissTerminatedToolDialog() },
             message = stringResource(R.string.chat_screen_you_stopped_the_running_command)
         ) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                color = com.agclio.theme.AppColors.terminalBg,
-                modifier = Modifier.fillMaxWidth()
+            val cmdShape = RoundedCornerShape(AgclioDesign.radii.sm)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cmdShape)
+                    .background(com.agclio.theme.AppColors.terminalBg, cmdShape)
             ) {
                 Text(
                     text = "$ ${toolCall.command}",

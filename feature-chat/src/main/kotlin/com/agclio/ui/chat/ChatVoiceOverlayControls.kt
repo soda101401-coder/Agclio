@@ -40,7 +40,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -246,15 +245,13 @@ internal fun MinimizedVoiceBar(
     val subtitle = activeVoiceName.takeIf { it.isNotBlank() }
 
     val miniVoiceShape = RoundedCornerShape(999.dp)
-    Surface(
-        onClick = onExpand,
-        shape = miniVoiceShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-        border = null,
-        shadowElevation = 0.dp,
+    Box(
         modifier = modifier
             .dsFloatingControlElevation(shape = miniVoiceShape, isDark = isAppInDarkTheme())
+            .clip(miniVoiceShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f), miniVoiceShape)
             .dsSurfaceInnerRim(shape = miniVoiceShape, tier = DsSurfaceRimTier.FLOATING)
+            .clickable(role = Role.Button, onClick = onExpand)
     ) {
         Row(
             modifier = Modifier
@@ -358,17 +355,19 @@ internal fun VoicePickerSheet(
                     ) {
                         pair.forEach { voice ->
                             val isSelected = voice == selectedVoice
-                            Surface(
-                                onClick = { onSelect(voice) },
-                                shape = voiceItemShape,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else itemFill,
-                                border = null,
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .dsElasticPress(highlightShape = voiceItemShape)
+                                    .clip(voiceItemShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else itemFill,
+                                        voiceItemShape,
+                                    )
                                     .dsSurfaceInnerRim(shape = voiceItemShape, tier = DsSurfaceRimTier.TACTILE)
                                     .semantics { selected = isSelected }
+                                    .clickable(role = Role.Button) { onSelect(voice) }
                             ) {
                                 Row(
                                     modifier = Modifier

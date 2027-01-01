@@ -49,7 +49,6 @@ import com.agclio.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -450,14 +449,12 @@ private fun ArtifactGroupSection(
             )
         }
         val groupShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .dsSurfaceInnerRim(shape = groupShape, tier = DsSurfaceRimTier.TACTILE),
-            shape = groupShape,
-            color = dsGroupedCardColor(),
-            border = null,
-            tonalElevation = AgclioDesign.elevation.flat
+                .clip(groupShape)
+                .background(dsGroupedCardColor(), groupShape)
+                .dsSurfaceInnerRim(shape = groupShape, tier = DsSurfaceRimTier.TACTILE)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 items.forEachIndexed { index, artifact ->

@@ -1,5 +1,7 @@
 package com.agclio.ui.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
 import com.agclio.theme.DsPopupTriggerState
 import com.agclio.ui.designsystem.dsDockCollapseLowerLayer
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -336,7 +338,7 @@ fun ChatInputBar(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomCenter
             ) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -368,14 +370,10 @@ fun ChatInputBar(
                         cornerRadius = composerRadius,
                         isDark = isDark
                     )
+                    .clip(composerShape)
                     .dsReadableFloatingBackground(composerShape, composerFill, isDark, rim = !showActiveGlow),
-                shape = composerShape,
-                color = Color.Transparent,
-                contentColor = contentColorFor(composerFill),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
-                border = null
             ) {
+        CompositionLocalProvider(LocalContentColor provides contentColorFor(composerFill)) {
                     Box(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth()
@@ -468,10 +466,12 @@ fun ChatInputBar(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (isUploadingAttachment) {
-                                Surface(
-                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
-                                    color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                val uploadChipShape = RoundedCornerShape(AgclioDesign.radii.md)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(uploadChipShape)
+                                        .background(MaterialTheme.colorScheme.background, uploadChipShape)
+                                        .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), uploadChipShape)
                                 ) {
                                     DsLoadingRow(
                                         label = stringResource(R.string.chat_input_bar_preparing_attachment),
@@ -629,24 +629,26 @@ fun ChatInputBar(
                                 )
                             }
                         }
+                        val modelPillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                        val styledModelPillModifier = modelPillModifier
+                            .clip(modelPillShape)
+                            .background(composerCapsuleFill, modelPillShape)
+                            .then(if (modelBorder != null) Modifier.border(modelBorder, modelPillShape) else Modifier)
                         if (quickEnabled) {
-                            Surface(
-                                shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                                color = composerCapsuleFill,
-                                modifier = modelPillModifier,
-                                border = modelBorder,
-                                content = modelPillContent
-                            )
+                            Box(modifier = styledModelPillModifier) {
+                                modelPillContent()
+                            }
                         } else {
-                            Surface(
-                                onClick = onOpenModelSelector,
-                                interactionSource = modelInteraction,
-                                shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                                color = composerCapsuleFill,
-                                modifier = modelPillModifier,
-                                border = modelBorder,
-                                content = modelPillContent
-                            )
+                            Box(
+                                modifier = styledModelPillModifier.clickable(
+                                    interactionSource = modelInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                    onClick = onOpenModelSelector,
+                                )
+                            ) {
+                                modelPillContent()
+                            }
                         }
                     }
 
@@ -795,7 +797,8 @@ fun ChatInputBar(
                             .semantics { onClick { openDetails(); true } })
                     }
                     }
-            }
+                    }
+    }
             ChatInputCollapsedCapsule(
                 progressX = { composerCollapseXState.value },
                 progressY = { composerCollapseYState.value },

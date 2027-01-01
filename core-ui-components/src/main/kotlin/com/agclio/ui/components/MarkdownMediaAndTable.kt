@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import androidx.compose.ui.semantics.Role
 import com.agclio.theme.AppColors
 import com.agclio.theme.QuotaGreen
 import com.agclio.ui.designsystem.DsSurfaceRimTier
@@ -112,16 +113,15 @@ fun MarkdownImageView(
 
     val hasError = sourceResult != null && (imageRequest == null || isImageError)
     val cardShape = RoundedCornerShape(20.dp)
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
+            .clip(cardShape)
+            .background(dsGroupedCardColor(), cardShape)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
-        shape = cardShape,
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        shadowElevation = 0.dp,
     ) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -272,6 +272,7 @@ fun MarkdownImageView(
                 }
             }
         }
+            }
     }
 
     if (showFullDialog && source != null) {
@@ -519,14 +520,13 @@ fun YouTubeVideoView(
 
                     // Big Centered Play Button
                     val playShape = RoundedCornerShape(18.dp)
-                    Surface(
-                        onClick = onStartPlay,
-                        shape = playShape,
-                        color = Color(0xFFFF0000).copy(alpha = 0.92f),
-                        shadowElevation = 0.dp,
+                    Box(
                         modifier = Modifier
                             .size(width = 62.dp, height = 42.dp)
                             .dsFloatingControlElevation(shape = playShape, isDark = true)
+                            .clip(playShape)
+                            .background(Color(0xFFFF0000).copy(alpha = 0.92f), playShape)
+                            .clickable(role = Role.Button, onClick = onStartPlay)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

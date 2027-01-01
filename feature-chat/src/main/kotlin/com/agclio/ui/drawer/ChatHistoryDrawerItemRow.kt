@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -194,9 +193,11 @@ internal fun ChatHistoryItemRow(
             when {
                 isNeedsYou -> {
                     Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = AppColors.warning.copy(alpha = 0.16f)
+                    val needsYouShape = RoundedCornerShape(4.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(needsYouShape)
+                            .background(AppColors.warning.copy(alpha = 0.16f), needsYouShape)
                     ) {
                         Text(
                             text = stringResource(R.string.agclio_chat_shell_pending_confirmation),

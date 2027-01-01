@@ -1,5 +1,6 @@
 package com.agclio.ui.video
 
+import com.agclio.ui.designsystem.DsWorkspaceTopBar
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -858,88 +859,93 @@ private fun VideoStudioTopBar(
     onUndo: () -> Unit,
     onOpenExport: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .dsTopEdgeMaterial(base = MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-    ) {
-        DsTopBarIconButton(
-            icon = DsRoundedIcons.Back,
-            contentDescription = "返回",
-            onClick = onBack,
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    DsWorkspaceTopBar(
+        modifier = Modifier.dsTopEdgeMaterial(base = MaterialTheme.colorScheme.background),
+        containerColor = Color.Transparent,
+        expandedHeight = 56.dp,
+        navigationIcon = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Back,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
+        },
+        title = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
-                    text = "视频剪辑",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.isApplyingPatch || state.isAutoReframing || state.isAddingAsset || state.isSynthesizingVoiceover) {
-                    DsBlockScanIndicator(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                ) {
+                    Text(
+                        text = "视频剪辑",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (state.isApplyingPatch || state.isAutoReframing || state.isAddingAsset || state.isSynthesizingVoiceover) {
+                        DsBlockScanIndicator(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            blockCount = 4,
+                        )
+                    }
+                }
+                val plan = state.plan
+                if (plan != null) {
+                    val src = VideoStudioUiLogic.formatShortDuration(plan.stats.sourceDurationMs)
+                    val out = VideoStudioUiLogic.formatShortDuration(plan.stats.outputDurationMs)
+                    val savedPct = (plan.stats.savedRatio * 100f).toInt()
+                    Text(
+                        text = "$src → $out · 省 $savedPct% · v${plan.version}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        blockCount = 4,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            val plan = state.plan
-            if (plan != null) {
-                val src = VideoStudioUiLogic.formatShortDuration(plan.stats.sourceDurationMs)
-                val out = VideoStudioUiLogic.formatShortDuration(plan.stats.outputDurationMs)
-                val savedPct = (plan.stats.savedRatio * 100f).toInt()
-                Text(
-                    text = "$src → $out · 省 $savedPct% · v${plan.version}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        },
+        actions = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                modifier = Modifier.padding(end = AgclioDesign.spacing.xs),
+            ) {
+                if (state.recentSessions.isNotEmpty()) {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Folder,
+                        contentDescription = "草稿箱",
+                        onClick = onOpenDrafts,
+                    )
+                }
+
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Search,
+                    contentDescription = "热点浏览器",
+                    onClick = onOpenTrendBrowser,
                 )
+
+                if (state.plan != null) {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Undo,
+                        contentDescription = "撤销",
+                        enabled = state.canUndo && !state.isApplyingPatch,
+                        onClick = onUndo,
+                    )
+                    DsButton(
+                        text = "导出",
+                        onClick = onOpenExport,
+                        kind = DsButtonKind.PRIMARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !state.isApplyingPatch,
+                    )
+                }
             }
-        }
-
-        if (state.recentSessions.isNotEmpty()) {
-            DsTopBarIconButton(
-                icon = DsRoundedIcons.Folder,
-                contentDescription = "草稿箱",
-                onClick = onOpenDrafts,
-            )
-        }
-
-        DsTopBarIconButton(
-            icon = DsRoundedIcons.Search,
-            contentDescription = "热点浏览器",
-            onClick = onOpenTrendBrowser,
-        )
-
-        if (state.plan != null) {
-            DsTopBarIconButton(
-                icon = DsRoundedIcons.Undo,
-                contentDescription = "撤销",
-                enabled = state.canUndo && !state.isApplyingPatch,
-                onClick = onUndo,
-            )
-            DsButton(
-                text = "导出",
-                onClick = onOpenExport,
-                kind = DsButtonKind.PRIMARY,
-                size = DsButtonSize.COMPACT,
-                enabled = !state.isApplyingPatch,
-            )
-        }
-    }
+        },
+    )
 }
 
 @Composable

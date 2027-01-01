@@ -1,5 +1,7 @@
 package com.agclio.ui.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.data.preferences.AppBuildConfig
 import com.agclio.core.resources.R
@@ -36,7 +38,6 @@ import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import com.agclio.ui.designsystem.dsExpandedSurfaceColor
 import com.agclio.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -160,16 +160,14 @@ internal fun TopBarPullDownHudScaffold(
             } else {
                 surfaceColor
             }
-            Surface(
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .topBarPullDownHud(enabled = true, pull = pull, fromPanel = true)
                     .graphicsLayer { pull.applyFluidContainerMorph(this, corner.toPx(), reduced) }
+                    .clip(panelShape)
                     .dsReadableFloatingBackground(shape = panelShape, base = hudBase, isDark = dark || fixedDark),
-                shape = panelShape,
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 0.dp,
             ) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
                     header()
@@ -199,6 +197,7 @@ internal fun TopBarPullDownHudScaffold(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -386,12 +385,12 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
     )
     val cardShape = DsSquircleShape(AgclioDesign.radii.md)
 
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardBg, cardShape)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
-        shape = cardShape,
-        color = cardBg,
     ) {
         Column(Modifier.fillMaxWidth()) {
             // Compact 1-line header (tap toggles expansion when live session status is supported, otherwise opens MCP settings)

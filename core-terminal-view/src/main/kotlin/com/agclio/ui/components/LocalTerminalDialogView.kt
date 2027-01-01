@@ -21,7 +21,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -503,16 +502,17 @@ private fun ExtraKey(
 
     val keyShape = RoundedCornerShape(10.dp)
 
-    Surface(
+    Box(
         modifier = keyModifier
             .heightIn(min = 34.dp)
             .dsElasticPress(highlightShape = keyShape)
+            .clip(keyShape)
+            .background(backgroundColor, keyShape)
             .dsSurfaceInnerRim(
                 shape = keyShape,
                 tier = DsSurfaceRimTier.TACTILE,
                 enabled = isActive || isLocked || isPressed
             )
-            .clip(keyShape)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 this.onClick {
@@ -528,10 +528,7 @@ private fun ExtraKey(
                         } ?: false
                     }
                 }
-            },
-        color = backgroundColor,
-        border = null,
-        shape = keyShape
+            }
     ) {
         Box(
             modifier = Modifier

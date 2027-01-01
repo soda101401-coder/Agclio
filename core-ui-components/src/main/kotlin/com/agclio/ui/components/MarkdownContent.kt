@@ -15,7 +15,6 @@ import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -275,12 +274,16 @@ fun MarkdownBlockView(
             }
             val quoteFill = chatStyle?.quoteFill ?: 0f
             val isBareQuote = quoteFill <= 0.001f
-            Surface(
+            val quoteShape = if (isBareQuote) RoundedCornerShape(0.dp) else RoundedCornerShape(AgclioDesign.radii.sm)
+            Box(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                shape = if (isBareQuote) RoundedCornerShape(0.dp) else RoundedCornerShape(AgclioDesign.radii.sm),
-                color = if (isBareQuote) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = quoteFill)
+                    .padding(vertical = 6.dp)
+                    .clip(quoteShape)
+                    .background(
+                        if (isBareQuote) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = quoteFill),
+                        quoteShape,
+                    )
             ) {
                 Row(
                     modifier = Modifier.height(IntrinsicSize.Min),
@@ -407,16 +410,18 @@ fun MarkdownAlertView(
 
     val displayTitle = alert.title ?: style.defaultTitle
 
-    Surface(
+    val alertShape = RoundedCornerShape(AgclioDesign.radii.sm)
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(AgclioDesign.radii.sm),
-        color = if (isDark) style.darkBg else style.lightBg,
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.09f)
-        )
+            .padding(vertical = 5.dp)
+            .clip(alertShape)
+            .background(if (isDark) style.darkBg else style.lightBg, alertShape)
+            .border(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.09f),
+                alertShape,
+            )
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
@@ -606,18 +611,17 @@ fun CopyableProseCard(
         }
     }
     val shape = RoundedCornerShape(AgclioDesign.radii.md)
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        shape = shape,
-        color = scheme.onSurface.copy(alpha = if (isDark) 0.055f else 0.036f),
-        border = BorderStroke(
-            AgclioDesign.borders.hairline,
-            scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.08f)
-        ),
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp
+            .padding(vertical = 6.dp)
+            .clip(shape)
+            .background(scheme.onSurface.copy(alpha = if (isDark) 0.055f else 0.036f), shape)
+            .border(
+                AgclioDesign.borders.hairline,
+                scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.08f),
+                shape,
+            )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -637,9 +641,18 @@ fun CopyableProseCard(
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
-                Surface(
+                Box(
                     modifier = Modifier
                         .clip(CircleShape)
+                        .background(
+                            if (copied) QuotaGreen.copy(alpha = 0.14f) else scheme.surface.copy(alpha = if (isDark) 0.72f else 0.92f),
+                            CircleShape,
+                        )
+                        .border(
+                            AgclioDesign.borders.hairline,
+                            if (copied) Color.Transparent else scheme.onSurface.copy(alpha = 0.08f),
+                            CircleShape,
+                        )
                         .clickable {
                             copyReadingMarkdownToClipboard(context, text, label = title ?: "Draft")
                             copied = true
@@ -647,13 +660,7 @@ fun CopyableProseCard(
                                 context.getString(R.string.code_block_copied),
                                 ChatToastType.SUCCESS
                             )
-                        },
-                    shape = CircleShape,
-                    color = if (copied) QuotaGreen.copy(alpha = 0.14f) else scheme.surface.copy(alpha = if (isDark) 0.72f else 0.92f),
-                    border = BorderStroke(
-                        AgclioDesign.borders.hairline,
-                        if (copied) Color.Transparent else scheme.onSurface.copy(alpha = 0.08f)
-                    )
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),

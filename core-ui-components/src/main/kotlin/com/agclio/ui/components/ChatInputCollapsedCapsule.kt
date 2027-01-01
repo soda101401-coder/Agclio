@@ -1,5 +1,10 @@
 package com.agclio.ui.components
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentRunPhase
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -12,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,12 +70,7 @@ internal fun ChatInputCollapsedCapsule(
         }
         val labelColor = if (pillAttention) com.agclio.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface
 
-        Surface(
-            onClick = { onExpandComposer?.invoke() },
-            shape = CircleShape,
-            color = pillColor,
-            border = null,
-            shadowElevation = 0.dp,
+        Box(
             modifier = Modifier
                 .padding(bottom = 6.dp)
                 .graphicsLayer {
@@ -82,7 +81,10 @@ internal fun ChatInputCollapsedCapsule(
                     scaleX = 0.88f + 0.12f * px
                     scaleY = 0.92f + 0.08f * py
                 }
-                .then(pillSurfaceModifier),
+                .then(pillSurfaceModifier)
+                .clip(CircleShape)
+                .background(pillColor, CircleShape)
+                .clickable(role = Role.Button) { onExpandComposer?.invoke() },
         ) {
             Row(
                 modifier = Modifier

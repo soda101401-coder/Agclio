@@ -1,5 +1,9 @@
 package com.agclio.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBottomSheet
@@ -23,7 +27,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +44,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -310,11 +312,13 @@ internal fun HtmlLayerEditDock(
                     vertical = AgclioDesign.spacing.sm
                 )
         ) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.lg),
-                color = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+            val layersPanelShape = RoundedCornerShape(AgclioDesign.radii.lg)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(layersPanelShape)
+                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f), layersPanelShape)
+                    .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), layersPanelShape)
             ) {
                 Column(
                     modifier = Modifier
@@ -354,12 +358,13 @@ internal fun HtmlLayerEditDock(
                                 } else {
                                     scheme.outlineVariant.copy(alpha = 0.4f)
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(AgclioDesign.radii.pill),
-                                    color = chipBg,
-                                    border = BorderStroke(1.dp, chipBorder),
+                                val layerChipShape = RoundedCornerShape(AgclioDesign.radii.pill)
+                                Box(
                                     modifier = Modifier
                                         .alpha(if (layer.visible) 1f else 0.48f)
+                                        .clip(layerChipShape)
+                                        .background(chipBg, layerChipShape)
+                                        .border(1.dp, chipBorder, layerChipShape)
                                         .clickable { controller.selectLayer(layer.id) }
                                 ) {
                                     Text(

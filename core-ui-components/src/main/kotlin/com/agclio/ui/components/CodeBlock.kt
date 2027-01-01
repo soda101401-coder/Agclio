@@ -399,11 +399,11 @@ fun CodeBlock(
             if (isLongCode) {
                 val footerTextColor = AppColors.current.codeText.copy(alpha = 0.78f)
                 DsHairlineDivider(color = AppColors.current.codeText.copy(alpha = 0.08f))
-                Surface(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { toggleExpand() },
-                    color = AppColors.current.codeBg.copy(alpha = 0.85f)
+                        .background(AppColors.current.codeBg.copy(alpha = 0.85f))
+                        .clickable { toggleExpand() }
                 ) {
                     Row(
                         modifier = Modifier

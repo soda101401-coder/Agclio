@@ -250,16 +250,15 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
     val savedDownload = receipts[downloadKey]?.saved
 
     val cardShape = RoundedCornerShape(20.dp)
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
+            .clip(cardShape)
+            .background(dsGroupedCardColor(), cardShape)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
-        shape = cardShape,
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        shadowElevation = 0.dp,
     ) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 Modifier
@@ -364,6 +363,7 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
                 }
             }
         }
+            }
     }
 }
 
@@ -382,7 +382,8 @@ private fun VideoSurface(c: VideoPlayerController, slot: VideoSlot, modifier: Mo
                     private var surface: Surface? = null
 
                     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                        surface = Surface(texture).also { c.attachSurface(slot, it) }
+                        // ui-native: Android TextureView rendering Surface for Media3 video playback
+                        surface = android.view.Surface(texture).also { c.attachSurface(slot, it) }
                     }
 
                     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
@@ -738,10 +739,15 @@ private fun BoxScope.TopBar(title: String, onBack: () -> Unit, pad: Dp, menu: @C
 
 @Composable
 private fun PlayDisc(icon: ImageVector, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = Color.Black.copy(alpha = 0.5f), modifier = modifier.size(size)) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = stringResource(R.string.video_player_ui_play_or_pause), tint = Color.White, modifier = Modifier.size(size * 0.6f))
-        }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = stringResource(R.string.video_player_ui_play_or_pause), tint = Color.White, modifier = Modifier.size(size * 0.6f))
     }
 }
 

@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import androidx.compose.ui.semantics.Role
 import com.agclio.core.resources.R
 import com.agclio.data.local.AndroidHostRuntime
 import com.agclio.data.local.LinuxEnvironmentManager
@@ -38,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,12 +73,10 @@ internal fun LocalTerminalSessionHeader(
 ) {
     val activeTitle by activeSession.title.collectAsStateWithLifecycle()
     val currentOnDragDelta by rememberUpdatedState(onDragDelta)
-    Surface(
-        color = backgroundColor,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .background(backgroundColor)
             .then(
                 if (onDragDelta != null) {
                     Modifier.draggable(
@@ -183,10 +181,13 @@ internal fun LocalTerminalRecoveryStrip(
 ) {
     val terminalNotice = hostStatus ?: if (isExited) stringResource(R.string.local_terminal_dialog_session_ended) else null
     if (terminalNotice != null) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
-            shape = RoundedCornerShape(10.dp)
+        val noticeShape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .clip(noticeShape)
+                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f), noticeShape)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -202,16 +203,17 @@ internal fun LocalTerminalRecoveryStrip(
                     modifier = Modifier.weight(1f)
                 )
                 if (customSession == null) {
-                    Surface(
-                        onClick = {
-                            val deadId = activeSession.id
-                            LocalTerminalManager.createNewSession(context)
-                            if (isExited || hostStatus != null) {
-                                LocalTerminalManager.closeSession(deadId)
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.14f), CircleShape)
+                            .clickable(role = Role.Button) {
+                                val deadId = activeSession.id
+                                LocalTerminalManager.createNewSession(context)
+                                if (isExited || hostStatus != null) {
+                                    LocalTerminalManager.closeSession(deadId)
+                                }
                             }
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = stringResource(R.string.local_terminal_dialog_recreate_session),
@@ -262,7 +264,7 @@ internal fun LocalTerminalFloatingTabPill(
 
     val pillShape = RoundedCornerShape(20.dp)
     val isDark = isAppInDarkTheme()
-    Surface(
+    Box(
         modifier = modifier
             .statusBarsPadding()
             .displayCutoutPadding()
@@ -271,6 +273,8 @@ internal fun LocalTerminalFloatingTabPill(
             .offset { IntOffset(dragOffsetX.coerceIn(minX, maxX).roundToInt(), dragOffsetY.coerceIn(minY, maxY).roundToInt()) }
             .dsElasticPress(highlightShape = pillShape)
             .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
+            .clip(pillShape)
+            .background(com.agclio.theme.AppColors.current.editorPanel.copy(alpha = 0.95f), pillShape)
             .dsSurfaceInnerRim(shape = pillShape, tier = DsSurfaceRimTier.FLOATING)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
@@ -278,11 +282,7 @@ internal fun LocalTerminalFloatingTabPill(
                     dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(minX, maxX)
                     dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minY, maxY)
                 }
-            },
-        shape = pillShape,
-        color = com.agclio.theme.AppColors.current.editorPanel.copy(alpha = 0.95f),
-        border = null,
-        shadowElevation = 0.dp
+            }
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -498,8 +498,7 @@ internal fun LocalTerminalFloatingTabPill(
                     }
                     DsHairlineDivider()
 
-                    Surface(
-                        color = Color.Transparent,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(

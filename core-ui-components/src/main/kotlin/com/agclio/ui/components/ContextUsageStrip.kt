@@ -1,9 +1,11 @@
 package com.agclio.ui.components
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -61,10 +63,11 @@ internal fun MetricSourceBadge(
     modifier: Modifier = Modifier
 ) {
     val tint = metricSourceColor(source)
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(4.dp),
-        color = tint.copy(alpha = 0.12f)
+    val badgeShape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = modifier
+            .clip(badgeShape)
+            .background(tint.copy(alpha = 0.12f), badgeShape)
     ) {
         Text(
             text = metricSourceLabel(source),

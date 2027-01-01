@@ -1,5 +1,6 @@
 package com.agclio.ui.agents
 
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
@@ -38,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -366,14 +366,12 @@ private fun ApprovalBody(
             val isLongPreview = item.preview.length > 90 || item.preview.count { it == '\n' } >= 2
             val canTogglePreview = isLongPreview || !item.reason.isNullOrBlank() || previewExpanded || previewOverflows
             val insetShape = RoundedCornerShape(AgclioDesign.radii.md)
-            Surface(
-                shape = insetShape,
-                color = dsGroupedCanvasColor(),
-                tonalElevation = AgclioDesign.elevation.flat,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
                     .clip(insetShape)
+                    .background(dsGroupedCanvasColor(), insetShape)
                     .clickable(
                         enabled = canTogglePreview,
                         onClickLabel = if (!canTogglePreview) null else stringResource(
@@ -429,11 +427,12 @@ private fun ApprovalBody(
             }
         }
         if (!item.markdown.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                color = dsGroupedCanvasColor(),
-                tonalElevation = AgclioDesign.elevation.flat,
-                modifier = Modifier.fillMaxWidth()
+            val markdownShape = RoundedCornerShape(AgclioDesign.radii.md)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(markdownShape)
+                    .background(dsGroupedCanvasColor(), markdownShape)
             ) {
                 Column(
                     modifier = Modifier

@@ -114,20 +114,17 @@ fun FloatingVideoPlayerOverlay(
             if (!isExpanded) {
                 val expandLabel = stringResource(R.string.floating_video_player_overlay_expand_controls, activeState.title)
                 // Compact Floating Circle Button
-                Surface(
-                    onClick = { isExpanded = true },
-                    shape = CircleShape,
-                    color = bgColor,
-                    border = null,
-                    shadowElevation = 0.dp,
+                Box(
                     modifier = Modifier
                         .size(50.dp)
                         .dsElasticPress(highlightShape = CircleShape)
                         .dsFloatingControlElevation(shape = CircleShape, isDark = isDark)
+                        .clip(CircleShape)
+                        .background(bgColor, CircleShape)
                         .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING)
+                        .clickable(role = Role.Button) { isExpanded = true }
                         .semantics {
                             contentDescription = expandLabel
-                            role = Role.Button
                         }
                 ) {
                     Box(
@@ -173,11 +170,7 @@ fun FloatingVideoPlayerOverlay(
             } else {
                 // Expanded Floating Control Card
                 val expandedShape = RoundedCornerShape(14.dp)
-                Surface(
-                    shape = expandedShape,
-                    color = bgColor.copy(alpha = 0.96f),
-                    border = null,
-                    shadowElevation = 0.dp,
+                Box(
                     modifier = Modifier
                         .width(280.dp)
                         .wrapContentHeight()
@@ -187,6 +180,8 @@ fun FloatingVideoPlayerOverlay(
                             isDark = isDark,
                             alphaScale = 0.96f,
                         )
+                        .clip(expandedShape)
+                        .background(bgColor.copy(alpha = 0.96f), expandedShape)
                         .dsSurfaceInnerRim(shape = expandedShape, tier = DsSurfaceRimTier.FLOATING)
                 ) {
                     Column(

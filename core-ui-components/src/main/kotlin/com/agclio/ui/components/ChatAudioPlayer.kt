@@ -1,5 +1,10 @@
 package com.agclio.ui.components
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.data.remote.HubMediaResolver
 import com.agclio.domain.model.ChatAttachment
@@ -38,7 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -435,16 +439,15 @@ private fun ChatAudioPlayerCore(
     val seekLabel = stringResource(R.string.video_player_ui_seek_position)
 
     val cardShape = RoundedCornerShape(20.dp)
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .clip(cardShape)
+            .background(dsGroupedCardColor(), cardShape)
             .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
-        shape = cardShape,
-        color = dsGroupedCardColor(),
-        contentColor = scheme.onSurface,
-        shadowElevation = 0.dp,
     ) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -460,15 +463,18 @@ private fun ChatAudioPlayerCore(
                     else -> R.string.chat_audio_player_play
                 }
             )
-            Surface(
-                onClick = { playOrPauseAudio() },
-                enabled = !isBuffering,
-                shape = CircleShape,
-                color = if (hasError) MaterialTheme.colorScheme.error else AppColors.primary,
-                modifier = Modifier.size(36.dp).semantics {
-                    contentDescription = playbackLabel
-                    role = Role.Button
-                }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (hasError) MaterialTheme.colorScheme.error else AppColors.primary,
+                        CircleShape,
+                    )
+                    .clickable(enabled = !isBuffering, role = Role.Button) { playOrPauseAudio() }
+                    .semantics {
+                        contentDescription = playbackLabel
+                    }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (isBuffering) {
@@ -628,6 +634,7 @@ private fun ChatAudioPlayerCore(
                 )
             }
         }
+            }
     }
 }
 

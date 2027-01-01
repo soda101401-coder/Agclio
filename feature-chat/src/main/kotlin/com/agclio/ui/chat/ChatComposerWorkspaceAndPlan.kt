@@ -1,3 +1,4 @@
+import androidx.compose.foundation.LocalIndication
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class
@@ -5,6 +6,8 @@
 
 package com.agclio.ui.chat
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import com.agclio.data.local.hasSharedBridgeCapability
 import com.agclio.core.resources.R
 import com.agclio.domain.model.ExecutionState
@@ -58,7 +61,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -276,7 +278,7 @@ internal fun ChatComposerWorkspaceControl(
         val wsShape = CircleShape
         val wsGlass = dsMaterialHasBackdrop()
         val wsLiquidGlass = wsGlass && com.agclio.theme.ThemeManager.glassMaterialStyle == com.agclio.theme.GlassMaterialStyle.LIQUID_GLASS
-        Surface(
+        Box(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
                 .dsFluidPopupTrigger(workspaceTrigger, enabled = fluidAnimation)
@@ -286,10 +288,9 @@ internal fun ChatComposerWorkspaceControl(
                     isDark = isDark,
                     backdropBase = wsBase,
                     pressedScale = 1.05f,
-                ),
-            shape = wsShape,
-            color = if (wsGlass) Color.Transparent else com.agclio.ui.designsystem.dsMaterialCardColor(wsBase),
-            border = null,
+                )
+                .clip(wsShape)
+                .background(if (wsGlass) Color.Transparent else com.agclio.ui.designsystem.dsMaterialCardColor(wsBase), wsShape),
         ) {
             Row(
                 modifier = Modifier

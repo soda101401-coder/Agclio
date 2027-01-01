@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -210,9 +209,10 @@ fun MarkdownTableView(
         val cellLineHeight = if (grid) 18.5.sp else 20.sp
 
         ColorDetailSheetHost {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = surfaceColor
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(surfaceColor)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (grid) {

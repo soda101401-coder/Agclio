@@ -1,5 +1,6 @@
 package com.agclio.ui.components
 
+import androidx.compose.foundation.background
 import com.agclio.theme.DsPopupTriggerState
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
@@ -13,7 +14,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -284,13 +284,13 @@ internal fun ComposerAttachmentButton(
     val interaction = remember { MutableInteractionSource() }
     val carry = trigger?.dragSelection?.takeIf { onAnchor != null }
     val label = stringResource(R.string.chat_input_bar_add_attachments)
-    Surface(
-        shape = CircleShape,
-        color = fill,
+    Box(
         modifier = Modifier.size(size)
             .pressScaleFeedback(interaction)
             .dsReportButtonAnchor(onAnchor)
-            .dsJellyPopupRebound(expanded = expanded, trigger = trigger),
+            .dsJellyPopupRebound(expanded = expanded, trigger = trigger)
+            .clip(CircleShape)
+            .background(fill, CircleShape),
     ) {
         Box(
             modifier = (if (carry != null) Modifier.dsPopupAnchorCarry(carry) else Modifier)

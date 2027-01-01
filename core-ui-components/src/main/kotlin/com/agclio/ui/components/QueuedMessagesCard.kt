@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -139,7 +138,7 @@ fun QueuedMessagesCard(
                 .padding(top = topPeekDp, bottom = bottomSpacing)
         ) {
             if (secondPeek > 0.01f) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .matchParentSize()
                         .padding(horizontal = 24.dp)
@@ -147,21 +146,18 @@ fun QueuedMessagesCard(
                             translationY = -(firstPeek * 8.dp.toPx() + secondPeek * 7.dp.toPx())
                             alpha = secondPeek * (if (isDark) 0.56f else 0.72f)
                         }
+                        .clip(groupShape)
+                        .background(backCard2Color, groupShape)
                         .dsSurfaceInnerRim(
                             shape = groupShape,
                             tier = DsSurfaceRimTier.TACTILE,
                             enabled = true,
                         ),
-                    shape = groupShape,
-                    color = backCard2Color,
-                    tonalElevation = AgclioDesign.elevation.flat,
-                    shadowElevation = if (isDark) 0.dp else 0.5.dp,
-                    content = {}
                 )
             }
 
             if (firstPeek > 0.01f) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .matchParentSize()
                         .padding(horizontal = 12.dp)
@@ -169,16 +165,13 @@ fun QueuedMessagesCard(
                             translationY = -(firstPeek * 8.dp.toPx())
                             alpha = firstPeek * (if (isDark) 0.78f else 0.88f)
                         }
+                        .clip(groupShape)
+                        .background(backCard1Color, groupShape)
                         .dsSurfaceInnerRim(
                             shape = groupShape,
                             tier = DsSurfaceRimTier.TACTILE,
                             enabled = true,
                         ),
-                    shape = groupShape,
-                    color = backCard1Color,
-                    tonalElevation = AgclioDesign.elevation.flat,
-                    shadowElevation = if (isDark) 0.dp else 1.dp,
-                    content = {}
                 )
             }
 

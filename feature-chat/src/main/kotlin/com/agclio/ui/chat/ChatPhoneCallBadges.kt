@@ -1,5 +1,11 @@
 package com.agclio.ui.chat
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import com.agclio.core.resources.R
 import com.agclio.core.voice.VoiceCallThinkingTier
 import com.agclio.core.voice.VoiceSessionState
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -25,10 +30,14 @@ internal fun PhoneCallBadges(state: VoiceSessionState, onToggleDiscussOnly: () -
         horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Surface(
-            onClick = onToggleDiscussOnly,
-            shape = CircleShape,
-            color = if (state.discussOnly) colors.primaryContainer else colors.surfaceContainerHigh
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(
+                    if (state.discussOnly) colors.primaryContainer else colors.surfaceContainerHigh,
+                    CircleShape,
+                )
+                .clickable(role = Role.Button, onClick = onToggleDiscussOnly)
         ) {
             Text(
                 text = stringResource(

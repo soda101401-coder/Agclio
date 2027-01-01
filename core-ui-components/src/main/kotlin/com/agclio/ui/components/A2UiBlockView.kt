@@ -22,7 +22,6 @@ import com.agclio.ui.designsystem.DsSwitch
 import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.dsHighContrastFill
 import com.agclio.ui.designsystem.dsOnHighContrastFill
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -584,13 +582,18 @@ private fun A2UiNodeView(
                         val isSelected = opt.value in selected
                         val pillInteraction = remember { MutableInteractionSource() }
                         val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
-                        Surface(
-                            shape = pillShape,
-                            color = if (isSelected) dsHighContrastFill() else Color.Transparent,
-                            border = if (isSelected) null else BorderStroke(AgclioDesign.borders.hairline, scheme.outlineVariant),
+                        Box(
                             modifier = Modifier
                                 .pressScaleFeedback(pillInteraction)
                                 .clip(pillShape)
+                                .background(
+                                    if (isSelected) dsHighContrastFill() else Color.Transparent,
+                                    pillShape,
+                                )
+                                .then(
+                                    if (isSelected) Modifier
+                                    else Modifier.border(AgclioDesign.borders.hairline, scheme.outlineVariant, pillShape)
+                                )
                                 .clickable(
                                     interactionSource = pillInteraction,
                                     indication = LocalIndication.current
