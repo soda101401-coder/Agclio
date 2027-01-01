@@ -419,7 +419,6 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_CLONE3 as u32,
     SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
-    crate::exec_reclaim::SYS_SET_ROBUST_LIST as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
 ];
 
@@ -1920,13 +1919,10 @@ unsafe fn handle_getdents64(x: &[u64; 31]) -> isize { unsafe {
                 break;
             }
             let name_ptr = entry.add(19);
-            let max_name = reclen - 19;
-            let mut nlen = 0usize;
-            while nlen < max_name && *name_ptr.add(nlen) != 0 {
-                nlen += 1;
-            }
-            let name = core::slice::from_raw_parts(name_ptr, nlen);
-            if name != b".agclio-l2s" {
+            let is_hidden = reclen >= 19 + 12
+                && *name_ptr == b'.'
+                && core::slice::from_raw_parts(name_ptr, 12) == b".agclio-l2s\0";
+            if !is_hidden {
                 if write_pos != read_pos {
                     core::ptr::copy(entry, dirp.add(write_pos), reclen);
                 }
@@ -2539,7 +2535,7 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
             if r==0{crate::exec_reclaim::note_rseq(x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);}
             crate::exec_reclaim::end_pointer_registration(nr,r);r
         }
-        crate::exec_reclaim::SYS_SET_ROBUST_LIST|crate::exec_reclaim::SYS_TIMER_CREATE=>{
+        crate::exec_reclaim::SYS_TIMER_CREATE=>{
             crate::exec_reclaim::begin_pointer_registration();
             let r=syscall3(nr,x[0] as usize,x[1] as usize,x[2] as usize);
             crate::exec_reclaim::end_pointer_registration(nr,r);r
