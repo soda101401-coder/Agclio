@@ -242,7 +242,7 @@ internal class ChatListScrollState(
     val showScrollButton: Boolean,
     val showWorkspaceCapsuleState: State<Boolean>,
     val shouldAutoScroll: Boolean,
-    val isUserDragging: Boolean,
+    val isUserDraggingState: State<Boolean>,
     val onResumeFollowTail: () -> Unit,
     val onExpandComposer: () -> Unit,
     val onPauseFollowTail: () -> Unit,
@@ -250,6 +250,19 @@ internal class ChatListScrollState(
 ) {
     val showWorkspaceCapsule: Boolean
         get() = showWorkspaceCapsuleState.value
+    val isUserDragging: Boolean
+        get() = isUserDraggingState.value
+}
+
+@Composable
+private fun ChatScrollMotionToken(listState: LazyListState) {
+    val isScrollInProgress by remember(listState) {
+        derivedStateOf { listState.isScrollInProgress }
+    }
+    com.agclio.ui.designsystem.DsRouteMotionToken(
+        active = isScrollInProgress,
+        kind = com.agclio.ui.designsystem.DsRouteMotionKind.Gesture,
+    )
 }
 
 @Composable
@@ -269,14 +282,11 @@ internal fun rememberChatListScrollState(
             firstVisibleItemScrollOffset = initialSavedPos?.offset?.coerceAtLeast(0) ?: 0
         )
     }
-    val isScrollInProgress by remember(listState) {
-        derivedStateOf { listState.isScrollInProgress }
-    }
     var anchorRestored by remember(viewportKey) { mutableStateOf(false) }
     LaunchedEffect(feedItems, viewportKey) {
         val saved = initialSavedPos ?: return@LaunchedEffect
         val anchor = saved.itemKey ?: return@LaunchedEffect
-        if (anchorRestored || saved.isNearBottom || isScrollInProgress) return@LaunchedEffect
+        if (anchorRestored || saved.isNearBottom || listState.isScrollInProgress) return@LaunchedEffect
         val index = feedItems.indexOfFirst { it.key == anchor }
         if (index >= 0) {
             anchorRestored = true
@@ -284,10 +294,7 @@ internal fun rememberChatListScrollState(
         }
     }
 
-    com.agclio.ui.designsystem.DsRouteMotionToken(
-        active = isScrollInProgress,
-        kind = com.agclio.ui.designsystem.DsRouteMotionKind.Gesture,
-    )
+    ChatScrollMotionToken(listState)
     val density = LocalDensity.current
     val scrollAwayThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
     val isAtBottom by remember(listState) {
@@ -309,7 +316,7 @@ internal fun rememberChatListScrollState(
     var shouldAutoScroll by remember(listState) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
-    var isUserDragging by remember(listState) { mutableStateOf(false) }
+    val isUserDraggingState = remember(listState) { mutableStateOf(false) }
     val composerMotion = remember(listState, hideWorkspaceThresholdPx, showWorkspaceThresholdPx) {
         ComposerScrollMotion(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
             hideWorkspaceThresholdPx, showWorkspaceThresholdPx)
@@ -348,11 +355,11 @@ internal fun rememberChatListScrollState(
             when (interaction) {
                 is DragInteraction.Start -> {
                     composerMotion.onDragStarted()
-                    isUserDragging = true
+                    isUserDraggingState.value = true
                     shouldAutoScroll = false
                     pendingSendFeed = null
                 }
-                is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDragging = false
+                is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDraggingState.value = false
             }
         }
     }
@@ -360,22 +367,31 @@ internal fun rememberChatListScrollState(
         snapshotFlow {
             Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
         }.collect { (index, offset, canScrollForward) ->
-            composerMotion.update(index, offset, canScrollForward, listState.isScrollInProgress, isUserDragging)
+            composerMotion.update(index, offset, canScrollForward, listState.isScrollInProgress, isUserDraggingState.value)
                 ?.let { showWorkspaceCapsuleState.value = it }
         }
     }
     // Do not resume while a drag or its fling is still moving the viewport.
-    LaunchedEffect(isAtBottom, isUserDragging, isScrollInProgress) {
-        if (isAtBottom && !isUserDragging && !isScrollInProgress) {
-            shouldAutoScroll = true
-            showWorkspaceCapsuleState.value = true
-        }
+    LaunchedEffect(listState, composerMotion) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (!scrolling) {
+                    composerMotion.onScrollIdle()
+                    isUserDraggingState.value = false
+                }
+            }
     }
-    LaunchedEffect(composerMotion, isScrollInProgress) {
-        if (!isScrollInProgress) {
-            composerMotion.onScrollIdle()
-            isUserDragging = false
-        }
+    val latestIsAtBottom by rememberUpdatedState(isAtBottom)
+    LaunchedEffect(listState) {
+        snapshotFlow { latestIsAtBottom && !isUserDraggingState.value && !listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { settledAtBottom ->
+                if (settledAtBottom) {
+                    shouldAutoScroll = true
+                    showWorkspaceCapsuleState.value = true
+                }
+            }
     }
     var hadFeedItems by remember(listState) { mutableStateOf(false) }
     SideEffect { if (hasFeedItems) hadFeedItems = true }
@@ -392,7 +408,7 @@ internal fun rememberChatListScrollState(
         showScrollButton = isAwayFromBottom && !shouldAutoScroll,
         showWorkspaceCapsuleState = showWorkspaceCapsuleState,
         shouldAutoScroll = shouldAutoScroll && pendingSendFeed !== feedItems,
-        isUserDragging = isUserDragging,
+        isUserDraggingState = isUserDraggingState,
         onResumeFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = true

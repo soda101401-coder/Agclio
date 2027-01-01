@@ -598,7 +598,7 @@ internal fun ChatScreenScaffold(
                                     onComposerWidthChanged = onComposerWidthChanged,
                                     onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
                                     onDockedQuestionChanged = onDockedQuestionChanged,
-                                    workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    workspaceCapsuleVisibleState = scrollState.showWorkspaceCapsuleState,
                                     latestPlan = latestPlan,
                                     activeSubagents = activeSubagents,
                                     teamParentNode = teamExecution.parent,

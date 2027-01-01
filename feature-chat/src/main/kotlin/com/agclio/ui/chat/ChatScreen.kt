@@ -428,7 +428,7 @@ fun ChatScreen(
         mentionTrigger = draftState.mentionTrigger,
         isAtBottom = scrollState.isAtBottom,
         shouldAutoScroll = scrollState.shouldAutoScroll,
-        isUserDragging = scrollState.isUserDragging,
+        isUserDraggingState = scrollState.isUserDraggingState,
         showScrollButton = scrollState.showScrollButton,
         workingSnapshot = workingSnapshot,
         dockedQuestionId = dockedQuestionId,
@@ -606,7 +606,9 @@ fun ChatScreen(
         )
     }
 
-    val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
+    val drawerFullyOpen by remember(drawerState) {
+        derivedStateOf { drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning }
+    }
     val chatMaterialVisible = com.agclio.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
     val hasChatHostOverlay = nativeReviewOpen || nativeTerminalsOpen ||
         dialogs.projectContextWorkspace != null || dialogs.showProjectPickerDialog ||

@@ -40,8 +40,24 @@ half4 main(float2 coord) {
     half coverage = half(uFadeOpenBoundary > 0.5
         ? smoothstep(0.0, 0.12, edgeT)
         : 1.0);
-    if (radius < 0.25) {
+    if (radius < 0.35) {
         return content.eval(coord) * coverage;
+    }
+    if (radius < 4.0) {
+        float2 stepVec = uAxis * (radius * 0.5);
+        half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.49911642;
+        acc += (content.eval(clamp(coord + stepVec, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec, uMinBound, uMaxBound))) * 0.22851215;
+        acc += (content.eval(clamp(coord + stepVec * 2.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 2.0, uMinBound, uMaxBound))) * 0.02192964;
+        return acc * coverage;
+    }
+    if (radius < 12.0) {
+        float2 stepVec = uAxis * (radius * 0.25);
+        half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.25040447;
+        acc += (content.eval(clamp(coord + stepVec * 1.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 1.0, uMinBound, uMaxBound))) * 0.20597710;
+        acc += (content.eval(clamp(coord + stepVec * 2.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 2.0, uMinBound, uMaxBound))) * 0.11464352;
+        acc += (content.eval(clamp(coord + stepVec * 3.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 3.0, uMinBound, uMaxBound))) * 0.04317515;
+        acc += (content.eval(clamp(coord + stepVec * 4.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 4.0, uMinBound, uMaxBound))) * 0.01100200;
+        return acc * coverage;
     }
     float2 stepVec = uAxis * (radius * 0.125);
     half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.12563068;

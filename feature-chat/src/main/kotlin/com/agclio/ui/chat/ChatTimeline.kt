@@ -272,8 +272,10 @@ internal fun ChatTimeline(
                             (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         val currentDensity = LocalDensity.current
-                        val following = state.shouldAutoScroll && !state.isUserDragging
+                        val shouldAutoScroll = state.shouldAutoScroll
+                        val isUserDraggingState = state.isUserDraggingState
                         SideEffect {
+                            val following = shouldAutoScroll && !isUserDraggingState.value
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, chatFontScale,
                                     following && !listState.isScrollInProgress,
@@ -285,8 +287,14 @@ internal fun ChatTimeline(
                         val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
                             bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
                         }
-                        val tailResize = remember(listState, timelinePadding, bottomIndex, following) {
-                            chatTailResize(listState, timelinePadding, bottomIndex, following)
+                        val tailResize = remember(listState, timelinePadding, bottomIndex, shouldAutoScroll, isUserDraggingState) {
+                            chatTailResize(
+                                list = listState,
+                                padding = timelinePadding,
+                                bottomIndex = bottomIndex,
+                                following = shouldAutoScroll,
+                                shouldFollow = { shouldAutoScroll && !isUserDraggingState.value },
+                            )
                         }
                         val customDensity = remember(currentDensity, chatFontScale) {
                             androidx.compose.ui.unit.Density(

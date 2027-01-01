@@ -47,7 +47,7 @@ internal data class ChatTimelineUiState(
     val mentionTrigger: MentionTrigger?,
     val isAtBottom: Boolean,
     val shouldAutoScroll: Boolean,
-    val isUserDragging: Boolean,
+    val isUserDraggingState: State<Boolean>,
     val showScrollButton: Boolean,
     val backgroundTaskCount: Int? = null,
     val backgroundTaskSummary: String? = null,
