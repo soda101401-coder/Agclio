@@ -788,6 +788,7 @@ class ChatDisplayPolicyTest {
             id = "stream-struct",
             conversationId = "c",
             role = MessageRole.ASSISTANT,
+            content = "",
             isStreaming = true,
             structuredBlocks = listOf(
                 StructuredBlock.Text(id = "t1", sequence = 0, markdown = "$p1\n\n$p2\n\nTail a")

@@ -1,4 +1,3 @@
-import androidx.compose.foundation.LocalIndication
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class
@@ -6,6 +5,7 @@ import androidx.compose.foundation.LocalIndication
 
 package com.agclio.ui.chat
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import com.agclio.data.local.hasSharedBridgeCapability

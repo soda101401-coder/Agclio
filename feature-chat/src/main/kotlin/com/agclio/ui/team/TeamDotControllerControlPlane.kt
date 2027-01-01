@@ -229,12 +229,12 @@ internal fun TeamDotController.observeUnifiedState() {
             UiExtrasSlice(config, reasoning, isSending, isTyping, isCoordRunning, canceling)
         }
         val groupStateFlow = combine(
-            group.running,
+            group.runningRoom,
             convStore.groupRoomPresence,
             pendingAttachments,
             groupActions.isSummarizing,
-        ) { running, roomPresence, pending, summarizing ->
-            GroupStateSlice(running, roomPresence, pending, summarizing)
+        ) { runningRoom, roomPresence, pending, summarizing ->
+            GroupStateSlice(runningRoom, roomPresence, pending, summarizing)
         }
         combine(controlFlow, convFlow, extrasFlow, groupStateFlow) { ctrl, conv, extras, grp ->
             projectUiState(ctrl, conv, extras, grp)
@@ -265,7 +265,7 @@ internal fun TeamDotController.observeUnifiedState() {
 }
 
 private data class GroupStateSlice(
-    val running: Boolean,
+    val runningRoom: String?,
     val roomPresence: Map<String, GroupRoomPresence>,
     val pending: List<TeamDotAttachment>,
     val isSummarizing: Boolean,
@@ -277,9 +277,11 @@ private fun TeamDotController.projectUiState(
     extras: UiExtrasSlice,
     grp: GroupStateSlice,
 ): TeamDotUiState {
-    val roomPresence = grp.roomPresence[conv.activeThreadId] ?: GroupRoomPresence()
-    val groupRunning = (grp.running && group.ownsRunningRoom(conv.activeThreadId)) ||
-        (roomPresence.running && !group.isPaused(conv.activeThreadId))
+    // The flow triggers reprojection, but an emitted snapshot may predate a host switch.
+    val roomPresence = convStore.groupPresenceOf(conv.activeThreadId)
+    val groupRunning = roomPresence.isRunningFor(conv.activeThreadId, grp.runningRoom) {
+        group.isPaused(conv.activeThreadId)
+    }
     val pending = pendingAttachments.value.takeIf { pendingAttachmentRoomId == conv.activeThreadId }.orEmpty()
     val isSummarizingGroup = grp.isSummarizing
     val snap = ctrl.graph ?: TeamControlSnapshot()
@@ -388,7 +390,7 @@ private fun TeamDotController.projectUiState(
         maxRelayRounds = config.maxRelayRounds,
         groupRunning = groupRunning,
         groupReadingMemberIds = if (groupRunning) roomPresence.readingMemberIds else emptySet(),
-        groupReceipts = roomPresence.receipts.filterKeys { id -> timeline.any { it.id == id } },
+        groupReceipts = visibleGroupReceipts(roomPresence.receipts, timeline),
         rootSessionId = activeRootId,
         activeThreadId = conv.activeThreadId,
         coordinatorAgent = activeCoord,
