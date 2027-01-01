@@ -9,17 +9,10 @@ import java.io.FileNotFoundException
 import java.util.UUID
 
 /** App-owned disk projection and reliable outbox. Rust decides/commits the history operations. */
-internal class DotHistoryJournal {
+internal class DotHistoryJournal(directory: File) : AutoCloseable {
+    private val storage = DotHistorySqlite(directory)
     data class Batch(val writer: String, val changes: JSONArray)
     data class Acknowledgement(val value: Any, val more: Boolean)
-    private data class Entry(
-        val writer: String,
-        val next: Long,
-        val value: Any,
-        val changes: JSONArray,
-        val persisted: Boolean = true,
-    )
-
     @Synchronized
     fun cached(file: File): Any? = runCatching { read(file, file.name == "threads_index.json").value }
         .onFailure { android.util.Log.e("AgclioDotHistory", "Unreadable history projection", it) }.getOrNull()
@@ -43,6 +36,7 @@ internal class DotHistoryJournal {
     fun stage(file: File, index: Boolean, changes: List<JSONObject>) {
         if (changes.isEmpty()) return
         val entry = read(file, index)
+        if (entry.deleted) return
         var next = entry.next
         var value = entry.value
         val pending = JSONArray(entry.changes.toString())
@@ -51,13 +45,14 @@ internal class DotHistoryJournal {
             pending.put(change)
             value = projectDotHistoryChange(value, change)
         }
-        write(file, Entry(entry.writer, next, value, pending))
+        write(file, DotHistoryEntry(entry.writer, next, value, pending))
     }
 
     @Synchronized
     fun acknowledge(file: File, writer: String, accepted: Long, canonical: Any): Acknowledgement? {
         val entry = read(file, file.name == "threads_index.json")
         if (entry.writer != writer || accepted < 0) return null
+        if (entry.deleted) return Acknowledgement(JSONArray(), false)
         val remaining = JSONArray()
         var value = canonical
         for (change in entry.changes.objects()) {
@@ -66,28 +61,36 @@ internal class DotHistoryJournal {
                 value = projectDotHistoryChange(value, change)
             }
         }
-        write(file, Entry(writer, maxOf(entry.next, accepted + 1), value, remaining))
+        write(file, DotHistoryEntry(writer, maxOf(entry.next, accepted + 1), value, remaining))
         return Acknowledgement(value, remaining.length() > 0)
     }
 
     @Synchronized
-    fun acceptRoomDeletion(file: File, canonical: JSONObject) {
+    fun acceptRoomDeletion(file: File, canonical: JSONObject, roomFile: File) {
         val entry = read(file, true)
         var value: Any = canonical
         for (change in entry.changes.objects()) value = projectDotHistoryChange(value, change)
-        write(file, entry.copy(value = value))
+        val room = storage.read(roomFile) ?: DotHistoryEntry(UUID.randomUUID().toString(), 1, JSONArray(), JSONArray())
+        storage.writeDeletion(file, entry.copy(value = value), roomFile,
+            room.copy(value = JSONArray(), changes = JSONArray(), deleted = true))
+        // Legacy files are migration backups until this explicit user deletion.
+        AtomicFile(roomFile).delete()
     }
+
+    @Synchronized
+    override fun close() = storage.close()
 
     private fun readRaw(file: File): Any? = try {
         JSONTokener(AtomicFile(file).readFully().toString(Charsets.UTF_8)).nextValue()
     } catch (_: FileNotFoundException) { null }
 
-    private fun read(file: File, index: Boolean): Entry {
+    private fun read(file: File, index: Boolean): DotHistoryEntry {
+        storage.read(file)?.let { return it }
         val raw = readRaw(file)
         val objectRaw = raw as? JSONObject
         if (objectRaw?.optBoolean("dotJournal", false) == true) {
-            return Entry(objectRaw.getString("writer"), objectRaw.getLong("next"),
-                objectRaw.get("value"), objectRaw.getJSONArray("changes"))
+            return DotHistoryEntry(objectRaw.getString("writer"), objectRaw.getLong("next"),
+                objectRaw.get("value"), objectRaw.getJSONArray("changes"), persisted = false)
         }
         val value = raw ?: if (index) JSONObject.NULL else JSONArray()
         check(value == JSONObject.NULL || if (index) value is JSONObject else value is JSONArray) {
@@ -96,25 +99,10 @@ internal class DotHistoryJournal {
         // Old fallback files have no receipt. Import unique records without replacing native rows.
         val changes = JSONArray()
         if (raw != null) changes.put(JSONObject().put("seq", 1).put("kind", "import").put("value", value))
-        return Entry(UUID.randomUUID().toString(), if (raw == null) 1 else 2, value, changes, persisted = false)
+        return DotHistoryEntry(UUID.randomUUID().toString(), if (raw == null) 1 else 2, value, changes, persisted = false)
     }
 
-    private fun write(file: File, entry: Entry) {
-        file.parentFile?.mkdirs()
-        val atomic = AtomicFile(file)
-        val bytes = JSONObject().put("dotJournal", true).put("writer", entry.writer)
-            .put("next", entry.next).put("value", entry.value).put("changes", entry.changes)
-            .toString().toByteArray(Charsets.UTF_8)
-        val stream = atomic.startWrite()
-        try {
-            stream.write(bytes)
-            stream.fd.sync()
-            atomic.finishWrite(stream)
-        } catch (failure: Exception) {
-            atomic.failWrite(stream)
-            throw failure
-        }
-    }
+    private fun write(file: File, entry: DotHistoryEntry) = storage.write(file, entry)
 }
 
 /** Replays pending UI intent only over the last confirmed projection; never dispatches a CLI. */

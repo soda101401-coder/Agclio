@@ -517,13 +517,13 @@ async fn team_resource_admission_keeps_exact_direct_owner_and_rollback() {
     let snapshot=runtime.store.replace_snapshot(snapshot);
     let home_dir=home.path().to_owned();
     let input=json!("synthetic message");
-    let ind=home.path().join("chat_resource_index/index-v1.json");
+
     let mut params=json!({"hostResourceKeys":[]});
     let (native_input,txn,before)=runtime.stage_team_attachment_input(&key,&input,&[],&mut params).await.unwrap();
     assert!(native_input.is_none()&&txn.is_none()&&before.is_none());
     assert!(params.get("hostResourceKeys").is_none());
     runtime.settle_team_attachment_input(&key,txn,before,&Ok(json!({"accepted":true}))).await;
-    assert!(!ind.exists(),"plain sends must not create attachment transaction storage");
+    assert!(!resources::index_exists(home.path()).unwrap(),"plain sends must not create attachment transaction storage");
 
     let path=home.path().join("fixture.txt");
     std::fs::write(&path,b"synthetic attachment").unwrap();

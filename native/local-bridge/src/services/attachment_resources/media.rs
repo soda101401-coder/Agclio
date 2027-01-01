@@ -91,17 +91,15 @@ pub(crate) fn prepare_prompt(home:&Path,workspace:&Path,attachments:&[SessionAtt
 }
 pub(crate) fn resolve(home:&Path,workspace:&Path,token:&str)->Option<ScopedMediaFile>{
     if !valid_token(token){return None;}
-    let (_, _lock,index)=load_index(home).ok()?;
+    let (_lock,connection)=db::open(home).ok()?;
     // A pending native send may already be executing on the model side.
     // Legacy/imported resources and arbitrary claims cannot create a media grant.
     let mut found=None;
-    for row in index.owners.iter().chain(index.pending.values()).filter(|row|row.owner.host=="local"){
-        for key in &row.keys{
-            if let Some(source)=decode_key(key,token){
-                if !row.keys.contains(&source.evidence){continue;}
-                if found.as_ref().is_some_and(|prior:&ScopedMediaFile|prior.path!=source.path||prior.ino!=source.ino){return None;}
-                found=Some(source);
-            }
+    for (key,keys) in db::media_candidates(&connection,token).ok()?{
+        if let Some(source)=decode_key(&key,token){
+            if !keys.contains(&source.evidence){continue;}
+            if found.as_ref().is_some_and(|prior:&ScopedMediaFile|prior.path!=source.path||prior.ino!=source.ino){return None;}
+            found=Some(source);
         }
     }
     found.filter(|source|source.matches(home,workspace))
@@ -134,19 +132,13 @@ mod tests {
         let att=SessionAttachment{id:"picked".into(),name:"sound.wav".into(),path:file.to_str().unwrap().into(),mime_type:Some("audio/wav".into()),..Default::default()};
         let refs=prepare(&root,&root,&[att],&Value::Null);
         let (token,source,receipt,_)=&refs[0];
-        let (index_path,lock,mut index)=load_index(&root).unwrap();
         let local=Owner{host:"local".into(),profile:"default".into(),provider:"codex".into(),conversation_id:"one".into()};
         let other=Owner{conversation_id:"two".into(),..local.clone()};
-        index.owners.push(Row{owner:other,keys:BTreeSet::from([source.evidence.clone()])});
-        fs::write(&index_path,serde_json::to_vec(&index).unwrap()).unwrap();drop(lock);
+        native_call(&root,Operation::Retain{owner:other,keys:BTreeSet::from([source.evidence.clone()])}).unwrap();
         assert!(resolve(&root,&root,token).is_none());
-        let (index_path,lock,mut index)=load_index(&root).unwrap();
-        index.owners.push(Row{owner:local.clone(),keys:BTreeSet::from([source.evidence.clone(),receipt.clone()])});
-        fs::write(&index_path,serde_json::to_vec(&index).unwrap()).unwrap();drop(lock);
+        native_call(&root,Operation::Retain{owner:local.clone(),keys:BTreeSet::from([source.evidence.clone(),receipt.clone()])}).unwrap();
         assert_eq!(resolve(&root,&root,token).unwrap().path,file.to_str().unwrap());
-        let (index_path,lock,mut index)=load_index(&root).unwrap();
-        index.owners.retain(|row|row.owner!=local);
-        fs::write(&index_path,serde_json::to_vec(&index).unwrap()).unwrap();drop(lock);
+        native_call(&root,Operation::Release{owner:local}).unwrap();
         assert!(resolve(&root,&root,token).is_none());
         fs::remove_dir_all(root).unwrap();
     }

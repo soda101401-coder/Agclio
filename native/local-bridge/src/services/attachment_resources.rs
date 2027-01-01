@@ -26,61 +26,25 @@ fn validate_owner(owner:&Owner)->io::Result<()> {
     Ok(())
 }
 fn same_scope(a:&Owner,b:&Owner)->bool{a.host==b.host&&a.profile==b.profile&&a.provider==b.provider}
-impl Index {
-    fn retain(&mut self,owner:Owner,keys:BTreeSet<String>)->io::Result<()> {
-        validate_owner(&owner)?; if keys.is_empty(){return Ok(());}
-        if let Some(row)=self.owners.iter_mut().find(|r|r.owner==owner){row.keys.extend(keys);}else{self.owners.push(Row{owner,keys});}Ok(())
-    }
-    fn refs(&self)->BTreeSet<String>{self.owners.iter().flat_map(|r|r.keys.iter()).chain(self.pending.values().flat_map(|r|r.keys.iter())).chain(self.legacy.values().flatten()).cloned().collect()}
-    fn stage(&mut self,txn:String,owner:Owner,keys:BTreeSet<String>)->io::Result<()> {
-        validate_owner(&owner)?;if txn.is_empty()||owner.conversation_id!=txn{return Err(invalid("invalid resource transaction"));}
-        if let Some(row)=self.pending.get_mut(&txn){if row.owner!=owner{return Err(invalid("resource transaction scope mismatch"));}row.keys.extend(keys);}else{self.pending.insert(txn,Row{owner,keys});}Ok(())
-    }
-    fn take_pending(&mut self,txn:&str,owner:&Owner)->io::Result<Option<BTreeSet<String>>>{validate_owner(owner)?;if let Some(row)=self.pending.get(txn){if !same_scope(&row.owner,owner)||(row.owner.conversation_id!=txn&&row.owner.conversation_id!=owner.conversation_id){return Err(invalid("resource receipt scope mismatch"));}}Ok(self.pending.remove(txn).map(|r|r.keys))}
-    fn apply(&mut self,req:Request)->io::Result<Value>{
-        for (id,keys) in req.legacy {self.legacy.entry(id).or_default().extend(keys);}
-        let mut listed=None;
-        match req.operation {
-            Operation::Stage{txn,owner,keys}=>self.stage(txn,owner,keys)?,
-            Operation::StageBound{txn,owner,keys}=>{validate_owner(&owner)?;if txn.is_empty()||self.pending.contains_key(&txn){return Err(invalid("duplicate native resource transaction"));}self.pending.insert(txn,Row{owner,keys});},
-            Operation::StageFrom{txn,owner,from}=>{validate_owner(&from)?;let keys=self.owners.iter().find(|r|r.owner==from).map(|r|r.keys.clone()).unwrap_or_default();self.stage(txn,owner,keys)?;}
-            Operation::Commit{txn,owner}=>{if let Some(keys)=self.take_pending(&txn,&owner)?{self.retain(owner,keys)?;}},
-            Operation::CommitCreated{txn,owner}=>{validate_owner(&owner)?;if let Some(row)=self.pending.get(&txn){if row.owner.host!="pending-create"||row.owner.profile!=owner.profile||row.owner.provider!=owner.provider{return Err(invalid("create resource receipt scope mismatch"));}}if let Some(row)=self.pending.remove(&txn){self.retain(owner,row.keys)?;}},
-            Operation::Replace{txn,owner}=>{let keys=self.take_pending(&txn,&owner)?.ok_or_else(||invalid("missing staged snapshot"))?;self.owners.retain(|r|r.owner!=owner);self.retain(owner,keys)?;},
-            Operation::Abort{txn}=>{self.pending.remove(&txn);},
-            Operation::Retain{owner,keys}=>self.retain(owner,keys)?,
-            Operation::Share{from,to}=>{validate_owner(&from)?;validate_owner(&to)?;if let Some(keys)=self.owners.iter().find(|r|r.owner==from).map(|r|r.keys.clone()){self.retain(to,keys)?;}},
-            Operation::Release{owner}=>{validate_owner(&owner)?;self.owners.retain(|r|r.owner!=owner);},
-            Operation::List{owner}=>{validate_owner(&owner)?;listed=Some(self.owners.iter().find(|r|r.owner==owner).map(|r|r.keys.clone()).unwrap_or_default());},
-            Operation::References=>{},
-        }
-        Ok(json!({"success":true,"references":listed.unwrap_or_else(||self.refs()).into_iter().filter(|k|!media::is_media_ref(k)).collect::<BTreeSet<_>>()}))
-    }
-}
-fn load_index(home:&Path)->io::Result<(PathBuf,fs::File,Index)> {
-    let root=home.join("chat_resource_index");fs::create_dir_all(&root)?;
-    let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("index.lock"))?;lock.lock()?;
-    let path=root.join("index-v1.json");let index:Index=match fs::read(&path){Ok(b)=>serde_json::from_slice(&b).map_err(io::Error::other)?,Err(e) if e.kind()==io::ErrorKind::NotFound=>Index{version:1,..Default::default()},Err(e)=>return Err(e)};
-    if index.version!=1{return Err(invalid("unknown resource schema"));}
-    Ok((path,lock,index))
-}
+mod db;
 mod preview;
 pub(crate) mod media;
 pub(crate) use preview::{capture_preview, serve_preview};
 
 fn transact(home:&Path,request:Request)->io::Result<Value>{
-    let (path,lock,mut index)=load_index(home)?;
-    let write=!request.legacy.is_empty()||!matches!(&request.operation,Operation::List{..}|Operation::References);
     let gc=matches!(&request.operation,Operation::References);
-    let removed_previews=match &request.operation{Operation::Release{owner}=>index.owners.iter().filter(|r|r.owner==*owner).flat_map(|r|r.keys.iter()).filter_map(|k|k.strip_prefix("native-preview:")).map(str::to_owned).collect::<Vec<_>>(),_=>vec![]};
-    let mut result=index.apply(request)?;
-    if gc {
-        let mut refs=index.refs(); refs.extend(persisted_team_blob_refs(home)?); result["references"]=json!(refs.into_iter().filter(|k|!media::is_media_ref(k)).collect::<BTreeSet<_>>());
-    }
-    if write{super::storage::write_json_atomic(&path,&index)?;}
-    if !removed_previews.is_empty(){let refs=index.refs();for id in removed_previews { if id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))&&!refs.contains(&format!("native-preview:{id}")){let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}}}
-    drop(lock);Ok(result)
+    let write=!request.legacy.is_empty()||!matches!(&request.operation,Operation::List{..}|Operation::References);
+    let (_lock,mut connection)=db::open(home)?;
+    let transaction=connection.transaction_with_behavior(if write{rusqlite::TransactionBehavior::Immediate}else{rusqlite::TransactionBehavior::Deferred}).map_err(io::Error::other)?;
+    let (listed,removed_previews)=db::apply(&transaction,request)?;
+    let mut refs=match listed{Some(keys)=>keys,None=>db::references(&transaction)?};
+    if gc {refs.extend(persisted_team_blob_refs(home)?);}
+    transaction.commit().map_err(io::Error::other)?;
+    // Hold existing index lock through physical preview reclamation.
+    if !removed_previews.is_empty(){for id in removed_previews{if id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))&&!refs.contains(&format!("native-preview:{id}")){let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}}}
+    Ok(json!({"success":true,"references":refs.into_iter().filter(|key|!media::is_media_ref(key)).collect::<BTreeSet<_>>()}))
 }
+pub(crate) fn index_exists(home:&Path)->io::Result<bool>{db::exists(home)}
 // Protect local copies from actual persisted product histories after an interrupted index receipt.
 // This read-only fallback never authorizes deletion or treats a guessed owner as native truth.
 fn persisted_team_blob_refs(home:&Path)->io::Result<BTreeSet<String>> {
@@ -88,6 +52,9 @@ fn persisted_team_blob_refs(home:&Path)->io::Result<BTreeSet<String>> {
     fn protect_file(path:&Path,refs:&mut BTreeSet<String>)->io::Result<()> {
         let value:Value=serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)?;
         let history=if value["dotJournal"].as_bool()==Some(true)||value.get("accepted").is_some(){&value["value"]}else{&value};
+        protect_rows(history,refs)
+    }
+    fn protect_rows(history:&Value,refs:&mut BTreeSet<String>)->io::Result<()> {
         let rows=history.as_array().ok_or_else(||invalid("invalid saved product history"))?;
         for row in rows {
             if let Some(attachments)=row.get("attachments").and_then(Value::as_array){for att in attachments {
@@ -102,9 +69,53 @@ fn persisted_team_blob_refs(home:&Path)->io::Result<BTreeSet<String>> {
     }
     // The local projection can contain unacknowledged additions; the Rust document
     // can still contain previous confirmed references during offline edits.
-    for dir in [home.join("team_dot/threads"),home.join(".antigem_bridge/team-control/dot/threads")] {
-        match fs::read_dir(dir){Ok(files)=>{for entry in files{let entry=entry?;if entry.file_type()?.is_file()&&entry.path().extension().and_then(|v|v.to_str())==Some("json"){protect_file(&entry.path(),&mut refs)?;}}},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}
+    let mut migrated=BTreeSet::new();
+    let offline=home.join("team_dot/offline.sqlite3");
+    match fs::symlink_metadata(&offline) {
+        Ok(_) => {
+            use rusqlite::{Connection,OpenFlags};
+            // Android is the only writer. A corrupt/unreadable DB must prevent
+            // cleanup rather than be mistaken for an empty reference set.
+            let db=Connection::open_with_flags(&offline,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_NO_MUTEX|OpenFlags::SQLITE_OPEN_NOFOLLOW).map_err(io::Error::other)?;
+            db.busy_timeout(std::time::Duration::from_secs(2)).map_err(io::Error::other)?;
+            let tx=db.unchecked_transaction().map_err(io::Error::other)?;
+            let present:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='dot_offline_documents')",[],|r|r.get(0)).map_err(io::Error::other)?;
+            if present {
+                let mut scopes=tx.prepare("SELECT scope,deleted,scalar_json FROM dot_offline_documents WHERE scope LIKE 'room:%'").map_err(io::Error::other)?;
+                let mut messages=tx.prepare("SELECT payload FROM dot_offline_messages WHERE scope=?1 ORDER BY position").map_err(io::Error::other)?;
+                for scope in scopes.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,Option<String>>(2)?))).map_err(io::Error::other)? {
+                    let (scope,deleted,scalar)=scope.map_err(io::Error::other)?;
+                    if !deleted {
+                        if let Some(scalar)=scalar {
+                            protect_rows(&serde_json::from_str(&scalar).map_err(io::Error::other)?,&mut refs)?;
+                        } else {
+                            for row in messages.query_map([&scope],|r|r.get::<_,String>(0)).map_err(io::Error::other)? {
+                                let row:Value=serde_json::from_str(&row.map_err(io::Error::other)?).map_err(io::Error::other)?;
+                                protect_rows(&json!([row]),&mut refs)?;
+                            }
+                        }
+                    }
+                    migrated.insert(scope);
+                }
+            }
+        },
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(e),
     }
+    // An untouched legacy document still carries references. Once SQLite has
+    // a document marker (including deleted rooms), its old file is not live.
+    match fs::read_dir(home.join("team_dot/threads")) {
+        Ok(files)=>for entry in files {
+            let entry=entry?;let path=entry.path();
+            if entry.file_type()?.is_file()&&path.extension().and_then(|v|v.to_str())==Some("json") {
+                let name=path.file_stem().and_then(|v|v.to_str()).ok_or_else(||invalid("invalid offline room name"))?;
+                if !migrated.contains(&format!("room:{name}")){protect_file(&path,&mut refs)?;}
+            }
+        },
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(e),
+    }
+    for value in super::team_control::persisted_room_values(home)? { protect_rows(&value,&mut refs)?; }
     let legacy=home.join("team_dot_history.json");if legacy.is_file(){protect_file(&legacy,&mut refs)?;}
     Ok(refs)
 }
@@ -185,8 +196,8 @@ pub(crate) async fn finish_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,ke
     match native_async(home.clone(),op).await{Ok(_)=>true,Err(e)=>{eprintln!("[agclio:attachments] native resource receipt pending: {e}");false}}
 }
 pub(crate) async fn abort_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,not_dispatched:bool){if not_dispatched {if let (Some(home),Some(txn))=(home,txn){if let Err(e)=native_async(home.clone(),Operation::Abort{txn:txn.txn}).await{eprintln!("[agclio:attachments] native resource abort pending: {e}");}}}}
-pub(crate) async fn release_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->bool{let Some(home)=home else{return true};if !home.join("chat_resource_index/index-v1.json").is_file(){return true;}native_async(home.clone(),Operation::Release{owner:native_owner(key,snapshot)}).await.is_ok()}
-pub(crate) async fn fork_native(home:Option<&PathBuf>,source:&SessionKey,snapshot:Option<&SessionSnapshot>,fork:&SessionSnapshot)->bool{let Some(home)=home else{return true};if !home.join("chat_resource_index/index-v1.json").is_file(){return true;}native_async(home.clone(),Operation::Share{from:native_owner(source,snapshot),to:native_owner(&fork.key,Some(fork))}).await.is_ok()}
+pub(crate) async fn release_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->bool{let Some(home)=home else{return true};match index_exists(home){Ok(false)=>return true,Err(_)=>return false,Ok(true)=>{}}native_async(home.clone(),Operation::Release{owner:native_owner(key,snapshot)}).await.is_ok()}
+pub(crate) async fn fork_native(home:Option<&PathBuf>,source:&SessionKey,snapshot:Option<&SessionSnapshot>,fork:&SessionSnapshot)->bool{let Some(home)=home else{return true};match index_exists(home){Ok(false)=>return true,Err(_)=>return false,Ok(true)=>{}}native_async(home.clone(),Operation::Share{from:native_owner(source,snapshot),to:native_owner(&fork.key,Some(fork))}).await.is_ok()}
 pub(crate) async fn list_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->io::Result<Value>{match home{Some(home)=>native_async(home.clone(),Operation::List{owner:native_owner(key,snapshot)}).await,None=>Ok(json!({"success":true,"references":[]}))}}
 #[cfg(test)]mod tests{use super::*;
 fn req(v:Value)->Request{serde_json::from_value(v).unwrap()}
@@ -194,3 +205,76 @@ fn owner(h:&str,p:&str,v:&str,id:&str)->Value{json!({"host":h,"profile":p,"provi
 #[test]fn durable_scope_fork_pending_and_legacy(){
 let home=std::env::temp_dir().join(format!("agclio-resource-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));let a=owner("local","p","codex","same");let b=owner("local","p","dsh","same");let c=owner("local","q","codex","same");let d=owner("remote","p","codex","same");let call=|v|transact(&home,req(v)).unwrap();
 call(json!({"op":"stage","txn":"draft","owner":owner("local","p","codex","draft"),"keys":["app-blob:one"],"legacy":{"same":["app-blob:old"]}}));assert!(transact(&home,req(json!({"op":"commit","txn":"draft","owner":d}))).is_err());call(json!({"op":"commit","txn":"draft","owner":a}));for (o,k) in [(&b,"b"),(&c,"c"),(&d,"d")]{call(json!({"op":"retain","owner":o,"keys":[k]}));}call(json!({"op":"share","from":a,"to":b}));assert_eq!(call(json!({"op":"release","owner":a}))["references"],json!(["app-blob:old","app-blob:one","b","c","d"]));assert_eq!(call(json!({"op":"release","owner":b}))["references"],json!(["app-blob:old","c","d"]));call(json!({"op":"stage","txn":"unknown","owner":owner("local","p","codex","unknown"),"keys":["pending"]}));assert_eq!(call(json!({"op":"references"}))["references"],json!(["app-blob:old","c","d","pending"]));assert_eq!(call(json!({"op":"abort","txn":"unknown"}))["references"],json!(["app-blob:old","c","d"]));fs::remove_dir_all(home).unwrap();}}
+
+#[cfg(test)]
+mod offline_attachment_tests {
+    use super::*;
+    #[test]
+    fn offline_rows_are_protected_and_legacy_migrated_rooms_are_not_live() {
+        let home=tempfile::tempdir().unwrap();
+        let dir=home.path().join("team_dot");
+        fs::create_dir_all(dir.join("threads")).unwrap();
+        let old="a".repeat(64);
+        let fresh="b".repeat(64);
+        let untouched="c".repeat(64);
+        let attachment=|hash:&str|json!({"attachments":[{"localUri":format!("content://provider/{hash}.jpg")}]});
+        fs::write(dir.join("threads/migrated.json"),json!([attachment(&old)]).to_string()).unwrap();
+        fs::write(dir.join("threads/untouched.json"),json!([attachment(&untouched)]).to_string()).unwrap();
+        let db=rusqlite::Connection::open(dir.join("offline.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE dot_offline_documents(scope TEXT PRIMARY KEY,writer TEXT,next_seq INTEGER,scalar_json TEXT,deleted INTEGER);
+            CREATE TABLE dot_offline_messages(scope TEXT,position INTEGER,payload TEXT,PRIMARY KEY(scope,position));
+            INSERT INTO dot_offline_documents VALUES('room:migrated','app',2,NULL,0);").unwrap();
+        db.execute("INSERT INTO dot_offline_messages VALUES('room:migrated',0,?1)",[attachment(&fresh).to_string()]).unwrap();
+        drop(db);
+        let refs=persisted_team_blob_refs(home.path()).unwrap();
+        assert!(!refs.contains(&format!("app-blob:{old}.jpg")));
+        assert!(refs.contains(&format!("app-blob:{fresh}.jpg")));
+        assert!(refs.contains(&format!("app-blob:{untouched}.jpg")));
+    }
+
+    #[test]
+    fn corrupt_offline_database_never_reports_empty_refs() {
+        let home=tempfile::tempdir().unwrap();
+        let dir=home.path().join("team_dot");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("offline.sqlite3"), vec![0x55; 4096]).unwrap();
+        assert!(persisted_team_blob_refs(home.path()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod sqlite_index_tests {
+    use super::*;
+    #[test]
+    fn legacy_owner_pending_and_legacy_refs_migrate_atomically() {
+        let home=tempfile::tempdir().unwrap();
+        let root=home.path().join("chat_resource_index");
+        fs::create_dir_all(&root).unwrap();
+        let a=json!({"host":"local","profile":"p","provider":"codex","conversationId":"one"});
+        let b=json!({"host":"local","profile":"p","provider":"codex","conversationId":"draft"});
+        let old=json!({"version":1,"owners":[{"owner":a,"keys":["committed"]}],
+            "pending":{"draft":{"owner":b,"keys":["pending"]}},"legacy":{"old":["legacy"]}});
+        let path=root.join("index-v1.json");
+        fs::write(&path,old.to_string()).unwrap();
+        let call=|v|transact(home.path(),serde_json::from_value(v).unwrap()).unwrap();
+        assert_eq!(call(json!({"op":"references"}))["references"],json!(["committed","legacy","pending"]));
+        assert!(path.exists());
+        call(json!({"op":"commit","txn":"draft","owner":a}));
+        assert_eq!(call(json!({"op":"list","owner":a}))["references"],json!(["committed","pending"]));
+        call(json!({"op":"release","owner":a}));
+        // A stale file surviving cleanup cannot resurrect retired owners.
+        fs::write(&path,old.to_string()).unwrap();
+        assert_eq!(call(json!({"op":"references"}))["references"],json!(["legacy"]));
+    }
+    #[test]
+    fn corrupt_legacy_cannot_be_mistaken_for_empty_refs() {
+        let home=tempfile::tempdir().unwrap();
+        let root=home.path().join("chat_resource_index");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("index-v1.json"),b"{partial").unwrap();
+        let req=||serde_json::from_value(json!({"op":"references"})).unwrap();
+        assert!(transact(home.path(),req()).is_err());
+        assert!(transact(home.path(),req()).is_err());
+        assert!(root.join("index-v1.json").exists());
+    }
+}

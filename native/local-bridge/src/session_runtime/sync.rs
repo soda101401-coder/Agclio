@@ -532,13 +532,14 @@ mod tests {
         ])).unwrap();
         snapshot.updated_at_ms = 10;
         SessionSync::new(tmp.path().to_path_buf()).sync_snapshot(&snapshot, false);
-        let dir = tmp.path().join("agent-data/profiles/default/conversations/threads");
-        let file = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
-        let persisted: UnifiedThreadFixture = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let dir = tmp.path().join("agent-data/profiles/default");
+        let db=rusqlite::Connection::open(dir.join("app.sqlite3")).unwrap();
+        let id:String=db.query_row("SELECT id FROM history_threads",[],|r|r.get(0)).unwrap();
+        let persisted = unified_history::read_thread_file(&dir.join("conversations"),&id).unwrap().unwrap();
         assert_eq!(persisted.title, "/review & test");
         assert_eq!(persisted.messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(), vec!["/review & test", "complete answer"]);
         assert_eq!(snapshot.messages[0].text, native_user);
-        assert!(!fs::read_to_string(file).unwrap().contains("PRIVATE"));
+        assert!(!serde_json::to_string(&persisted).unwrap().contains("PRIVATE"));
     }
 
     #[derive(serde::Deserialize)]

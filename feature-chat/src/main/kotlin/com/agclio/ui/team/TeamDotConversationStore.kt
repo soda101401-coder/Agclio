@@ -23,7 +23,7 @@ import java.util.UUID
 
 /**
  * Dedicated local conversation & message manager for Team Dot.
- * - Stores Dot threads under `filesDir/team_dot/threads/`.
+ * - Offline Dot journal lives in `filesDir/team_dot/offline.sqlite3`.
  * - Exposes [hiddenBackendConversationIds] so [com.agclio.ui.chat.ChatViewModel.conversations]
  *   automatically filters out Dot/Voice backend sessions from the left-side dev history drawer.
  */
@@ -38,7 +38,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val messageMutations = HashMap<String, Long>()
     private val dirtyThreadSnapshots = LinkedHashMap<String, List<TeamDotThreadItem>>(2)
     private val dirtyMessageIntents = LinkedHashMap<String, MutableList<DotHistoryIntent>>(2)
-    private val journal = DotHistoryJournal()
+    private val journal = DotHistoryJournal(baseDir)
     private val groupProjection = GroupQueueProjection()
     val groupQueueUpdates = groupProjection.groupQueueUpdates
     fun groupSyncedWith(roomId: String, host: Any) = groupProjection.syncedWith(roomId, host)
@@ -255,7 +255,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             val deleted = canonical.optJSONArray("deletedRoomIds") ?: return@withLock false
             if ((0 until deleted.length()).none { deleted.optString(it) == id }) return@withLock false
             synchronized(lock) {
-                journal.acceptRoomDeletion(indexFile, canonical)
+                journal.acceptRoomDeletion(indexFile, canonical, threadFile(id))
                 retiredHiddenIds.addAll(target.boundBackendConversationIds)
                 retiredHiddenIds.addAll(decodeDotHistoryIndex(canonical).hiddenIds)
                 _threads.update { it.filterNot { row -> row.id == id } }
@@ -268,7 +268,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 recomputeHiddenIdsLocked()
                 saveIndexLocked()
             }
-            android.util.AtomicFile(threadFile(id)).delete()
             resourceMutex.withLock { updateMessageResources(id, emptyList(), deletedGroup = true) }
             true
         }

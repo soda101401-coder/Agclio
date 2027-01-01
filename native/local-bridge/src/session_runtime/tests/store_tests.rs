@@ -575,7 +575,6 @@ fn native_device_login_challenge_is_scoped_to_live_command_and_replayed_once() {
 
 #[test]
 fn independent_projection_lanes_keep_transcript_and_usage_without_rewrites() {
-    use std::os::unix::fs::MetadataExt;
     use super::super::types::{ContextWindowState, UsageSummary, ToolRecord};
     let home = tempfile::tempdir().unwrap();
     let store = SessionStore::with_home_dir(home.path().to_owned());
@@ -588,45 +587,49 @@ fn independent_projection_lanes_keep_transcript_and_usage_without_rewrites() {
     snapshot.usage = UsageSummary { input_tokens: 30, output_tokens: 12, cached_input_tokens: 5, total_tokens: 42, ..UsageSummary::default() };
     store.replace_snapshot(snapshot);
     let root = home.path().join("agent-data/profiles/default");
-    let thread = std::fs::read_dir(root.join("conversations/threads")).unwrap().next().unwrap().unwrap().path();
-    let index = root.join("conversations/index.json");
-    let usage = std::fs::read_dir(root.join("usage_ledger")).unwrap().next().unwrap().unwrap().path();
-    let inode = |path: &std::path::Path| std::fs::metadata(path).unwrap().ino();
-    let read = |path: &std::path::Path| serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap();
-    let initial = (inode(&thread), inode(&index), inode(&usage));
-    let thread_bytes = std::fs::metadata(&thread).unwrap().len();
-    let index_bytes = std::fs::metadata(&index).unwrap().len();
-    let usage_bytes = std::fs::metadata(&usage).unwrap().len();
+    let db = rusqlite::Connection::open(root.join("app.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE fixture_usage_writes(n INTEGER NOT NULL); INSERT INTO fixture_usage_writes VALUES(0); CREATE TRIGGER fixture_usage_update AFTER UPDATE ON usage_summaries BEGIN UPDATE fixture_usage_writes SET n=n+1; END;").unwrap();
+    let usage_writes = || db.query_row("SELECT n FROM fixture_usage_writes", [], |r| r.get::<_,i64>(0)).unwrap();
+    let usage_payload = || db.query_row("SELECT payload FROM usage_summaries WHERE provider='codex' AND conversation_id='projection-lanes'", [], |r| r.get::<_,String>(0)).unwrap();
+    db.execute_batch("CREATE TABLE fixture_history_writes(n INTEGER NOT NULL); INSERT INTO fixture_history_writes VALUES(0);
+       CREATE TRIGGER fixture_history_update AFTER UPDATE ON history_threads BEGIN UPDATE fixture_history_writes SET n=n+1; END;
+       CREATE TRIGGER fixture_message_update AFTER UPDATE ON history_messages BEGIN UPDATE fixture_history_writes SET n=n+1; END;").unwrap();
+    let history_writes=||db.query_row("SELECT n FROM fixture_history_writes",[],|r|r.get::<_,i64>(0)).unwrap();
+    let initial=(history_writes(),usage_writes());
+    let thread_bytes:i64=db.query_row("SELECT COALESCE(SUM(length(payload)),0) FROM history_messages",[],|r|r.get(0)).unwrap();
+    let index_bytes:i64=db.query_row("SELECT COALESCE(SUM(length(summary)),0) FROM history_threads",[],|r|r.get(0)).unwrap();
+    let usage_bytes = usage_payload().len() as i64;
     let (_, initial_replay) = store.subscribe(&key, None);
     let ReplayResult::FullSnapshot(initial_snapshot) = initial_replay else { panic!("full snapshot") };
     for i in 0..5 {
         store.apply_delta(&key, SessionDelta::ContextUpdated { context_state: ContextWindowState { used_tokens:i+1, ..Default::default() } });
-        assert_eq!((inode(&thread), inode(&index), inode(&usage)), initial, "unrelated metadata must not rewrite the transcript or usage");
+        assert_eq!((history_writes(),usage_writes()), initial, "unrelated metadata must not rewrite the transcript or usage");
     }
     println!("unchanged secondary payload bytes per durable context event: {}", thread_bytes+index_bytes+usage_bytes);
     store.apply_delta(&key, SessionDelta::UsageUpdated { usage: UsageSummary { input_tokens: 40, output_tokens: 15, cached_input_tokens: 5, total_tokens: 55, ..UsageSummary::default() } });
-    assert_eq!((inode(&thread), inode(&index)), (initial.0, initial.1));
-    assert_ne!(inode(&usage), initial.2);
-    let usage_inode = inode(&usage);
+    assert_eq!(history_writes(), initial.0);
+    assert_ne!(usage_writes(), initial.1);
+    let usage_write_count = usage_writes();
     // Running tool-only rows do not change the completed transcript.
     let tool = ToolRecord { id:"tool".into(), kind:"shell".into(), name:"bash".into(), status:"RUNNING".into(),
         command:None, output:"partial tool log".into(), exit_code:None, meta:Value::Null };
     store.apply_delta(&key, SessionDelta::ToolRecordUpsert { message_id:"new-answer".into(),turn_id:Some("turn".into()),tool });
-    assert_eq!((inode(&thread), inode(&index), inode(&usage)), (initial.0,initial.1,usage_inode));
+    assert_eq!((history_writes(),usage_writes()), (initial.0,usage_write_count));
     store.apply_delta(&key, SessionDelta::MessageUpsert { message:serde_json::from_value(json!({
         "id":"stream-upsert","role":"assistant","text":"streaming","streaming":true,"updatedAtMs":102
     })).unwrap() });
-    assert_eq!(inode(&thread), initial.0, "native AGY/OpenCode streaming upserts cannot clone completed history");
+    assert_eq!(history_writes(), initial.0, "native AGY/OpenCode streaming upserts cannot clone completed history");
     store.apply_delta(&key, SessionDelta::MessageAppend { message_id:"stream-upsert".into(),role:"assistant".into(),turn_id:Some("turn".into()),delta:" answer".into() });
     let live = store.snapshot(&key).unwrap();
     assert_eq!(live.usage.total_tokens,55);
     assert_eq!(live.messages.last().unwrap().text,"streaming answer");
-    assert_eq!(inode(&thread), initial.0, "partial text is not a completed history message");
+    assert_eq!(history_writes(), initial.0, "partial text is not a completed history message");
     let final_event=store.apply_delta(&key,SessionDelta::RunStateChanged { run_state:RunState::default() });
-    let mirror=read(&thread);
-    assert_eq!(mirror["messages"].as_array().unwrap().len(),101);
-    assert_eq!(mirror["messages"][100]["content"],"streaming answer");
-    assert_eq!(inode(&usage),usage_inode);
+    let count:i64=db.query_row("SELECT COUNT(*) FROM history_messages",[],|r|r.get(0)).unwrap();
+    let mirror:String=db.query_row("SELECT payload FROM history_messages WHERE ordinal=100",[],|r|r.get(0)).unwrap();
+    assert_eq!(count,101);
+    assert_eq!(serde_json::from_str::<Value>(&mirror).unwrap()["content"],"streaming answer");
+    assert_eq!(usage_writes(),usage_write_count);
     let (_, replay)=store.subscribe_with_epoch(&key,Some(initial_snapshot.revision),Some(initial_snapshot.bridge_epoch));
     let ReplayResult::Events(events)=replay else { panic!("all real deltas must remain available") };
     assert_eq!(events.last().unwrap().revision,final_event.revision);
@@ -649,25 +652,20 @@ fn failed_independent_projections_retry_on_next_real_durable_delta() {
     snapshot.usage=UsageSummary{input_tokens:5,total_tokens:5,..Default::default()};
     store.replace_snapshot(snapshot);
     let root=home.path().join("agent-data/profiles/default");
-    let threads=root.join("conversations/threads");
-    let thread=std::fs::read_dir(&threads).unwrap().next().unwrap().unwrap().path();
-    let usage=root.join("usage_ledger");
-    let saved_usage=std::fs::read_dir(&usage).unwrap().next().unwrap().unwrap().path();
-    // Real filesystem failures, not permission bits that root can bypass.
-    std::fs::remove_dir_all(&threads).unwrap();
-    std::fs::write(&threads,b"blocked").unwrap();
-    std::fs::remove_dir_all(&usage).unwrap();
-    std::fs::write(&usage,b"blocked").unwrap();
+    let db=rusqlite::Connection::open(root.join("app.sqlite3")).unwrap();
+    db.execute_batch("CREATE TRIGGER fixture_history_fail BEFORE UPDATE ON history_threads BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;").unwrap();
+    db.execute_batch("CREATE TRIGGER fixture_usage_write_fail BEFORE UPDATE ON usage_summaries BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;").unwrap();
     store.apply_delta(&key,SessionDelta::MessageUpsert{message:serde_json::from_value(json!({
         "id":"two","role":"assistant","text":"after","updatedAtMs":2
     })).unwrap()});
     store.apply_delta(&key,SessionDelta::UsageUpdated{usage:UsageSummary{input_tokens:9,total_tokens:9,..Default::default()}});
-    std::fs::remove_file(&threads).unwrap();
-    std::fs::remove_file(&usage).unwrap();
+    db.execute_batch("DROP TRIGGER fixture_history_fail;").unwrap();
+    db.execute_batch("DROP TRIGGER fixture_usage_write_fail;").unwrap();
     store.apply_delta(&key,SessionDelta::ContextUpdated{context_state:ContextWindowState::default()});
-    let read=|path:&std::path::Path| serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap();
-    assert_eq!(read(&thread)["messages"][1]["content"],"after");
-    assert_eq!(read(&saved_usage)["totalInputTokens"],9);
+    let mirror:String=db.query_row("SELECT payload FROM history_messages WHERE ordinal=1",[],|r|r.get(0)).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&mirror).unwrap()["content"],"after");
+    let payload:String=db.query_row("SELECT payload FROM usage_summaries WHERE provider='acp' AND conversation_id='retry-lanes'",[],|r|r.get(0)).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&payload).unwrap()["totalInputTokens"],9);
 }
 
 #[test]
@@ -679,17 +677,12 @@ fn authoritative_empty_history_retries_after_failed_projection() {
     let mut snapshot=SessionSnapshot::empty(key.clone());
     snapshot.messages=serde_json::from_value(json!([{"id":"one","role":"user","text":"old","updatedAtMs":1}])).unwrap();
     let previous=store.replace_snapshot(snapshot);
-    let root=home.path().join("agent-data/profiles/default/conversations");
-    let threads=root.join("threads");
-    let saved=root.join("threads-before");
-    let name=std::fs::read_dir(&threads).unwrap().next().unwrap().unwrap().file_name();
-    std::fs::rename(&threads,&saved).unwrap();
-    std::fs::write(&threads,b"blocked").unwrap();
+    let db=rusqlite::Connection::open(home.path().join("agent-data/profiles/default/app.sqlite3")).unwrap();
+    db.execute_batch("CREATE TRIGGER fixture_history_fail BEFORE UPDATE ON history_threads BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;").unwrap();
     let cleared=store.replace_snapshot_at_revision(SessionSnapshot::empty(key.clone()),Some(previous.revision)).unwrap();
     assert!(cleared.messages.is_empty());
-    std::fs::remove_file(&threads).unwrap();
-    std::fs::rename(&saved,&threads).unwrap();
+    db.execute_batch("DROP TRIGGER fixture_history_fail;").unwrap();
     store.apply_delta(&key,SessionDelta::ContextUpdated{context_state:ContextWindowState::default()});
-    let mirror:Value=serde_json::from_slice(&std::fs::read(threads.join(name)).unwrap()).unwrap();
-    assert_eq!(mirror["messages"],json!([]));
+    let count:i64=db.query_row("SELECT COUNT(*) FROM history_messages",[],|r|r.get(0)).unwrap();
+    assert_eq!(count,0);
 }

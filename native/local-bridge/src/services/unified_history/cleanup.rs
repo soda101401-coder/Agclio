@@ -1,7 +1,8 @@
 //! Profile-scoped bulk removal for the unified history store.
 
-use super::{STORE_LOCK, SharedStoreState, ThreadIndex, read_index_file, reply_err,
-    resolve_conversations_root, thread_file_key, write_json_atomic};
+use super::{STORE_LOCK, SharedStoreState, ThreadIndex, read_legacy_index, reply_err,
+    resolve_conversations_root, thread_file_key};
+use crate::services::storage::write_json_atomic;
 use axum::{
     Json,
     extract::State,
@@ -81,6 +82,7 @@ fn open_threads(root: &File) -> io::Result<File> {
 
 fn cleanup(root: &Path, request: CleanupRequest) -> io::Result<u64> {
     let recovered_bytes = finish_pending(root)?;
+    let cutoff_ms = match request { CleanupRequest::OlderThan{cutoff_ms:0}=>return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid cleanup cutoff")), CleanupRequest::OlderThan{cutoff_ms}=>Some(cutoff_ms), CleanupRequest::All=>None };
     let root_dir = open_history_directory(root)?;
     let threads_dir = open_threads(&root_dir)?;
     let root_path = fd_path(&root_dir);
@@ -94,7 +96,7 @@ fn cleanup(root: &Path, request: CleanupRequest) -> io::Result<u64> {
     // A corrupt index can be explicitly cleared. Age-based cleanup must
     // preserve it for repair rather than replace it with a partial index.
     if cutoff.is_some() {
-        read_index_file(&root_path)?;
+        read_legacy_index(&root_path)?;
     }
     let mut plan = CleanupPlan { all: cutoff.is_none(), files: Vec::new() };
     for entry in fs::read_dir(fd_path(&threads_dir))? {
@@ -117,8 +119,16 @@ fn cleanup(root: &Path, request: CleanupRequest) -> io::Result<u64> {
             plan.files.push(name.to_owned());
         }
     }
-    write_json_atomic(&root_path.join(PENDING), &plan)?;
-    Ok(recovered_bytes.saturating_add(apply_pending(&root_dir)?))
+    // Validate the old backup and deletion plan before committing the new
+    // authoritative database mutation. A failed legacy cleanup after commit
+    // must not be reported as though SQL deletion had rolled back.
+    let db_bytes=super::db::cleanup(root,cutoff_ms)?;
+    let legacy_bytes=match write_json_atomic(&root_path.join(PENDING), &plan)
+        .and_then(|_|apply_pending(&root_dir)) {
+        Ok(bytes)=>bytes,
+        Err(error)=>{eprintln!("agclio: legacy history cleanup pending: {error}");0}
+    };
+    Ok(recovered_bytes.saturating_add(db_bytes).saturating_add(legacy_bytes))
 }
 
 // All callers hold STORE_LOCK. Replay only the filenames selected before
@@ -142,7 +152,7 @@ fn apply_pending(root_dir: &File) -> io::Result<u64> {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid conversation cleanup filename"));
     }
     let index_path = root.join("index.json");
-    let mut index = if plan.all { ThreadIndex::default() } else { read_index_file(&root)? };
+    let mut index = if plan.all { ThreadIndex::default() } else { read_legacy_index(&root)? };
     let threads_dir = open_threads(root_dir)?;
     let threads = fd_path(&threads_dir);
     let mut reclaimed = 0u64;
@@ -169,6 +179,34 @@ fn apply_pending(root_dir: &File) -> io::Result<u64> {
     Ok(reclaimed)
 }
 
+// Explicit per-conversation deletion must remove the matching rollback copy,
+// not a same-id record owned by another provider or a multi-engine group.
+pub(super) fn remove_selected_legacy(root:&Path, selected:&super::UnifiedThread) -> io::Result<()> {
+    let root_dir=open_history_directory(root)?;
+    let threads_dir=open_threads(&root_dir)?;
+    let root=fd_path(&root_dir);
+    let threads=fd_path(&threads_dir);
+    let mut ids=vec![selected.id.clone()];
+    if let Some(key)=&selected.native_key {
+        if super::read_legacy_thread(&root,&key.conversation_id)?.is_some_and(|t|super::legacy_belongs_to(&t,key)){
+            ids.push(key.conversation_id.clone());
+        }
+    }
+    for id in &ids {
+        let path=threads.join(thread_file_key(id)?);
+        remove_file(&path)?;
+    }
+    threads_dir.sync_all()?;
+    let index_path=root.join("index.json");
+    if index_path.exists() {
+        let mut index=read_legacy_index(&root)?;
+        let before=index.threads.len();
+        index.threads.retain(|t|!ids.contains(&t.id));
+        if before!=index.threads.len(){write_json_atomic(&index_path,&index)?;}
+    }
+    root_dir.sync_all()
+}
+
 fn remove_file(path: &Path) -> io::Result<u64> {
     let size = match fs::symlink_metadata(path) {
         Ok(meta) => {
@@ -188,14 +226,17 @@ fn remove_file(path: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{UpsertRequest, read_index, select_thread, upsert_thread_in_root};
+    use super::super::{UnifiedThread, summarize_thread, read_index, select_thread};
 
     fn seed(home: &Path, profile: &str, id: &str, modified_ms: u64) -> PathBuf {
         let root = super::super::conversations_root(home, profile);
         fs::create_dir_all(root.join("threads")).unwrap();
-        let request: UpsertRequest = serde_json::from_value(json!({ "id": id })).unwrap();
-        upsert_thread_in_root(&root, request, false).unwrap();
+        let thread: UnifiedThread = serde_json::from_value(json!({ "id": id, "title":id, "primary_agent":"codex" })).unwrap();
         let path = root.join("threads").join(thread_file_key(id).unwrap());
+        write_json_atomic(&path,&thread).unwrap();
+        let mut index=read_legacy_index(&root).unwrap();
+        index.threads.push(summarize_thread(&thread));
+        write_json_atomic(&root.join("index.json"),&index).unwrap();
         File::open(&path).unwrap().set_modified(UNIX_EPOCH + Duration::from_millis(modified_ms)).unwrap();
         path
     }
@@ -208,7 +249,7 @@ mod tests {
         let other = seed(home.path(), "other", "expired", 1000);
         let root = super::super::conversations_root(home.path(), "default");
         let size = fs::metadata(&expired).unwrap().len();
-        assert_eq!(cleanup(&root, CleanupRequest::OlderThan { cutoff_ms: 2000 }).unwrap(), size);
+        assert!(cleanup(&root, CleanupRequest::OlderThan { cutoff_ms: 2000 }).unwrap() >= size);
         assert!(!expired.exists());
         assert!(retained.exists() && other.exists());
         let index = read_index(&root).unwrap();

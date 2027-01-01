@@ -1,7 +1,8 @@
 //! Built-in component install ownership and durable last-result receipts.
 use super::{ComponentsState, install_tool_version, is_sdk_package, is_valid_segment, known_tool, versioned_tool};
 use super::{http::invalid_body, store::Store};
-use crate::services::storage::write_json_atomic;
+#[path = "jobs_sqlite.rs"]
+mod sqlite;
 use axum::{
     extract::{rejection::JsonRejection, Path as AxumPath, Query, State},
     http::StatusCode,
@@ -9,7 +10,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, io, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, io, path::PathBuf, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::sync::watch;
 
 const JOB_LOG_BYTES: usize = 64 * 1024;
@@ -84,35 +85,24 @@ impl JobEntry {
     }
 }
 
-fn receipt_path(store: &Store, tool: &str) -> PathBuf {
-    store.root.join("install-jobs-v1").join(format!("{tool}.json"))
+fn persist(store:&Store,job:&ComponentJob)->io::Result<()> {
+    sqlite::save_publisher(store,job)
 }
 
-fn persist(store: &Store, job: &ComponentJob) -> io::Result<()> {
-    write_json_atomic(&receipt_path(store, &job.tool), job)
-}
-
-pub(super) fn restore(store: &Store) -> HashMap<String, JobEntry> {
-    let directory = store.root.join("install-jobs-v1");
-    let Ok(entries) = fs::read_dir(directory) else { return HashMap::new(); };
-    entries.filter_map(|entry| {
-        let entry = entry.ok()?;
-        let name = entry.file_name().into_string().ok()?;
-        let tool = name.strip_suffix(".json")?;
-        let metadata = entry.metadata().ok()?;
-        if !known_tool(tool) || !entry.file_type().ok()?.is_file() || metadata.len() > 512 * 1024 {
-            return None;
-        }
-        let mut job: ComponentJob = serde_json::from_slice(&fs::read(entry.path()).ok()?).ok()?;
-        if job.tool != tool { return None; }
-        if job.running {
-            job.running = false;
-            job.exit_code = Some(1);
-            job.extracting = false;
+pub(super) fn restore(store:&Store)->HashMap<String,JobEntry>{
+    let saved=match sqlite::publishers(store){
+        Ok(rows)=>rows,
+        Err(error)=>{eprintln!("agclio: component receipts unavailable: {error}");return HashMap::new();}
+    };
+    saved.into_iter().map(|mut job|{
+        if job.running{
+            job.running=false;
+            job.exit_code=Some(1);
+            job.extracting=false;
             job.append_log("Component installation was interrupted by Rust host shutdown. Retry explicitly.");
-            let _ = persist(store, &job);
+            if let Err(error)=persist(store,&job){job.append_log(&format!("Unable to save interrupted receipt: {error}"));}
         }
-        Some((tool.to_owned(), JobEntry::new(job)))
+        (job.tool.clone(),JobEntry::new(job))
     }).collect()
 }
 
@@ -123,7 +113,7 @@ fn deployment_path(store:&Store,runtime:&str,tool:&str)->PathBuf{use sha2::{Sha2
 fn valid_scope(runtime:&str,tool:&str,id:&str)->bool{super::is_cli_tool(tool)&&runtime.len()<=128&&(runtime.starts_with("app:linux:")||runtime=="app:termux")&&id.len()<=128&&!id.is_empty()&&id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-')}
 impl DeploymentReceipt{
  pub(super) fn start(store:&Store,tool:&str,scope:&DeploymentScope,home:PathBuf,action:&str,version:Option<String>)->io::Result<Self>{if !valid_scope(&scope.runtime_id,tool,&scope.operation_id){return Err(io::Error::other("Invalid environment job scope"));}let job=ComponentJob{id:scope.operation_id.clone(),tool:tool.into(),action:action.into(),running:true,exit_code:None,downloaded_bytes:None,total_bytes:None,part:0,parts:0,version:None,requested_version:version,extracting:false,log:String::new()};let r=Self{job,runtime_id:scope.runtime_id.clone(),home,imported:None,execution_verified:false,verification_pending:scope.verify_execution,activation_pending:false};r.save(store)?;Ok(r)}
- fn save(&self,store:&Store)->io::Result<()>{write_json_atomic(&deployment_path(store,&self.runtime_id,&self.job.tool),self)}
+ fn save(&self,store:&Store)->io::Result<()>{sqlite::save_deployment(store,self)}
  pub(super) fn output(&mut self,line:&str){if let Some(v)=line.strip_prefix("AGCLIO_CLI_VERSION "){self.job.version=Some(v.to_owned());}self.job.output(line);}
  pub(super) fn finish(&mut self,store:&Store,result:Result<serde_json::Value,&str>)->io::Result<()>{
  if result.as_ref().is_ok_and(|value|value["activated"]==true){
@@ -132,11 +122,33 @@ impl DeploymentReceipt{
  self.job.running=false;self.job.extracting=false;match result{Ok(value)=>{let missing=value["missing"]==true;self.job.exit_code=Some(if missing{1}else{0});self.job.version=value["version"].as_str().map(str::to_owned).or(self.job.version.take());self.activation_pending=self.job.tool=="agy"&&value["activated"]==true;self.verification_pending&=!missing&&value["existing"]!=true;self.imported=Some(value);},Err(error)=>{self.job.exit_code=Some(1);self.job.append_log(error);self.verification_pending=false;}}self.save(store)}
  fn projection(&self)->serde_json::Value{let mut v=serde_json::to_value(self).unwrap_or_default();if let Some(o)=v.as_object_mut(){o.remove("home");}v}
 }
-fn read_deployment(path:&std::path::Path)->Option<DeploymentReceipt>{let meta=fs::symlink_metadata(path).ok()?;if !meta.is_file()||meta.len()>512*1024{return None;}let r:DeploymentReceipt=serde_json::from_slice(&fs::read(path).ok()?).ok()?;valid_scope(&r.runtime_id,&r.job.tool,&r.job.id).then_some(r)}
-pub(super) fn deployment_list(store:&Store)->serde_json::Value{let mut rows=Vec::new();if let Ok(entries)=fs::read_dir(store.root.join("install-jobs-v1")){for item in entries.flatten(){let path=item.path();if !item.file_name().to_str().is_some_and(|n|n.starts_with("env-")&&n.ends_with(".json")){continue;}let Some(mut r)=read_deployment(&path)else{continue};if path!=deployment_path(store,&r.runtime_id,&r.job.tool){continue;}
- if r.job.running {if let Ok(_lease)=super::ToolWorkspace::lock_deployment(store,&r.job.tool,&r.home){if let Some(latest)=read_deployment(&path){r=latest;}if r.job.running{r.job.running=false;r.job.exit_code=Some(1);r.verification_pending=false;r.job.extracting=false;r.job.append_log("Native deployment owner exited without a terminal receipt; retry explicitly.");let _=r.save(store);}}}
- rows.push(r.projection());}}serde_json::json!({"jobs":rows})}
-pub(super) fn deployment_attest(store:&Store,v:&serde_json::Value)->io::Result<serde_json::Value>{let runtime=v["runtimeId"].as_str().unwrap_or("");let tool=v["tool"].as_str().unwrap_or("");let id=v["operationId"].as_str().unwrap_or("");if !valid_scope(runtime,tool,id){return Err(io::Error::other("Invalid environment job receipt"));}let path=deployment_path(store,runtime,tool);let mut r=read_deployment(&path).ok_or_else(||io::Error::other("Unknown environment job"))?;let _lease=super::ToolWorkspace::lock_deployment(store,tool,&r.home)?;r=read_deployment(&path).ok_or_else(||io::Error::other("Unknown environment job"))?;if r.job.id!=id||r.job.running{return Err(io::Error::other("Environment job owner changed"));}
+pub(super) fn deployment_list(store:&Store)->io::Result<serde_json::Value>{
+    let mut rows=Vec::new();
+    for mut r in sqlite::deployments(store)?{
+        if r.job.running {
+            // SQLite never substitutes for the existing native execution lease.
+            if let Ok(_lease)=super::ToolWorkspace::lock_deployment(store,&r.job.tool,&r.home){
+                if let Some(latest)=sqlite::deployment(store,&r.runtime_id,&r.job.tool)?{r=latest;}
+                if r.job.running{
+                    r.job.running=false;r.job.exit_code=Some(1);r.verification_pending=false;r.job.extracting=false;
+                    r.job.append_log("Native deployment owner exited without a terminal receipt; retry explicitly.");
+                    r.save(store)?;
+                }
+            }
+        }
+        rows.push(r.projection());
+    }
+    Ok(serde_json::json!({"jobs":rows}))
+}
+pub(super) fn deployment_attest(store:&Store,v:&serde_json::Value)->io::Result<serde_json::Value>{
+    let runtime=v["runtimeId"].as_str().unwrap_or("");
+    let tool=v["tool"].as_str().unwrap_or("");
+    let id=v["operationId"].as_str().unwrap_or("");
+    if !valid_scope(runtime,tool,id){return Err(io::Error::other("Invalid environment job receipt"));}
+    let mut r=sqlite::deployment(store,runtime,tool)?.ok_or_else(||io::Error::other("Unknown environment job"))?;
+    let _lease=super::ToolWorkspace::lock_deployment(store,tool,&r.home)?;
+    r=sqlite::deployment(store,runtime,tool)?.ok_or_else(||io::Error::other("Unknown environment job"))?;
+    if r.job.id!=id||r.job.running{return Err(io::Error::other("Environment job owner changed"));}
  if v["activationApplied"]==true{if tool!="agy"||!r.activation_pending{return Err(io::Error::other("No pending AGY activation"));}r.activation_pending=false;}
  else{if !r.verification_pending||r.job.exit_code!=Some(0){return Err(io::Error::other("No unconfirmed native execution"));}let exit=v["exitCode"].as_i64().and_then(|n|i32::try_from(n).ok()).ok_or_else(||io::Error::other("Missing native execution result"))?;let display=v["output"].as_str().unwrap_or("");r.execution_verified=exit==0&&!display.trim().is_empty();r.verification_pending=false;if !r.execution_verified{r.job.exit_code=Some(if exit==0{1}else{exit});}r.job.append_log(display);}
  r.save(store)?;Ok(r.projection())}
@@ -324,6 +336,7 @@ pub(super) async fn cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[tokio::test]
     async fn job_watch_returns_native_completion_and_never_follows_replacement() {
@@ -410,7 +423,7 @@ mod tests {
         let specific = observe(State(state), AxumPath("node".to_owned()),
             Query(JobQuery { id: Some("running".to_owned()), wait_ms: 500 })).await.0;
         assert_eq!(specific["job"]["id"], "running");
-        let readback: ComponentJob = serde_json::from_slice(&fs::read(receipt_path(&store, "node")).unwrap()).unwrap();
+        let readback = sqlite::publishers(&store).unwrap().into_iter().find(|job|job.tool=="node").unwrap();
         assert!(!readback.running);
     }
 
@@ -482,4 +495,51 @@ mod tests {
         serve.abort();
     }
 
+}
+
+#[cfg(test)]
+mod sqlite_tests {
+    use super::*;
+
+    #[test]
+    fn migration_is_once_and_scoped_by_runtime() {
+        let tmp=tempfile::tempdir().unwrap();
+        let store=Store::new(tmp.path());
+        let dir=store.root.join("install-jobs-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let job=ComponentJob{id:"old".into(),tool:"codex".into(),action:"update".into(),running:false,exit_code:Some(0),
+            downloaded_bytes:None,total_bytes:None,part:0,parts:0,version:Some("old".into()),requested_version:None,
+            extracting:false,log:String::new()};
+        crate::services::storage::write_json_atomic(&dir.join("codex.json"),&job).unwrap();
+        let deployment=|runtime:&str,id:&str|{
+            let mut job=job.clone();job.id=id.into();
+            DeploymentReceipt{job,runtime_id:runtime.into(),home:tmp.path().to_path_buf(),imported:None,
+                execution_verified:true,verification_pending:false,activation_pending:false}
+        };
+        let first=deployment("app:linux:ubuntu","first");
+        let second=deployment("app:linux:debian","second");
+        for item in [&first,&second]{
+            crate::services::storage::write_json_atomic(&deployment_path(&store,&item.runtime_id,&item.job.tool),item).unwrap();
+        }
+        assert_eq!(sqlite::publishers(&store).unwrap().len(),1);
+        assert_eq!(sqlite::deployments(&store).unwrap().len(),2);
+        let mut updated=first.clone();updated.job.id="new".into();updated.execution_verified=false;
+        updated.save(&store).unwrap();
+        assert_eq!(sqlite::deployment(&store,"app:linux:ubuntu","codex").unwrap().unwrap().job.id,"new");
+        assert_eq!(sqlite::deployment(&store,"app:linux:debian","codex").unwrap().unwrap().job.id,"second");
+        let mut new_job=job.clone();new_job.id="new-publisher".into();persist(&store,&new_job).unwrap();
+        assert_eq!(sqlite::publishers(&store).unwrap()[0].id,"new-publisher");
+        // Legacy files remain as migration backup, never read as current.
+        assert_eq!(std::fs::read_to_string(dir.join("codex.json")).unwrap().contains("new-publisher"),false);
+        assert_eq!(sqlite::publishers(&store).unwrap()[0].id,"new-publisher");
+    }
+
+    #[test]
+    fn no_receipts_read_does_not_create_database() {
+        let tmp=tempfile::tempdir().unwrap();
+        let store=Store::new(tmp.path());
+        assert!(sqlite::publishers(&store).unwrap().is_empty());
+        assert!(sqlite::deployments(&store).unwrap().is_empty());
+        assert!(!crate::services::app_db::path(&store.root).exists());
+    }
 }

@@ -1,8 +1,7 @@
 //! Durable Dot Solo & Group Chat conversation storage owned by Rust TeamControl.
 //!
-//! Stores thread index and per-thread message arrays under
-//! `<HOME>/.antigem_bridge/team-control/dot/`, protected by the shared
-//! `ControlStore` file lock, atomic temp-file + rename writes, 500-message tail
+//! Stores host-global thread index and message rows in the app SQLite DB,
+//! protected by the shared `ControlStore` mutation lock and transactions, 500-message tail
 //! retention, and crash-recovery reconciliation (`STREAMING`/`QUEUED` -> `ABORTED`).
 
 use super::{TeamControlPlane, err_json, ok_json};
@@ -15,19 +14,19 @@ use axum::{Json, extract::State, http::StatusCode, response::Response};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const DOT_REL_DIR: &str = ".antigem_bridge/team-control/dot";
 const THREADS_DIR_NAME: &str = "threads";
 const INDEX_FILENAME: &str = "threads_index.json";
 const MAX_PERSISTED_MESSAGES: usize = 500;
-static DOT_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+#[path = "dot_store_sqlite.rs"]
+mod sqlite;
+use sqlite::{read_document,save_document,document_exists,delete_document};
+pub(crate) use sqlite::persisted_room_values;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -59,7 +58,7 @@ pub(super) enum DotStoreAction {
     },
 }
 
-/// Scope-local append log. The value and accepted writer watermark are one atomic file.
+/// Scope-local append log. Value, dispatch queue, and accepted watermark commit together.
 #[derive(Debug, Deserialize)]
 pub(super) struct JournalChange {
     seq: u64,
@@ -89,7 +88,7 @@ struct HistoryDocument {
     group_queue: GroupQueue,
 }
 
-fn read_document(path: &Path, default: Value) -> io::Result<HistoryDocument> {
+fn read_legacy_document(path: &Path, default: Value) -> io::Result<HistoryDocument> {
     let raw = match fs::read(path) {
         Ok(raw) => raw,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(HistoryDocument { value: default, accepted: BTreeMap::new(), group_queue: GroupQueue::default() }),
@@ -101,11 +100,6 @@ fn read_document(path: &Path, default: Value) -> io::Result<HistoryDocument> {
     } else {
         Ok(HistoryDocument { value: parsed, accepted: BTreeMap::new(), group_queue: GroupQueue::default() })
     }
-}
-
-fn save_document(path: &Path, document: &HistoryDocument) -> io::Result<()> {
-    let bytes = serde_json::to_vec(document).map_err(io::Error::other)?;
-    write_atomic_json(path, &bytes)
 }
 
 fn replace_document(path: &Path, value: Value) -> io::Result<()> {
@@ -283,51 +277,6 @@ fn thread_path(home_dir: &Path, thread_id: &str) -> PathBuf {
         .join(format!("{thread_id}.json"))
 }
 
-fn ensure_dir_private(dir: &Path) -> io::Result<()> {
-    if dir.exists() {
-        return Ok(());
-    }
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    builder.mode(0o700);
-    builder.create(dir)
-}
-
-fn write_atomic_json(target: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = target.parent() {
-        ensure_dir_private(parent)?;
-    }
-    let seq = DOT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let file_name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("dot.json");
-    let tmp = target.with_file_name(format!(".{file_name}.{pid}.{seq}.tmp"));
-
-    let mut opts = OpenOptions::new();
-    opts.create_new(true).write(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let mut file = opts.open(&tmp)?;
-    let written = file.write_all(bytes).and_then(|_| file.sync_all());
-    drop(file);
-    if let Err(err) = written {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-
-    if let Err(err) = fs::rename(&tmp, target) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    if let Some(parent) = target.parent() {
-        fs::File::open(parent)?.sync_all()?;
-    }
-    Ok(())
-}
-
 /// Reconciles interrupted streaming/queued Dot bubbles left behind by an app or bridge crash.
 fn reconcile_interrupted_messages(messages: &mut Vec<Value>) -> usize {
     if messages.len() > MAX_PERSISTED_MESSAGES {
@@ -393,9 +342,7 @@ fn finish_room_cleanup(plane: &TeamControlPlane, home: &Path, index: &mut Histor
     if pending.is_empty() { return Ok(()); }
     let remaining = pending.into_iter().filter(|entry| {
         let Some(id) = entry.as_str().filter(|id| validate_thread_id(id).is_ok() && is_deleted(&index.value, id)) else { return false; };
-        let messages = fs::remove_file(thread_path(home, id)).or_else(|err| {
-            if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) }
-        });
+        let messages = delete_document(&thread_path(home, id));
         let metadata = super::group_files::delete_room_locked(&plane.store, id);
         messages.is_err() || metadata.is_err()
     }).collect::<Vec<_>>();
@@ -429,7 +376,7 @@ fn execute_action(
         DotStoreAction::LoadIndex => {
             let result = plane.store.with_home_lock(|home| {
                 let path = index_path(home);
-                if !path.exists() {
+                if !document_exists(&path)? {
                     return Ok(json!({ "exists": false, "index": Value::Null }));
                 }
                 let parsed = read_document(&path, Value::Null)?.value;
@@ -482,7 +429,7 @@ fn execute_action(
             let tid = validate_thread_id(&thread_id)?.to_owned();
             let result = plane.store.with_home_lock(|home| {
                 let path = thread_path(home, &tid);
-                if room_deleted(home, &tid)? || !path.exists() {
+                if room_deleted(home, &tid)? || !document_exists(&path)? {
                     return Ok(json!({
                         "exists": false,
                         "threadId": tid,
@@ -689,21 +636,21 @@ mod tests {
         assert_eq!(receipt["index"]["deletedRoomIds"], json!(["dot-room-custom"]));
         assert_eq!(receipt["index"]["hiddenBackendConversationIds"], json!(["native-custom"]));
         assert_eq!(receipt["index"]["activeThreadId"], "dot-stream-solo");
-        assert!(!thread_path(dir.path(),"dot-room-custom").exists());
-        assert!(thread_path(dir.path(),"dot-room-other").exists());
+        assert!(!document_exists(&thread_path(dir.path(),"dot-room-custom")).unwrap());
+        assert!(document_exists(&thread_path(dir.path(),"dot-room-other")).unwrap());
         let stale = execute_action(&plane, DotStoreAction::SyncHistory { thread_id:None, writer:"stale".into(), changes:vec![JournalChange { seq:1, operation: HistoryOperation::Import {value:index} }] }).unwrap();
         assert_eq!(stale["value"]["threads"].as_array().unwrap().len(),3);
         let late = execute_action(&plane, DotStoreAction::SyncHistory { thread_id:Some("dot-room-custom".into()), writer:"late".into(), changes:vec![JournalChange { seq:1, operation:HistoryOperation::Upsert {item:json!({"id":"late"})} }] }).unwrap();
         assert_eq!(late["accepted"],1);
         assert_eq!(late["value"],json!([]));
-        assert!(!thread_path(dir.path(),"dot-room-custom").exists());
+        assert!(!document_exists(&thread_path(dir.path(),"dot-room-custom")).unwrap());
         assert!(execute_action(&plane, DotStoreAction::DeleteRoom { thread_id:"dot-room-custom".into() }).is_ok());
     }
 
     #[test]
     fn group_enqueue_and_history_receipt_are_atomic_and_cancel_keeps_user_message() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("group.json");
+        let path = thread_path(dir.path(),"group");
         let enqueue = || vec![JournalChange { seq: 1, operation: HistoryOperation::EnqueueGroup {
             item: json!({"id":"user-1","type":"user","text":"send"}), visible: true,
         }}];
@@ -842,8 +789,8 @@ mod tests {
     #[test]
     fn reaction_receipts_only_mutate_existing_message_in_its_room() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("room.json");
-        let other = dir.path().join("other.json");
+        let path = thread_path(dir.path(),"room");
+        let other = thread_path(dir.path(),"other");
         let message = json!({"id":"same","type":"dot","text":"before","nativeFuture":{"keep":true}});
         replace_document(&path, json!([message.clone()])).unwrap();
         replace_document(&other, json!([message.clone()])).unwrap();
@@ -867,7 +814,7 @@ mod tests {
     #[test]
     fn history_reconnect_preserves_offline_and_canonical_rows_and_retry() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("thread.json");
+        let path = thread_path(dir.path(),"thread");
         let old = json!({"type":"dot","id":"old","text":"canonical","ts":1});
         let local = json!({"type":"user","id":"offline","text":"new","ts":2});
         replace_document(&path, json!([old.clone()])).unwrap();
@@ -891,7 +838,7 @@ mod tests {
     #[test]
     fn index_reconciliation_preserves_parallel_owner_bindings_and_explicit_selection() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("index.json");
+        let path = index_path(dir.path());
         let before = json!({"activeThreadId":"solo","threads":[{"id":"solo","boundBackendConversationIds":["base"],"lastPreview":"old"}]});
         let server = json!({"activeThreadId":"solo","threads":[{"id":"solo","boundBackendConversationIds":["base","remote"],"lastPreview":"remote"}]});
         replace_document(&path, server).unwrap();

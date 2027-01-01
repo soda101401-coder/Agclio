@@ -1,19 +1,23 @@
 //! Cross-environment, engine-agnostic unified conversation mirror & cross-engine handoff store.
 //!
-//! Layout under Android app-owned persistent storage (decoupled from Linux rootfs & individual CLIs):
+//! Legacy layout under Android app-owned persistent storage (decoupled from Linux rootfs & individual CLIs):
 //! `<filesDir>/agent-data/profiles/<profile>/conversations/`
 //!   - `index.json`             — compact summary index for fast list/search without launching any CLI
 //!   - `threads/<key>.json`     — normalized full transcript + `engine_bindings` (engine -> native session ID)
 //!
+//! SQLite app.sqlite3 in the profile directory now owns normalized rows.
 //! Each CLI retains its own native session for Prompt Caching and native tool state, while this store
 //! provides a single App-owned source for offline viewing, cross-engine handoff ("continue in another
 //! model/CLI"), and cross-thread context references (`@thread`).
 
 mod cleanup;
+mod db;
 mod reference;
 mod search;
 
-use super::{mcp_memory::{SharedStoreState, persistence_scope::shared_profile}, storage::write_json_atomic};
+use super::mcp_memory::{SharedStoreState, persistence_scope::shared_profile};
+#[cfg(test)]
+use super::storage::write_json_atomic;
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -255,10 +259,10 @@ fn thread_file_key(id: &str) -> io::Result<String> {
 
 fn read_index(root: &Path) -> io::Result<ThreadIndex> {
     cleanup::finish_pending(root)?;
-    read_index_file(root)
+    db::index(root)
 }
 
-fn read_index_file(root: &Path) -> io::Result<ThreadIndex> {
+fn read_legacy_index(root: &Path) -> io::Result<ThreadIndex> {
     let path = root.join("index.json");
     match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -275,8 +279,9 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
     -> io::Result<Vec<super::conversation_catalog::ConversationCatalogRow>>
 {
     use super::conversation_catalog::ConversationCatalogRow;
-    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let index = read_index_file(root)?;
+    let existing_index = db::existing_index(root)?;
+    let from_db=existing_index.is_some();
+    let index=match existing_index {Some(index)=>index,None=>read_legacy_index(root)?};
     let mut rows = Vec::new();
     for summary in &index.threads {
         let key = if let Some(key) = &summary.native_key {
@@ -286,7 +291,9 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
         } else {
             let Some(provider) = agent_provider(&summary.primary_agent) else { continue; };
             let Ok(key) = SessionKey::validated(profile, provider, &summary.id) else { continue; };
-            match legacy_owned_thread(root, &index, &key) {
+            let thread=if from_db { db::existing_thread(root,&key.conversation_id) }
+                else { read_legacy_thread(root,&key.conversation_id) };
+            match thread.map(|thread|thread.filter(|thread|legacy_belongs_to(thread,&key))) {
                 Ok(Some(_))=>{},
                 Ok(None)=>continue,
                 Err(err)=>{eprintln!("agclio: legacy history row unavailable: {:?}",err.kind());continue;}
@@ -318,7 +325,12 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
     Ok(rows)
 }
 
-fn read_thread_file(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
+pub(crate) fn read_thread_file(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
+    thread_file_key(id)?;
+    db::thread(root,id.trim())
+}
+
+fn read_legacy_thread(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
     let path = root.join("threads").join(thread_file_key(id)?);
     match fs::read(&path) {
         Ok(bytes) => {
@@ -349,11 +361,15 @@ fn agent_provider(agent:&str)->Option<ProviderId>{
 fn legacy_owned_thread(root:&Path,index:&ThreadIndex,key:&SessionKey)->io::Result<Option<UnifiedThread>>{
     if !index.threads.iter().any(|t|t.id==key.conversation_id && t.native_key.is_none()){return Ok(None)}
     let Some(thread)=read_thread_file(root,&key.conversation_id)? else{return Ok(None)};
-    if thread.native_key.is_none() && agent_provider(&thread.primary_agent)==Some(key.provider)
-        && thread.engine_bindings.len()==1 && thread.engine_bindings.iter().any(|(agent,id)|agent==&thread.primary_agent && id==&key.conversation_id){Ok(Some(thread))}else{Ok(None)}
+    if legacy_belongs_to(&thread,key){Ok(Some(thread))}else{Ok(None)}
+}
+fn legacy_belongs_to(thread:&UnifiedThread,key:&SessionKey)->bool{
+    thread.native_key.is_none() && agent_provider(&thread.primary_agent)==Some(key.provider)
+        && thread.engine_bindings.len()==1 && thread.engine_bindings.iter().any(|(agent,id)|agent==&thread.primary_agent && id==&key.conversation_id)
 }
 fn select_thread(root:&Path,id:&str,provider:Option<ProviderId>)->io::Result<UnifiedThread>{
-    let index=read_index(root)?;
+    cleanup::finish_pending(root)?;
+    let index=db::identity_index(root,id)?;
     if let Some(provider)=provider{
         let key=native_history_key(root,provider,id)?;
         if let Some(thread)=read_thread_file(root,&native_product_id(&key))?{
@@ -373,10 +389,8 @@ fn select_thread(root:&Path,id:&str,provider:Option<ProviderId>)->io::Result<Uni
 fn delete_selected_thread(root:&Path,id:&str,provider:Option<ProviderId>)->io::Result<()> {
     let selected=match select_thread(root,id,provider){Ok(t)=>t,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(e)};
     if provider.is_none() && selected.id != id.trim() { return Err(io::Error::new(io::ErrorKind::InvalidInput,"delete requires the provider or returned product identity")); }
-    let path=root.join("threads").join(thread_file_key(&selected.id)?);
-    match fs::remove_file(path){Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}
-    let mut index=read_index(root)?; index.threads.retain(|t|t.id!=selected.id);
-    write_json_atomic(&root.join("index.json"),&index)
+    cleanup::remove_selected_legacy(root,&selected)?;
+    db::remove(root,&selected.id)
 }
 
 fn truncate_chars(text: &str, max_chars: usize) -> String {
@@ -433,8 +447,9 @@ fn upsert_thread_in_root(
     let raw_id=req.id.trim().to_owned();
     let native_key=req.provider.map(|p|native_history_key(root,p,&raw_id)).transpose()?;
     let id=native_key.as_ref().map(native_product_id).unwrap_or_else(||raw_id.clone());
-    let file_path=root.join("threads").join(thread_file_key(&id)?);
-    let mut index=read_index(root)?;
+    thread_file_key(&id)?;
+    cleanup::finish_pending(root)?;
+    let index=db::identity_index(root,&raw_id)?;
     let legacy=native_key.as_ref().map(|k|legacy_owned_thread(root,&index,k)).transpose()?.flatten();
     let migrated_legacy_id=legacy.as_ref().map(|t|t.id.clone());
     let current=read_thread_file(root,&id)?;
@@ -533,16 +548,8 @@ fn upsert_thread_in_root(
         engine_bindings: merged_bindings,
         messages,
     };
-    write_json_atomic(&file_path, &thread)?;
-
     let summary = summarize_thread(&thread);
-    // The old thread bytes remain intact for rollback; product records with independent bindings stay indexed.
-    index.threads.retain(|t| t.id!=id && migrated_legacy_id.as_ref()!=Some(&t.id));
-    index.threads.push(summary.clone());
-    index
-        .threads
-        .sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
-    write_json_atomic(&root.join("index.json"), &index)?;
+    db::upsert(root,&summary,&thread,migrated_legacy_id.as_deref())?;
 
     Ok(summary)
 }
@@ -639,7 +646,6 @@ async fn list_threads(
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
         let root = resolve_conversations_root(&state.home_dir, &headers)?;
         let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let index = read_index(&root)?;
         let q = query
             .get("query")
             .map(|s| s.trim().to_lowercase())
@@ -658,7 +664,11 @@ async fn list_threads(
             .unwrap_or(100)
             .clamp(1, 500);
 
-        let filtered: Vec<UnifiedThreadSummary> = index
+        cleanup::finish_pending(&root)?;
+        if q.is_empty() && agent_filter.is_empty() && workspace_filter.is_empty() {
+            return Ok(json!({"success":true,"threads":db::recent(&root,limit)?}));
+        }
+        let filtered: Vec<UnifiedThreadSummary> = read_index(&root)?
             .threads
             .into_iter()
             .filter(|t| {

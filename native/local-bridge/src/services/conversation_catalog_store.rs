@@ -4,7 +4,10 @@ use super::{
     CatalogTombstone, ConversationCatalogRow, ConversationCatalogSnapshot, ConversationMutation, NativeDirectoryEvidence,
     MutateConversationRowRequest, UpsertCatalogRowsRequest,
 };
-use crate::{services::storage::write_json_atomic, session_runtime::types::ProviderId};
+use crate::{services::app_db, session_runtime::types::ProviderId};
+use rusqlite::{Connection, TransactionBehavior};
+#[path = "conversation_catalog_sqlite.rs"]
+mod sqlite;
 use chrono::Utc;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -36,11 +39,13 @@ pub(crate) fn read_reconciled_snapshot(home:&Path,profile:&str)->io::Result<Conv
     let root=path.parent().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing profile path"))?.join("conversations");
     let indexed=crate::services::unified_history::cold_catalog_rows(&root,profile);
     let _guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|err|err.into_inner());
-    let exists=path.is_file();
-    let mut snapshot=read_snapshot(&path,profile)?;
+    let mut conn=app_db::open_write(profile_dir(&path)?)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
+    let (mut snapshot,exists)=load_for_write(&tx,&path,profile)?;
+    let old=snapshot.clone();
     let indexed=match indexed{
         Ok(rows)=>rows,
-        Err(err)=>{eprintln!("agclio: offline history index unavailable: {:?}",err.kind());return Ok(snapshot);}
+        Err(err)=>{eprintln!("agclio: offline history index unavailable: {:?}",err.kind());tx.commit().map_err(sqlite::sql)?;return Ok(snapshot);}
     };
     let mut keys:HashSet<_>=snapshot.rows.iter().map(catalog_key).collect();
     let mut changed=false;
@@ -53,11 +58,10 @@ pub(crate) fn read_reconciled_snapshot(home:&Path,profile:&str)->io::Result<Conv
         sort_and_cap_rows(&mut snapshot.rows);
         snapshot.revision=snapshot.revision.saturating_add(1);
         snapshot.updated_at_ms=Utc::now().timestamp_millis();
-        match write_json_atomic(&path,&snapshot){
-            Ok(())=>advance_epoch(&path),
-            Err(err)=>eprintln!("agclio: cold catalog materialization failed: {:?}",err.kind()),
-        }
-    }
+        sqlite::save(&tx,exists.then_some(&old),&snapshot)?;
+        tx.commit().map_err(sqlite::sql)?;
+        advance_epoch(&path);
+    } else { tx.commit().map_err(sqlite::sql)?; }
     Ok(snapshot)
 }
 
@@ -72,8 +76,11 @@ pub(crate) fn seed_session_rows(
 ) -> io::Result<ConversationCatalogSnapshot> {
     let path = resolve_catalog_path(home, profile)?;
     let _disk_guard = CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut snapshot = read_snapshot(&path, profile)?;
-    if rows.is_empty() || mutation_epoch(&path) != expected_epoch { return Ok(snapshot); }
+    let mut conn=app_db::open_write(profile_dir(&path)?)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
+    let (mut snapshot,existing)=load_for_write(&tx,&path,profile)?;
+    let old=snapshot.clone();
+    if rows.is_empty() || mutation_epoch(&path) != expected_epoch { tx.commit().map_err(sqlite::sql)?; return Ok(snapshot); }
     let mut by_id: BTreeMap<_, _> = snapshot.rows.into_iter().map(|r| (catalog_key(&r), r)).collect();
     let mut changed = false;
     for raw in rows {
@@ -132,11 +139,10 @@ pub(crate) fn seed_session_rows(
     if changed {
         snapshot.updated_at_ms = Utc::now().timestamp_millis();
         snapshot.revision = snapshot.revision.saturating_add(1);
-        match write_json_atomic(&path,&snapshot){
-            Ok(())=>advance_epoch(&path),
-            Err(err)=>eprintln!("agclio: native catalog materialization failed: {:?}",err.kind()),
-        }
-    }
+        sqlite::save(&tx,existing.then_some(&old),&snapshot)?;
+        tx.commit().map_err(sqlite::sql)?;
+        advance_epoch(&path);
+    } else { tx.commit().map_err(sqlite::sql)?; }
     Ok(snapshot)
 }
 
@@ -396,6 +402,7 @@ fn sort_and_cap_rows(rows: &mut Vec<ConversationCatalogRow>) {
             .cmp(&a.updated_at_ms)
             .then_with(|| b.is_running.cmp(&a.is_running))
             .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| catalog_key(a).0.cmp(&catalog_key(b).0))
     });
     if rows.len() > MAX_CATALOG_ROWS {
         rows.truncate(MAX_CATALOG_ROWS);
@@ -406,11 +413,7 @@ fn sort_and_cap_rows(rows: &mut Vec<ConversationCatalogRow>) {
 /// Missing legacy catalogs do not force an all-transcript bootstrap on every page.
 pub(crate) fn read_existing_snapshot(home: &Path, profile: &str) -> io::Result<Option<ConversationCatalogSnapshot>> {
     let path = resolve_catalog_path(home, profile)?;
-    match fs::read(path) {
-        Ok(bytes) => decode_snapshot(&bytes, profile).map(Some),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
+    read_materialized(&path, profile)
 }
 
 fn decode_snapshot(bytes: &[u8], profile: &str) -> io::Result<ConversationCatalogSnapshot> {
@@ -425,24 +428,54 @@ fn decode_snapshot(bytes: &[u8], profile: &str) -> io::Result<ConversationCatalo
     Ok(snap)
 }
 
-pub(super) fn read_snapshot(path: &Path, profile: &str) -> io::Result<ConversationCatalogSnapshot> {
-    match fs::read(path) {
-        Ok(bytes) => {
-            decode_snapshot(&bytes, profile)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            // The mirror index is the existing offline history source; bootstrap
-            // the catalog projection only if it is absent. An existing empty
-            // catalog is deliberate (e.g. deletion), not permission to resurrect
-            // stale mirror rows. All normal catalog writers use this same read.
-            let mut snapshot = ConversationCatalogSnapshot::empty(profile.to_owned());
-            let root = path.parent().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing profile path"))?.join("conversations");
-            snapshot.rows = crate::services::unified_history::cold_catalog_rows(&root, profile)?;
-            sort_and_cap_rows(&mut snapshot.rows);
-            Ok(snapshot)
-        }
-        Err(e) => Err(e),
+fn profile_dir(path:&Path)->io::Result<&Path>{
+    path.parent().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing profile path"))
+}
+fn read_legacy(path:&Path,profile:&str)->io::Result<Option<ConversationCatalogSnapshot>>{
+    match fs::read(path){
+        Ok(bytes)=>decode_snapshot(&bytes,profile).map(Some),
+        Err(err) if err.kind()==io::ErrorKind::NotFound=>Ok(None),
+        Err(err)=>Err(err),
     }
+}
+fn read_materialized(path:&Path,profile:&str)->io::Result<Option<ConversationCatalogSnapshot>>{
+    if let Some(mut conn)=app_db::open_read(profile_dir(path)?)?{
+        let tx=conn.transaction().map_err(sqlite::sql)?;
+        let result=sqlite::read(&tx,profile)?;
+        tx.commit().map_err(sqlite::sql)?;
+        if result.is_some(){return Ok(result);}
+    }
+    read_legacy(path,profile)
+}
+fn cold_bootstrap(path:&Path,profile:&str)->io::Result<ConversationCatalogSnapshot>{
+    let mut snapshot=ConversationCatalogSnapshot::empty(profile.to_owned());
+    let root=profile_dir(path)?.join("conversations");
+    snapshot.rows=crate::services::unified_history::cold_catalog_rows(&root,profile)?;
+    sort_and_cap_rows(&mut snapshot.rows);
+    Ok(snapshot)
+}
+#[cfg(test)]
+pub(super) fn read_snapshot(path:&Path,profile:&str)->io::Result<ConversationCatalogSnapshot>{
+    match read_materialized(path,profile)?{Some(saved)=>Ok(saved),None=>cold_bootstrap(path,profile)}
+}
+
+// Existing metadata, imported JSON and mutation all use the same IMMEDIATE transaction.
+// A committed empty snapshot is never treated as missing.
+fn load_for_write(conn:&Connection,path:&Path,profile:&str)->io::Result<(ConversationCatalogSnapshot,bool)>{
+    if let Some(saved)=sqlite::read(conn,profile)?{return Ok((saved,true));}
+    if let Some(mut legacy)=read_legacy(path,profile)?{
+        let rows:BTreeMap<_,_>=legacy.rows.drain(..).map(|row|(catalog_key(&row),row)).collect();
+        legacy.rows=rows.into_values().collect();
+        sort_and_cap_rows(&mut legacy.rows);
+        legacy.tombstones.sort_by(|a,b|a.provider.as_str().cmp(b.provider.as_str()).then_with(||a.id.cmp(&b.id)));
+        legacy.tombstones.dedup();
+        sqlite::save(conn,None,&legacy)?;
+        if sqlite::read(conn,profile)?.as_ref()!=Some(&legacy){
+            return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog migration mismatch"));
+        }
+        return Ok((legacy,true));
+    }
+    Ok((cold_bootstrap(path,profile)?,false))
 }
 
 pub(super) fn upsert_in_path(
@@ -458,9 +491,13 @@ fn upsert_in_path_with_receipt(
     session_receipt: bool,
 ) -> io::Result<ConversationCatalogSnapshot> {
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut snapshot = read_snapshot(path, profile)?;
+    let mut conn=app_db::open_write(profile_dir(path)?)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
+    let (mut snapshot,existing)=load_for_write(&tx,path,profile)?;
+    let old=snapshot.clone();
     if session_receipt && req.acknowledge_ids.is_empty() &&
         req.rows.iter().all(|row|tombstoned(&snapshot.tombstones,row)){
+        tx.commit().map_err(sqlite::sql)?;
         return Ok(snapshot); // no late native publication can resurrect a deletion
     }
     // Fast path for an unchanged native row. Its publication revision is a
@@ -468,7 +505,7 @@ fn upsert_in_path_with_receipt(
     // native inventory fence, but avoid rebuilding/sorting/writing every row.
     // An absent catalog must still be materialized from the offline index.
     if session_receipt && req.rows.len() == 1 && req.acknowledge_ids.is_empty()
-        && path.is_file() && snapshot.rows.len() <= MAX_CATALOG_ROWS
+        && existing && snapshot.rows.len() <= MAX_CATALOG_ROWS
     {
         let incoming = normalize_row(req.rows[0].clone(), false, false)?;
         let key = catalog_key(&incoming);
@@ -477,6 +514,7 @@ fn upsert_in_path_with_receipt(
             let mut merged = merge_row(existing.clone(), incoming, true);
             merged.revision = existing.revision;
             if merged == *existing && matches.next().is_none() {
+                tx.commit().map_err(sqlite::sql)?;
                 advance_epoch(path);
                 return Ok(snapshot);
             }
@@ -520,7 +558,8 @@ fn upsert_in_path_with_receipt(
         .unwrap_or_else(|| Utc::now().timestamp_millis());
     snapshot.revision = snapshot.revision.saturating_add(1);
 
-    write_json_atomic(path, &snapshot)?;
+    sqlite::save(&tx,existing.then_some(&old),&snapshot)?;
+    tx.commit().map_err(sqlite::sql)?;
     // Re-use the existing native-list fence. A list started before a newer
     // actual session publication must not replace established business time.
     if session_receipt { advance_epoch(path); }
@@ -535,7 +574,10 @@ pub(super) fn mutate_in_path(
     let id = sanitize_id(&req.id)?;
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     advance_epoch(path);
-    let mut snapshot = read_snapshot(path, profile)?;
+    let mut conn=app_db::open_write(profile_dir(path)?)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
+    let (mut snapshot,existing)=load_for_write(&tx,path,profile)?;
+    let old=snapshot.clone();
     let now = req
         .updated_at_ms
         .filter(|&ts| ts > 0)
@@ -619,8 +661,9 @@ pub(super) fn mutate_in_path(
         sort_and_cap_rows(&mut snapshot.rows);
         snapshot.updated_at_ms = now;
         snapshot.revision = snapshot.revision.saturating_add(1);
-        write_json_atomic(path, &snapshot)?;
+        snapshot.tombstones.sort_by(|a,b|a.provider.as_str().cmp(b.provider.as_str()).then_with(||a.id.cmp(&b.id)));
+        sqlite::save(&tx,existing.then_some(&old),&snapshot)?;
     }
-
+    tx.commit().map_err(sqlite::sql)?;
     Ok((snapshot, deleted, changed))
 }

@@ -8,6 +8,7 @@ pub(crate) mod workspace_policy;
 pub(crate) mod unified_history;
 pub(crate) mod usage_ledger;
 pub(crate) mod storage;
+pub(crate) mod app_db;
 pub(crate) mod conversation_catalog;
 mod fs_stream;
 mod fs_actions;

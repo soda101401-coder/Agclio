@@ -496,7 +496,6 @@ fn organization_project_refs_require_native_receipt_and_survive_cross_provider_c
 
 #[test]
 fn identical_native_receipt_does_not_rewrite_catalog_or_advance_visible_revision() {
-    use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().unwrap();
     let path = resolve_catalog_path(tmp.path(), "default").unwrap();
     let mut native = row("same", "codex", 200);
@@ -504,12 +503,13 @@ fn identical_native_receipt_does_not_rewrite_catalog_or_advance_visible_revision
     native.organization_project_refs = vec!["/projects/one".into()];
     let initial = sync_session_row(tmp.path(), "default", native.clone()).unwrap();
     let list_before = begin_session_list(tmp.path(), "default").unwrap();
-    let original_inode = std::fs::metadata(&path).unwrap().ino();
+    let observer=crate::services::app_db::open_read(path.parent().unwrap()).unwrap().unwrap();
+    let data_version=||observer.query_row("PRAGMA data_version",[],|r|r.get::<_,i64>(0)).unwrap();
+    let original_version=data_version();
     native.revision = 99; // raw session revision is not a visible catalog change
     let unchanged = sync_session_row(tmp.path(), "default", native.clone()).unwrap();
     assert_eq!(unchanged, initial, "identical native receipt must not publish a new catalog revision");
-    assert_eq!(std::fs::metadata(&path).unwrap().ino(), original_inode,
-        "no atomic replacement for a semantically unchanged row");
+    assert_eq!(data_version(),original_version,"unchanged receipt must not write SQLite");
     let mut stale = row("same", "codex", 300);
     stale.title = "Stale list response".into();
     seed_session_rows(tmp.path(), "default", vec![stale], list_before, &Default::default()).unwrap();
@@ -529,4 +529,44 @@ fn identical_native_receipt_does_not_rewrite_catalog_or_advance_visible_revision
     let late = sync_session_row(tmp.path(), "default", row("same", "codex", 400)).unwrap();
     assert_eq!(late, deleted);
     assert!(late.is_deleted(ProviderId::Codex, "same"));
+}
+
+#[test]
+fn sqlite_catalog_import_and_tombstones_prevent_legacy_resurrection(){
+    let tmp=tempfile::tempdir().unwrap();
+    let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+    let mut legacy=ConversationCatalogSnapshot::empty("default".into());
+    legacy.rows=vec![row("same","codex",200),row("same","claude",300)];
+    legacy.tombstones.push(CatalogTombstone{provider:ProviderId::Codex,id:"same".into()});
+    crate::services::storage::write_json_atomic(&path,&legacy).unwrap();
+    sync_mutate_row(tmp.path(),"default",ProviderId::Claude,"same".into(),ConversationMutation::Delete).unwrap();
+    let saved=read_existing_snapshot(tmp.path(),"default").unwrap().unwrap();
+    assert!(saved.rows.is_empty());
+    assert!(saved.is_deleted(ProviderId::Codex,"same")&&saved.is_deleted(ProviderId::Claude,"same"));
+    crate::services::storage::write_json_atomic(&path,&legacy).unwrap();
+    let epoch=begin_session_list(tmp.path(),"default").unwrap();
+    let loaded=seed_session_rows(tmp.path(),"default",vec![row("same","codex",500),row("same","claude",500)],epoch,&Default::default()).unwrap();
+    assert!(loaded.rows.is_empty());
+    assert!(read_existing_snapshot(tmp.path(),"default").unwrap().unwrap().rows.is_empty());
+}
+#[test]
+fn sqlite_catalog_bad_legacy_is_not_initialized_as_empty(){
+    let tmp=tempfile::tempdir().unwrap();
+    let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+    std::fs::write(&path,b"invalid").unwrap();
+    assert!(sync_session_row(tmp.path(),"default",row("first","codex",100)).is_err());
+    assert!(read_existing_snapshot(tmp.path(),"default").is_err());
+    let mut saved=ConversationCatalogSnapshot::empty("default".into());
+    saved.rows.push(row("restored","codex",100));
+    crate::services::storage::write_json_atomic(&path,&saved).unwrap();
+    assert_eq!(sync_session_row(tmp.path(),"default",row("first","codex",200)).unwrap().rows.len(),2);
+}
+#[test]
+fn sqlite_catalog_missing_differs_from_persisted_empty(){
+    let tmp=tempfile::tempdir().unwrap();
+    assert!(read_existing_snapshot(tmp.path(),"default").unwrap().is_none());
+    sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"absent".into(),ConversationMutation::Delete).unwrap();
+    let saved=read_existing_snapshot(tmp.path(),"default").unwrap().unwrap();
+    assert!(saved.rows.is_empty());
+    assert!(saved.is_deleted(ProviderId::Codex,"absent"));
 }

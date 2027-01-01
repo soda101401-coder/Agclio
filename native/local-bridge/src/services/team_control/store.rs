@@ -13,6 +13,9 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 
+#[path = "store_sqlite.rs"]
+mod sqlite;
+
 const STORE_REL_DIR: &str = ".antigem_bridge/team-control";
 const STATE_FILENAME: &str = "state.json";
 const LOCK_FILENAME: &str = ".lock";
@@ -109,22 +112,31 @@ impl ControlStore {
         let path = self.state_path();
         let mut stats = RecoveryStats::default();
 
-        if !path.exists() {
-            return Ok((PersistedControlState::default(), stats));
-        }
-
-        let raw = read_file_nofollow(&path)?;
-        let mut state: PersistedControlState = match serde_json::from_str(&raw) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                // Quarantine corrupt state file instead of crashing the entire bridge.
-                eprintln!("[agclio:team_control] state corrupt, backing up: {err}");
-                let backup = self.dir.join(format!("state.corrupt-{now_ms}.json"));
-                if fs::rename(&path, &backup).is_ok() {
-                    sync_dir(&self.dir);
-                    stats.corrupt_backup_created = true;
+        let db_dir = self.dir.ancestors().nth(2).expect("Team Store under HOME").join("agent-data");
+        let sqlite_state = sqlite::load(&db_dir)?;
+        // Only a valid first-time legacy state is imported; never overwrite a
+        // committed DB with the stale backup, even when its state is empty.
+        let migrating = sqlite_state.is_none();
+        let mut state = match sqlite_state {
+            Some(state) => state,
+            None => {
+                if !path.exists() {
+                    return Ok((PersistedControlState::default(), stats));
                 }
-                return Ok((PersistedControlState::default(), stats));
+                let raw = read_file_nofollow(&path)?;
+                match serde_json::from_str(&raw) {
+                    Ok(parsed) => parsed,
+                    Err(err) => {
+                        // Preserve existing corruption quarantine behavior.
+                        eprintln!("[agclio:team_control] state corrupt, backing up: {err}");
+                        let backup = self.dir.join(format!("state.corrupt-{now_ms}.json"));
+                        if fs::rename(&path, &backup).is_ok() {
+                            sync_dir(&self.dir);
+                            stats.corrupt_backup_created = true;
+                        }
+                        return Ok((PersistedControlState::default(), stats));
+                    }
+                }
             }
         };
 
@@ -189,12 +201,12 @@ impl ControlStore {
         state.schema_version = SCHEMA_VERSION;
         state.updated_at_ms = now_ms;
 
-        if stats.recovered_nodes > 0
+        if migrating || stats.recovered_nodes > 0
             || stats.recovered_messages > 0
             || stats.recovered_tasks > 0
             || recovered_attempts
         {
-            self.write_atomic_locked(&self.state_path(), &state)?;
+            sqlite::save(&db_dir, &state)?;
         }
 
         Ok((state, stats))
@@ -202,7 +214,8 @@ impl ControlStore {
 
     pub fn save(&self, state: &PersistedControlState) -> io::Result<()> {
         let _guard = self.acquire_lock()?;
-        self.write_atomic_locked(&self.state_path(), state)
+        let db_dir = self.dir.ancestors().nth(2).expect("Team Store under HOME").join("agent-data");
+        sqlite::save(&db_dir, state)
     }
 
     pub(super) fn data_dir(&self) -> &Path {

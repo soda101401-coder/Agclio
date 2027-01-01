@@ -1,7 +1,7 @@
 //! Platform-independent, Rust-owned conversation catalog & snapshot broadcaster.
 //!
 //! Layout under profile-scoped app storage (zero `libc`, zero `/proc`, async `RwLock`):
-//! `<home>/agent-data/profiles/<profile>/conversation_catalog.json`
+//! `<home>/agent-data/profiles/<profile>/app.sqlite3 (catalog tables)`
 //!
 //! Parity with Kotlin `NativeConversationCatalog.kt`, `ChatSessionStore.kt`, and
 //! `ChatHistoryDrawerProjection.kt`:

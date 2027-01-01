@@ -146,12 +146,12 @@ fn native_history_identity_does_not_merge_same_ids_and_keeps_legacy_product_grou
     assert!(select_thread(&root,"same",Some(ProviderId::Codex)).is_err());
     assert_eq!(select_thread(&root,"same",Some(ProviderId::Claude)).unwrap().messages[0].content,"claude");
     let old:UpsertRequest=serde_json::from_value(json!({"id":"migration","primary_agent":"codex","engine_bindings":{"codex":"migration"},"title":"old native"})).unwrap();
-    upsert_thread_in_root(&root,old,false).unwrap(); let path=root.join("threads").join(thread_file_key("migration").unwrap());let original=fs::read(&path).unwrap();
+    upsert_thread_in_root(&root,old,false).unwrap();
     for _ in 0..2{sync_thread_snapshot(home.path(),"default",ProviderId::Codex,"migration".into(),String::new(),"codex".into(),String::new(),20,vec![],false).unwrap();}
-    assert_eq!(fs::read(&path).unwrap(),original);assert_eq!(select_thread(&root,"migration",Some(ProviderId::Codex)).unwrap().title,"old native");
+    assert_eq!(select_thread(&root,"migration",Some(ProviderId::Codex)).unwrap().title,"old native");
     let stale:UpsertRequest=serde_json::from_value(json!({"id":"migration","title":"stale ambiguous writer"})).unwrap();
     assert!(upsert_thread_in_root(&root,stale,false).is_err());
-    assert_eq!(fs::read(&path).unwrap(),original);
+
     assert_eq!(read_index(&root).unwrap().threads.iter().filter(|t|t.id=="migration").count(),0);
 }
 
@@ -209,4 +209,78 @@ async fn runtime_history_http_never_crosses_provider_or_profile() {
     let catalog:Value=client.get(format!("{base}/api/catalog/conversations")).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
     assert_eq!(catalog["snapshot"]["rows"].as_array().unwrap().len(),2);
     server.abort();
+}
+
+#[test]
+fn legacy_sqlite_import_is_single_transaction_and_never_resurrects_deleted_history() {
+    let home=tempfile::tempdir().unwrap();
+    let root=conversations_root(home.path(),"default");
+    fs::create_dir_all(root.join("threads")).unwrap();
+    let thread:UnifiedThread=serde_json::from_value(json!({"id":"legacy","title":"legacy","primary_agent":"codex","messages":[{"id":"m","role":"user","content":"消息"}]})).unwrap();
+    write_json_atomic(&root.join("threads").join(thread_file_key("legacy").unwrap()),&thread).unwrap();
+    write_json_atomic(&root.join("index.json"),&ThreadIndex{threads:vec![summarize_thread(&thread)]}).unwrap();
+    assert_eq!(read_index(&root).unwrap().threads.len(),1);
+    assert_eq!(read_thread_file(&root,"legacy").unwrap(),Some(thread));
+    delete_selected_thread(&root,"legacy",None).unwrap();
+    assert!(root.join("index.json").exists());
+    assert!(read_index(&root).unwrap().threads.is_empty());
+    assert!(read_thread_file(&root,"legacy").unwrap().is_none());
+}
+
+#[test]
+fn history_message_writes_are_incremental_and_legacy_import_is_atomic() {
+    let home=tempfile::tempdir().unwrap();
+    let root=conversations_root(home.path(),"default");
+    fs::create_dir_all(root.join("threads")).unwrap();
+    let first:UnifiedThread=serde_json::from_value(json!({"id":"one","title":"one","primary_agent":"codex","messages":[{"id":"m1","role":"user","content":"hello"},{"id":"m2","role":"assistant","content":"world"}]})).unwrap();
+    write_json_atomic(&root.join("threads").join(thread_file_key("one").unwrap()),&first).unwrap();
+    let mut second=first.clone(); second.id="two".into();
+    let second_path=root.join("threads").join(thread_file_key("two").unwrap());
+    fs::write(&second_path,b"broken").unwrap();
+    write_json_atomic(&root.join("index.json"),&ThreadIndex{threads:vec![summarize_thread(&first),summarize_thread(&second)]}).unwrap();
+    assert!(read_index(&root).is_err());
+    let db=rusqlite::Connection::open(root.parent().unwrap().join("app.sqlite3")).unwrap();
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name='history_threads'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    write_json_atomic(&second_path,&second).unwrap();
+    assert_eq!(read_index(&root).unwrap().threads.len(),2);
+    db.execute_batch("CREATE TABLE writes(n INTEGER); INSERT INTO writes VALUES(0);
+        CREATE TRIGGER history_message_changed AFTER UPDATE ON history_messages BEGIN UPDATE writes SET n=n+1; END;").unwrap();
+    let mut messages=first.messages.clone(); messages[1].content="changed".into();
+    let req:UpsertRequest=serde_json::from_value(json!({"id":"one","messages":messages})).unwrap();
+    upsert_thread_in_root(&root,req,false).unwrap();
+    assert_eq!(db.query_row("SELECT n FROM writes",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    assert_eq!(read_thread_file(&root,"one").unwrap().unwrap().messages[1].content,"changed");
+}
+
+#[test]
+fn legacy_native_orphan_remains_provider_addressable_without_becoming_visible() {
+    for with_index in [false,true] {
+        let home=tempfile::tempdir().unwrap();
+        let root=conversations_root(home.path(),"default");
+        fs::create_dir_all(root.join("threads")).unwrap();
+        let key=SessionKey::validated("default",ProviderId::Codex,"orphan").unwrap();
+        let native:UnifiedThread=serde_json::from_value(json!({
+            "id":native_product_id(&key),"native_key":key,"title":"orphan","primary_agent":"codex",
+            "messages":[{"id":"m","role":"assistant","content":"preserve verified native orphan"}]})).unwrap();
+        write_json_atomic(&root.join("threads").join(thread_file_key(&native.id).unwrap()),&native).unwrap();
+        let wrong=SessionKey::validated("other",ProviderId::Codex,"wrong").unwrap();
+        let mut foreign=native.clone();foreign.id=native_product_id(&wrong);foreign.native_key=Some(wrong);
+        write_json_atomic(&root.join("threads").join(thread_file_key(&foreign.id).unwrap()),&foreign).unwrap();
+        let mut misplaced=native.clone();misplaced.id=native_product_id(&SessionKey::validated("default",ProviderId::Codex,"misplaced").unwrap());
+        write_json_atomic(&root.join("threads").join(thread_file_key(&misplaced.id).unwrap()),&misplaced).unwrap();
+        if with_index {
+            let row:UnifiedThread=serde_json::from_value(json!({"id":"row","title":"visible","primary_agent":"codex"})).unwrap();
+            write_json_atomic(&root.join("threads").join(thread_file_key(&row.id).unwrap()),&row).unwrap();
+            write_json_atomic(&root.join("index.json"),&ThreadIndex{threads:vec![summarize_thread(&row)]}).unwrap();
+        }
+        assert_eq!(select_thread(&root,"orphan",Some(ProviderId::Codex)).unwrap(),native);
+        assert!(select_thread(&root,"orphan",None).is_err());
+        assert!(select_thread(&root,&native.id,None).is_err());
+        assert!(read_thread_file(&root,&foreign.id).unwrap().is_none());
+        assert!(read_thread_file(&root,&misplaced.id).unwrap().is_none());
+        assert_eq!(read_index(&root).unwrap().threads.len(),if with_index {1}else{0});
+        delete_selected_thread(&root,"orphan",Some(ProviderId::Codex)).unwrap();
+        assert!(select_thread(&root,"orphan",Some(ProviderId::Codex)).is_err());
+        assert!(!root.join("threads").join(thread_file_key(&native.id).unwrap()).exists());
+    }
 }

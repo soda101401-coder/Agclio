@@ -13,6 +13,9 @@
 use super::*;
 use std::collections::BTreeMap;
 
+#[path = "asset_memory_store.rs"]
+mod storage;
+
 const ASSET_MEMORY_FILE: &str = "video_asset_memory.json";
 const MAX_ASSET_MEMORY_ENTRIES: usize = 512;
 
@@ -137,29 +140,6 @@ pub(super) fn has_semantic_understanding(card: &ShotCard) -> bool {
             .is_some_and(|n| !n.trim().is_empty())
 }
 
-fn memory_path(store_dir: &Path) -> PathBuf {
-    store_dir.join(ASSET_MEMORY_FILE)
-}
-
-fn load_store_sync(path: &Path) -> AssetMemoryStore {
-    let Ok(bytes) = fs::read(path) else {
-        return AssetMemoryStore::default();
-    };
-    serde_json::from_slice(&bytes).unwrap_or_default()
-}
-
-fn save_store_sync(path: &Path, store: &AssetMemoryStore) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let data = serde_json::to_vec_pretty(store)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    fs::write(&tmp, data)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
-}
-
 const SHOT_OVERLAP_TOLERANCE_MS: u64 = 250;
 
 /// Merges `incoming` semantic shot cards into `existing` cards for the same asset so
@@ -211,22 +191,6 @@ fn upsert_memory_entry(
     entry.shots = merge_shot_cards(base_shots, entry.shots);
     entry.hit_count = base_hits.saturating_add(1);
     store.entries.insert(fp, entry);
-}
-
-fn prune_lru(store: &mut AssetMemoryStore) {
-    if store.entries.len() <= MAX_ASSET_MEMORY_ENTRIES {
-        return;
-    }
-    let mut keys_by_age: Vec<(String, i64)> = store
-        .entries
-        .iter()
-        .map(|(k, v)| (k.clone(), v.updated_at_ms))
-        .collect();
-    keys_by_age.sort_by_key(|(_, ts)| *ts);
-    let remove_count = store.entries.len().saturating_sub(MAX_ASSET_MEMORY_ENTRIES);
-    for (key, _) in keys_by_age.into_iter().take(remove_count) {
-        store.entries.remove(&key);
-    }
 }
 
 fn probe_for_asset<'a>(
@@ -301,15 +265,8 @@ pub(super) async fn record_from_shots(
     }
 
     let _guard = state.asset_memory_lock.lock().await;
-    let path = memory_path(&state.store_dir);
-    let _ = tokio::task::spawn_blocking(move || {
-        let mut store = load_store_sync(&path);
-        for (fp, legacy_fp, entry) in updates {
-            upsert_memory_entry(&mut store, fp, legacy_fp, entry);
-        }
-        prune_lru(&mut store);
-        let _ = save_store_sync(&path, &store);
-    })
+    let dir = state.store_dir.clone();
+    let _ = tokio::task::spawn_blocking(move || storage::record(&dir, updates))
     .await;
 }
 
@@ -344,19 +301,12 @@ pub(super) async fn lookup_for_plan(
     }
 
     let _guard = state.asset_memory_lock.lock().await;
-    let path = memory_path(&state.store_dir);
-    tokio::task::spawn_blocking(move || {
-        let store = load_store_sync(&path);
+    let dir = state.store_dir.clone();
+    tokio::task::spawn_blocking(move || -> io::Result<BTreeMap<String, AssetMemoryMatch>> {
+        let Some(conn) = storage::open_lookup(&dir)? else { return Ok(BTreeMap::new()); };
         let mut matched = BTreeMap::new();
         for (asset_id, primary_fp, legacy_fp) in targets {
-            let (fp, entry) = if let Some(e) = store.entries.get(&primary_fp) {
-                (primary_fp, e)
-            } else if legacy_fp != primary_fp {
-                let Some(e) = store.entries.get(&legacy_fp) else {
-                    continue;
-                };
-                (legacy_fp, e)
-            } else {
+            let Some((fp, entry)) = storage::lookup(&conn, &primary_fp, &legacy_fp)? else {
                 continue;
             };
             if entry.shots.is_empty() {
@@ -382,9 +332,11 @@ pub(super) async fn lookup_for_plan(
                 },
             );
         }
-        matched
+        Ok(matched)
     })
     .await
+    .ok()
+    .and_then(Result::ok)
     .unwrap_or_default()
 }
 

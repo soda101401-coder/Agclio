@@ -17,7 +17,7 @@ fn open(home:&Path,id:&str)->io::Result<fs::File>{
 
 fn save(home:&Path,owner:Owner,data:&[u8])->io::Result<String>{
     let id=hex::encode(Sha256::digest(data));
-    let (index_path,_lock,mut index)=load_index(home)?;
+    let (_lock,mut connection)=db::open(home)?;
     match open(home,&id){
         Ok(f) if f.metadata()?.len()==data.len() as u64=>{},
         Ok(_)=>return Err(invalid("invalid stored attachment")),
@@ -34,9 +34,10 @@ fn save(home:&Path,owner:Owner,data:&[u8])->io::Result<String>{
         Err(e)=>return Err(e),
     }
     let key=format!("{PREFIX}{id}");
-    if !index.owners.iter().any(|row|row.owner==owner && row.keys.contains(&key)){
-        index.retain(owner,BTreeSet::from([key]))?;
-        super::super::storage::write_json_atomic(&index_path,&index)?;
+    if !db::owns(&connection,&owner,&key)?{
+        let tx=connection.transaction().map_err(io::Error::other)?;
+        db::retain(&tx,&owner,&BTreeSet::from([key]))?;
+        tx.commit().map_err(io::Error::other)?;
     }
     Ok(id)
 }
@@ -56,10 +57,10 @@ fn authorized_file(home:&Path,snapshot:&SessionSnapshot,message:&str,id:&str)->i
     let mut rows=snapshot.messages.iter().filter(|m|m.id==message&&matches!(m.role.as_str(),"user"|"assistant"));
     let row=rows.next().ok_or_else(missing)?;
     if rows.next().is_some()||!row.meta["attachments"].as_array().is_some_and(|items|items.iter().any(|item|item["resourceId"].as_str()==Some(id))){return Err(missing());}
-    let (_index_path,_lock,index)=load_index(home)?;
+    let (_lock,connection)=db::open(home)?;
     let owner=native_owner(&snapshot.key,Some(snapshot));
     let wanted=format!("{PREFIX}{id}");
-    if !index.owners.iter().any(|row|row.owner==owner&&row.keys.contains(&wanted)){return Err(missing());}
+    if !db::owns(&connection,&owner,&wanted)?{return Err(missing());}
     open(home,id)
 }
 

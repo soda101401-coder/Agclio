@@ -1,7 +1,7 @@
 //! Bounded, explicit UI search over existing ordinary CLI history. No CLI
 //! activation, path discovery, new index or transcript copies to the client.
 use super::{conversations_root, legacy_owned_thread, native_product_id, read_index, read_thread_file,
-    reply_err, thread_file_key, SharedStoreState, ThreadIndex, UnifiedMessage, STORE_LOCK, MAX_STORED_MESSAGES,
+    reply_err, SharedStoreState, ThreadIndex, UnifiedMessage, STORE_LOCK, MAX_STORED_MESSAGES,
     MAX_MESSAGE_CHARS};
 use crate::{
     services::{conversation_catalog::{self, ConversationCatalogSnapshot}, storage, team_control},
@@ -319,8 +319,7 @@ fn search_mirror(root: &Path, index: &ThreadIndex, key: &SessionKey, needle: &st
     let Some(thread) = thread else { return Ok(SearchBody::default()); };
     if dot_metadata(&thread.workspace_uri, &thread.title, "") { return Ok(SearchBody::default()); }
     let partial = thread.messages.len() >= MAX_STORED_MESSAGES || thread.messages.iter().any(|m| m.content.chars().take(MAX_MESSAGE_CHARS).count() >= MAX_MESSAGE_CHARS);
-    let read_bytes = std::fs::metadata(root.join("threads").join(thread_file_key(&thread.id)?)).map(|meta| meta.len())
-        .unwrap_or_else(|_| thread.messages.iter().map(|m|m.content.len() as u64).sum());
+    let read_bytes = thread.messages.iter().map(|m| (m.id.len()+m.content.len()+m.role.len()+m.agent.len()+m.model.len()) as u64).sum();
     let hit = search_messages_in(thread.messages.iter().map(|m: &UnifiedMessage| (m.id.as_str(),m.role.as_str(),m.content.as_str(),false)), needle, cancelled);
     Ok(SearchBody { available: !thread.messages.is_empty(), partial, hit, read_bytes })
 }
@@ -575,7 +574,7 @@ mod tests {
                 agent:"opencode".into(), model:"".into(), created_at:1,
             }], false).unwrap();
         let root = conversations_root(home.path(), "default");
-        std::fs::write(root.join("threads").join(thread_file_key(&native_product_id(&k)).unwrap()), "broken").unwrap();
+        rusqlite::Connection::open(root.parent().unwrap().join("app.sqlite3")).unwrap().execute("UPDATE history_threads SET metadata='broken' WHERE id=?1",[native_product_id(&k)]).unwrap();
         assert!(!page(home.path(), &store, vec![k.clone()], "visible").unwrap()[0].available);
         let query = SearchRequest { query:"visible".into(), candidates:vec![k] };
         assert_eq!(search_page(home.path(), "default", &store, query, &AtomicBool::new(true)).unwrap_err().kind(), io::ErrorKind::Interrupted);

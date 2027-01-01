@@ -1,7 +1,7 @@
 //! Platform-independent, Rust-owned session usage ledger & snapshot broadcaster.
 //!
 //! Layout under profile-scoped app storage (zero `libc`, zero `/proc`, async `RwLock`):
-//! `<home>/agent-data/profiles/<profile>/usage_ledger/<safe_conversation_key>.json`
+//! `<home>/agent-data/profiles/<profile>/app.sqlite3 (usage_* tables)`
 //!
 //! Parity with Kotlin `SessionUsageAccumulator.kt`:
 //! - Incremental `add` accumulation across turns and per-model records
@@ -13,9 +13,10 @@ pub(crate) mod period_meter;
 pub(crate) mod period_store;
 pub(crate) mod period_projection;
 pub(crate) mod period_http;
+mod store;
 
 use super::{
-    storage::{JsonCache, ProfileLocks, reply_err, resolve_profile, write_json_atomic},
+    storage::{ProfileLocks, reply_err, resolve_profile},
     ws_hub::WsHub,
 };
 use axum::{
@@ -28,16 +29,16 @@ use axum::{
 use chrono::Utc;
 use crate::session_runtime::types::ProviderId;
 use sha2::{Digest,Sha256};
-static USAGE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
+// Legacy device-wide privacy period ledger retains its existing serialization.
+static USAGE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -45,7 +46,6 @@ struct UsageLedgerState {
     home_dir: PathBuf,
     ws_hub: WsHub,
     locks: ProfileLocks,
-    cache: Arc<JsonCache<UsageSummary>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -238,7 +238,6 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
         home_dir,
         ws_hub,
         locks: ProfileLocks::new(),
-        cache: Arc::new(JsonCache::new(128)),
     };
     Router::new()
         .route("/api/usage/list", get(list_usage))
@@ -260,7 +259,7 @@ fn resolve_ledger_dir(base: &Path, profile: &str) -> io::Result<PathBuf> {
         .join("profiles")
         .join(profile)
         .join("usage_ledger");
-    fs::create_dir_all(&root)?;
+    fs::create_dir_all(root.parent().ok_or_else(|| io::Error::other("missing usage profile root"))?)?;
     Ok(root)
 }
 
@@ -315,14 +314,15 @@ mod totals;
 use totals::{apply_add, apply_prefer_larger_totals};
 
 fn record_usage_in_dir(dir: &Path, req: RecordUsageRequest) -> io::Result<UsageSummary> {
-    let _guard=USAGE_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let conversation_id=req.conversation_id.trim().to_owned();
     let provider=req.provider;
-    let path=dir.join(scoped_usage_key(&conversation_id,provider)?);
-    if provider.is_none() && list_summaries_in_dir(dir)?.iter().any(|s|s.conversation_id==conversation_id && s.provider.is_some()){
+    scoped_usage_key(&conversation_id,provider)?;
+    let mut conn=store::open(dir)?;
+    let tx=store::transaction(&mut conn)?;
+    if provider.is_none() && store::has_native(&tx,&conversation_id)?{
         return Err(io::Error::new(io::ErrorKind::InvalidInput,"native usage record requires provider"));
     }
-    let mut summary=read_summary_file(&path)?.unwrap_or_else(||{let mut s=UsageSummary::empty(conversation_id.clone());s.provider=provider;s});
+    let mut summary=store::read(&tx,&conversation_id,provider)?.unwrap_or_else(||{let mut s=UsageSummary::empty(conversation_id.clone());s.provider=provider;s});
     if summary.conversation_id!=conversation_id || summary.provider!=provider{return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}
 
     let mode = req.mode.as_deref().unwrap_or("add").trim();
@@ -365,28 +365,13 @@ fn record_usage_in_dir(dir: &Path, req: RecordUsageRequest) -> io::Result<UsageS
     summary.recompute_source(req.cost_only_is_data);
     summary.revision = summary.revision.saturating_add(1);
 
-    write_json_atomic(&path, &summary)?;
+    store::save(&tx, &summary)?;
+    store::commit(tx)?;
     Ok(summary)
 }
 
 fn list_summaries_in_dir(dir: &Path) -> io::Result<Vec<UsageSummary>> {
-    let mut summaries = Vec::new();
-    let entries = match fs::read_dir(dir) {
-        Ok(rd) => rd,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(summaries),
-        Err(e) => return Err(e),
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        if let Ok(Some(summary)) = read_summary_file(&path) {
-            summaries.push(summary);
-        }
-    }
-    summaries.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
-    Ok(summaries)
+    store::list(&store::open_read(dir)?)
 }
 
 async fn list_usage(
@@ -446,18 +431,15 @@ async fn get_usage(
     let legacy=query.get("legacy").is_some_and(|v|v=="true");
     let _guard = state.locks.for_profile(&profile).read_owned().await;
     let home_dir = state.home_dir.clone();
-    let cache = state.cache.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Option<UsageSummary>> {
         let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
-        if provider.is_none() && !legacy{
-            let mut matches=list_summaries_in_dir(&dir)?.into_iter().filter(|s|s.conversation_id==conversation_id);
-            let first=matches.next(); if matches.next().is_some(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"ambiguous usage; select provider or legacy"));}return Ok(first)
+        scoped_usage_key(&conversation_id,provider)?;
+        let conn=store::open_read(&dir)?;
+        if provider.is_none() && !legacy {
+            return store::unique(&conn,&conversation_id);
         }
-        let key=scoped_usage_key(&conversation_id,provider)?;
-        let result=cache.read(&dir.join(key))?.as_deref().cloned();
-        if result.as_ref().is_some_and(|s|s.conversation_id!=conversation_id||s.provider!=provider){return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}
-        Ok(result)
+        store::read(&conn,&conversation_id,provider)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
@@ -538,14 +520,25 @@ async fn delete_usage(
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<bool> {
         let _guard = _guard;
         let dir = resolve_ledger_dir(&home_dir, &profile)?;
-        let _disk_guard=USAGE_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-        let path=dir.join(scoped_usage_key(&conversation_id,provider)?);
-        if let Some(s)=read_summary_file(&path)?{if s.conversation_id!=conversation_id||s.provider!=provider{return Err(io::Error::new(io::ErrorKind::InvalidData,"usage owner mismatch"));}}
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e),
-        }
+        scoped_usage_key(&conversation_id,provider)?;
+        let mut conn=store::open(&dir)?;
+        let tx=store::transaction(&mut conn)?;
+        let deleted=store::delete(&tx,&conversation_id,provider)?;
+        store::commit(tx)?;
+        // A migrated JSON file is only a recovery backup; an explicit delete
+        // must also remove its exact legacy owner. Never read it as authority.
+        let old_path=dir.join(scoped_usage_key(&conversation_id,provider)?);
+        let legacy_deleted=if let Some(saved)=read_summary_file(&old_path)? {
+            if saved.conversation_id!=conversation_id || saved.provider!=provider {
+                return Err(io::Error::new(io::ErrorKind::InvalidData,"usage backup owner mismatch"));
+            }
+            match fs::remove_file(&old_path) {
+                Ok(())=>true,
+                Err(err) if err.kind()==io::ErrorKind::NotFound=>false,
+                Err(err)=>return Err(err),
+            }
+        } else {false};
+        Ok(deleted || legacy_deleted)
     })
     .await
     .unwrap_or_else(|e| Err(io::Error::other(e)));
@@ -585,6 +578,40 @@ mod tests {
             compaction_records: None,
             model_records: None,
         }
+    }
+
+    #[test]
+    fn sqlite_import_is_atomic_and_not_replayed_after_delete() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = resolve_ledger_dir(tmp.path(), "default").unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = UsageSummary::empty("legacy".into());
+        let old = dir.join(scoped_usage_key("legacy", None).unwrap());
+        fs::write(&old, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let invalid = dir.join("bad.json");
+        fs::write(&invalid, b"{").unwrap();
+        assert!(list_summaries_in_dir(&dir).is_err());
+        fs::remove_file(invalid).unwrap();
+        assert_eq!(list_summaries_in_dir(&dir).unwrap(), vec![legacy]);
+        let mut conn = store::open(&dir).unwrap();
+        let tx = store::transaction(&mut conn).unwrap();
+        assert!(store::delete(&tx, "legacy", None).unwrap());
+        store::commit(tx).unwrap();
+        assert!(old.exists()); // rollback backup, never reimported
+        assert!(list_summaries_in_dir(&dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sqlite_profiles_remain_isolated_and_legacy_queries_are_unambiguous() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = resolve_ledger_dir(tmp.path(), "default").unwrap();
+        let second = resolve_ledger_dir(tmp.path(), "second").unwrap();
+        let legacy = record_usage_in_dir(&first, base_req("same")).unwrap();
+        let conn = store::open_read(&first).unwrap();
+        assert_eq!(store::unique(&conn, "same").unwrap(), Some(legacy));
+        sync_session_usage(tmp.path(), "default", ProviderId::Claude, "same".into(), 2, 0, 0, 1).unwrap();
+        assert!(store::unique(&conn, "same").is_err());
+        assert!(list_summaries_in_dir(&second).unwrap().is_empty());
     }
 
     #[test]
