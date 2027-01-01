@@ -133,12 +133,34 @@ pub(super) async fn read_profile(profile:&str)->io::Result<Vec<super::SessionSum
 /// session. Reuse the host's existing current-generation receipt (no I/O or
 /// wake) before allowing cold metadata to correct a persisted running flag.
 pub(super) fn preserve_native_owner(host:&crate::codex_host::Host,store:&super::SessionStore,summary:&mut super::SessionSummary){
-    let live=store.snapshot(&summary.key).and_then(|snapshot|{
-        let owner=&snapshot.native_ext["codexOwner"];
-        let generation=owner["generation"].as_u64()?;
-        let runtime=owner["runtimeId"].as_str()?;
-        (host.runtime_for_generation(generation).as_deref()==Some(runtime)).then_some(snapshot)
-    });
+    preserve_native_owner_with(store, summary,
+        |generation| host.runtime_for_generation(generation), |key| store.snapshot(key));
+}
+
+fn preserve_native_owner_with(
+    store: &super::SessionStore,
+    summary: &mut super::SessionSummary,
+    runtime_for_generation: impl Fn(u64) -> Option<String>,
+    restore: impl FnOnce(&super::SessionKey) -> Option<super::SessionSnapshot>,
+) {
+    // The native SQLite directory supplies display metadata already. For the
+    // ordinary cold-history case the indexed owner receipt rules out a live
+    // generation without reopening or decoding a transcript. Unknown index
+    // entries retain the old read path; a positive hint is never authority.
+    let hint = store.codex_history_owner_hint(&summary.key);
+    let possibly_live = match hint {
+        Some(Some((runtime, generation))) => runtime_for_generation(generation).as_deref() == Some(runtime.as_str()),
+        Some(None) => false,
+        None => true,
+    };
+    let live = if possibly_live {
+        restore(&summary.key).and_then(|snapshot| {
+            let owner = &snapshot.native_ext["codexOwner"];
+            let generation = owner["generation"].as_u64()?;
+            let runtime = owner["runtimeId"].as_str()?;
+            (runtime_for_generation(generation).as_deref() == Some(runtime)).then_some(snapshot)
+        })
+    } else { None };
     summary.native_ext["catalogColdAtRest"]=serde_json::json!(live.is_none());
     if let Some(snapshot)=live{
         let archived=summary.canonical_meta.archived;
@@ -235,4 +257,40 @@ mod tests{
         assert!(summary.canonical_meta.archived);
         assert_eq!(summary.native_ext["preview"],"Preview");
     }
+    #[test]
+    fn cold_catalog_only_restores_the_body_for_a_possible_current_owner() {
+        use super::super::{ProviderId, SessionKey, SessionSnapshot, SessionStore};
+        let home = tempfile::tempdir().unwrap();
+        let store = SessionStore::with_home_dir(home.path().to_owned());
+        for i in 0..32 {
+            let key = SessionKey::validated("default", ProviderId::Codex, &format!("cold-{i}")).unwrap();
+            let mut snapshot = SessionSnapshot::empty(key);
+            snapshot.native_ext = serde_json::json!({"codexOwner":{"runtimeId":"native","generation":if i == 0 { 42 } else { 7 }}});
+            snapshot.messages.push(serde_json::from_value(serde_json::json!({
+                "id":"reply","role":"assistant","text":"body".repeat(64 * 1024)
+            })).unwrap());
+            store.replace_snapshot(snapshot);
+        }
+        drop(store);
+        let store = SessionStore::with_home_dir(home.path().to_owned());
+        let reads = std::cell::Cell::new(0);
+        for i in 0..32 {
+            let row = ColdThread{id:format!("cold-{i}"),cwd:"/native".into(),title:"Title".into(),preview:"Preview".into(),created_at_ms:Some(100),updated_at_ms:Some(200),archived:false,pinned:false,source:"cli".into(),thread_source:None,model:None,hidden:false};
+            let mut summary = into_summary("default",row).unwrap();
+            preserve_native_owner_with(&store, &mut summary,
+                |generation| (generation == 42).then(||"native".into()),
+                |key| { reads.set(reads.get()+1); store.snapshot(key) });
+            assert_eq!(summary.native_ext["catalogColdAtRest"], i != 0);
+            assert_eq!(summary.title,"Title");
+        }
+        assert_eq!(reads.get(), 1, "31 stale-owner transcripts do not get decoded");
+        // Missing indexed keys are not negative evidence. Preserve original
+        // disk fallback and require the actual complete owner receipt.
+        let row = ColdThread{id:"unindexed".into(),cwd:"/native".into(),title:"Title".into(),preview:"Preview".into(),created_at_ms:Some(100),updated_at_ms:Some(200),archived:false,pinned:false,source:"cli".into(),thread_source:None,model:None,hidden:false};
+        let mut summary = into_summary("default",row).unwrap();
+        preserve_native_owner_with(&store,&mut summary, |_|None, |_| {reads.set(reads.get()+1);None});
+        assert_eq!(reads.get(),2);
+        assert_eq!(summary.native_ext["catalogColdAtRest"], true);
+    }
+
 }

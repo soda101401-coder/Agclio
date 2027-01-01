@@ -12,6 +12,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/** Immutable StateFlow map: only allocate when a native receipt actually changes a row.
+ * All rows are still evaluated; no event is skipped because its payload is unchanged. */
+internal inline fun <K,V> Map<K,V>.mapChangedValues(transform:(Map.Entry<K,V>)->V): Map<K,V> {
+    var next: MutableMap<K,V>? = null
+    for (entry in entries) {
+        val changed = transform(entry)
+        if (changed != entry.value) {
+            val target = next ?: toMutableMap().also { next = it }
+            target[entry.key] = changed
+        }
+    }
+    return next ?: this
+}
+
 /** One in-memory visual row per local send intent; not a transcript, retry queue or receipt. */
 internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Route) -> Boolean) {
     internal data class Row(
@@ -127,13 +141,13 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
     fun observeStartup(snapshot: SessionSnapshot, conversation: Conversation?) {
         if (conversation == null || conversation.id != snapshot.key.conversationId ||
             conversation.toProviderId() != snapshot.key.provider || rows.value.values.none { it.startup }) return
-        rows.update { all -> all.mapValues { (_, row) ->
+        rows.update { all -> all.mapChangedValues { (_, row) ->
             if (!row.startup || !current(row.route) || !row.hasOwner(conversation) ||
                 row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||
                 row.origin.acpProvider != conversation.acpProvider) row
             else {
                 val baseline = row.baseline?.takeIf { it.key == snapshot.key && (it.epoch == null || it.epoch == snapshot.bridgeEpoch) }
-                    ?: return@mapValues row
+                    ?: return@mapChangedValues row
                 val terminal = snapshot.nativeTerminalReceipt()
                 val nativeRun = snapshot.runState.phase in setOf(RunPhase.STARTING, RunPhase.RUNNING,
                     RunPhase.WAITING_APPROVAL, RunPhase.CANCELLING)
@@ -165,13 +179,16 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
 
     fun reconcileAgy(snapshot: SessionSnapshot, conversation: Conversation?) {
         if (conversation == null || conversation.id != snapshot.key.conversationId) return
-        rows.update { all -> all.mapValues { (_, row) ->
+        rows.update { all -> all.mapChangedValues { (_, row) ->
             val owner = row.agyOwner
             val id = row.message.renderClientId
             if (owner == null || id == null || !current(row.route) || !row.hasOwner(conversation) ||
                 row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted) row
-            else row.copy(message = row.message.copy(supplementDelivery =
-                snapshot.agySupplementDelivery(owner, id)))
+            else {
+                val next = snapshot.agySupplementDelivery(owner, id)
+                if (next == row.message.supplementDelivery) row
+                else row.copy(message = row.message.copy(supplementDelivery = next))
+            }
         } }
     }
 
@@ -182,7 +199,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
         val ext = snapshot.nativeExt as? JsonObject ?: return
         val execution = (ext["executionId"] as? JsonPrimitive)?.contentOrNull ?: return
         val receipts = ext["acpSteerReceipts"] as? JsonObject ?: return
-        rows.update { all -> all.mapValues { (txn, row) ->
+        rows.update { all -> all.mapChangedValues { (txn, row) ->
             val receipt = receipts[txn] as? JsonObject
             val reason = (receipt?.get("stopReason") as? JsonPrimitive)?.contentOrNull
             if (row.origin.acpProvider != "agy" || !row.message.isSupplement ||
@@ -190,8 +207,11 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||
                 row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted ||
                 (receipt?.get("executionId") as? JsonPrimitive)?.contentOrNull != execution || reason == null) row
-            else row.copy(message = row.message.copy(supplementDelivery = if (reason == "end_turn") null
-                else com.agclio.domain.model.SupplementDelivery.UNCONFIRMED))
+            else {
+                val next = if (reason == "end_turn") null else com.agclio.domain.model.SupplementDelivery.UNCONFIRMED
+                if (next == row.message.supplementDelivery) row
+                else row.copy(message = row.message.copy(supplementDelivery = next))
+            }
         } }
     }
 

@@ -500,6 +500,27 @@ sealed class WsServerFrame {
 @Serializable
 data class SessionSyncReceipt(val key: SessionKey, val bridgeEpoch: Long, val revision: Long)
 
+/**
+ * The pure reducer already knows the exact updated row. Carry that evidence
+ * with the immutable list, not in the wire payload or a second message cache.
+ * Weak predecessor identity prevents retained streaming revisions linking into
+ * a history chain; a missed/conflated frame simply takes full projection.
+ */
+internal class SingleMessageDeltaList(
+    previous: List<SessionMessage>,
+    private val content: List<SessionMessage>,
+    val changedIndex: Int,
+) : AbstractList<SessionMessage>(), RandomAccess {
+    private val predecessor = java.lang.ref.WeakReference(previous)
+    fun follows(previous: List<SessionMessage>?): Boolean =
+        previous != null && predecessor.get() === previous
+    // Keep the next streaming reducer's shallow copy on the array-backed
+    // content; do not iterate this read-only wrapper for every token.
+    fun mutableCopy(): MutableList<SessionMessage> = ArrayList(content)
+    override val size: Int get() = content.size
+    override fun get(index: Int): SessionMessage = content[index]
+}
+
 /** Batch-copy only when a match exists; retain every matching legacy record and the immutable source. */
 private inline fun <T> List<T>.updateMatching(matches: (T) -> Boolean, update: (T) -> T): List<T> {
     val first = indexOfFirst(matches)
@@ -530,7 +551,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.MessageAppend -> {
-            val next = messages.toMutableList()
+            val next = (messages as? SingleMessageDeltaList)?.mutableCopy() ?: messages.toMutableList()
             val idx = next.indexOfFirst { it.id == delta.messageId }
             if (idx >= 0) {
                 val cur = next[idx]
@@ -572,7 +593,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     )
                 )
             }
-            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, next, if (idx >= 0) idx else next.lastIndex), updatedAtMs = ts)
         }
         is SessionDelta.MessageFinish -> {
             val next = messages.updateMatching({ it.id == delta.messageId }) { msg ->
@@ -599,7 +620,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.ThoughtAppend -> {
-            val next = messages.toMutableList()
+            val next = (messages as? SingleMessageDeltaList)?.mutableCopy() ?: messages.toMutableList()
             val idx = next.indexOfFirst { it.id == delta.messageId }
             if (idx >= 0) {
                 val cur = next[idx]
@@ -642,7 +663,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     )
                 )
             }
-            copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
+            copy(revision = envelope.revision, messages = SingleMessageDeltaList(messages, next, if (idx >= 0) idx else next.lastIndex), updatedAtMs = ts)
         }
         is SessionDelta.ToolRecordUpsert -> {
             val next = messages.toMutableList()

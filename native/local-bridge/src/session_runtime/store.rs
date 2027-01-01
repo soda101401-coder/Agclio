@@ -351,6 +351,20 @@ impl SessionStore {
         self.inspect_snapshot(key, |snapshot| snapshot.run_state.phase)
     }
 
+    /// A directory-only negative hint for a Codex native owner lookup. A known
+    /// history row without a matching generation can never promote a cold
+    /// native directory receipt to a live owner. Any positive or unknown hint
+    /// must still consult the complete snapshot for the existing receipt.
+    pub(super) fn codex_history_owner_hint(&self, key: &SessionKey) -> Option<Option<(String, u64)>> {
+        debug_assert_eq!(key.provider, super::types::ProviderId::Codex);
+        let index = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let observation = index.loaded.get(key).map(|slot| &slot.snapshot)
+            .or_else(|| index.cold.get(key))?;
+        let owner = &observation.native_ext["codexOwner"];
+        Some(owner["runtimeId"].as_str().zip(owner["generation"].as_u64())
+            .map(|(runtime, generation)| (runtime.to_owned(), generation)))
+    }
+
     pub fn snapshot_or_empty(&self, key: &SessionKey) -> SessionSnapshot {
         self.snapshot(key).unwrap_or_else(|| {
             let mut snap = SessionSnapshot::empty(key.clone());

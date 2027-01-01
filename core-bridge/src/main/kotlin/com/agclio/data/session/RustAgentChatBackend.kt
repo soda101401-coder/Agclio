@@ -153,10 +153,10 @@ class RustAgentChatBackend(
         return CatalogSignature(catalogAuthority(snap,owner),snap.configOptions,
             listOf(field("modelSelection"),nested("permissions","currentValue"),field("agentPreset"),field("agentPresetSelectable"),nested("plan","active")))
     }
-    private fun refreshBoundControlCatalog(snap: SessionSnapshot, force:Boolean=false) {
+    private fun refreshBoundControlCatalog(snap: SessionSnapshot, force:Boolean=false, prepared:CatalogSignature?=null) {
         val owner=focus?.takeIf{isCurrentFocus(it)&&it.key==snap.key}?:return
         if(isDraft(snap.key.conversationId))return
-        val signature=catalogSignature(snap,owner)
+        val signature=prepared?.takeIf { it.authority.owner == owner } ?: catalogSignature(snap,owner)
         if(!force&&catalogRefreshSignature==signature)return
         if(controlCatalogObservation?.authority!=signature.authority){
             controlCatalogObservation=null
@@ -513,12 +513,15 @@ class RustAgentChatBackend(
     private fun observePromotedControls(snapshot: SessionSnapshot) {
         val promotion = draftPanelPromotion?.takeIf { it.nativeKey == snapshot.key } ?: return
         val first = promotion.firstTurn ?: return
+        val remaining = _draftControlSelection.value?.takeIf { it.owner == promotion.owner }?.choices
+            ?.takeIf { it.isNotEmpty() } ?: return
         if (snapshot.bridgeEpoch != first.initialEpoch || snapshot.runState.phase == RunPhase.ERROR ||
             snapshot.nativeTerminalReceipt()?.let { it != first.initialTerminal } == true) {
             retirePromotedControl(snapshot.key, null)
             return
         }
         for (option in snapshot.configOptions) {
+            if (option.id !in remaining) continue
             val desired = first.selection.choices[option.id] ?: continue
             if (option.value != JsonNull && (option.value == desired.wireValue ||
                     option.toAgentControl().selectedId == desired.id ||
@@ -2513,7 +2516,9 @@ class RustAgentChatBackend(
         }
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
-        val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
+        val compactingChanged = isFreshScope ||
+            ((previous.canonicalMeta !== snap.canonicalMeta || previous.nativeExt !== snap.nativeExt) &&
+                previous.isCompacting() != snap.isCompacting())
         if (requiresTranscriptProjection(previous, snap)) {
             if (prepared != null) {
                 transcriptProjection = prepared.projection
@@ -2524,8 +2529,9 @@ class RustAgentChatBackend(
             }
         }
         if (isFreshScope || previous.runState !== snap.runState ||
-            approvalsChanged || compactingChanged || previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
-            previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()) {
+            approvalsChanged || compactingChanged ||
+            (previous.nativeExt !== snap.nativeExt && (previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
+                previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()))) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive
@@ -2542,7 +2548,7 @@ class RustAgentChatBackend(
         val nativeExtChanged = isFreshScope || previous.nativeExt !== snap.nativeExt
         val configChanged = isFreshScope || previous.configOptions !== snap.configOptions
         val canonicalMetaChanged = isFreshScope || previous.canonicalMeta !== snap.canonicalMeta
-        if (isFreshScope || previous.usage !== snap.usage || nativeExtChanged) {
+        if (isFreshScope || previous.usage !== snap.usage || !previous.sameNativeUsageInputs(snap)) {
             _sessionUsage.value = snap.toSessionUsageSummary(
                 fallbackModelId = _selectedModelId.value.ifBlank { store.currentConversation.value?.modelId.orEmpty() },
             )
@@ -2552,7 +2558,7 @@ class RustAgentChatBackend(
             _pendingApprovals.value = snap.pendingApprovals
             publishPendingApprovalsToNotification(snap)
         }
-        if (approvalsChanged || nativeExtChanged) {
+        if (approvalsChanged || previous?.sameNativeInteractionInputs(snap) != true) {
             val prior = if (sameApprovalScope) _pendingRequests.value else emptyList()
             if (!sameApprovalScope) _pendingRequests.value = emptyList()
             _pendingRequests.value = snap.projectInteractionRequests(prior)
@@ -2570,7 +2576,19 @@ class RustAgentChatBackend(
                 it.withConfirmedAcpIdentity(snap.key, snap.nativeExt)
             }
         }
-        refreshBoundControlCatalog(snap)
+        // The same immutable control inputs on a token update do not require
+        // rebuilding catalog signatures. Reuse the existing scheduled signature,
+        // and compute the changed signature only once for refresh and publication.
+        val catalogInputsChanged = previous == null || !previous.sameCatalogSignatureInputs(snap)
+        val catalogOwner = focus
+        val catalogChanged = if (catalogOwner != null &&
+            (catalogInputsChanged || catalogRefreshSignature?.authority?.owner != catalogOwner)) {
+            val signature = catalogSignature(snap, catalogOwner)
+            val changed = catalogInputsChanged &&
+                (previous == null || catalogSignature(previous, catalogOwner) != signature)
+            refreshBoundControlCatalog(snap, prepared = signature)
+            changed
+        } else false
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt
             if (policy.syncCloudSnapshotFromNativeExt) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
@@ -2605,7 +2623,7 @@ class RustAgentChatBackend(
         }
         val controlsChanged=isFreshScope||previous?.configOptions!=snap.configOptions||previous?.canonicalMeta!=snap.canonicalMeta||
             previous?.runState!=snap.runState||previous?.contextState!=snap.contextState||previous?.pendingApprovals!=snap.pendingApprovals||
-            previous?.slashCommands!=snap.slashCommands||focus?.let{owner->previous?.let{catalogSignature(it,owner)}!=catalogSignature(snap,owner)}==true
+            previous?.slashCommands!=snap.slashCommands||catalogChanged
         if(controlsChanged)refreshAcpControls()
     }
     private fun clearProjection() {

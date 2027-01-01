@@ -18,7 +18,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 use tokio::{
@@ -103,7 +103,7 @@ pub(super) async fn serve_ws(
         })
 }
 
-async fn send_frame(socket: &mut WebSocket, frame: &WsServerFrame) -> bool {
+async fn send_frame(socket: &mut WebSocket, frame: &impl Serialize) -> bool {
     let Ok(text) = serde_json::to_string(frame) else {
         return false;
     };
@@ -111,6 +111,19 @@ async fn send_frame(socket: &mut WebSocket, frame: &WsServerFrame) -> bool {
         timeout(WS_SEND_TIMEOUT, socket.send(Message::Text(text.into()))).await,
         Ok(Ok(()))
     )
+}
+
+// The store already shares an immutable Arc envelope among subscriptions.
+// Borrow that envelope through serialization instead of deep-cloning its
+// message blocks, native JSON, and tool results for each socket.
+#[derive(Serialize)]
+struct BorrowedDeltaFrame<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    event: &'a SessionEventEnvelope,
+}
+fn delta_frame(event: &SessionEventEnvelope) -> BorrowedDeltaFrame<'_> {
+    BorrowedDeltaFrame { kind: "delta", event }
 }
 
 // Revisions are an exact replay cursor shared with clients. UI rendering may
@@ -149,7 +162,7 @@ async fn deliver_initial(
             }
             for ev in replay {
                 *last_sent_revision = ev.revision;
-                if !send_frame(socket, &WsServerFrame::Delta { event: (*ev).clone() }).await {
+                if !send_frame(socket, &delta_frame(&ev)).await {
                     return false;
                 }
             }
@@ -345,7 +358,7 @@ async fn deliver_live_event(
 ) -> bool {
     if ev.key != *active_key || ev.revision <= *last_sent_revision { return true; }
     *last_sent_revision = ev.revision;
-    send_frame(socket, &WsServerFrame::Delta { event: (*ev).clone() }).await
+    send_frame(socket, &delta_frame(&ev)).await
 }
 
 #[cfg(test)]
@@ -362,6 +375,18 @@ mod tests {
             delta,
             canonical_meta: None,
         })
+    }
+
+    #[test]
+    fn borrowed_live_and_replay_delta_serializes_identically_to_owned_wire() {
+        let event = mk_env(42, 1234, SessionDelta::NativeExtPatched {
+            patch: json!({"nested":{"output":"payload".repeat(40_000)}}),
+        });
+        let borrowed = serde_json::to_string(&delta_frame(&event)).unwrap();
+        let owned = serde_json::to_string(&WsServerFrame::Delta { event: (*event).clone() }).unwrap();
+        assert_eq!(borrowed, owned);
+        assert!(matches!(serde_json::from_str::<WsServerFrame>(&borrowed).unwrap(),
+            WsServerFrame::Delta {event} if event.revision==42 && event.bridge_epoch==7));
     }
 
     #[tokio::test]

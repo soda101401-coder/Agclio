@@ -71,6 +71,78 @@ class SessionTranscriptProjectionTest {
         println("Actual mapper history=${history.size} updates=${frames.size - 1} fullRows=${history.size * (frames.size - 1)} incrementalRows=$maps fullMs=${baselineNanos / 1_000_000} (47 frames), incrementalMs=${newNanos / 1_000_000} (47 frames)")
     }
 
+    @Test fun exactStreamingDeltaSkipsRepeatedWholeTranscriptFinalizationForEveryLiveProvider() {
+        val providers = ProviderId.entries.filter { it != ProviderId.PASEO }
+        for (provider in providers) {
+            // 1,000 historical rows including repeated turns, tool-only
+            // messages, and an initially empty active reply.
+            val history = List(1000) { i ->
+                toolMessage(i).copy(turnId = "finished-${i / 2}", text = if (i % 3 == 0) "" else "text-$i")
+            }
+            var snap = snapshot(provider, history +
+                SessionMessage("tail", "assistant", "", turnId = "active", streaming = true))
+                .copy(runState = RunState(RunPhase.RUNNING, "active"))
+            var finalizerRows = 0
+            val projector = SessionTranscriptProjection(finalizeRows = { current, rows ->
+                finalizerRows += rows.size
+                current.finalizeChatMessageRows(rows)
+            })
+            val initial = projector.project(snap)
+            assertEquals(snap.projectChatMessages(), initial)
+            for (i in 0 until 48) {
+                val delta = if (i % 2 == 0) SessionDelta.MessageAppend("tail", "assistant", "active", "字$i")
+                    else SessionDelta.ThoughtAppend("tail", "active", "reason$i")
+                val previous = snap
+                snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 100L + i, delta))
+                val actual = projector.project(snap)
+                assertSame(initial.first(), actual.first())
+                assertSame(previous.messages.first(), snap.messages.first())
+                assertEquals(snap.projectChatMessages(), actual)
+            }
+            assertEquals(1001, finalizerRows)
+            println("$provider exact streaming full-finalization rows: $finalizerRows versus ${49 * 1001}; 48 local updates")
+            // Finish and native turn transitions can change previous footers.
+            val done = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 200,
+                SessionDelta.RunStateChanged(RunState(RunPhase.IDLE))))
+            assertEquals(done.projectChatMessages(), projector.project(done))
+            assertEquals(2 * 1001, finalizerRows)
+        }
+    }
+
+    @Test fun skippedFramesDuplicateIdsAndHistoryWindowRevertToFullAuthoritativeProjection() {
+        val tail = SessionMessage("same", "assistant", "first", turnId = "active", streaming = true)
+        val base = snapshot(ProviderId.CODEX, listOf(tail, tail.copy(text = "second")))
+            .copy(runState = RunState(RunPhase.RUNNING, "active"))
+        var fullRows = 0
+        val projector = SessionTranscriptProjection(finalizeRows = { current, rows ->
+            fullRows += rows.size
+            current.finalizeChatMessageRows(rows)
+        })
+        projector.project(base)
+        fun append(s: SessionSnapshot, text: String) = s.applyEnvelope(SessionEventEnvelope(s.key,
+            s.bridgeEpoch, s.revision + 1, 20, SessionDelta.MessageAppend("same", "assistant", "active", text)))
+        val first = append(base, "!")
+        assertEquals("first!", first.messages[0].text)
+        assertEquals("second", first.messages[1].text)
+        assertEquals(first.projectChatMessages(), projector.project(first))
+        assertEquals(2, fullRows)
+        val missed = append(first, "?")
+        val latest = append(missed, ".")
+        assertEquals(latest.projectChatMessages(), projector.project(latest))
+        assertEquals(4, fullRows)
+        val windowed = append(latest, "x").copy(historyWindow = HistoryWindow(3, "same"))
+        assertEquals(windowed.projectChatMessages(), projector.project(windowed))
+        assertEquals(6, fullRows)
+        // Foreign and stale input are still rejected in the real reducer.
+        assertSame(windowed, windowed.applyEnvelope(SessionEventEnvelope(windowed.key.copy(conversationId = "other"),
+            windowed.bridgeEpoch, windowed.revision + 1, 30, SessionDelta.MessageAppend("same", "assistant", "active", "bad"))))
+        assertSame(windowed, windowed.applyEnvelope(SessionEventEnvelope(windowed.key,
+            windowed.bridgeEpoch, windowed.revision, 30, SessionDelta.MessageAppend("same", "assistant", "active", "bad"))))
+        val shifted = append(windowed, "y").copy(bridgeEpoch = 9)
+        assertEquals(shifted.projectChatMessages(), projector.project(shifted))
+        assertEquals(8, fullRows)
+    }
+
     @Test fun approvalPayloadChangesAndToolMetadataRemapTheirOwnRows() {
         val rows = listOf(toolMessage(0), toolMessage(1))
         val base = snapshot(ProviderId.AGY, rows)
@@ -150,6 +222,12 @@ class SessionTranscriptProjectionTest {
         assertEquals(after.projectChatMessages(), projected)
         val card = projected.single().structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
         assertTrue(card.resultSummary.contains("Actually finished"))
+        val streamed = after.applyEnvelope(SessionEventEnvelope(after.key, after.bridgeEpoch, 3, 201,
+            SessionDelta.MessageAppend("child", "assistant", null, "!")))
+        val folded = projector.project(streamed)
+        assertEquals(streamed.projectChatMessages(), folded)
+        assertEquals(4, maps)
+        assertTrue(folded.single().structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single().resultSummary.contains("Actually finished!"))
     }
 
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {
