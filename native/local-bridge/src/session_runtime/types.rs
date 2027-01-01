@@ -453,6 +453,14 @@ pub struct SessionProviderPresentation {
     pub background_activity: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_provider_name: Option<String>,
 }
 
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
@@ -608,6 +616,10 @@ pub struct SessionCanonicalMeta {
     pub usage_projection: Option<CanonicalUsageProjection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_receipt: Option<CanonicalTerminalReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_id: Option<String>,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -638,6 +650,8 @@ impl SessionCanonicalMeta {
             && self.chat_chrome.is_none()
             && self.usage_projection.is_none()
             && self.terminal_receipt.is_none()
+            && self.owner_generation.is_none()
+            && self.execution_id.is_none()
     }
 }
 

@@ -30,12 +30,18 @@ class AgyCloudSessionProjectionTest {
             put("presentedFiles", kotlinx.serialization.json.Json.parseToJsonElement("""[{"path":"/work/result.pdf","name":"result.pdf"}]"""))
         }
         val row = SessionMessage(id = "step:3", role = "assistant", text = "Delivered", meta = meta)
-        val snapshot = SessionSnapshot(key = key, nativeExt = buildJsonObject { put("cloud", true) }, messages = listOf(row))
+        val snapshot = SessionSnapshot(
+            key = key,
+            canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(cloud = true)),
+            messages = listOf(row),
+        )
         val receipt = snapshot.projectChatMessages().single().structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.ArtifactDelivery
         assertTrue(receipt.agyCloudPresentation)
         assertEquals("/work/result.pdf", receipt.uri)
         assertEquals(ArtifactDeliveryRoute.AGY_CLOUD_REFERENCE, presentedDeliveryRoute(ProviderId.AGY, receipt, false, true))
-        val local = snapshot.copy(nativeExt = buildJsonObject { put("cloud", false) })
+        val local = snapshot.copy(
+            canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(cloud = false)),
+        )
             .projectChatMessages().single().structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.ArtifactDelivery
         assertEquals(false, local.agyCloudPresentation)
         assertEquals(ArtifactDeliveryRoute.LOCAL_WORKSPACE, presentedDeliveryRoute(ProviderId.AGY, local, false, true))
@@ -70,7 +76,16 @@ class AgyCloudSessionProjectionTest {
 
     @Test
     fun nativeReceiptPromotesCloudDraftWithoutPreservingLocalPath() {
-        val created = SessionSnapshot(key = key, nativeExt = nativeCloud)
+        val created = SessionSnapshot(
+            key = key,
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(
+                    cloud = true,
+                    cloudProjectId = project,
+                    cloudAccount = owner.account,
+                ),
+            ),
+        )
         val promoted = promoteSessionDraft(created, ProviderId.AGY, AgentKind.AGY, draft, "MODEL_NATIVE", "hello", null)
         assertEquals(key.conversationId, promoted.id)
         assertEquals(project, promoted.cloudProjectId)
@@ -93,7 +108,7 @@ class AgyCloudSessionProjectionTest {
         val local = summary.copy(nativeExt = buildJsonObject { put("cloud", false); put("cloudProjectId", "unrelated") }).toConversation()
         assertEquals(false, local.isCloud)
         assertEquals("/guest/cloud", local.workingDirectory)
-        assertEquals(project, conversation.withAgyCloudSnapshot(buildJsonObject {}).cloudProjectId)
-        assertEquals(project, conversation.withAgyCloudSnapshot(buildJsonObject { put("cloud", true) }).cloudProjectId)
+        assertEquals(project, conversation.withAgyCloudSnapshot(SessionProviderPresentation()).cloudProjectId)
+        assertEquals(project, conversation.withAgyCloudSnapshot(SessionProviderPresentation(cloud = true)).cloudProjectId)
     }
 }

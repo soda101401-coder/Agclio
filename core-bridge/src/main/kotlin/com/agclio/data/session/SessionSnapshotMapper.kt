@@ -380,13 +380,12 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
     return result
 }
 
-/** Restore the actual ACP identity from a focused native receipt, not from
+/** Restore the actual ACP identity from Rust's canonical presentation, not from
  * a selected agent preference. A cold catalog may initially know only "acp". */
-internal fun Conversation.withConfirmedAcpIdentity(key: SessionKey, nativeExt: JsonElement): Conversation {
+internal fun Conversation.withConfirmedAcpIdentity(key: SessionKey, presentation: SessionProviderPresentation?): Conversation {
     if (key.provider != ProviderId.ACP || toProviderId() != ProviderId.ACP || id != key.conversationId) return this
-    val ext = nativeExt as? JsonObject ?: return this
-    val confirmed = ext.str("acpProvider") ?: ext.str("providerId") ?: return this
-    val name = ext.str("acpProviderName") ?: ext.str("providerName")
+    val confirmed = presentation?.acpProvider?.takeIf(String::isNotBlank) ?: return this
+    val name = presentation.acpProviderName?.takeIf(String::isNotBlank)
     return copy(
         acpProvider = confirmed,
         acpProviderName = name ?: acpProviderName.takeIf { acpProvider == confirmed },

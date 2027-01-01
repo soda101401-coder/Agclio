@@ -270,6 +270,10 @@ data class SessionProviderPresentation(
     val lastErrorCode: Int? = null,
     val backgroundActivity: Boolean = false,
     val cloudProjectId: String? = null,
+    val cloud: Boolean? = null,
+    val cloudAccount: String? = null,
+    val acpProvider: String? = null,
+    val acpProviderName: String? = null,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */
@@ -323,6 +327,8 @@ data class SessionCanonicalMeta(
     val chatChrome: CanonicalChatChrome? = null,
     val usageProjection: CanonicalUsageProjection? = null,
     val terminalReceipt: CanonicalTerminalReceipt? = null,
+    val ownerGeneration: String? = null,
+    val executionId: String? = null,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */

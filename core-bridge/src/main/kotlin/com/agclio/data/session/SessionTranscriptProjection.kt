@@ -144,4 +144,4 @@ fun exactTranscriptChangedIndex(
     ?.changedIndex
 
 internal fun SessionSnapshot.hasAgyCloudPresentation(): Boolean =
-    key.provider == ProviderId.AGY && canonicalMeta.providerPresentation?.cloudProjectId != null
+    key.provider == ProviderId.AGY && canonicalMeta.providerPresentation?.let { it.cloud == true || it.cloudProjectId != null } == true

@@ -38,10 +38,7 @@ class SessionSnapshotMapperTest {
         val acpKey = nativeKey.copy(provider = ProviderId.ACP)
         val agy = com.agclio.domain.model.Conversation(id = "same", agent = AgentKind.AGY)
         val unresolved = agy.copy(acpProvider = "acp")
-        val receipt = buildJsonObject {
-            put("acpProvider", JsonPrimitive("agy"))
-            put("acpProviderName", JsonPrimitive("Antigravity"))
-        }
+        val receipt = SessionProviderPresentation(acpProvider = "agy", acpProviderName = "Antigravity")
         val restored = unresolved.withConfirmedAcpIdentity(acpKey, receipt)
         assertEquals("agy", restored.acpProvider)
         assertEquals("Antigravity", restored.acpProviderName)
@@ -50,7 +47,7 @@ class SessionSnapshotMapperTest {
         assertEquals(agy, agy.withConfirmedAcpIdentity(nativeKey, receipt))
         assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(nativeKey, receipt))
         assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey.copy(conversationId = "other"), receipt))
-        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey, buildJsonObject {}))
+        assertEquals(unresolved, unresolved.withConfirmedAcpIdentity(acpKey, SessionProviderPresentation()))
     }
 
     @Test
