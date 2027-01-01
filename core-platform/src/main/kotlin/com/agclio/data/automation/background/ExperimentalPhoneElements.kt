@@ -68,8 +68,8 @@ internal class ExperimentalPhoneElements(
         !node.isPassword && !AutomationEditor.isSensitiveInputType(node.inputType) &&
             ExperimentalPhoneWindows.owns(node, scope.displayId)
 
-    fun readback(root: AccessibilityNodeInfo, timing: AndroidUiTreeRead): String =
-        read(listOf(root), JSONObject().put("compact", true).put("since_snapshot", previous?.token.orEmpty()), timing)
+    fun readback(root: AccessibilityNodeInfo, timing: AndroidUiTreeRead, since: String? = null): String =
+        read(listOf(root), JSONObject().put("compact", true).put("since_snapshot", since ?: previous?.token.orEmpty()), timing)
 
     fun read(roots: List<AccessibilityNodeInfo>, args: JSONObject, timing: AndroidUiTreeRead): String {
         timing.rootsReady()

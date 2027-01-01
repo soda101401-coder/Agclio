@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.util.Base64
 import android.util.Log
 import android.view.Display
@@ -34,7 +35,17 @@ internal fun sensitiveScreenshotResult(foreground: String): JSONObject {
         .put("isError", false)
 }
 
-internal data class PhoneJpeg(val bytes: ByteArray, val width: Int, val height: Int) {
+internal class PhoneJpeg(
+    val bytes: ByteArray, val width: Int, val height: Int, val region: ScreenshotRegion?,
+    private val sourceWidth: Int, private val sourceHeight: Int,
+) {
+    fun record(guard: AutomationFrameGuard, generation: Long, w: Int, h: Int): FrameObservation {
+        check(region == null || (sourceWidth == w && sourceHeight == h)) {
+            "Display dimensions changed while capturing the region. Read the screen again."
+        }
+        return guard.recordScreenshot(generation, width, height, w, h, region)
+    }
+
     fun content(displayId: Int, binary: ((ByteArray) -> Unit)?): JSONArray = JSONArray().apply {
         val start = System.nanoTime()
         if (binary == null) {
@@ -72,11 +83,21 @@ internal suspend fun capturePhoneJpeg(
 
 private fun encodeScreenshot(bitmap: Bitmap, args: JSONObject, displayId: Int, start: Long): PhoneJpeg {
     try {
+        val area = ScreenshotRegion.parse(args, bitmap.width, bitmap.height)
         val width = args.optInt("max_width", DEFAULT_SCREENSHOT_MAX_WIDTH).coerceIn(200, 4000)
         val quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY).coerceIn(10, 100)
-        val scaled = if (bitmap.width > width) {
-            Bitmap.createScaledBitmap(bitmap, width, (bitmap.height * width / bitmap.width).coerceAtLeast(1), true)
-        } else bitmap
+        // Crop and scale in a single allocation. Full-screen callers retain their original path.
+        val scaled = when {
+            area != null -> {
+                val matrix = if (area.width <= width) null else Matrix().apply {
+                    val scale = width.toFloat() / area.width
+                    setScale(scale, scale.coerceAtLeast(1f / area.height))
+                }
+                Bitmap.createBitmap(bitmap, area.x, area.y, area.width, area.height, matrix, true)
+            }
+            bitmap.width > width -> Bitmap.createScaledBitmap(bitmap, width, (bitmap.height * width / bitmap.width).coerceAtLeast(1), true)
+            else -> bitmap
+        }
         try {
             val prepared = System.nanoTime()
             val jpeg = ByteArrayOutputStream(32 * 1024).also {
@@ -84,7 +105,7 @@ private fun encodeScreenshot(bitmap: Bitmap, args: JSONObject, displayId: Int, s
             }.toByteArray()
             Log.d("AndroidPhoneHost", "display=$displayId prepareMs=${(prepared - start) / 1_000_000} " +
                 "jpegMs=${(System.nanoTime() - prepared) / 1_000_000} bytes=${jpeg.size}")
-            return PhoneJpeg(jpeg, scaled.width, scaled.height)
+            return PhoneJpeg(jpeg, scaled.width, scaled.height, area, bitmap.width, bitmap.height)
         } finally {
             if (scaled !== bitmap) scaled.recycle()
         }
@@ -118,10 +139,10 @@ internal suspend fun phoneScreenshot(
     }
     checkActive()
     val (w, h) = AndroidAutomation.screenSize(context)
-    val frame = AndroidAutomation.frameGuard.recordScreenshot(generation, image.width, image.height, w, h)
+    val frame = image.record(AndroidAutomation.frameGuard, generation, w, h)
     val factor = w.toFloat() / image.width
     val size = "${image.width}x${image.height}"
-    val note = if (factor in 0.99f..1.01f) "Frame ${frame.frameId} ($size); image pixels are screen pixels."
+    val note = image.region?.note(frame) ?: if (factor in 0.99f..1.01f) "Frame ${frame.frameId} ($size); image pixels are screen pixels."
         else "Frame ${frame.frameId} ($size of ${w}x$h): pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for screen pixels."
     val content = image.content(Display.DEFAULT_DISPLAY, binary)
     content.put(JSONObject().put("type", "text").put("text", "$note ${AndroidAutomation.foreground(service)}"))

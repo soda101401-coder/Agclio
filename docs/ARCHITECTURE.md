@@ -154,6 +154,8 @@ Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启�
 
 同一无障碍服务的主副屏截图共用请求时间，沿用 AutomationControl 串行派发。按 [AOSP 服务端间隔检查](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java) 和 [AccessibilityService 常量](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/accessibilityservice/AccessibilityService.java) 预留 350 ms 请求起点间隔，扣除已耗时间。仅当系统明确报告间隔过短时，才在本次首发后 350、1100 ms 两个时间点重试截图，等待后重新检查权限与归属。受保护窗口不重试，绝不重发输入或复用预览帧。像素复制、缩放和 JPEG 编码在工作线程完成。分段日志与复测口径见 [手机操控调用快照](benchmarks/phone-control-2027-01-01.md)。
 
+主副屏 `android_screenshot` 的可选 `region` 是缩放前的显示器像素矩形 `[x,y,width,height]`。系统仍采集该屏，编码前一次裁剪和缩放，只传选区。区域越界或屏幕尺寸变化时拒绝返回。使用返回的 frame_id 和 image_coordinates=true 时，点击、拖拽等统一按选区偏移及缩放还原坐标。动作的 `since_snapshot` 可传上一份精简树令牌，复用同范围差异回读。主屏未传时保持完整精简回读，副屏未传时保留同一回合自动差异。传输差异不会跳过读树和生成新 ID。
+
 主副屏共享应用操作记忆 `PhoneAppMemory`（`android_app_note` 工具，支持 `save`/`list`/`delete`）：按包名内存缓存并落盘至私有 JSON（每包上限 10 条语义路径/直达 Intent/避坑笔记，记录当时应用版本号）。调用 `android_launch_app`、`android_open_intent` 或本回合首次读到该包 UI 树时自动将笔记拼入回执，不增加额外工具轮次或磁盘阻塞。
 
 普通文字请求由当前对话里的 Agent 直接调用已挂载的手机工具，沿用本回合模型和推理档位，结果随原对话返回。独立语音执行会话的档位规则见 [语音架构](voice-architecture.md)。

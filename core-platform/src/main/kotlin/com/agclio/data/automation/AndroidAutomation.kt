@@ -205,7 +205,11 @@ object AndroidAutomation {
                     fun valid() = observeEpoch != null && AutomationControl.foregroundReadGeneration(svc) == observeEpoch &&
                         AutomationAccessibilityService.instance === svc && foregroundAdmitted()
                     if (observe) {
-                        val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
+                        val tree = if (valid()) runCatching {
+                            val read = JSONObject()
+                            if (args.has("since_snapshot")) read.put("since_snapshot", args.optString("since_snapshot"))
+                            uiTree(svc, read, compact = true)
+                        }.getOrNull() else null
                         val feedback = if (tree != null && valid()) tree else {
                             forgetElements()
                             "Action dispatched. Foreground snapshot unavailable. Do not replay."

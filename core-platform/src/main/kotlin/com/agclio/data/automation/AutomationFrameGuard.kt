@@ -35,6 +35,7 @@ data class FrameObservation(
     val screenWidth: Int,
     val screenHeight: Int,
     val capturedAtMs: Long,
+    val region: ScreenshotRegion? = null,
 )
 
 sealed class CoordResolution {
@@ -78,7 +79,9 @@ class AutomationFrameGuard(
         imageHeight: Int,
         screenWidth: Int,
         screenHeight: Int,
+        region: ScreenshotRegion? = null,
     ): FrameObservation {
+        region?.requireInside(screenWidth, screenHeight)
         require(imageWidth > 0 && imageHeight > 0 && screenWidth > 0 && screenHeight > 0) {
             "Frame and screen dimensions must be positive."
         }
@@ -91,6 +94,7 @@ class AutomationFrameGuard(
             screenWidth = screenWidth,
             screenHeight = screenHeight,
             capturedAtMs = nowMs(),
+            region = region,
         )
         synchronized(lock) {
             // A generation change clears the entire map, so the first entry represents all frames.
@@ -188,10 +192,13 @@ class AutomationFrameGuard(
                     ),
                 )
             }
-            val scaledX = (rawX * screenWidth / obs.imageWidth.toFloat())
-                .coerceIn(0f, (screenWidth - 1).toFloat())
-            val scaledY = (rawY * screenHeight / obs.imageHeight.toFloat())
-                .coerceIn(0f, (screenHeight - 1).toFloat())
+            val area = obs.region
+            val left = area?.x ?: 0
+            val top = area?.y ?: 0
+            val width = area?.width ?: screenWidth
+            val height = area?.height ?: screenHeight
+            val scaledX = left + (rawX * width / obs.imageWidth).coerceIn(0f, (width - 1).toFloat())
+            val scaledY = top + (rawY * height / obs.imageHeight).coerceIn(0f, (height - 1).toFloat())
             return CoordResolution.Valid(scaledX, scaledY)
         }
 

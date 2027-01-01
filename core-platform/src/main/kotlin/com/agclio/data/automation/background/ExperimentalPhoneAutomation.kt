@@ -158,7 +158,7 @@ internal object ExperimentalPhoneAutomation {
                         awaitDisplaySettle(service.secondaryDisplayChanges, settleFrom)
                         checkActive()
                     }
-                    if (wantSnapshot) appendReadback(service, currentElements(), result)
+                    if (wantSnapshot) appendReadback(service, currentElements(), result, args.optString("since_snapshot").ifBlank { null })
                     if (wantScreenshot) {
                         val shot = try {
                             ExperimentalPhoneCapture.screenshot(service, scope, JSONObject(), binary, ::checkActive)
@@ -279,11 +279,11 @@ internal object ExperimentalPhoneAutomation {
 
     private fun appendReadback(
         service: AutomationAccessibilityService, elements: ExperimentalPhoneElements,
-        result: JSONObject,
+        result: JSONObject, since: String?,
     ) {
         val timing = AndroidUiTreeRead()
         val value = try {
-            ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing) }
+            ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing, since) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: IllegalStateException) {

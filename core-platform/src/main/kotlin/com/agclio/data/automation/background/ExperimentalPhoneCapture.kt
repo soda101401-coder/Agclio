@@ -31,16 +31,14 @@ internal object ExperimentalPhoneCapture {
             return sensitiveScreenshotResult("Secondary display #${scope.displayId}")
         }
         checkActive()
-        val content = image.content(scope.displayId, binary)
-        val frame = ExperimentalPhoneAutomation.frameGuard.recordScreenshot(
-            generation, image.width, image.height, scope.width, scope.height,
-        )
-        val note = if (image.width == scope.width && image.height == scope.height) {
+        val frame = image.record(ExperimentalPhoneAutomation.frameGuard, generation, scope.width, scope.height)
+        val note = image.region?.let { "Secondary display #${scope.displayId}: " + it.note(frame) } ?: if (image.width == scope.width && image.height == scope.height) {
             "Frame ${frame.frameId} (Secondary display #${scope.displayId}, ${image.width}x${image.height}); image pixels are display pixels."
         } else {
             "Frame ${frame.frameId} (Secondary display #${scope.displayId}, ${image.width}x${image.height} of ${scope.width}x${scope.height}): " +
                 "pass frame_id=\"${frame.frameId}\" with image_coordinates=true, or scale coordinates to display dimensions."
         }
+        val content = image.content(scope.displayId, binary)
         content.put(JSONObject().put("type", "text").put("text", note))
         return JSONObject().put("content", content)
     }

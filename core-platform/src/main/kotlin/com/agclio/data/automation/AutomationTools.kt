@@ -20,6 +20,7 @@ internal object AutomationTools {
             put("properties", JSONObject().apply {
                 props.forEach { (k, v) -> put(k, v) }
                 if (name in verifiable) {
+                    put("since_snapshot", prop("string", "Optional prior compact token for incremental final readback. Use only new IDs."))
                     put("expected_text", prop("string",
                         "Wait up to five seconds for this text after the action."))
                     put("include_final_snapshot", prop("boolean",
@@ -88,6 +89,8 @@ internal object AutomationTools {
         put(tool("android_screenshot",
             "Screenshot of the selected display as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are display pixels; the result notes any scaling.",
             emptyList(),
+            "region" to prop("array", "Optional [x,y,width,height] in display pixels before scaling. Use frame_id and image_coordinates=true with the result.")
+                .put("items", JSONObject().put("type","integer").put("minimum", 0)).put("minItems", 4).put("maxItems", 4),
             "max_width" to prop("integer", "Scale down to at most this width in pixels (default 720)"),
             "quality" to prop("integer", "JPEG quality 10-100 (default 60)")
         ))
