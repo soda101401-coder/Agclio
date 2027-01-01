@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -51,7 +53,7 @@ object OnboardingBootstrapCoordinator {
     @Volatile
     var onKeepAliveRequested: ((Context) -> Unit)? = null
 
-    private var activeJob: Job? = null
+    @Volatile private var activeJob: Job? = null
     @Volatile
     private var activeDistro: LinuxTerminalRuntime = LinuxTerminalRuntime.UBUNTU
 
@@ -77,6 +79,7 @@ object OnboardingBootstrapCoordinator {
         }
     }
 
+    @Synchronized
     fun start(
         context: Context,
         distro: LinuxTerminalRuntime = LinuxTerminalRuntime.UBUNTU,
@@ -94,7 +97,7 @@ object OnboardingBootstrapCoordinator {
             .saveEnvironmentTypeSync(RuntimeEnvironments.independentSelection(distro))
         requestKeepAlive(app)
 
-        activeJob = scope.launch {
+        activeJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 // Stage 1: Set executor & Linux mirror before rootfs creation to avoid hardlink migration.
                 LinuxEnvironmentManager.setImageSourcePreference(app, imageSource)
@@ -151,6 +154,13 @@ object OnboardingBootstrapCoordinator {
                 // Stage 3: Automatically start any CLIs queued during onboarding.
                 drainQueuedClis(app)
             } catch (cancelled: CancellationException) {
+                val owner = currentCoroutineContext()[Job]
+                synchronized(OnboardingBootstrapCoordinator) {
+                    if (activeJob === owner && _state.value.active) {
+                        _state.value = _state.value.copy(active = false, stage = OnboardingBootstrapStage.IDLE,
+                            percent = 0, message = "", error = null)
+                    }
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 _state.value = _state.value.copy(
@@ -160,6 +170,7 @@ object OnboardingBootstrapCoordinator {
                 )
             }
         }
+        activeJob?.start()
     }
 
     private suspend fun awaitLinuxReady(app: Context, distro: LinuxTerminalRuntime) {

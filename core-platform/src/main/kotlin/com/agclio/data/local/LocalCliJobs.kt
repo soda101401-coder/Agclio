@@ -17,8 +17,8 @@ object LocalCliJobs {
     @Volatile private var app: Context? = null
     private val _states = MutableStateFlow<Map<Pair<String, String>, JobState>>(emptyMap())
     private val jobs get() = _states.value
-    fun hasActiveOperations(): Boolean = jobs.values.any { it.running || it.activationPending }
-    val busy = _states.map { states -> states.values.any { it.running || it.activationPending } }.distinctUntilChanged()
+    fun hasActiveOperations(): Boolean = hasRunningCliOperations(jobs.values)
+    val busy = _states.map { states -> hasRunningCliOperations(states.values) }.distinctUntilChanged()
 
     fun observe(context: Context) = combine(RuntimeEnvironments.observeCurrent(context), _states) { runtime, states ->
         states.filterKeys { it.first == runtime.id }.mapKeys { it.key.second }
@@ -261,3 +261,9 @@ object LocalCliJobs {
         }
     }
 }
+
+
+// Pending activation is a persisted user choice, not ongoing I/O or process work.
+// Actual activation is accounted for independently by ComponentTasks.
+internal fun hasRunningCliOperations(states: Collection<LocalCliJobs.JobState>): Boolean =
+    states.any { it.running }
