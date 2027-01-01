@@ -7,7 +7,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::domain::{classify_linkat, parent_dir, LinkDisposition, MountEntry, MountKind, MAX_MOUNTS};
-use crate::elf::loader::{ul_exec, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
+use crate::elf::loader::{ul_exec, ul_exec_opened, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
 use crate::fmt::format_u64;
 use crate::path::{
     format_fixed8_u64, guest_to_host, host_to_guest, host_to_guest_exact, l2s_target_ino,
@@ -57,6 +57,8 @@ impl ScratchSlot {
 
 const SCRATCH_SLOTS: usize = 32;
 static SCRATCH_BUSY: AtomicU32 = AtomicU32::new(0);
+// Called only after successful exec on its new stack with exclusive mm.
+pub(crate) fn reset_scratch_after_exec(){SCRATCH_BUSY.store(0,Ordering::Release);}
 static mut SCRATCH_POOL: [ScratchSlot; SCRATCH_SLOTS] = [const { ScratchSlot::zeroed() }; SCRATCH_SLOTS];
 
 struct ScratchGuard {
@@ -416,6 +418,9 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_GETEGID as u32,
     SYS_CLONE3 as u32,
     SYS_ACCEPT as u32,
+    crate::exec_reclaim::SYS_RSEQ as u32,
+    crate::exec_reclaim::SYS_SET_ROBUST_LIST as u32,
+    crate::exec_reclaim::SYS_TIMER_CREATE as u32,
 ];
 
 /// Install the `SIGSYS` handler and `nr`-first seccomp BPF filter.
@@ -2150,8 +2155,82 @@ unsafe fn handle_rootfs_l2s_link(
     0
 }}
 
+// The empty-source ABI names an open description, not a guest pathname.
+// Scope this to genuine kernel O_TMPFILE descriptions: the named-unlink
+// compatibility fallback cannot be relinked and must not fake inode identity.
+const LINK_AT_EMPTY_PATH:usize=0x1000;
+
+#[inline(never)]
+unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
+    let flags=x[4] as usize;
+    if flags&!(LINK_AT_EMPTY_PATH|AT_SYMLINK_FOLLOW)!=0{return -EINVAL;}
+    let fd=x[0] as i32 as isize;
+    if fd==AT_FDCWD{return -EXDEV;}
+    // Pin the open description so an unrelated concurrent close/reuse cannot
+    // substitute another inode between scope check and the link operation.
+    let held=syscall3(crate::sys::SYS_FCNTL,fd as usize,1030,0);
+    if held<0{return held;}
+    let result=(||->Result<isize,isize>{
+        let fl=syscall3(crate::sys::SYS_FCNTL,held as usize,3,0);
+        if fl<0{return Err(fl);}
+        // The fallback open+unlink is NOT an O_TMPFILE inode. Keep its
+        // existing unsupported result rather than copy or resurrect it.
+        if fl as usize&O_TMPFILE_BIT==0{return Err(-EXDEV);}
+        let mut st=core::mem::MaybeUninit::<Kstat>::uninit();
+        let r=syscall2(SYS_FSTAT,held as usize,st.as_mut_ptr() as usize);
+        if r<0{return Err(r);}
+        let st=st.assume_init();
+        if st.st_mode&S_IFMT!=EXEC_S_IFREG || st.st_nlink!=0{return Err(-EXDEV);}
+        let mut scratch=ScratchGuard::acquire()?;
+        let slot=scratch.slot_mut();
+        let mut proc=[0u8;48];
+        exec_at_proc_name(held,&mut proc);
+        let n=syscall4(SYS_READLINKAT,AT_FDCWD as usize,proc.as_ptr() as usize,
+            slot.h.as_mut_ptr() as usize,PATH_MAX-1);
+        if n<0{return Err(n);}
+        if n==0||n as usize>=PATH_MAX-1{return Err(-ENAMETOOLONG);}
+        // /proc reports the real directory of the pinned anonymous inode.
+        // This name is for confinement only, never used to re-open the fd.
+        let hn=n as usize;
+        let sn=host_to_guest_exact(cfg,&slot.h[..hn],&mut slot.g).ok_or(-EXDEV)?;
+        let tr=guest_to_host(cfg,&slot.g[..sn],&mut slot.aux).ok_or(-ENAMETOOLONG)?;
+        let norm=crate::domain::normalize_android_data_alias(&slot.h[..hn],&mut slot.cwd).ok_or(-ENAMETOOLONG)?;
+        if slot.cwd[..norm]!=slot.aux[..tr.host_len]{return Err(-EXDEV);}
+        // Validate and map the destination using the same guest path rules,
+        // without reading an invalid pointer directly in this low-frequency ABI.
+        let mut raw=[0u8;PATH_MAX];
+        let len=crate::guest_memory::read_cstr(x[3] as usize,&mut raw,cfg.pagesz as usize)?;
+        if len==0{return Err(-ENOENT);}
+        let mut base=[0u8;PATH_MAX];
+        let blen=if raw[0]==b'/'{base[0]=b'/';1}
+            else{resolve_dirfd_base(cfg,x[2] as isize,&mut base)?};
+        let (dn,_,_)=resolve_guest_path_to_host(cfg,&base[..blen],&raw[..len],false,
+            &mut slot.cwd,&mut slot.aux)?;
+        let mut entries=[MountEntry{id:0,guest_prefix:b"/",kind:MountKind::Rootfs};MAX_MOUNTS+1];
+        let count=build_mount_entries(cfg,&mut entries);
+        match classify_linkat(&entries[..count],&slot.g[..sn],&slot.cwd[..dn]){
+            LinkDisposition::RootfsInodeStore|LinkDisposition::PersistentBindInvertRename=>{},
+            LinkDisposition::ReadOnlyErofs=>return Err(-EROFS),
+            LinkDisposition::VirtualRejectEperm=>return Err(-EPERM),
+            LinkDisposition::CrossMountOrDirExdev=>return Err(-EXDEV),
+        }
+        if cfg.deny_linkat_for_test{return Err(-EPERM);}
+        // Preserve true kernel errno and actual inode identity. No L2S/rename
+        // or copy fallback: kernel decides O_EXCL, mount and SELinux/capability.
+        Ok(syscall5(SYS_LINKAT,held as usize,b"\0".as_ptr() as usize,
+            AT_FDCWD as usize,slot.aux.as_ptr() as usize,flags))
+    })();
+    let _=syscall1(SYS_CLOSE,held as usize);
+    match result{Ok(r)|Err(r)=>r}
+}}
+
 #[inline(never)]
 unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
+    if x[4] as usize&LINK_AT_EMPTY_PATH!=0 {
+        let mut first=[0u8;1];
+        if let Err(e)=crate::guest_memory::read_exact(x[1] as usize,&mut first){return e;}
+        if first[0]==0{return link_tmpfile_fd(cfg,x);}
+    }
     let mut scratch = match ScratchGuard::acquire() {Ok(s)=>s,Err(e)=>return e};
     let slot = scratch.slot_mut();
     let sg = &mut slot.g;
@@ -2234,14 +2313,177 @@ unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
     }
 }}
 
+// execveat alone needs descriptor identity and flags; the ordinary execve
+// path and the hot open/stat BPF dispatch are unchanged.
+const EXEC_AT_EMPTY_PATH:usize=0x1000;
+const EXEC_S_IFREG:u32=0o100000;
+
+unsafe fn exec_at_stat(fd:isize)->Result<Kstat,isize> {unsafe {
+    let mut st=core::mem::MaybeUninit::<Kstat>::uninit();
+    let r=syscall2(SYS_FSTAT,fd as usize,st.as_mut_ptr() as usize);
+    if r<0{return Err(r);}
+    let st=st.assume_init();
+    if st.st_mode&S_IFMT==crate::sys::S_IFLNK {return Err(-ELOOP);}
+    // At a minimum Linux cannot execute a regular file without any execute
+    // bit, even for root. Do not substitute Android host X_OK/noexec policy
+    // for the guest's user-space execution model.
+    if st.st_mode&S_IFMT!=EXEC_S_IFREG || st.st_mode&0o111==0 {return Err(-EACCES);}
+    Ok(st)
+}}
+
+fn exec_at_proc_name(fd:isize,out:&mut [u8;48]) {
+    let mut digits=[0u8;24];
+    let n=format_u64(fd as u64,&mut digits);
+    out[..14].copy_from_slice(b"/proc/self/fd/");
+    out[14..14+n.len()].copy_from_slice(n);
+    out[14+n.len()]=0;
+}
+
+// A name is needed only for the existing guest /proc/self/exe metadata.
+// Never execute an arbitrary file by reopening this name: the loader takes
+// the actual fd. Unnamed, removed or unrepresentable identities are not
+// claimed until the runtime can retain their /proc metadata independently.
+#[inline(never)]
+unsafe fn exec_at_guest_name(cfg:&RuntimeConfig,fd:isize,st:&Kstat,guest:&mut [u8;PATH_MAX])->Result<usize,isize> {unsafe {
+    let mut scratch=ScratchGuard::acquire()?;
+    let slot=scratch.slot_mut();
+    let mut proc=[0u8;48];
+    exec_at_proc_name(fd,&mut proc);
+    let n=syscall4(SYS_READLINKAT,AT_FDCWD as usize,proc.as_ptr() as usize,
+        slot.h.as_mut_ptr() as usize,PATH_MAX-1);
+    if n<0{return Err(n);}
+    if n==0 || n as usize>=PATH_MAX-1{return Err(-ENAMETOOLONG);}
+    let len=host_to_guest_exact(cfg,&slot.h[..n as usize],guest).ok_or(-ENOSYS)?;
+    let _=resolve_guest_path_to_host(cfg,b"/",&guest[..len],true,&mut slot.g,&mut slot.aux)?;
+    let mut named=core::mem::MaybeUninit::<Kstat>::uninit();
+    let r=syscall4(SYS_NEWFSTATAT,AT_FDCWD as usize,slot.aux.as_ptr() as usize,
+        named.as_mut_ptr() as usize,0);
+    if r<0{return Err(r);}
+    let named=named.assume_init();
+    if named.st_dev!=st.st_dev || named.st_ino!=st.st_ino{return Err(-ENOENT);}
+    Ok(len)
+}}
+
+// Pin the caller's open description first. A readable fd needs no reopen;
+// an O_PATH descriptor uses the pinned proc magic link, never its old name.
+#[inline(never)]
+unsafe fn exec_at_pin(dirfd:isize)->Result<isize,isize> {unsafe {
+    const F_DUPFD_CLOEXEC:usize=1030;
+    const F_GETFL:usize=3;
+    const ETXTBSY:isize=26;
+    let held=syscall3(crate::sys::SYS_FCNTL,dirfd as usize,F_DUPFD_CLOEXEC,0);
+    if held<0{return Err(held);}
+    let result=(||->Result<isize,isize>{
+        let st=exec_at_stat(held)?;
+        let flags=syscall3(crate::sys::SYS_FCNTL,held as usize,F_GETFL,0);
+        if flags<0{return Err(flags);}
+        if flags as usize&O_PATH==0 {
+            if flags as usize&3!=O_RDONLY{return Err(-ETXTBSY);}
+            return Ok(held);
+        }
+        let mut proc=[0u8;48];
+        exec_at_proc_name(held,&mut proc);
+        let read_fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,proc.as_ptr() as usize,O_RDONLY|O_CLOEXEC,0);
+        if read_fd<0{return Err(read_fd);}
+        match exec_at_stat(read_fd) {
+            Ok(read_stat) if read_stat.st_dev==st.st_dev && read_stat.st_ino==st.st_ino => Ok(read_fd),
+            other=>{
+                let _=syscall1(SYS_CLOSE,read_fd as usize);
+                Err(match other{Err(e)=>e,_=>-ENOENT})
+            }
+        }
+    })();
+    if !matches!(result,Ok(fd) if fd==held){let _=syscall1(SYS_CLOSE,held as usize);}
+    result
+}}
+
+#[inline(never)]
+unsafe fn exec_at_open_path(cfg:&RuntimeConfig,raw:&[u8],nofollow:bool,guest:&mut [u8;PATH_MAX])->Result<(isize,usize),isize> {unsafe {
+    let mut scratch=ScratchGuard::acquire()?;
+    let slot=scratch.slot_mut();
+    let base_len=if raw[0]==b'/' {slot.cwd[0]=b'/';1} else {current_guest_cwd(cfg,&mut slot.cwd)};
+    let (len,_,kind)=resolve_guest_path_to_host(cfg,&slot.cwd[..base_len],raw,!nofollow,guest,&mut slot.h)?;
+    let flags=O_RDONLY|O_CLOEXEC|if nofollow {O_NOFOLLOW}else{0};
+    let mut fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,slot.h.as_ptr() as usize,flags,0);
+    // Logical rootfs hardlinks are not guest symlinks, exactly as openat.
+    if fd==-ELOOP && nofollow && kind==MountKind::Rootfs && maybe_deref_l2s_host(cfg,&mut slot.h).is_some() {
+        fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,slot.h.as_ptr() as usize,flags,0);
+    }
+    if fd<0{return Err(fd);}
+    if let Err(e)=exec_at_stat(fd){let _=syscall1(SYS_CLOSE,fd as usize);return Err(e);}
+    if raw.last()==Some(&b'/'){let _=syscall1(SYS_CLOSE,fd as usize);return Err(-ENOTDIR);}
+    Ok((fd,len))
+}}
+
+#[inline(never)]
+unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
+    let dirfd=x[0] as i32 as isize;
+    let flags=x[4] as u32 as usize;
+    if flags&!(EXEC_AT_EMPTY_PATH|AT_SYMLINK_NOFOLLOW)!=0{return -EINVAL;}
+    let mut raw=[0u8;PATH_MAX];
+    let len=match crate::guest_memory::read_cstr(x[1] as usize,&mut raw,cfg.pagesz as usize) {
+        Ok(n)=>n,Err(e)=>return e,
+    };
+    let nofollow=flags&AT_SYMLINK_NOFOLLOW!=0;
+    let argv=x[2] as *const *const u8;
+    let envp=x[3] as *const *const u8;
+    let mut guest=[0u8;PATH_MAX];
+
+    // Absolute paths ignore dirfd. AT_FDCWD uses the existing guest mapping
+    // and can keep the ordinary script/interpreter path behavior.
+    if len!=0 && (raw[0]==b'/' || dirfd==AT_FDCWD) {
+        let (fd,glen)=match exec_at_open_path(cfg,&raw[..len],nofollow,&mut guest){
+            Ok(v)=>v,Err(e)=>return e,
+        };
+        return match ul_exec_opened(cfg,&guest[..glen],&raw[..len],argv,envp,fd,true){
+            Ok(v)=>match v{},Err(e)=>e,
+        };
+    }
+
+    let fd=if len==0 {
+        if flags&EXEC_AT_EMPTY_PATH==0{return -ENOENT;}
+        if dirfd==AT_FDCWD{return -EACCES;}
+        match exec_at_pin(dirfd){Ok(fd)=>fd,Err(e)=>return e}
+    }else{
+        // Native BENEATH preserves a real directory anchor and refuses
+        // upward/absolute-symlink escapes. The existing helper also refuses
+        // nested virtual binds; there is no string-reopen fallback.
+        const RESOLVE_BENEATH:u64=0x08;
+        const RESOLVE_NO_MAGICLINKS:u64=0x02;
+        let how=[(O_RDONLY|O_CLOEXEC|if nofollow{O_NOFOLLOW}else{0}) as u64,
+            0,RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS];
+        let f=openat2_beneath(cfg,dirfd,&raw,&how);
+        if f<0{return f;}
+        f
+    };
+    let result=(||->Result<usize,isize>{
+        let st=exec_at_stat(fd)?;
+        exec_at_guest_name(cfg,fd,&st,&mut guest)
+    })();
+    let glen=match result{
+        Ok(n)=>n,Err(e)=>{let _=syscall1(SYS_CLOSE,fd as usize);return e;}
+    };
+    let mut execfn=[0u8;PATH_MAX+32];
+    execfn[..8].copy_from_slice(b"/dev/fd/");
+    let mut digits=[0u8;24];
+    let decimal=format_u64(dirfd as u64,&mut digits);
+    let mut n=8+decimal.len();
+    execfn[8..n].copy_from_slice(decimal);
+    if len!=0{
+        execfn[n]=b'/';n+=1;
+        execfn[n..n+len].copy_from_slice(&raw[..len]);n+=len;
+    }
+    match ul_exec_opened(cfg,&guest[..glen],&execfn[..n],argv,envp,fd,false){
+        Ok(v)=>match v{},Err(e)=>e,
+    }
+}}
+
 #[inline(never)]
 unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+    if nr==SYS_EXECVEAT{return handle_execveat(cfg,x);}
     let mut raw = [0u8; PATH_MAX];
-    let (path_ptr, argv_ptr, envp_ptr) = if nr == SYS_EXECVE {
-        (x[0] as usize, x[1] as *const *const u8, x[2] as *const *const u8)
-    } else {
-        (x[1] as usize, x[2] as *const *const u8, x[3] as *const *const u8)
-    };
+    let (path_ptr, argv_ptr, envp_ptr) =
+        (x[0] as usize, x[1] as *const *const u8, x[2] as *const *const u8);
     let rlen = match read_user_cstr(path_ptr, &mut raw) {
         Some(n) if n > 0 => n,
         _ => return -ENOENT,
@@ -2290,6 +2532,18 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
     match nr {
         SYS_CLONE3 => -ENOSYS,
         SYS_OPENAT2 => handle_openat2(cfg,x),
+
+        crate::exec_reclaim::SYS_RSEQ => {
+            crate::exec_reclaim::begin_pointer_registration();
+            let r=syscall4(nr,x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);
+            if r==0{crate::exec_reclaim::note_rseq(x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);}
+            crate::exec_reclaim::end_pointer_registration(nr,r);r
+        }
+        crate::exec_reclaim::SYS_SET_ROBUST_LIST|crate::exec_reclaim::SYS_TIMER_CREATE=>{
+            crate::exec_reclaim::begin_pointer_registration();
+            let r=syscall3(nr,x[0] as usize,x[1] as usize,x[2] as usize);
+            crate::exec_reclaim::end_pointer_registration(nr,r);r
+        }
 
         SYS_CLONE => {
             let orig_flags = x[0] as usize;

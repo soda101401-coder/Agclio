@@ -283,6 +283,7 @@ pub mod loader {
 
     struct MappedImage {
         _pending_span: PendingSpan,
+        load_span:(usize,usize),
         rx: [ImageRx;64],
         rx_count: usize,
         entry: u64,
@@ -538,6 +539,7 @@ pub mod loader {
 
         Ok(MappedImage {
             _pending_span: pending_span,
+            load_span:(load_bias.wrapping_add(min_vaddr) as usize,load_bias.wrapping_add(max_vaddr) as usize),
             rx,rx_count,
             entry: load_bias.wrapping_add(eh.e_entry),
             base: load_bias,
@@ -655,9 +657,26 @@ pub mod loader {
         n
     }}
 
+    // The execveat-only admission path supplies an already opened file, not
+    // a pathname that might resolve to a different inode. Own it immediately
+    // so even an early path/argument error closes exactly that descriptor.
+    struct OpenedExec<'a> {
+        fd: Option<isize>,
+        execfn: &'a [u8],
+        allow_script: bool,
+    }
+    impl Drop for OpenedExec<'_> {
+        fn drop(&mut self) {
+            if let Some(fd)=self.fd.take() {
+                let _=unsafe {syscall1(SYS_CLOSE,fd as usize)};
+            }
+        }
+    }
+
     /// Load a guest ELF (or `#!` script) and transfer execution to its entry point.
     /// Returns `Err(-errno)` if the target cannot be opened or is not a valid executable,
     /// leaving the current process intact (required for `$PATH` search in `/bin/sh`).
+    #[inline(always)]
     pub unsafe fn ul_exec(
         cfg: &RuntimeConfig,
         cwd: &[u8],
@@ -666,6 +685,36 @@ pub mod loader {
         envp_ptrs: *const *const u8,
         initial: bool,
     ) -> Result<core::convert::Infallible, isize> { unsafe {
+        ul_exec_inner(cfg,cwd,guest_path,argv_ptrs,envp_ptrs,initial,None)
+    }}
+
+    /// Consume an opened, readable execution descriptor. The guest name is
+    /// metadata only; its first image is always read and mapped from this fd.
+    /// Descriptor-relative scripts need separate /dev/fd interpreter state
+    /// and are intentionally not claimed here.
+    pub unsafe fn ul_exec_opened(
+        cfg: &RuntimeConfig,
+        guest_path: &[u8],
+        execfn: &[u8],
+        argv_ptrs: *const *const u8,
+        envp_ptrs: *const *const u8,
+        fd: isize,
+        allow_script: bool,
+    ) -> Result<core::convert::Infallible,isize> { unsafe {
+        ul_exec_inner(cfg,b"/",guest_path,argv_ptrs,envp_ptrs,false,
+            Some(OpenedExec{fd:Some(fd),execfn,allow_script}))
+    }}
+
+    unsafe fn ul_exec_inner(
+        cfg: &RuntimeConfig,
+        cwd: &[u8],
+        guest_path: &[u8],
+        argv_ptrs: *const *const u8,
+        envp_ptrs: *const *const u8,
+        initial: bool,
+        mut supplied_exec:Option<OpenedExec<'_>>,
+    ) -> Result<core::convert::Infallible, isize> { unsafe {
+        if initial {exec_reclaim::record_monitor_floor();}
         // Resolve up to 4 shebang indirections cleanly, chasing guest symlinks at each hop.
         let mut cur_guest = [0u8; PATH_MAX];
         let mut cur_len = normalize_guest_path(cwd, guest_path, &mut cur_guest).ok_or(-ENOENT)?;
@@ -682,24 +731,32 @@ pub mod loader {
 
         let mut fd: isize = -ENOENT;
         for depth in 0..4 {
-            let mut host_buf = [0u8; PATH_MAX];
-            let (rlen, _, _) = resolve_guest_path_to_host(
-                cfg,
-                b"/",
-                &cur_guest[..cur_len],
-                true,
-                &mut resolved_guest,
-                &mut host_buf,
-            )?;
-            resolved_len = rlen;
-
-            let opened = syscall4(
-                SYS_OPENAT,
-                AT_FDCWD as usize,
-                host_buf.as_ptr() as usize,
-                O_RDONLY | O_CLOEXEC,
-                0,
-            );
+            let supplied=if depth==0 {
+                supplied_exec.as_mut().and_then(|source| source.fd.take())
+            } else {None};
+            let opened=if let Some(fd)=supplied {
+                resolved_guest[..cur_len].copy_from_slice(&cur_guest[..cur_len]);
+                resolved_len=cur_len;
+                fd
+            } else {
+                let mut host_buf = [0u8; PATH_MAX];
+                let (rlen, _, _) = resolve_guest_path_to_host(
+                    cfg,
+                    b"/",
+                    &cur_guest[..cur_len],
+                    true,
+                    &mut resolved_guest,
+                    &mut host_buf,
+                )?;
+                resolved_len = rlen;
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    host_buf.as_ptr() as usize,
+                    O_RDONLY | O_CLOEXEC,
+                    0,
+                )
+            };
             if opened < 0 {
                 return Err(opened);
             }
@@ -719,6 +776,9 @@ pub mod loader {
             let head_slice = &head[..r as usize];
             if let Some(sb) = parse_shebang(head_slice) {
                 let _ = syscall1(SYS_CLOSE, opened as usize);
+                if depth==0 && supplied_exec.as_ref().is_some_and(|source| !source.allow_script) {
+                    return Err(-crate::sys::ENOSYS);
+                }
                 if depth == 3 {
                     return Err(-ELOOP);
                 }
@@ -807,72 +867,118 @@ pub mod loader {
         };
 
         // Push AT_EXECFN (real guest path).
-        let at_execfn = match push_bytes(&mut sp, &cur_guest[..cur_len]) {
+        let execfn=supplied_exec.as_ref().map_or(&cur_guest[..cur_len],|source|source.execfn);
+        let at_execfn = match push_bytes(&mut sp, execfn) {
             Ok(a) => a as u64,
             Err(e) => return Err(cleanup_stack_err(e)),
         };
 
-        // Copy envp strings onto new stack.
+        // The native initial monitor receives kernel-owned argv/envp.
+        // Keep the original direct copy for that entry point. On the
+        // execveat admission path, user pointers are copied through a
+        // kernel-checked snapshot, without a validate-then-read race.
         let mut envc = 0usize;
-        if !envp_ptrs.is_null() {
-            loop {
-                let ep = *envp_ptrs.add(envc);
-                if ep.is_null() {
-                    break;
-                }
-                if envc >= MAX_VEC_ENTRIES {
-                    return Err(cleanup_stack_err(-E2BIG));
-                }
-                let elen = cstr_len(ep);
-                let eslice = core::slice::from_raw_parts(ep, elen);
-                match push_bytes(&mut sp, eslice) {
-                    Ok(a) => *env_addrs.add(envc) = a,
-                    Err(e) => return Err(cleanup_stack_err(e)),
-                }
-                envc += 1;
-            }
-        }
-
-        // Copy argv strings onto new stack (prepending shebang interpreter + optional arg if needed).
         let mut argc = 0usize;
-        if has_shebang {
-            match push_bytes(&mut sp, &shebang_interp[..shebang_interp_len]) {
-                Ok(a) => *arg_addrs.add(argc) = a,
-                Err(e) => return Err(cleanup_stack_err(e)),
+        if initial || supplied_exec.is_none(){
+            // Copy envp strings onto new stack.
+            if !envp_ptrs.is_null() {
+                loop {
+                    let ep = *envp_ptrs.add(envc);
+                    if ep.is_null() {
+                        break;
+                    }
+                    if envc >= MAX_VEC_ENTRIES {
+                        return Err(cleanup_stack_err(-E2BIG));
+                    }
+                    let elen = cstr_len(ep);
+                    let eslice = core::slice::from_raw_parts(ep, elen);
+                    match push_bytes(&mut sp, eslice) {
+                        Ok(a) => *env_addrs.add(envc) = a,
+                        Err(e) => return Err(cleanup_stack_err(e)),
+                    }
+                    envc += 1;
+                }
             }
-            argc += 1;
-            if shebang_arg_len > 0 {
-                match push_bytes(&mut sp, &shebang_arg[..shebang_arg_len]) {
+
+            // Copy argv strings onto new stack (prepending shebang interpreter + optional arg if needed).
+            if has_shebang {
+                match push_bytes(&mut sp, &shebang_interp[..shebang_interp_len]) {
+                    Ok(a) => *arg_addrs.add(argc) = a,
+                    Err(e) => return Err(cleanup_stack_err(e)),
+                }
+                argc += 1;
+                if shebang_arg_len > 0 {
+                    match push_bytes(&mut sp, &shebang_arg[..shebang_arg_len]) {
+                        Ok(a) => *arg_addrs.add(argc) = a,
+                        Err(e) => return Err(cleanup_stack_err(e)),
+                    }
+                    argc += 1;
+                }
+                match push_bytes(&mut sp, &orig_script_guest[..orig_script_len]) {
                     Ok(a) => *arg_addrs.add(argc) = a,
                     Err(e) => return Err(cleanup_stack_err(e)),
                 }
                 argc += 1;
             }
-            match push_bytes(&mut sp, &orig_script_guest[..orig_script_len]) {
-                Ok(a) => *arg_addrs.add(argc) = a,
-                Err(e) => return Err(cleanup_stack_err(e)),
+            if !argv_ptrs.is_null() {
+                let mut ai = if has_shebang { 1usize } else { 0usize };
+                loop {
+                    let ap = *argv_ptrs.add(ai);
+                    if ap.is_null() {
+                        break;
+                    }
+                    if argc >= MAX_VEC_ENTRIES {
+                        return Err(cleanup_stack_err(-E2BIG));
+                    }
+                    let alen = cstr_len(ap);
+                    let aslice = core::slice::from_raw_parts(ap, alen);
+                    match push_bytes(&mut sp, aslice) {
+                        Ok(a) => *arg_addrs.add(argc) = a,
+                        Err(e) => return Err(cleanup_stack_err(e)),
+                    }
+                    argc += 1;
+                    ai += 1;
+                }
             }
-            argc += 1;
-        }
-        if !argv_ptrs.is_null() {
-            let mut ai = if has_shebang { 1usize } else { 0usize };
-            loop {
-                let ap = *argv_ptrs.add(ai);
-                if ap.is_null() {
-                    break;
+        }else{
+            // Existing reserved stack area is disjoint from both argv/env
+            // address tables and the destination above stack_guard_floor.
+            // Short IOV batches reuse it instead of growing the SIGSYS stack
+            // or adding a heap mapping to ordinary exec.
+            let scratch_base=stack_base as usize+2*MAX_VEC_ENTRIES*size_of::<usize>();
+            let scratch=core::slice::from_raw_parts_mut(scratch_base as *mut u8,
+                stack_guard_floor-scratch_base);
+            let copied=crate::guest_memory::with_exec_reader((stack_base as usize,stack_base as usize+GUEST_STACK_SIZE),|reader|{
+                reader.copy_vector(envp_ptrs as usize,MAX_VEC_ENTRIES,cfg.pagesz as usize,scratch,|bytes|{
+                    let a=push_bytes(&mut sp,bytes)?;
+                    *env_addrs.add(envc)=a;
+                    envc+=1;
+                    Ok(())
+                })?;
+                if has_shebang {
+                    *arg_addrs.add(argc)=push_bytes(&mut sp,&shebang_interp[..shebang_interp_len])?;
+                    argc+=1;
+                    if shebang_arg_len>0 {
+                        *arg_addrs.add(argc)=push_bytes(&mut sp,&shebang_arg[..shebang_arg_len])?;
+                        argc+=1;
+                    }
+                    *arg_addrs.add(argc)=push_bytes(&mut sp,&orig_script_guest[..orig_script_len])?;
+                    argc+=1;
                 }
-                if argc >= MAX_VEC_ENTRIES {
-                    return Err(cleanup_stack_err(-E2BIG));
-                }
-                let alen = cstr_len(ap);
-                let aslice = core::slice::from_raw_parts(ap, alen);
-                match push_bytes(&mut sp, aslice) {
-                    Ok(a) => *arg_addrs.add(argc) = a,
-                    Err(e) => return Err(cleanup_stack_err(e)),
-                }
-                argc += 1;
-                ai += 1;
-            }
+                // Read argv[0] safely too, but do not include it in a
+                // shebang invocation. An empty argv has no second element.
+                let mut skip=has_shebang;
+                let limit=MAX_VEC_ENTRIES-argc+if skip{1}else{0};
+                reader.copy_vector(argv_ptrs as usize,limit,cfg.pagesz as usize,scratch,|bytes|{
+                    if skip{skip=false;return Ok(());}
+                    let a=push_bytes(&mut sp,bytes)?;
+                    *arg_addrs.add(argc)=a;
+                    argc+=1;
+                    Ok(())
+                })?;
+                Ok(())
+            });
+            if let Err(e)=copied{return Err(cleanup_stack_err(e));}
         }
 
         // Map main ELF image.
@@ -1004,9 +1110,9 @@ pub mod loader {
             w += 2;
         }
 
-        // Record only exact file-backed immutable executable pages created by
-        // this loader, for both ET_EXEC and ET_DYN. Never reclaim arbitrary
-        // application memory, and never remove an overlapping new image.
+        // Exact file-backed RX remains the fallback. Exclusive successful
+        // exec can also retire old pages when monitor/incoming ownership and
+        // kernel registration lifetimes are accounted for.
         let main_rx=&main_img.rx[..main_img.rx_count];
         let interp_rx=if let Some(ref image)=_interp_img {
             &image.rx[..image.rx_count]
@@ -1024,7 +1130,10 @@ pub mod loader {
             let protected=[
                 (stack_base as usize,stack_base as usize+GUEST_STACK_SIZE),
                 (0x70000000,runtime_end)];
-            if exec_reclaim::prepare(main_rx,interp_rx,&protected,cfg.pagesz as usize) {
+            // Preserve the entire incoming ELF reservations, including RW/BSS
+            // and sparse holes. This is separate from exact RX fallback.
+            let incoming=[main_img.load_span,_interp_img.as_ref().map(|i|i.load_span).unwrap_or((0,0))];
+            if exec_reclaim::prepare(main_rx,interp_rx,&protected,&incoming,cfg.pagesz as usize) {
                 // The following code runs on a stable new stack; the old
                 // SIGSYS frame is not used again and async signals remain masked.
                 asm!("mov sp, x9","mov x0, x9","mov x1, x10","b {commit}",
