@@ -14,6 +14,20 @@ class AndroidPhoneHostDispatchTest {
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     private fun message(result: JSONObject) = result.getJSONArray("content").getJSONObject(0).getString("text")
 
+    @Test fun mainOnlyToolsNeverBindOrDispatchOnSecondary() = runBlocking {
+        for (name in listOf("app_functions_list", "app_functions_execute", "android_annotate")) {
+            val reply = executePhoneTool(
+                requestMatches = { true }, tool = name, experimental = true,
+                ownerAdmitted = { true }, admitted = { true },
+                currentDisplay = { scope }, unavailable = { error("display available") },
+                readEpoch = { error("no main read") }, bindDisplay = { error("no binding") },
+                secondary = { error("no secondary dispatch") }, foreground = { error("no fallback") },
+            )
+            assertTrue(reply.getBoolean("isError"))
+            assertTrue(message(reply).contains("main display"))
+        }
+    }
+
     @Test fun unavailableSecondaryPreservesNativeFailureBeforeEpochOrBinding() = runBlocking {
         var admitted = true
         val reply = executePhoneTool(

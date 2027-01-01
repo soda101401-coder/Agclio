@@ -121,6 +121,11 @@ object AndroidAutomation {
     fun tools(): JSONArray = AutomationTools.tools()
 
     internal fun phoneTools(): JSONArray = tools().apply {
+        // Only the authenticated native channel. External MCP owns its own AppFunctions grant.
+        val functions = com.agclio.data.appfunctions.AppFunctionsController.tools()
+        for (i in 0 until functions.length()) put(functions.getJSONObject(i).apply {
+            put("description", "Main display mode only. " + getString("description"))
+        })
         for (i in 0 until length()) {
             val spec = getJSONObject(i)
             val name = spec.getString("name")

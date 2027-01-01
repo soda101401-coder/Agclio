@@ -9,10 +9,12 @@ class PhoneToolCatalogTest {
     @Test fun nativeAndMcpShareActionReadbackSchemas() {
         val mcp = AndroidAutomation.tools()
         val native = AndroidAutomation.phoneTools()
-        assertEquals(mcp.length(), native.length())
+        val extra = (mcp.length() until native.length()).map { native.getJSONObject(it).getString("name") }
+        assertEquals(listOf("app_functions_list", "app_functions_execute"), extra)
         for (i in 0 until mcp.length()) {
             val spec = mcp.getJSONObject(i)
             val name = spec.getString("name")
+            assertFalse(name.startsWith("app_functions_"))
             val schema = spec.getJSONObject("inputSchema")
             assertEquals(name, native.getJSONObject(i).getString("name"))
             assertEquals(name, schema.toString(), native.getJSONObject(i).getJSONObject("inputSchema").toString())

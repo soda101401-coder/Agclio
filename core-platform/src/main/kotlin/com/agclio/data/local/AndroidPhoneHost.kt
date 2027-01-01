@@ -1,6 +1,8 @@
 
 package com.agclio.data.local
 
+import com.agclio.data.appfunctions.AppFunctionsController
+import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AndroidAutomation
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.background.ExperimentalPhoneAutomation
@@ -149,7 +151,9 @@ private suspend fun executePhone(
             ExperimentalPhoneAutomation.call(context, tool, intent.getJSONObject("args"), displayOwner, display, ::admitted) { jpeg = it }
         },
         foreground = { readScope ->
-            AndroidAutomation.call(context, tool, intent.getJSONObject("args"), readScope, ::admitted) { jpeg = it }
+            val args = intent.getJSONObject("args")
+            if (tool.startsWith("app_functions_")) callAppFunction(context, tool, args, ::admitted)
+            else AndroidAutomation.call(context, tool, args, readScope, ::admitted) { jpeg = it }
         },
     )
     if (!live()) return false
@@ -161,6 +165,22 @@ private suspend fun executePhone(
     }
     Log.d(TAG, "hostMs=${SystemClock.elapsedRealtime() - start} jpegBytes=${image?.size ?: 0} sent=$sent")
     return sent
+}
+
+private suspend fun callAppFunction(
+    context: Context, tool: String, args: JSONObject, admitted: () -> Boolean,
+): JSONObject {
+    val service = AutomationAccessibilityService.instance
+        ?: return AndroidAutomation.error("Phone control is unavailable. No action was dispatched.")
+    return AutomationControl.execute(service, tool, admitted) { checkActive, epoch ->
+        fun current() = admitted() && !ExperimentalPhoneSession.enabled &&
+            AutomationAccessibilityService.instance === service &&
+            AutomationControl.foregroundReadGeneration(service) == epoch
+        if (!current()) return@execute AndroidAutomation.error("Unlock the main display. No action was dispatched.")
+        val result = AppFunctionsController.call(context, tool, args, ::current)
+        checkActive()
+        if (current()) result else AndroidAutomation.error("AppFunction outcome unknown. Stop and do not replay.")
+    }
 }
 
 /** Distinguish an unavailable screen before dispatch from an unconfirmed dispatched call.
@@ -182,6 +202,9 @@ internal suspend fun executePhoneTool(
         if (!requestMatches()) return failed("Phone request scope is invalid. No action was dispatched.")
         if (!ownerAdmitted()) return failed("Phone control owner is no longer active. No action was dispatched.")
         if (!admitted()) return failed("Phone display mode changed. No action was dispatched.")
+        if (experimental && (tool.startsWith("app_functions_") || tool == "android_annotate")) {
+            return failed("This tool requires main display mode. No action was dispatched.")
+        }
         // Startup failures already carry the native display error. Do not make this
         // depend on a main-screen read epoch or bind a turn that did not dispatch.
         val display = if (experimental) currentDisplay() else null
