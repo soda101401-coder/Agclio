@@ -708,6 +708,7 @@ private fun AgentBrowserTabSwitcherGrid(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
+                val displayHost = remember(tab.url) { extractDisplayHost(tab.url) }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -715,7 +716,7 @@ private fun AgentBrowserTabSwitcherGrid(
                 ) {
                     Text(
                         text = tab.title.ifBlank {
-                            extractDisplayHost(tab.url).ifBlank { stringResource(R.string.agent_browser_blank_tab) }
+                            displayHost.ifBlank { stringResource(R.string.agent_browser_blank_tab) }
                         },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -743,7 +744,7 @@ private fun AgentBrowserTabSwitcherGrid(
                 }
 
                 Text(
-                    text = extractDisplayHost(tab.url).ifBlank { tab.url.ifBlank { "about:blank" } },
+                    text = displayHost.ifBlank { tab.url.ifBlank { "about:blank" } },
                     fontSize = 11.5.sp,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,

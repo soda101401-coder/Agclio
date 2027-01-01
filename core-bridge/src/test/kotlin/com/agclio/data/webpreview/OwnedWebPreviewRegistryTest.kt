@@ -35,6 +35,29 @@ class OwnedWebPreviewRegistryTest {
         assertFalse(retired.contains(newHost.host))
     }
 
+    @Test fun lruEvictionRetiresOldestEvictableHost() = runBlocking {
+        val retired = mutableListOf<TestHost>()
+        var protectedConversation = ""
+        val registry = OwnedWebPreviewRegistry(
+            createHost = { scope, _ -> TestHost(scope) },
+            retireHost = { retired += it },
+            maxEntries = 2,
+            canEvict = { it.owner.conversationId != protectedConversation },
+        )
+        val a = checkNotNull(registry.resolve(owner.copy(conversationId = "c1")))
+        val b = checkNotNull(registry.resolve(owner.copy(conversationId = "c2")))
+        // Touch c1 so c2 becomes the least-recently-used entry.
+        assertSame(a, registry.resolve(owner.copy(conversationId = "c1")))
+        val c = checkNotNull(registry.resolve(owner.copy(conversationId = "c3")))
+        assertEquals(listOf(b.host), retired)
+        assertEquals(listOf(a, c), registry.entries.value)
+        // Protect c1 (oldest) so adding c4 evicts c3 instead.
+        protectedConversation = "c1"
+        val d = checkNotNull(registry.resolve(owner.copy(conversationId = "c4")))
+        assertEquals(listOf(b.host, c.host), retired)
+        assertEquals(listOf(a, d), registry.entries.value)
+    }
+
     private class TestHost(val owner: BrowserSessionOwner): WebPreviewHost {
         override suspend fun navigate(url: String) = JSONObject().put("ok", true)
         override suspend fun reload() = JSONObject().put("ok", true)

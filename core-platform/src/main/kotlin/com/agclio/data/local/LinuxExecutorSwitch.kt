@@ -7,17 +7,33 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+private data class CachedExecutorPreference(
+    val preference: LinuxExecutorPreference,
+    val cachedAtNs: Long,
+)
+
+private const val EXECUTOR_PREFERENCE_CACHE_TTL_NS = 2_000_000_000L
+private val executorPreferenceCache = java.util.concurrent.ConcurrentHashMap<String, CachedExecutorPreference>()
+
 private fun LinuxEnvironmentManager.executorPreferenceFile(context: Context, distro: LinuxTerminalRuntime) =
     File(context.filesDir, "linux-executors/" + distro.container)
 
-/** Read from disk so the UI and separate runtime service share one preference. */
+/** Read from disk with a short in-memory TTL so Compose recompositions avoid main-thread disk I/O while still converging with the separate runtime service. */
 internal fun LinuxEnvironmentManager.executorPreferenceImpl(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorPreference {
-    val file = executorPreferenceFile(context, distro)
-    if (!file.exists()) {
-        return if (canExecute(context, LinuxExecPolicy.DEFAULT)) LinuxExecutorPreference.CREST
-        else LinuxExecutorPreference.AUTO
+    val now = System.nanoTime()
+    val cached = executorPreferenceCache[distro.container]
+    if (cached != null && now - cached.cachedAtNs < EXECUTOR_PREFERENCE_CACHE_TTL_NS) {
+        return cached.preference
     }
-    return LinuxExecutorSelector.savedPreference(file.readText().trim())
+    val file = executorPreferenceFile(context, distro)
+    val resolved = if (!file.exists()) {
+        if (canExecute(context, LinuxExecPolicy.DEFAULT)) LinuxExecutorPreference.CREST
+        else LinuxExecutorPreference.AUTO
+    } else {
+        LinuxExecutorSelector.savedPreference(file.readText().trim())
+    }
+    executorPreferenceCache[distro.container] = CachedExecutorPreference(resolved, now)
+    return resolved
 }
 
 private fun requireVerifiedRootForExecutorSwitch(
@@ -68,6 +84,10 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
             Files.move(stage, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(stage) }
+        executorPreferenceCache[distro.container] = CachedExecutorPreference(
+            preference,
+            System.nanoTime(),
+        )
         _executorChanges.value++
     }
     val clearingRootOwner = requested == null &&

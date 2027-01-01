@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 internal fun ChatViewModel.installWebPreviewMcpSync() {
     val app = getApplication<Application>()
     val bridge = AndroidLocalBridgeServer.instance
-    viewModelScope.launch {
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         var browserKey: Pair<Triple<SharedMcpReadOwner, Set<AgentKind>, Int>, List<BrowserLiveCatalogRow>>? = null
         var workflowKey: Triple<SharedMcpReadOwner, Set<AgentKind>, String?>? = null
         var dshWorkflowKey: Pair<SharedMcpReadOwner, String?>? = null

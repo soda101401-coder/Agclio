@@ -271,12 +271,26 @@ object WebPreviewScripts {
       }
     } catch (_) {}
   }
+  let refsDirty = false;
+  let mutationThrottleTimer = 0;
+  function flushMutationWork() {
+    mutationThrottleTimer = 0;
+    if (refsDirty) {
+      refsDirty = false;
+      pruneRefs();
+    }
+    inspectErrorOverlays();
+  }
   try {
     const domObserver = new MutationObserver((mutations) => {
-      if (mutations.some(m => m.type === 'childList' && m.removedNodes.length)) pruneRefs();
+      if (refToEl.size > 0 && !refsDirty && mutations.some(m => m.type === 'childList' && m.removedNodes.length)) {
+        refsDirty = true;
+      }
       lastMutationTs = performance.now();
       wakeWait(false);
-      inspectErrorOverlays();
+      if (!mutationThrottleTimer) {
+        mutationThrottleTimer = setTimeout(flushMutationWork, 250);
+      }
     });
     domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
     inspectErrorOverlays();
@@ -437,6 +451,7 @@ object WebPreviewScripts {
     return !!el && el.isConnected && el.ownerDocument === document;
   }
   function pruneRefs() {
+    refsDirty = false;
     for (const [ref, el] of refToEl) {
       if (!refIsCurrent(el)) {
         refToEl.delete(ref);

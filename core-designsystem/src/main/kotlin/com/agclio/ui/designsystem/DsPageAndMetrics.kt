@@ -157,7 +157,7 @@ fun DsPageFrame(
                             Modifier
                                 .fillMaxWidth()
                                 .dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.TOP_BAR)
-                                .dsTopEdgeMaterial(base = containerColor, backdrop = true)
+                                .dsTopEdgeMaterial(base = containerColor, backdrop = deepChroma)
                                 .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                         ) {
                             CompositionLocalProvider(LocalDsTopBarEdgeMaterialProvided provides true) {

@@ -1447,7 +1447,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     private val pendingInputPrefs = application.getSharedPreferences("agclio_pending_composer", android.content.Context.MODE_PRIVATE)
     internal val draftStore = ChatDraftStore(
         readPending = { pendingInputPrefs.all.mapNotNull { (id, raw) -> (raw as? String)?.let { id to it } }.toMap() },
-        persistPending = { id, raw -> pendingInputPrefs.edit().apply { if (raw == null) remove(id) else putString(id, raw) }.commit() },
+        persistPending = { id, raw ->
+            pendingInputPrefs.edit().apply { if (raw == null) remove(id) else putString(id, raw) }.apply()
+            true
+        },
     )
     internal val _conversationAttachments = java.util.concurrent.ConcurrentHashMap<String, List<ChatAttachment>>()
 

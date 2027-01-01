@@ -162,28 +162,51 @@ internal fun ChatScreenScaffold(
     }
     val latestPlan = chromeDerived.first
     // Team facts share the existing composer status entry with native subagents.
-    val graph by viewModel.teamRuntime.graphSnapshot.collectAsStateWithLifecycle()
     val teamRuntimeId = currentConv?.let { viewModel.workspaceRuntimeId(it) }
-    val teamParent = remember(graph, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, teamRuntimeId, isReadOnlyChat) {
-        if (currentConv == null || currentConv.isCloud || isReadOnlyChat || teamRuntimeId == null) null
-        else graph?.nodes?.filter { row ->
-            row.nativeOwner?.let { owner -> owner.conversationId == currentConv.id &&
-                owner.provider == currentConv.toProviderId().wire && owner.runtimeId == teamRuntimeId } == true
-        }?.maxByOrNull { it.updatedAtMs }
+    val teamRowsFlow = remember(
+        viewModel.teamRuntime,
+        currentConv?.id,
+        currentConv?.isCloud,
+        currentConv?.agent,
+        currentConv?.acpProvider,
+        teamRuntimeId,
+        isReadOnlyChat,
+        context,
+    ) {
+        val conv = currentConv
+        if (conv == null || conv.isCloud || isReadOnlyChat || teamRuntimeId == null) {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        } else {
+            val providerWire = conv.toProviderId().wire
+            viewModel.teamRuntime.graphSnapshot.map { graph ->
+                if (graph == null) return@map emptyList()
+                val parent = graph.nodes.filter { row ->
+                    row.nativeOwner?.let { owner ->
+                        owner.conversationId == conv.id &&
+                            owner.provider == providerWire &&
+                            owner.runtimeId == teamRuntimeId
+                    } == true
+                }?.maxByOrNull { it.updatedAtMs }
+                if (parent == null) {
+                    emptyList()
+                } else {
+                    val children = graph.childExecutionNodes(parent)
+                    val callerIds = children.mapTo(hashSetOf()) { it.sessionId }.apply { add(parent.sessionId) }
+                    projectTeamExecutionRows(
+                        children,
+                        graph.attempts.filter {
+                            it.rootSessionId == parent.rootSessionId &&
+                                it.bindingEpoch == parent.bindingEpoch &&
+                                it.parentSessionId in callerIds
+                        },
+                        graph.mailbox,
+                        context::getString,
+                    )
+                }
+            }.distinctUntilChanged()
+        }
     }
-    val teamChildren = remember(graph, teamParent) {
-        teamParent?.let { graph?.childExecutionNodes(it) }.orEmpty()
-    }
-    val teamRows = remember(graph, teamParent, teamChildren, context) {
-        val parent = teamParent
-        val callerIds = teamChildren.mapTo(hashSetOf()) { it.sessionId }.apply { parent?.let { add(it.sessionId) } }
-        if (parent == null) emptyList() else projectTeamExecutionRows(
-            teamChildren,
-            graph?.attempts.orEmpty().filter { it.rootSessionId == parent.rootSessionId &&
-                it.bindingEpoch == parent.bindingEpoch && it.parentSessionId in callerIds },
-            graph?.mailbox.orEmpty(), context::getString,
-        )
-    }
+    val teamRows by teamRowsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeSubagents = remember(chromeDerived.second, teamRows, currentConv?.agent, currentConv?.acpProvider) {
         val teamChildIds = teamRows.mapNotNull { it.childConversationId }.toSet()
         chromeDerived.second.filterNot { it.childConversationId in teamChildIds }

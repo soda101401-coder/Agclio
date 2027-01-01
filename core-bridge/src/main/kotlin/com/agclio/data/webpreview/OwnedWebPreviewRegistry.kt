@@ -8,29 +8,44 @@ import kotlinx.coroutines.flow.asStateFlow
 class OwnedWebPreviewRegistry<H : WebPreviewHost>(
     private val createHost: (BrowserSessionOwner, WebPreviewSession) -> H?,
     private val retireHost: (H) -> Unit,
+    private val maxEntries: Int = Int.MAX_VALUE,
+    private val canEvict: (Entry<H>) -> Boolean = { true },
 ) {
     class Entry<H : WebPreviewHost>(
         val owner: BrowserSessionOwner,
         val session: WebPreviewSession,
         val host: H,
+        internal var lastUsedSeq: Long = 0L,
     )
 
     private val _entries = MutableStateFlow<List<Entry<H>>>(emptyList())
     val entries = _entries.asStateFlow()
+    private var accessSeq: Long = 0L
 
     // Serialized on the main process renderer thread, not on UI navigation/focus changes.
     fun resolve(owner: BrowserSessionOwner): Entry<H>? {
         val current = _entries.value
-        current.firstOrNull { it.owner == owner }?.let { return it }
+        current.firstOrNull { it.owner == owner }?.let { existing ->
+            existing.lastUsedSeq = ++accessSeq
+            return existing
+        }
         val session = WebPreviewSession()
         val host = createHost(owner, session) ?: return null
         // A newly confirmed native generation replaces only the same logical owner.
         // Different profiles, providers, environments and conversations remain independent.
         val obsolete = current.filter { it.owner.sameSession(owner) }
-        val entry = Entry(owner, session, host)
+        val entry = Entry(owner, session, host, lastUsedSeq = ++accessSeq)
         session.registerBackgroundHostProvider { host }
-        _entries.value = current.filterNot { it in obsolete } + entry
+        val retained = current.filterNot { it in obsolete }
+        val overflow = (retained.size + 1) - maxEntries
+        val evicted = if (overflow > 0) {
+            retained.filter(canEvict).sortedBy { it.lastUsedSeq }.take(overflow)
+        } else {
+            emptyList()
+        }
+        _entries.value = retained.filterNot { it in evicted } + entry
         obsolete.forEach(::retire)
+        evicted.forEach(::retire)
         return entry
     }
 
@@ -38,7 +53,11 @@ class OwnedWebPreviewRegistry<H : WebPreviewHost>(
     fun resolveForUser(owner: BrowserSessionOwner): Entry<H>? {
         if (owner.generation.isBlank() || owner.bridgeGeneration.isBlank()) return null
         val current = _entries.value.firstOrNull { it.owner.sameSession(owner) }
-        return if (current != null) current.takeIf { it.owner == owner } else resolve(owner)
+        return if (current != null) {
+            current.takeIf { it.owner == owner }?.also { it.lastUsedSeq = ++accessSeq }
+        } else {
+            resolve(owner)
+        }
     }
 
     /** A proven private Rust host exit retires only that bridge instance, not another live host. */

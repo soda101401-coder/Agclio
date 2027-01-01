@@ -21,39 +21,32 @@ import com.kyant.backdrop.isRuntimeShaderSupported
 
 private const val FrostedProgressiveBlurShader = """
 uniform shader content;
-uniform float2 uSize;
 uniform float2 uAxis;
+uniform float2 uMinBound;
+uniform float2 uMaxBound;
+uniform float uInvHeight;
 uniform float uPadding;
 uniform float uMaxRadius;
 uniform float uEdgeTop;
 
 half4 main(float2 coord) {
-    float localY = coord.y - uPadding;
-    float normY = clamp(localY / max(uSize.y, 1.0), 0.0, 1.0);
+    float normY = clamp((coord.y - uPadding) * uInvHeight, 0.0, 1.0);
     float edgeT = uEdgeTop > 0.5 ? (1.0 - normY) : normY;
     float curve = edgeT * edgeT * (3.0 - 2.0 * edgeT);
     float radius = uMaxRadius * curve;
     if (radius < 0.25) {
         return content.eval(coord);
     }
-    float2 minBound = float2(
-        uPadding + 0.5,
-        uEdgeTop > 0.5 ? (uPadding + 0.5) : 0.5
-    );
-    float2 maxBound = float2(
-        uPadding + uSize.x - 0.5,
-        uEdgeTop > 0.5 ? (uPadding * 2.0 + uSize.y - 0.5) : (uPadding + uSize.y - 0.5)
-    );
     float2 stepVec = uAxis * (radius * 0.125);
-    half4 acc = content.eval(clamp(coord, minBound, maxBound)) * 0.12563068;
-    acc += (content.eval(clamp(coord + stepVec * 1.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 1.0, minBound, maxBound))) * 0.11964373;
-    acc += (content.eval(clamp(coord + stepVec * 2.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 2.0, minBound, maxBound))) * 0.10334098;
-    acc += (content.eval(clamp(coord + stepVec * 3.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 3.0, minBound, maxBound))) * 0.08095500;
-    acc += (content.eval(clamp(coord + stepVec * 4.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 4.0, minBound, maxBound))) * 0.05751792;
-    acc += (content.eval(clamp(coord + stepVec * 5.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 5.0, minBound, maxBound))) * 0.03706390;
-    acc += (content.eval(clamp(coord + stepVec * 6.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 6.0, minBound, maxBound))) * 0.02166145;
-    acc += (content.eval(clamp(coord + stepVec * 7.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 7.0, minBound, maxBound))) * 0.01148186;
-    acc += (content.eval(clamp(coord + stepVec * 8.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 8.0, minBound, maxBound))) * 0.00551983;
+    half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.12563068;
+    acc += (content.eval(clamp(coord + stepVec * 1.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 1.0, uMinBound, uMaxBound))) * 0.11964373;
+    acc += (content.eval(clamp(coord + stepVec * 2.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 2.0, uMinBound, uMaxBound))) * 0.10334098;
+    acc += (content.eval(clamp(coord + stepVec * 3.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 3.0, uMinBound, uMaxBound))) * 0.08095500;
+    acc += (content.eval(clamp(coord + stepVec * 4.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 4.0, uMinBound, uMaxBound))) * 0.05751792;
+    acc += (content.eval(clamp(coord + stepVec * 5.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 5.0, uMinBound, uMaxBound))) * 0.03706390;
+    acc += (content.eval(clamp(coord + stepVec * 6.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 6.0, uMinBound, uMaxBound))) * 0.02166145;
+    acc += (content.eval(clamp(coord + stepVec * 7.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 7.0, uMinBound, uMaxBound))) * 0.01148186;
+    acc += (content.eval(clamp(coord + stepVec * 8.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 8.0, uMinBound, uMaxBound))) * 0.00551983;
     return acc;
 }
 """
@@ -113,13 +106,20 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
                     if (padPx > padding) padding = padPx
                     val activePad = padding.toInt().toFloat()
                     val edgeFlag = if (isTop) 1f else 0f
+                    val invHeight = 1f / size.height.coerceAtLeast(1f)
+                    val minBoundX = activePad + 0.5f
+                    val minBoundY = if (isTop) activePad + 0.5f else 0.5f
+                    val maxBoundX = activePad + size.width - 0.5f
+                    val maxBoundY = if (isTop) activePad * 2f + size.height - 0.5f else activePad + size.height - 0.5f
                     runtimeShaderEffect(
                         key = "FrostedProgressiveEdgeH",
                         shaderString = FrostedProgressiveBlurShader,
                         uniformShaderName = "content",
                     ) {
-                        setFloatUniform("uSize", size.width, size.height)
                         setFloatUniform("uAxis", 1f, 0f)
+                        setFloatUniform("uMinBound", minBoundX, minBoundY)
+                        setFloatUniform("uMaxBound", maxBoundX, maxBoundY)
+                        setFloatUniform("uInvHeight", invHeight)
                         setFloatUniform("uPadding", activePad)
                         setFloatUniform("uMaxRadius", maxRadiusPx)
                         setFloatUniform("uEdgeTop", edgeFlag)
@@ -129,8 +129,10 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
                         shaderString = FrostedProgressiveBlurShader,
                         uniformShaderName = "content",
                     ) {
-                        setFloatUniform("uSize", size.width, size.height)
                         setFloatUniform("uAxis", 0f, 1f)
+                        setFloatUniform("uMinBound", minBoundX, minBoundY)
+                        setFloatUniform("uMaxBound", maxBoundX, maxBoundY)
+                        setFloatUniform("uInvHeight", invHeight)
                         setFloatUniform("uPadding", activePad)
                         setFloatUniform("uMaxRadius", maxRadiusPx)
                         setFloatUniform("uEdgeTop", edgeFlag)

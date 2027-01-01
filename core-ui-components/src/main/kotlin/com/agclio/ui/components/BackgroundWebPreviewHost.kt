@@ -286,9 +286,11 @@ class BackgroundWebPreviewHost(
     private fun injectProbe(tab: BrowserTab) {
         val view = tab.webView
         if (destroyed || view.rendererGone) return
-        view.evaluateJavascript(WebPreviewScripts.PROBE_JS, null)
         val mode = viewport.name.lowercase()
-        view.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
+        view.evaluateJavascript(
+            "${WebPreviewScripts.PROBE_JS};window.__agclioPreview?.setViewportMode('$mode');",
+            null,
+        )
         tab.probeInjected = true
     }
 

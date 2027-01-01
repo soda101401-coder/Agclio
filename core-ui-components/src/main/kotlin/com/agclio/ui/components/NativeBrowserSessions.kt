@@ -20,6 +20,8 @@ object NativeBrowserSessions {
             mount?.let { BackgroundWebPreviewHost(it.context, it.root, session, storageName(owner)) }
         },
         retireHost = { host: BackgroundWebPreviewHost -> host.destroy() },
+        maxEntries = 6,
+        canEvict = { entry -> !entry.session.state.value.takeoverSheetOpen },
     )
     val entries = registry.entries
 
