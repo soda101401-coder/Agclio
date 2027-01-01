@@ -45,15 +45,16 @@ half4 main(float2 coord) {
         uEdgeTop > 0.5 ? (uPadding * 2.0 + uSize.y - 0.5) : (uPadding + uSize.y - 0.5)
     );
     float2 stepVec = uAxis * (radius * 0.125);
-    half4 acc = half4(0.0);
-    float wSum = 0.0;
-    for (int i = -8; i <= 8; i++) {
-        float fi = float(i);
-        float w = exp(-0.5 * (fi * fi) / 10.24);
-        acc += content.eval(clamp(coord + stepVec * fi, minBound, maxBound)) * w;
-        wSum += w;
-    }
-    return acc / max(wSum, 0.0001);
+    half4 acc = content.eval(clamp(coord, minBound, maxBound)) * 0.12563068;
+    acc += (content.eval(clamp(coord + stepVec * 1.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 1.0, minBound, maxBound))) * 0.11964373;
+    acc += (content.eval(clamp(coord + stepVec * 2.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 2.0, minBound, maxBound))) * 0.10334098;
+    acc += (content.eval(clamp(coord + stepVec * 3.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 3.0, minBound, maxBound))) * 0.08095500;
+    acc += (content.eval(clamp(coord + stepVec * 4.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 4.0, minBound, maxBound))) * 0.05751792;
+    acc += (content.eval(clamp(coord + stepVec * 5.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 5.0, minBound, maxBound))) * 0.03706390;
+    acc += (content.eval(clamp(coord + stepVec * 6.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 6.0, minBound, maxBound))) * 0.02166145;
+    acc += (content.eval(clamp(coord + stepVec * 7.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 7.0, minBound, maxBound))) * 0.01148186;
+    acc += (content.eval(clamp(coord + stepVec * 8.0, minBound, maxBound)) + content.eval(clamp(coord - stepVec * 8.0, minBound, maxBound))) * 0.00551983;
+    return acc;
 }
 """
 

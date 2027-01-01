@@ -25,8 +25,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -36,6 +38,8 @@ import org.json.JSONObject
 
 private const val BACKGROUND_DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+private const val OFFSCREEN_IDLE_DETACH_MS = 4_000L
 
 /**
  * Process-scoped background multi-tab [PreviewWebView] host backing [WebPreviewBridge].
@@ -74,6 +78,9 @@ class BackgroundWebPreviewHost(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val offscreenContainer = FrameLayout(this.context).apply {
         visibility = View.INVISIBLE
+        isClickable = false
+        isFocusable = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
     private val tabCounter = AtomicInteger(0)
@@ -82,6 +89,9 @@ class BackgroundWebPreviewHost(
     private var viewport: WebPreviewViewport = WebPreviewViewport.MOBILE
     private var inlineSurface: FrameLayout? = null
     private var sheetSurface: FrameLayout? = null
+    private var activeOffscreenOps = 0
+    private var offscreenAwake = false
+    private var offscreenIdleJob: Job? = null
     private var destroyed = false
 
     /** Preserve the real WebView across Activity recreation; only the rendering surface changes. */
@@ -95,6 +105,9 @@ class BackgroundWebPreviewHost(
 
     fun detachActivity(content: ViewGroup) {
         if (activityContent !== content) return
+        offscreenIdleJob?.cancel()
+        offscreenIdleJob = null
+        offscreenAwake = false
         inlineSurface = null
         sheetSurface = null
         reconcileActiveSurface()
@@ -105,6 +118,9 @@ class BackgroundWebPreviewHost(
 
     fun bindInlineSurface(surface: FrameLayout) {
         if (destroyed) return
+        offscreenIdleJob?.cancel()
+        offscreenIdleJob = null
+        offscreenAwake = false
         inlineSurface = surface
         reconcileActiveSurface()
     }
@@ -112,12 +128,16 @@ class BackgroundWebPreviewHost(
     fun unbindInlineSurface(surface: FrameLayout) {
         if (inlineSurface === surface) {
             inlineSurface = null
+            if (sheetSurface == null && activeOffscreenOps == 0) offscreenAwake = false
             reconcileActiveSurface()
         }
     }
 
     fun bindSheetSurface(surface: FrameLayout) {
         if (destroyed) return
+        offscreenIdleJob?.cancel()
+        offscreenIdleJob = null
+        offscreenAwake = false
         sheetSurface = surface
         reconcileActiveSurface()
     }
@@ -125,6 +145,7 @@ class BackgroundWebPreviewHost(
     fun unbindSheetSurface(surface: FrameLayout) {
         if (sheetSurface === surface) {
             sheetSurface = null
+            if (inlineSurface == null && activeOffscreenOps == 0) offscreenAwake = false
             reconcileActiveSurface()
         }
     }
@@ -132,6 +153,9 @@ class BackgroundWebPreviewHost(
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        offscreenIdleJob?.cancel()
+        offscreenIdleJob = null
+        offscreenAwake = false
         inlineSurface = null
         sheetSurface = null
         tabs.forEach { tab ->
@@ -309,28 +333,109 @@ class BackgroundWebPreviewHost(
         }
     }
 
+    private suspend fun <T> withOffscreenLease(
+        keepAliveMs: Long = OFFSCREEN_IDLE_DETACH_MS,
+        block: suspend () -> T,
+    ): T {
+        withContext(Dispatchers.Main.immediate) {
+            if (!destroyed) {
+                offscreenIdleJob?.cancel()
+                offscreenIdleJob = null
+                activeOffscreenOps += 1
+                if (sheetSurface == null && inlineSurface == null && !offscreenAwake) {
+                    offscreenAwake = true
+                    reconcileActiveSurface()
+                }
+            }
+        }
+        return try {
+            block()
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                activeOffscreenOps = (activeOffscreenOps - 1).coerceAtLeast(0)
+                scheduleOffscreenIdleDetachIfNeeded(keepAliveMs)
+            }
+        }
+    }
+
+    private fun scheduleOffscreenIdleDetachIfNeeded(delayMs: Long = OFFSCREEN_IDLE_DETACH_MS) {
+        if (destroyed) return
+        if (sheetSurface != null || inlineSurface != null || activeOffscreenOps > 0) {
+            offscreenIdleJob?.cancel()
+            offscreenIdleJob = null
+            return
+        }
+        if (!offscreenAwake) return
+        offscreenIdleJob?.cancel()
+        offscreenIdleJob = scope.launch {
+            delay(delayMs)
+            if (!destroyed && sheetSurface == null && inlineSurface == null && activeOffscreenOps == 0) {
+                offscreenAwake = false
+                reconcileActiveSurface()
+            }
+        }
+    }
+
+    private suspend fun awaitAttachedLayout(view: View): Boolean {
+        if (view.isAttachedToWindow && view.width > 0 && view.height > 0) return true
+        offscreenContainer.requestLayout()
+        view.requestLayout()
+        return withTimeoutOrNull(350L) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                if (view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+                    cont.resume(true)
+                    return@suspendCancellableCoroutine
+                }
+                val listener = object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(
+                        v: View, left: Int, top: Int, right: Int, bottom: Int,
+                        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                    ) {
+                        if (v.isAttachedToWindow && v.width > 0 && v.height > 0) {
+                            v.removeOnLayoutChangeListener(this)
+                            if (cont.isActive) cont.resume(true)
+                        }
+                    }
+                }
+                view.addOnLayoutChangeListener(listener)
+                cont.invokeOnCancellation { view.removeOnLayoutChangeListener(listener) }
+            }
+        } ?: (view.isAttachedToWindow && view.width > 0 && view.height > 0)
+    }
+
     private fun reconcileActiveSurface() {
         if (destroyed) return
         if (tabs.isEmpty()) {
-            activityContent?.removeView(offscreenContainer)
+            offscreenIdleJob?.cancel()
+            offscreenIdleJob = null
+            offscreenAwake = false
+            (offscreenContainer.parent as? ViewGroup)?.removeView(offscreenContainer)
             return
         }
-        val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
-        if (visibleTarget === offscreenContainer || tabs.size > 1) syncOffscreenBounds()
+        val visibleSurface = sheetSurface ?: inlineSurface
+        val activeTarget: FrameLayout? = visibleSurface ?: if (offscreenAwake) offscreenContainer else null
+        if (activeTarget === offscreenContainer) {
+            syncOffscreenBounds()
+        } else if (offscreenContainer.parent != null) {
+            (offscreenContainer.parent as? ViewGroup)?.removeView(offscreenContainer)
+        }
         tabs.forEach { tab ->
             val view = tab.webView
             if (view.rendererGone) return@forEach
-            // The selected page must remain runnable for offscreen actions and screenshots.
-            // Process-wide timer controls would also stop unrelated WebViews.
+            // Only keep the selected WebView attached and resumed while visibly presented
+            // or actively servicing an offscreen automation lease; detach and pause when idle
+            // so background Chromium compositing never competes with the Activity window.
             val selected = tab.id == activeTabId
-            val shouldPause = !selected
+            val target = if (selected) activeTarget else null
+            val shouldPause = target == null
             if (tab.paused != shouldPause) {
                 if (shouldPause) view.onPause() else view.onResume()
                 tab.paused = shouldPause
             }
-            val target = if (selected) visibleTarget else offscreenContainer
             val currentParent = view.parent as? ViewGroup
-            if (currentParent !== target) {
+            if (target == null) {
+                currentParent?.removeView(view)
+            } else if (currentParent !== target) {
                 currentParent?.removeView(view)
                 target.addView(
                     view,
@@ -355,17 +460,16 @@ class BackgroundWebPreviewHost(
                 active = tab.id == activeTabId,
             )
         }
-        session.updateTabs(summaries, activeTabId)
-        session.updateState { cur ->
-            cur.copy(
-                attached = !destroyed,
-                url = active?.url ?: cur.url,
-                title = active?.title ?: cur.title,
-                loading = active?.loading ?: false,
-                canGoBack = active?.canGoBack ?: false,
-                canGoForward = active?.canGoForward ?: false,
-            )
-        }
+        session.publishHostState(
+            tabs = summaries,
+            activeTabId = activeTabId,
+            attached = !destroyed,
+            url = active?.url,
+            title = active?.title,
+            loading = active?.loading ?: false,
+            canGoBack = active?.canGoBack ?: false,
+            canGoForward = active?.canGoForward ?: false,
+        )
     }
 
     private fun tabsJson(): JSONArray = JSONArray().apply {
@@ -380,7 +484,7 @@ class BackgroundWebPreviewHost(
         }
     }
 
-    override suspend fun navigate(url: String): JSONObject {
+    override suspend fun navigate(url: String): JSONObject = withOffscreenLease {
         val (tab, ready) = withContext(Dispatchers.Main) {
             if (destroyed) return@withContext null to null
             val active = activeTab() ?: if (tabs.isEmpty()) createTabLocked(null, true) else return@withContext null to null
@@ -396,9 +500,9 @@ class BackgroundWebPreviewHost(
             publishState()
             active to deferred
         }
-        if (tab == null || ready == null) return hostError("Browser host or active renderer is no longer available").put("loaded", false)
+        if (tab == null || ready == null) return@withOffscreenLease hostError("Browser host or active renderer is no longer available").put("loaded", false)
         val loaded = withTimeoutOrNull(8_000L) { ready.await() } ?: false
-        return withContext(Dispatchers.Main) {
+        withContext(Dispatchers.Main) {
             if (tab.pendingNavReady === ready) tab.pendingNavReady = null
             if (destroyed || !session.isActiveHost(this@BackgroundWebPreviewHost) || activeTab() !== tab)
                 return@withContext previewOwnerChanged().put("loaded", false)
@@ -416,7 +520,8 @@ class BackgroundWebPreviewHost(
 
     override suspend fun reload(): JSONObject = reload { true }
 
-    override suspend fun reload(isCurrent: () -> Boolean): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun reload(isCurrent: () -> Boolean): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (!isCurrent()) return@withContext previewOwnerChanged()
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
@@ -426,8 +531,10 @@ class BackgroundWebPreviewHost(
             hostError("No page loaded to reload")
         }
     }
+    }
 
-    override suspend fun goBack(): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun goBack(): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
         if (tab.webView.canGoBack()) {
@@ -435,8 +542,10 @@ class BackgroundWebPreviewHost(
             JSONObject().put("ok", true).put("op", "back").put("tabId", tab.id)
         } else hostError("No previous page in tab history")
     }
+    }
 
-    override suspend fun goForward(): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun goForward(): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
         if (tab.webView.canGoForward()) {
@@ -444,11 +553,13 @@ class BackgroundWebPreviewHost(
             JSONObject().put("ok", true).put("op", "forward").put("tabId", tab.id)
         } else hostError("No forward page in tab history")
     }
+    }
 
     override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject =
         applyViewport(viewport, reload = true)
 
-    override suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         this@BackgroundWebPreviewHost.viewport = viewport
         val desktop = viewport == WebPreviewViewport.DESKTOP
@@ -466,10 +577,12 @@ class BackgroundWebPreviewHost(
         }
         JSONObject().put("ok", true).put("viewport", mode)
     }
+    }
 
     override suspend fun evaluateJson(script: String): JSONObject = evaluateJson(script) { true }
 
-    override suspend fun evaluateJson(script: String, isCurrent: () -> Boolean): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun evaluateJson(script: String, isCurrent: () -> Boolean): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (!isCurrent()) return@withContext previewOwnerChanged()
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
@@ -488,12 +601,14 @@ class BackgroundWebPreviewHost(
         if (!isCurrent() || activeTab() !== tab || destroyed) return@withContext previewOwnerChanged()
         if (raw == null) hostError("JavaScript evaluation timed out") else parseEvalJson(raw)
     }
+    }
 
-    override suspend fun captureScreenshot(savePath: String?): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun captureScreenshot(savePath: String?): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
         val view = tab.webView
-        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+        if (!awaitAttachedLayout(view)) {
             return@withContext hostError("Browser viewport is not ready for screenshot")
         }
         val bitmap = capturePreviewBitmap(view) ?: return@withContext hostError("Screenshot capture failed")
@@ -517,6 +632,7 @@ class BackgroundWebPreviewHost(
         } finally {
             bitmap.recycle()
         }
+        }
     }
 
     override suspend fun listTabs(): JSONObject = withContext(Dispatchers.Main) {
@@ -528,7 +644,8 @@ class BackgroundWebPreviewHost(
             .put("tabs", tabsJson())
     }
 
-    override suspend fun newTab(url: String?): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun newTab(url: String?): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         if (tabs.size >= WebPreviewSession.MAX_TABS) {
             return@withContext hostError("Maximum of ${WebPreviewSession.MAX_TABS} open tabs reached. Close an existing tab first.")
@@ -541,8 +658,10 @@ class BackgroundWebPreviewHost(
             .put("url", created.url)
             .put("tabs", tabsJson())
     }
+    }
 
-    override suspend fun selectTab(tabId: String): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun selectTab(tabId: String): JSONObject = withOffscreenLease {
+        withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val target = tabs.firstOrNull { it.id == tabId }
             ?: return@withContext hostError("Tab '$tabId' not found")
@@ -556,6 +675,7 @@ class BackgroundWebPreviewHost(
             .put("url", target.url)
             .put("title", target.title)
             .put("tabs", tabsJson())
+    }
     }
 
     override suspend fun closeTab(tabId: String): JSONObject = withContext(Dispatchers.Main) {

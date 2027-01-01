@@ -261,6 +261,33 @@ open class WebPreviewSession {
         }
     }
 
+    fun publishHostState(
+        tabs: List<WebPreviewTabSummary>,
+        activeTabId: String,
+        attached: Boolean,
+        url: String?,
+        title: String?,
+        loading: Boolean,
+        canGoBack: Boolean,
+        canGoForward: Boolean,
+    ) {
+        val active = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull { it.active }
+        val selected = active?.id ?: activeTabId
+        if (_state.value.activeTabId != selected) onPageStarted()
+        _state.update { cur ->
+            cur.copy(
+                attached = attached,
+                tabs = tabs,
+                activeTabId = selected,
+                url = url ?: cur.url,
+                title = title ?: cur.title,
+                loading = loading,
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
+            )
+        }
+    }
+
     fun currentDocumentEpoch():Int=docEpoch
     suspend fun selectionGeometry(selector:String):JSONObject{
         val host=activeHost?:return JSONObject()

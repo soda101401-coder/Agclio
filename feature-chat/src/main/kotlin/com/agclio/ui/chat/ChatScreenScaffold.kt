@@ -514,8 +514,14 @@ internal fun ChatScreenScaffold(
                                     .onSizeChanged {
                                         // This callback is inside the inset padding, so an ordinary IME
                                         // animation does not change the measured content height.
-                                        composerContentHeight = it.height
-                                        if (capsuleVisible.value) expandedComposerContentHeight = it.height
+                                        if (composerContentHeight == 0 || kotlin.math.abs(it.height - composerContentHeight) >= 4) {
+                                            composerContentHeight = it.height
+                                        }
+                                        if (capsuleVisible.value &&
+                                            (expandedComposerContentHeight == 0 || kotlin.math.abs(it.height - expandedComposerContentHeight) >= 4)
+                                        ) {
+                                            expandedComposerContentHeight = it.height
+                                        }
                                     }
                             ) {
                                 if (!isReadOnlyChat) {
@@ -526,13 +532,19 @@ internal fun ChatScreenScaffold(
                                     val browserVisible = isBrowserSurfaceVisible && dialogs.settingsRequest == null && !drawerFullyOpen
                                     val browserKey = viewModel.chatSessionKeyFor(currentConv)
                                     val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
+                                    val browserOwnerMatches = remember(browserKey, browserRuntime, viewModel) {
+                                        { owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner ->
+                                            browserKey != null && owner.profile == browserKey.profile && (
+                                                (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
+                                                    owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
+                                                    browserKey.provider.wire, browserKey.conversationId, owner)
+                                            )
+                                        }
+                                    }
                                     com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
                                         visible = browserVisible,
                                         includeSharedPreview = true,
-                                        ownerMatches = { owner -> browserKey != null && owner.profile == browserKey.profile && (
-                                            (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
-                                                owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
-                                                browserKey.provider.wire, browserKey.conversationId, owner)) },
+                                        ownerMatches = browserOwnerMatches,
                                     )
                                 }
                                 ChatComposerArea(

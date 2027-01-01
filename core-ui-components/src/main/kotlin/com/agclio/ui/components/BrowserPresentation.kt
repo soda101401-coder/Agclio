@@ -10,7 +10,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 // Keep the complete session available to browser tools. Only filter the UI subscription.
 internal fun WebPreviewState.sameBrowserPresentation(other: WebPreviewState, sheetOnly: Boolean = false): Boolean {
-    if (takeoverSheetOpen || other.takeoverSheetOpen) return this == other
+    if (takeoverSheetOpen != other.takeoverSheetOpen) return false
+    if (takeoverSheetOpen) {
+        return attached == other.attached && url == other.url && title == other.title &&
+            loading == other.loading && canGoBack == other.canGoBack && canGoForward == other.canGoForward &&
+            tabs == other.tabs && activeTabId == other.activeTabId && viewport == other.viewport &&
+            agentDriving == other.agentDriving && agentPaused == other.agentPaused &&
+            handoff == other.handoff && agentAction == other.agentAction
+    }
     if (sheetOnly) return true
     if (attached != other.attached || agentDriving != other.agentDriving || handoff != other.handoff) return false
     if (!agentDriving && handoff == null) return true

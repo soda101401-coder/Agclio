@@ -32,6 +32,7 @@ class BrowserPresentationTest {
         val open = live.copy(takeoverSheetOpen = true)
         assertTrue(idle.sameBrowserPresentation(live, sheetOnly = true))
         assertFalse(live.sameBrowserPresentation(open, sheetOnly = true))
+        assertTrue(open.sameBrowserPresentation(open.copy(consoleErrors = 7, hmrPulseTs = 99, recentRoutes = listOf("/x")), sheetOnly = true))
         assertFalse(open.sameBrowserPresentation(open.copy(canGoBack = true), sheetOnly = true))
         assertFalse(open.sameBrowserPresentation(live, sheetOnly = true))
     }
