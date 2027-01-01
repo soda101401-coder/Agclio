@@ -250,5 +250,6 @@ fn run_probe(sp: *const usize) -> ! {
     };
     write_probe_kv(b"seccomp_filter", sc);
 
-    exit_group(0)
+    let ok = mfd >= 0 && nnp >= 0 && sc >= 0;
+    exit_group(if ok { 0 } else { 1 })
 }
