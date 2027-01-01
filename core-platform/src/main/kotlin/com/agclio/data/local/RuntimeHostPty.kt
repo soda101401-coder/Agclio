@@ -1,6 +1,8 @@
 package com.agclio.data.local
 
 import java.io.DataOutputStream
+import java.io.IOException
+import java.nio.channels.ClosedChannelException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
@@ -153,6 +155,15 @@ private fun pollPipeReadable(input: java.io.InputStream, timeoutMs: Int): Boolea
     }
 }
 
+// Android may close a Java pipe after the native supervisor has exited.
+// Keep output uncertainty explicit and still require its real cleanup receipt.
+private inline fun <T : Any> Process.ptyPipeIo(block: () -> T): T? = try {
+    block()
+} catch (failure: IOException) {
+    if (!isAlive && (failure is ClosedChannelException || failure.message.equals("Stream closed", ignoreCase = true))) null
+    else throw failure
+}
+
 internal suspend fun drainRuntimePtyOutput(
     process: Process,
     history: RuntimeHostPtyHistory,
@@ -165,10 +176,10 @@ internal suspend fun drainRuntimePtyOutput(
     while (true) {
         coroutineContext.ensureActive()
         val alive = process.isAlive
-        val available = input.available()
+        val available = process.ptyPipeIo { input.available() } ?: return false
         if (!drain.allow(alive, available)) return false
         if (available <= 0) {
-            if (!alive && input.available() == 0) return true
+            if (!alive && (process.ptyPipeIo { input.available() } ?: return false) == 0) return true
             if (alive && pollPipeReadable(input, 250)) {
                 idlePolls = 0
                 continue
@@ -184,7 +195,7 @@ internal suspend fun drainRuntimePtyOutput(
             continue
         }
         idlePolls = 0
-        val count = input.read(buffer, 0, minOf(available, buffer.size))
+        val count = process.ptyPipeIo { input.read(buffer, 0, minOf(available, buffer.size)) } ?: return false
         if (count > 0) {
             history.append(buffer, count)
             drain.received(count)

@@ -12,6 +12,15 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/** The deadline timer and successful handshake race for one settlement. */
+internal class RuntimeHandshakeDeadline {
+    private val state = AtomicInteger(0)
+    fun complete(): Boolean = state.compareAndSet(0, 1)
+    fun expire(): Boolean = state.compareAndSet(0, 2)
+    fun timedOut(): Boolean = state.get() == 2
+}
 
 /** Host-native process supervisor. No Termux paths, packages or environment dependencies. */
 internal object RustProcessRuntime {
@@ -111,9 +120,9 @@ internal object RustProcessRuntime {
         if (mode == "pty-v1") builder.redirectError(File("/dev/null"))
         builder.environment().clear()
         val process = builder.start()
-        val timedOut = AtomicBoolean(false)
+        val deadline = RuntimeHandshakeDeadline()
         val timeoutTask = handshakeTimer.schedule({
-            if (timedOut.compareAndSet(false, true)) {
+            if (deadline.expire()) {
                 runCatching { process.destroy() }
                 runCatching { process.inputStream.close() }
             }
@@ -132,14 +141,18 @@ internal object RustProcessRuntime {
             if (!actual.contentEquals(expected)) {
                 throw IOException("Rust runtime core startup identity did not match")
             }
+            if (!deadline.complete()) {
+                throw IOException("Rust runtime core did not complete the startup handshake")
+            }
             return process
         } catch (failure: Exception) {
             process.destroy()
-            if (timedOut.get()) {
+            if (deadline.timedOut()) {
                 throw IOException("Rust runtime core did not complete the startup handshake", failure)
             }
             throw failure
         } finally {
+            deadline.complete()
             timeoutTask.cancel(false)
         }
     }
