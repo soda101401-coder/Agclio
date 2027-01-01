@@ -55,3 +55,27 @@ Android 17，主屏 1220 × 2656，副屏 720 × 1566。Codex 通过 `agclio_pho
 ## 下次复测
 
 记录实际安装包和对应提交、入口、显示模式、页面和参数。连续调用与控制间隔分组统计，连续组包括所有内部等待。翻页优先对比相同页面、相同视频序列，记录作者或标题发生变化的次数、失败和重复回执，不能只看耗时。对照 AndroidPhoneHost 的 hostMs、motionIdleMs、treeMs、beforeCaptureMs、captureAttempts、captureMs、prepareMs、jpegMs、packMs，区分等待、采集和编码。保留这份原始记录，另记新样本，不留存画面、控件文字或凭据。
+
+## 用户提供的新版主屏记录
+
+另一对话在抖音主屏按旧参数各测 5 次。以下是用户截图中的中位数，单位为 ms。缺少原始逐轮数据、安装包提交、页面节点数与分段计时。不同视频及滚动阶段会影响对比，不能据此单独确定退步原因。
+
+| 操作 | 前次 | 新版 |
+|---|---:|---:|
+| 精简树 | 489 | 612 |
+| 差异读取 | 501 | 540 |
+| 宽 300 截图 | 125 | 122 |
+| 翻页含回读 | 978 | 628 |
+| 翻页关闭回读 | 749 | 99 |
+| 翻页后另取树 | 196 | 331 |
+| 翻页加另取树 | 864 | 412 |
+
+最后一行使用每轮合计的中位数。关闭回读时的 99 ms 只计动作调用，不能用作确认换片的时间。
+
+## 同版本读树对照
+
+从 d1f921f50 的父提交到 ee39081b9，主屏遍历顺序没有变化。d1f921f50 增加了同层预取。在 [AOSP 预取实现](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/view/AccessibilityInteractionController.java#1326) 中，同层预取可能先收集父节点及兄弟节点，减少本批能容纳的后代数。[客户端源码](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/view/accessibility/AccessibilityInteractionClient.java#653) 还会在窗口滚动时跳过预取。实际机型和页面上的净影响待测。
+
+1. 在包含本次改动的同一个安装包、同一屏幕与同一视频上，通过 `agclio_phone` 的 `action=command` 串行调用。A 用 `argv=["tree","--profile","hybrid"]`，B 用 `argv=["tree","--profile","siblings"]`。确认末行标注了对应的 TreeProfile 才纳入对照。每次均返回一个真实快照，旧 ID 随之失效。
+2. 首轮单列。按 A、B、B、A 顺序重复 5 组，分别记录往返时间和末行指标。差异读取另做同样的对照，每次附加 `"--since","上一轮返回的实际快照令牌"`。分开报告差异与完整回退，核对行数、截断和有效控件一致性。翻页后立即读树单列，记录是否真正换片。不要在同一轮叠加截图、重复翻页或人为等待。
+3. 对照 `treeMs`、`rootsMs`、`childrenMs`、`walkOtherMs`、`finishMs`。取根阶段包含主屏旧快照清理。`childGe1ms` 是耗时至少 1 ms 的子节点读取次数，`maxChildUs` 是最长一次耗时，单位为微秒。`siblingMs` 计入 `childrenMs`，只表示带同层提示的读取总耗时，不能直接当成额外开销。`events` 统计读树期间该显示器的事件数。仅保留这些汇总值和成功率，不保存页面内容。

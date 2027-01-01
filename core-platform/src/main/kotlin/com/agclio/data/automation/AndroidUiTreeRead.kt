@@ -5,15 +5,28 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import kotlinx.coroutines.flow.StateFlow
 
 /** One traversal. Only aggregate timings and counts leave this reader. */
-internal class AndroidUiTreeRead {
+internal class AndroidUiTreeRead(
+    private val profile: String = "",
+    private val changes: StateFlow<Long>? = null,
+) {
+    init {
+        require(profile.isEmpty() || profile == "hybrid" || profile == "siblings") { "Unknown tree profile." }
+    }
+
+    private val compareSiblings = profile == "siblings"
+    private val initialEvent = changes?.value
     private val start = System.nanoTime()
     private var rootsEnd = start
     private var walkEnd = start
     private var childNs = 0L
     private var childCalls = 0
     private var siblingHints = 0
+    private var siblingNs = 0L
+    private var slowChildren = 0
+    private var maxChildNs = 0L
 
     fun activeRoot(service: AutomationAccessibilityService): AccessibilityNodeInfo? =
         root(service, PREFETCH)
@@ -23,11 +36,18 @@ internal class AndroidUiTreeRead {
     }
 
     fun child(node: AccessibilityNodeInfo, index: Int): AccessibilityNodeInfo? {
-        val flags = childPrefetch(index, node.childCount)
-        if (flags != PREFETCH) siblingHints++
+        // The ordinary walk never needs another childCount lookup or sibling enumeration.
+        val flags = if (compareSiblings) childPrefetch(index, node.childCount) else PREFETCH
         val before = System.nanoTime()
         val child = node.getChild(index, flags)
-        childNs += System.nanoTime() - before
+        val elapsed = System.nanoTime() - before
+        childNs += elapsed
+        if (elapsed >= 1_000_000L) slowChildren++
+        if (elapsed > maxChildNs) maxChildNs = elapsed
+        if (flags != PREFETCH) {
+            siblingHints++
+            siblingNs += elapsed
+        }
         childCalls++
         return child
     }
@@ -36,13 +56,27 @@ internal class AndroidUiTreeRead {
         walkEnd = System.nanoTime()
     }
 
-    fun report(rows: Int, truncated: Boolean, displayId: Int = Display.DEFAULT_DISPLAY) {
+    fun finish(body: String, rows: Int, truncated: Boolean, displayId: Int = Display.DEFAULT_DISPLAY): String {
         val end = System.nanoTime()
-        Log.d("AndroidPhoneHost", "treeMs=${(end - start) / 1_000_000} rootsMs=${(rootsEnd - start) / 1_000_000} " +
+        val events = if (initialEvent == null || changes == null) "" else " events=${changes.value - initialEvent}"
+        val stats = "treeMs=${(end - start) / 1_000_000} rootsMs=${(rootsEnd - start) / 1_000_000} " +
             "childrenMs=${childNs / 1_000_000} walkOtherMs=${(walkEnd - rootsEnd - childNs) / 1_000_000} " +
-            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls siblingHints=$siblingHints " +
-            "rows=$rows truncated=$truncated display=$displayId")
+            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls childGe1ms=$slowChildren " +
+            "maxChildUs=${maxChildNs / 1_000} siblingHints=$siblingHints siblingMs=${siblingNs / 1_000_000} " +
+            "rows=$rows truncated=$truncated display=$displayId$events"
+        Log.d("AndroidPhoneHost", stats)
+        return receipt(body, stats)
     }
+
+    internal fun receipt(body: String, stats: String): String =
+        if (profile.isEmpty()) body else "${body.trimEnd('\n')}\nTreeProfile $profile $stats\n"
+
+    // Only the per-request comparison reproduces d1f921f50. The framework fetches
+    // parents and siblings before descendants, consuming the same limited batch.
+    internal fun childPrefetch(index: Int, childCount: Int): Int =
+        if (compareSiblings && index == 0 && childCount in 2 until AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES)
+            PREFETCH or AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
+        else PREFETCH
 
     companion object {
         /** getRootInActiveWindow may refer to ANY logical display. All current phone tools
@@ -64,14 +98,6 @@ internal class AndroidUiTreeRead {
         // before the next getChild can interrupt prefetch. No application-level node cache.
         const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or
             AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
-
-        // A parent at the edge of a framework batch may have no children cached. On the
-        // first child miss, ask for the group once. Android includes the parent and
-        // fetches siblings before descendants, so skip groups that exceed one batch.
-        fun childPrefetch(index: Int, childCount: Int): Int =
-            if (index == 0 && childCount in 2 until AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES)
-                PREFETCH or AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
-            else PREFETCH
     }
 }
 

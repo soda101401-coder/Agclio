@@ -14,6 +14,8 @@ import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.buttonLabel
 import com.agclio.data.automation.canLabelFromChild
 import com.agclio.data.automation.compactRow
+import com.agclio.data.automation.isUiRow
+import com.agclio.data.automation.matchesUiFilter
 import org.json.JSONObject
 
 /** Element IDs belong to exactly one experimental display generation and authenticated turn. */
@@ -89,20 +91,20 @@ internal class ExperimentalPhoneElements(
             val sensitive = node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType)
             val label = if (sensitive) "" else node.text?.toString()?.trim().orEmpty()
             val desc = if (sensitive) "" else node.contentDescription?.toString()?.trim().orEmpty()
-            val hint = if (sensitive) "" else node.hintText?.toString()?.trim().orEmpty()
-            val resourceId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
-            val relevant = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable ||
-                node.isCheckable || label.isNotEmpty() || desc.isNotEmpty()
-            val inspectChild = compact && filter == null && !bounds && canLabelFromChild(node)
+            val relevant = isUiRow(node, label, desc)
+            val hint = if (relevant && !sensitive) node.hintText?.toString()?.trim().orEmpty() else ""
+            val resourceId = if (relevant) node.viewIdResourceName?.substringAfter(":id/").orEmpty() else ""
+            val emit = relevant && matchesUiFilter(filter, label, desc, hint, resourceId)
+            if (emit && rows.size >= max) { truncated = true; return }
+            val inspectChild = emit && compact && filter == null && !bounds && canLabelFromChild(node)
             val single = if (inspectChild) timing.child(node, 0) else null
             val folded = if (inspectChild) buttonLabel(node, single) else null
-            if (relevant && (filter == null || listOf(label, desc, hint, resourceId).any { it.contains(filter, true) })) {
-                if (rows.size >= max) { truncated = true; return }
+            if (emit) {
                 val id = "bg${scope.generation}e${sequence.incrementAndGet()}"
                 next[id] = node
                 node.getBoundsInScreen(rect)
-                rows[id] = (if (compact) "" else "  ".repeat(depth)) +
-                    compactRow(node, rect, folded ?: label, desc, hint, resourceId, bounds || !compact)
+                val row = compactRow(node, rect, folded ?: label, desc, hint, resourceId, bounds || !compact)
+                rows[id] = if (compact) row else "  ".repeat(depth) + row
             }
             if (inspectChild) {
                 if (folded == null && single != null) walk(single, window, depth + 1)
@@ -127,8 +129,9 @@ internal class ExperimentalPhoneElements(
         elements = next
         previous = snapshot
         previousCompact = compact
-        return "Secondary display #${scope.displayId}: ${root.packageName}\n" +
-            snapshot.render(rows, old, args.optString("since_snapshot")).also { timing.report(rows.size, truncated, scope.displayId) }
+        val body = "Secondary display #${scope.displayId}: ${root.packageName}\n" +
+            snapshot.render(rows, old, args.optString("since_snapshot"))
+        return timing.finish(body, rows.size, truncated, scope.displayId)
     }
 
     fun find(root: AccessibilityNodeInfo, id: String): AccessibilityNodeInfo? =

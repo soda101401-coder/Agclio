@@ -2,7 +2,7 @@
 //! No shell, environment token, temporary screenshot or separate listener.
 use serde_json::{Value, json};
 
-pub(super) const HELP: &str = "Use argv strings: tree [--filter text] [--since token], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. Use action=call for full schemas.";
+pub(super) const HELP: &str = "Use argv strings: tree [--filter text] [--since token] [--profile hybrid|siblings], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. Use action=call for full schemas.";
 
 fn number(s: &str) -> Option<i32> {
     s.parse::<i32>().ok().filter(|v| *v >= 0)
@@ -74,6 +74,10 @@ pub(super) fn parse(argv: &Value) -> Option<(&'static str, Value)> {
     while let Some(flag) = flags.next() {
         let (key, value) = match (cmd, flag) {
             ("tree", "--filter") => ("filter", json!(flags.next()?)),
+            ("tree", "--profile") => match flags.next()? {
+                mode @ ("hybrid" | "siblings") => ("tree_profile", json!(mode)),
+                _ => return None,
+            },
             ("tree", "--since") => ("since_snapshot", json!(flags.next()?)),
             ("tap", "--long") if !args["double_tap"].is_boolean() => ("long_press", json!(true)),
             ("tap", "--double") if !args["long_press"].is_boolean() => ("double_tap", json!(true)),
@@ -119,6 +123,17 @@ mod tests {
             Some(("android_type_text", json!({"text":"a b $c","element_id":"e9","append":true}))));
         assert_eq!(parse(&json!(["shot","--region","7","8","300","200"])),
             Some(("android_screenshot", json!({"region":[7,8,300,200]}))));
+    }
+
+    #[test]
+    fn tree_profile_is_explicit_and_preserves_incremental_arguments() {
+        assert_eq!(parse(&json!(["tree"])), Some(("android_get_ui_tree", json!({"compact":true}))));
+        for mode in ["hybrid", "siblings"] {
+            assert_eq!(parse(&json!(["tree","--profile",mode,"--since","s1"])),
+                Some(("android_get_ui_tree",json!({"compact":true,"tree_profile":mode,"since_snapshot":"s1"}))));
+        }
+        assert!(parse(&json!(["tree","--profile","unknown"])).is_none());
+        assert!(parse(&json!(["tree","--profile","siblings","--profile","hybrid"])).is_none());
     }
 
     #[test]
