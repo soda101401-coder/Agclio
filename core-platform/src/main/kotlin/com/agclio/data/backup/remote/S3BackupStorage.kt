@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import com.agclio.data.local.SharedHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -324,7 +325,7 @@ internal fun isSupportedBackupFile(name: String): Boolean =
         name.endsWith(".zip", ignoreCase = true) ||
         name.endsWith(".tar.gz", ignoreCase = true)
 
-internal fun defaultBackupHttpClient(): OkHttpClient = OkHttpClient.Builder()
+internal fun defaultBackupHttpClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
     .connectTimeout(20, TimeUnit.SECONDS)
     .readTimeout(120, TimeUnit.SECONDS)
     .writeTimeout(120, TimeUnit.SECONDS)

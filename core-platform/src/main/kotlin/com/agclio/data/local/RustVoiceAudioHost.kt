@@ -43,7 +43,7 @@ object RustVoiceAudioHost {
     }
     private const val LIMIT=24*1024*1024
     private val jsonType="application/json".toMediaType()
-    private val http=OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+    private val http=SharedHttpClient.root.newBuilder().connectionPool(SharedHttpClient.loopbackConnectionPool).proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).connectTimeout(10,TimeUnit.SECONDS).readTimeout(180,TimeUnit.SECONDS).build()
     private val slots=mapOf("dictation" to Mutex(),"callStt" to Mutex(),"speech" to Mutex())
     private fun header(input:InputStream):JSONObject {
