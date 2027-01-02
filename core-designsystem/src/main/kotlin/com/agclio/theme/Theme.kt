@@ -194,7 +194,7 @@ fun GeminiTheme(
             val barSurfaceArgb = barSurface.toArgb()
             val lastWindowBgArgb = remember(activity) { mutableIntStateOf(0) }
             val hasAppliedWindowBg = remember(activity) { androidx.compose.runtime.mutableStateOf(false) }
-            SideEffect {
+            DisposableEffect(activity.window, view, barSurface, navigationBarSurface) {
                 // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
                 applyEdgeToEdgeBars(activity.window, view, barSurface, navigationBarSurface)
                 if (!hasAppliedWindowBg.value || lastWindowBgArgb.intValue != barSurfaceArgb) {
@@ -204,6 +204,7 @@ fun GeminiTheme(
                         android.graphics.drawable.ColorDrawable(barSurfaceArgb)
                     )
                 }
+                onDispose {}
             }
         }
     }

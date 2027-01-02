@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -56,12 +58,17 @@ private fun TeamDotImeBottomFollower(
     shouldFollow: () -> Boolean,
 ) {
     val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    LaunchedEffect(imeBottomPx) {
-        val total = listState.layoutInfo.totalItemsCount
-        if (imeBottomPx > 0 && total > 0 && shouldFollow()) {
-            listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
-        }
+    val ime = WindowInsets.ime
+    val latestShouldFollow = rememberUpdatedState(shouldFollow)
+    LaunchedEffect(listState, density, ime) {
+        snapshotFlow { ime.getBottom(density) }
+            .distinctUntilChanged()
+            .collect { imeBottomPx ->
+                val total = listState.layoutInfo.totalItemsCount
+                if (imeBottomPx > 0 && total > 0 && latestShouldFollow.value()) {
+                    listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+                }
+            }
     }
 }
 

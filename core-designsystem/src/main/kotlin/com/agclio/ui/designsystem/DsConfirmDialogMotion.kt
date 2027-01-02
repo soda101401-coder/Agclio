@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,7 +147,7 @@ internal fun DsConfirmDialogImpl(
         properties = hostProperties,
     ) {
         val view = LocalView.current
-        SideEffect {
+        DisposableEffect(view) {
             (view.parent as? DialogWindowProvider)?.window?.apply {
                 setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 setWindowAnimations(0)
@@ -154,6 +155,7 @@ internal fun DsConfirmDialogImpl(
                 clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 decorView.elevation = 0f
             }
+            onDispose {}
         }
         com.agclio.theme.ApplyDialogSystemBarContrast(cardColor)
         DsToastCollector(state = dialogSnackbarState, hostToken = hostToken)
