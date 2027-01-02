@@ -14,13 +14,15 @@ use crate::path::{
     l2s_target_ino, parse_decimal_u64, RuntimeConfig, PATH_MAX,
 };
 use crate::sys::{
+    agclio_bounce_complete_ret, agclio_bounce_wait, agclio_bounce_wait_ret,
     agclio_rt_sigreturn_trampoline, agclio_syscall_gadget_ret, syscall1, syscall2, syscall3,
     syscall4, syscall5, syscall6, KernelSigAction, Kstat, SockFilter, SockFprog, AF_UNIX, AT_FDCWD,
-    AT_REMOVEDIR, AT_SYMLINK_FOLLOW, AT_SYMLINK_NOFOLLOW, EACCES, EEXIST, EINVAL, EISDIR, ELOOP,
-    ENAMETOOLONG, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO, EOVERFLOW, O_CLOEXEC, O_CREAT,
-    MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_PATH, O_RDONLY, O_TMPFILE_BIT,
-    O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV, PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE,
-    SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
+    AT_REMOVEDIR, AT_SYMLINK_FOLLOW, AT_SYMLINK_NOFOLLOW, EACCES, EEXIST, EFAULT, EINVAL, EISDIR,
+    ELOOP, ENAMETOOLONG, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO,
+    EOVERFLOW, O_CLOEXEC, O_CREAT, MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW,
+    O_NONBLOCK, O_PATH, O_RDONLY, O_TMPFILE_BIT, O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV,
+    PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE, SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
+    SS_DISABLE, SS_ONSTACK,
     CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
@@ -613,14 +615,22 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[sigmask_lo_j].jf = (trap_idx - sigmask_lo_j - 1) as u8;
     prog[sigmask_hi_j].jf = (trap_idx - sigmask_hi_j - 1) as u8;
 
-    // Whitelist calls originating from our own `agclio_syscall_gadget` (`svc #0` -> PC = ret).
+    // Whitelist calls originating from our own `agclio_syscall_gadget` and
+    // `agclio_bounce_wait` (`svc #0` -> PC = ret). Both live 8 bytes apart in `.text`.
     let gadget_ret = (&agclio_syscall_gadget_ret as *const u8) as u64;
-    let lo = gadget_ret as u32;
+    let bounce_ret = (&agclio_bounce_wait_ret as *const u8) as u64;
     let hi = (gadget_ret >> 32) as u32;
+    if (bounce_ret >> 32) as u32 != hi {
+        return Err(-EINVAL);
+    }
+    let gadget_lo = gadget_ret as u32;
+    let bounce_lo = bounce_ret as u32;
 
     prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 8 }; // ip low
     i += 1;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 3, k: lo };
+    prog[i] = SockFilter { code: JEQ, jt: 1, jf: 0, k: gadget_lo };
+    i += 1;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 3, k: bounce_lo };
     i += 1;
     prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 12 }; // ip high
     i += 1;
@@ -2596,6 +2606,173 @@ unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { 
     }
 }}
 
+const BOUNCE_MAGIC: u64 = 0x6167_636c_424e_4331; // "agclBNC1"
+const SMALL_ALTSTACK_THRESHOLD: usize = 16 * 1024;
+
+#[repr(C, align(16))]
+struct BounceHeader {
+    magic: u64,
+    _pad: u64,
+    regs: [u64; 31],
+    sp: u64,
+    pc: u64,
+    pstate: u64,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<BounceHeader>() == 288);
+};
+
+#[inline(always)]
+fn is_small_altstack_from_normal_stack(stack: &Kstack) -> bool {
+    (stack.flags & (SS_DISABLE | SS_ONSTACK)) == 0
+        && stack.size != 0
+        && stack.size < SMALL_ALTSTACK_THRESHOLD
+}
+
+/// Complete a bounced blocking syscall after `agclio_bounce_wait` finishes and traps
+/// at `agclio_bounce_complete_ret`. Restores guest registers/SP/PC/pstate while keeping `x0`.
+#[inline(never)]
+unsafe fn complete_bounce(mctx: &mut Ksigcontext) { unsafe {
+    let rec = mctx.sp as usize;
+    if rec == 0 || (rec & 15) != 0 {
+        mctx.regs[0] = (-EFAULT) as u64;
+        return;
+    }
+    let mut hdr = core::mem::MaybeUninit::<BounceHeader>::uninit();
+    let hdr_bytes = core::slice::from_raw_parts_mut(
+        hdr.as_mut_ptr() as *mut u8,
+        core::mem::size_of::<BounceHeader>(),
+    );
+    if crate::guest_memory::read_exact(rec, hdr_bytes).is_err() {
+        mctx.regs[0] = (-EFAULT) as u64;
+        return;
+    }
+    let hdr = hdr.assume_init();
+    if hdr.magic != BOUNCE_MAGIC {
+        mctx.regs[0] = (-EFAULT) as u64;
+        return;
+    }
+    let zero = 0u64.to_ne_bytes();
+    let _ = crate::guest_memory::write_exact(rec, &zero);
+
+    let ret = mctx.regs[0];
+    mctx.regs = hdr.regs;
+    mctx.regs[0] = ret;
+    mctx.sp = hdr.sp;
+    mctx.pc = hdr.pc;
+    mctx.pstate = hdr.pstate;
+}}
+
+/// Cold-path bounce for potentially blocking syscalls (`openat`, `accept`) when the thread
+/// has registered a small `< 16 KiB` sigaltstack (e.g. 8 KiB `SIGSTKSZ`) and trapped from
+/// its normal stack. Re-issues the syscall in guest context via `agclio_bounce_wait` so any
+/// nested signal (e.g. `SIGALRM` during a blocking FIFO open) delivers onto an empty altstack
+/// and unwinds cleanly without overflowing or leaking `ScratchGuard`.
+#[inline(never)]
+unsafe fn try_bounce_blocking(
+    cfg: &RuntimeConfig,
+    nr: usize,
+    mctx: &mut Ksigcontext,
+) -> bool { unsafe {
+    let hdr_size = core::mem::size_of::<BounceHeader>();
+    let hdr = BounceHeader {
+        magic: BOUNCE_MAGIC,
+        _pad: 0,
+        regs: mctx.regs,
+        sp: mctx.sp,
+        pc: mctx.pc,
+        pstate: mctx.pstate,
+    };
+    let hdr_bytes = core::slice::from_raw_parts(
+        (&hdr as *const BounceHeader) as *const u8,
+        hdr_size,
+    );
+
+    match nr {
+        SYS_OPENAT => {
+            let flags = mctx.regs[2] as usize;
+            if (flags & (O_NONBLOCK | O_PATH | O_DIRECTORY | O_TMPFILE_BIT)) != 0 {
+                return false;
+            }
+            let mut guard = match ScratchGuard::acquire() {
+                Ok(g) => g,
+                Err(_) => return false,
+            };
+            let slot = guard.slot_mut();
+            let follow_last = (flags & O_NOFOLLOW) == 0;
+            let (hlen, kind) = match resolve_at_path_opts(
+                cfg,
+                mctx.regs[0] as isize,
+                mctx.regs[1] as usize,
+                follow_last,
+                &mut slot.g,
+                &mut slot.h,
+                &mut slot.path,
+            ) {
+                Ok((_, hlen, kind)) => (hlen, kind),
+                Err(_) => return false,
+            };
+            if hlen == 0 || hlen >= slot.h.len() {
+                return false;
+            }
+            if kind == MountKind::ReadOnlyBind
+                && ((flags & 0o3) != 0 || (flags & O_CREAT) != 0)
+            {
+                return false;
+            }
+            if kind == MountKind::Rootfs && (flags & O_NOFOLLOW) != 0 {
+                return false;
+            }
+            let path_len_nul = hlen + 1;
+            let total = hdr_size.saturating_add(path_len_nul);
+            let Some(raw_rec) = (mctx.sp as usize).checked_sub(total) else {
+                return false;
+            };
+            let rec = raw_rec & !15usize;
+            if rec == 0 {
+                return false;
+            }
+            let path_dst = rec + hdr_size;
+            if crate::guest_memory::write_exact(rec, hdr_bytes).is_err() {
+                return false;
+            }
+            if crate::guest_memory::write_exact(path_dst, &slot.h[..path_len_nul]).is_err() {
+                let zero = 0u64.to_ne_bytes();
+                let _ = crate::guest_memory::write_exact(rec, &zero);
+                return false;
+            }
+            drop(guard);
+
+            mctx.sp = rec as u64;
+            mctx.pc = (&agclio_bounce_wait as *const u8) as usize as u64;
+            mctx.regs[0] = (AT_FDCWD as isize) as u64;
+            mctx.regs[1] = path_dst as u64;
+            mctx.regs[2] = flags as u64;
+            mctx.regs[8] = SYS_OPENAT as u64;
+            true
+        }
+        SYS_ACCEPT => {
+            let Some(raw_rec) = (mctx.sp as usize).checked_sub(hdr_size) else {
+                return false;
+            };
+            let rec = raw_rec & !15usize;
+            if rec == 0 {
+                return false;
+            }
+            if crate::guest_memory::write_exact(rec, hdr_bytes).is_err() {
+                return false;
+            }
+            mctx.sp = rec as u64;
+            mctx.pc = (&agclio_bounce_wait as *const u8) as usize as u64;
+            mctx.regs[3] = 0;
+            mctx.regs[8] = SYS_ACCEPT4 as u64;
+            true
+        }
+        _ => false,
+    }
+}}
+
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".sigsys.text")]
 pub unsafe extern "C" fn agclio_sigsys_entry(
@@ -2617,7 +2794,19 @@ pub unsafe extern "C" fn agclio_sigsys_entry(
         mctx.regs[0] = (-ENOSYS) as u64;
         return;
     }
-    mctx.regs[0] = agclio_sigsys_dispatch(si.syscall as usize, &mut mctx.regs, &mut mctx.sp) as u64;
+    let bounce_complete_pc = (&agclio_bounce_complete_ret as *const u8) as usize as u64;
+    if mctx.pc == bounce_complete_pc {
+        complete_bounce(mctx);
+        return;
+    }
+    let nr = si.syscall as usize;
+    if is_small_altstack_from_normal_stack(&(*uc).stack)
+        && (nr == SYS_OPENAT || nr == SYS_ACCEPT)
+        && try_bounce_blocking(&*(&raw const RUNTIME_CFG), nr, mctx)
+    {
+        return;
+    }
+    mctx.regs[0] = agclio_sigsys_dispatch(nr, &mut mctx.regs, &mut mctx.sp) as u64;
 }}
 
 #[unsafe(no_mangle)]
