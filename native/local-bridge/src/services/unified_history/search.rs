@@ -75,7 +75,7 @@ fn unavailable(key: SessionKey) -> CandidateResult {
     CandidateResult { key, available: false, partial: false, hit: None }
 }
 
-fn catalog_excluded(catalog: Option<&ConversationCatalogSnapshot>, key: &SessionKey) -> bool {
+pub(super) fn catalog_excluded(catalog: Option<&ConversationCatalogSnapshot>, key: &SessionKey) -> bool {
     catalog.is_some_and(|catalog| catalog.is_deleted(key.provider, &key.conversation_id)
         || catalog.rows.iter().any(|row| row.provider == Some(key.provider) && row.id == key.conversation_id
             && (row.hide_from_conversation_list || dot_metadata(&row.workspace_uri, &row.title, &row.preview))))
@@ -84,7 +84,7 @@ fn catalog_excluded(catalog: Option<&ConversationCatalogSnapshot>, key: &Session
 // Same private-workspace and old exposed-prompt markers as the existing
 // DotIsolatedSessionRegistry. The actual bound/retired native IDs come from
 // the existing Dot index, never its transcript or memory files.
-fn dot_metadata(workspace: &str, title: &str, preview: &str) -> bool {
+pub(super) fn dot_metadata(workspace: &str, title: &str, preview: &str) -> bool {
     let path = workspace.trim().replace('\\', "/").to_ascii_lowercase();
     let path = path.trim_end_matches('/');
     let dot_prompt = |text: &str| {
@@ -274,14 +274,19 @@ fn read_sql(header:&str,rows:&mut dyn Iterator<Item=io::Result<String>>,key:&Ses
     Ok((SearchSource::Known{messages:snapshot.messages,read_bytes},true))
 }
 
+pub(super) fn snapshot_public(snapshot: &SessionSnapshot) -> bool {
+    let visibility = Option::<Visibility>::deserialize(&snapshot.native_ext).ok();
+    visibility.is_some_and(|v| v.unwrap_or_default().allowed())
+        && local_runtime(snapshot.canonical_meta.runtime_id.as_deref())
+        && !dot_metadata(snapshot.canonical_meta.cwd.as_deref().unwrap_or(""),
+            snapshot.canonical_meta.title.as_deref().unwrap_or(""), "")
+}
+
 fn capture_loaded(snapshot: &SessionSnapshot) -> SearchSource {
     // Copy only this conversation's public fields while under the store read
     // lock. Folding/searching/snippet generation happens after releasing it,
     // so a large transcript cannot block other agents' message mutations.
-    let visibility = Option::<Visibility>::deserialize(&snapshot.native_ext).ok();
-    if !visibility.is_some_and(|v| v.unwrap_or_default().allowed()) || !local_runtime(snapshot.canonical_meta.runtime_id.as_deref()) || dot_metadata(
-        snapshot.canonical_meta.cwd.as_deref().unwrap_or(""),
-        snapshot.canonical_meta.title.as_deref().unwrap_or(""), "") { return SearchSource::Private { read_bytes: 0 }; }
+    if !snapshot_public(snapshot) { return SearchSource::Private { read_bytes: 0 }; }
     if snapshot.revision == 0 && snapshot.messages.is_empty() { return SearchSource::Uninitialized; }
     let mut read_bytes = 0u64;
     let messages = snapshot.messages.iter().filter(|m| !m.streaming && (m.role.eq_ignore_ascii_case("user") || m.role.eq_ignore_ascii_case("assistant")))

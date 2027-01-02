@@ -520,7 +520,10 @@ fn build_opencode_prompt_body(
         files.extend(existing_files.iter().cloned());
     }
 
-    text_parts.extend(notes);
+    if !notes.is_empty() {
+        let body = notes.join("\n\n").replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
+        text_parts.push(format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>"));
+    }
     let combined_text = text_parts.join("\n\n");
     if combined_text.trim().is_empty() && files.is_empty() {
         return Err(DriverError::bad_request(

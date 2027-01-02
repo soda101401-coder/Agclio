@@ -828,7 +828,7 @@ private fun TeamDotRoomConversation(
         } else null,
         onDelete = { target ->
             if (ownsRoom()) {
-                if (replyTo?.messageId == target.messageId) clearReplyState()
+                if (focusedReplyTarget?.replyRef?.messageId == target.messageId) clearReplyState()
                 controller.deleteMessage(state.activeThreadId, target.messageId)
             }
             contextTarget = null

@@ -1,15 +1,16 @@
 //! Read-only conversation references built from unified history or a Rust session snapshot.
 
 use super::{
-    HandoffRequest, SharedStoreState, UnifiedThread, UnifiedThreadSummary, STORE_LOCK,
+    HandoffRequest, SharedStoreState, UnifiedThread, UnifiedThreadSummary, STORE_LOCK, search,
     agent_provider, native_history_key, native_product_id, read_index, reply_err,
     resolve_conversations_root, truncate_chars,
 };
 use crate::session_runtime::{
     store::SessionStore,
     sync::{extract_title, history_display_text, history_messages},
-    types::{ProviderId, SessionSnapshot},
+    types::{ProviderId, SessionKey, SessionSnapshot},
 };
+use crate::services::{conversation_catalog::{self, ConversationCatalogSnapshot}, team_control};
 use axum::{Extension, Json, extract::{Query, State}, http::HeaderMap, response::{IntoResponse, Response}};
 use serde::Deserialize;
 use serde_json::json;
@@ -33,7 +34,7 @@ pub(super) async fn list_candidates(
     let result = tokio::task::spawn_blocking(move || {
         let root = resolve_conversations_root(&state.home_dir, &headers)?;
         let profile = super::super::storage::resolve_profile(&headers)?;
-        let rows = candidates(&root, &profile, &store, query)?;
+        let rows = candidates(&root, &profile, &store, query, &state.home_dir)?;
         Ok(json!({ "success": true, "threads": rows }))
     }).await.unwrap_or_else(|error| Err(io::Error::other(error)));
     match result {
@@ -43,7 +44,7 @@ pub(super) async fn list_candidates(
 }
 
 fn candidates(
-    root: &Path, profile: &str, store: &SessionStore, query: ReferenceQuery,
+    root: &Path, profile: &str, store: &SessionStore, query: ReferenceQuery, home: &Path,
 ) -> io::Result<Vec<UnifiedThreadSummary>> {
     let mut rows = {
         let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -53,7 +54,7 @@ fn candidates(
     let missing = store.project_history_candidates(profile,
         |key| !seen.contains(native_product_id(key).as_str()), |snapshot| {
         let id = native_product_id(&snapshot.key);
-        if seen.contains(id.as_str()) || !can_reference(snapshot) {
+        if seen.contains(id.as_str()) || !can_reference(snapshot) || !search::snapshot_public(snapshot) {
             return None;
         }
         let eligible = || snapshot.messages.iter().filter(|message| {
@@ -92,8 +93,53 @@ fn candidates(
                 .into_iter().any(|text| text.to_lowercase().contains(&needle)))
     });
     rows.sort_unstable_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
-    rows.truncate(query.limit.unwrap_or(40).clamp(1, 500));
-    Ok(rows)
+    let limit = query.limit.unwrap_or(40).clamp(1, 500);
+    let visibility = PublicReferenceVisibility::read(home, profile)?;
+    let mut visible = Vec::new();
+    for row in rows {
+        if !visibility.allows(row.native_key.as_ref(), &row.id, &row.workspace_uri, &row.title, &row.preview, store) {
+            continue;
+        }
+        visible.push(row);
+        if visible.len() >= limit { break; }
+    }
+    let visibility = PublicReferenceVisibility::read(home, profile)?;
+    visible.retain(|row| visibility.allows(row.native_key.as_ref(), &row.id, &row.workspace_uri, &row.title, &row.preview, store));
+    Ok(visible)
+}
+
+// Use the same public-history exclusions as ordinary search. Keep the
+// visibility observations request-local, never a new catalog or owner state.
+struct PublicReferenceVisibility {
+    profile: String,
+    catalog: Option<ConversationCatalogSnapshot>,
+    hidden: HashSet<String>,
+}
+
+impl PublicReferenceVisibility {
+    fn read(home: &Path, profile: &str) -> io::Result<Self> {
+        Ok(Self {
+            profile: profile.to_owned(),
+            catalog: conversation_catalog::read_existing_snapshot(home, profile)?,
+            hidden: team_control::history_hidden_native_ids(home)?,
+        })
+    }
+
+    fn allows(&self, key: Option<&SessionKey>, id: &str, workspace: &str, title: &str, preview: &str, store: &SessionStore) -> bool {
+        if self.hidden.contains(id) || search::dot_metadata(workspace, title, preview) { return false; }
+        key.is_none_or(|key| key.profile == self.profile
+            && !self.hidden.contains(&key.conversation_id)
+            && !search::catalog_excluded(self.catalog.as_ref(), key)
+            && store.inspect_snapshot(key, search::snapshot_public).unwrap_or(true))
+    }
+}
+
+pub(super) fn verify_public_reference(home: &Path, profile: &str, thread: &UnifiedThread, store: &SessionStore) -> io::Result<()> {
+    let visibility = PublicReferenceVisibility::read(home, profile)?;
+    if !visibility.allows(thread.native_key.as_ref(), &thread.id, &thread.workspace_uri, &thread.title, "", store) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "No readable text for this conversation"));
+    }
+    Ok(())
 }
 
 pub(super) fn resolve_source(
@@ -192,7 +238,7 @@ mod tests {
         let rows = candidates(&root, "default", &store, ReferenceQuery {
             query: "text".to_owned(), limit: None,
             exclude_id: Some("shared-id".to_owned()), exclude_provider: Some(ProviderId::Codex),
-        }).unwrap();
+        }, home.path()).unwrap();
         assert_eq!(rows.len(), 3);
         for row in rows {
             let key = row.native_key.unwrap();

@@ -385,3 +385,110 @@ fn filtered_recency_cursor_preserves_unicode_engine_workspace_ties_and_stops_at_
     assert_eq!(db::recent_matching(&root,0,|_|panic!("zero limit must not read summary")).unwrap().len(),0);
     println!("filtered cursor examined {examined} / {} summaries for 100 Unicode+engine+workspace matches",original.len());
 }
+
+
+// Synthetic HTTP regression for the ordinary public reference picker only.
+// The native provider reference API and intentional continue route must not
+// acquire a new restriction merely because a conversation is archived.
+async fn public_reference_fixture() -> (tempfile::TempDir, reqwest::Client, String, tokio::task::JoinHandle<()>) {
+    use crate::session_runtime::{sync::SessionSync, types::{SessionKey, SessionSnapshot}};
+    use crate::services::conversation_catalog::{self, ConversationMutation};
+    let home = tempfile::tempdir().unwrap();
+    let sync = SessionSync::new(home.path().to_owned());
+    let store = SessionStore::new();
+    for (id, ext) in [
+        ("fixture-public", json!({})),
+        ("fixture-archived", json!({"archived":true})),
+        ("fixture-hidden", json!({"hideFromConversationList":true})),
+        ("fixture-private", json!({})),
+        ("fixture-deleted", json!({})),
+    ] {
+        let mut snapshot = SessionSnapshot::empty(SessionKey::validated("default", ProviderId::Codex, id).unwrap());
+        snapshot.messages = serde_json::from_value(json!([
+            {"id":"message","role":"user","text":format!("synthetic {id}"),"updatedAtMs":1}
+        ])).unwrap();
+        // Exercise the same catalog + SQLite mirror writer as native sessions.
+        sync.sync_snapshot(&snapshot, false);
+        snapshot.native_ext = ext;
+        sync.sync_snapshot(&snapshot, false);
+        store.replace_snapshot(snapshot);
+    }
+    // The existing ordinary search regression uses exactly this synthetic
+    // native-owner index format; no actual room or user's transcript is read.
+    let dir = home.path().join(".antigem_bridge/team-control/dot");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("threads_index.json"),
+        r#"{"threads":[{"id":"fixture-room","boundBackendConversationIds":["fixture-private"]}]}"#).unwrap();
+    conversation_catalog::sync_mutate_row(home.path(), "default", ProviderId::Codex,
+        "fixture-deleted".into(), ConversationMutation::Delete).unwrap();
+    let root = conversations_root(home.path(), "default");
+    // The case must genuinely contain a stale history mirror after deletion.
+    assert!(select_thread(&root, "fixture-deleted", Some(ProviderId::Codex)).is_ok());
+    let app: axum::Router = routes::<()>(SharedStoreState {
+        home_dir: home.path().to_owned(), memory_namespace: None,
+    }, store);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+    (home, reqwest::Client::new(), base, server)
+}
+
+#[tokio::test]
+async fn public_reference_picker_preserves_public_archived_and_explicit_continue() {
+    let (_home, client, base, server) = public_reference_fixture().await;
+    let receipt: Value = client.get(format!("{base}/api/conversations/references"))
+        .header(ENV_HEADER, "default").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let rows = receipt["threads"].as_array().unwrap();
+    for id in ["fixture-public", "fixture-archived"] {
+        assert!(rows.iter().any(|row| row["native_key"]["conversationId"] == id
+            || row["native_key"]["conversation_id"] == id),
+            "ordinary picker lost an eligible source: {id}");
+        for mode in ["reference", "continue"] {
+            let result: Value = client.post(format!("{base}/api/conversations/handoff"))
+                .header(ENV_HEADER, "default")
+                .json(&json!({"id":id,"provider":"codex","mode":mode}))
+                .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(result["native_id"], id);
+            assert_eq!(result["native_provider"], "codex");
+            assert!(result["context"].as_str().unwrap().contains(&format!("synthetic {id}")));
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn public_reference_picker_and_reference_response_match_existing_search_visibility() {
+    let (_home, client, base, server) = public_reference_fixture().await;
+    let excluded = ["fixture-hidden", "fixture-private", "fixture-deleted"];
+    let candidates = excluded.iter().map(|id| json!({
+        "profile":"default","provider":"codex","conversationId":id
+    })).collect::<Vec<_>>();
+    let search: Value = client.post(format!("{base}/api/conversations/search"))
+        .header(ENV_HEADER, "default").json(&json!({"query":"synthetic","candidates":candidates}))
+        .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let results = search["results"].as_array().unwrap();
+    assert_eq!(results.len(), excluded.len());
+    assert!(results.iter().all(|row| row["available"] == false && row["hit"].is_null()),
+        "fixture must first satisfy the EXISTING ordinary-search privacy contract");
+    let picker: Value = client.get(format!("{base}/api/conversations/references"))
+        .header(ENV_HEADER, "default").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let rows = picker["threads"].as_array().unwrap();
+    // Collect independent violations before asserting so CI can distinguish
+    // overview exposure from a direct reference returning an excluded body.
+    let mut violations = Vec::new();
+    for id in excluded {
+        if rows.iter().any(|row| row["native_key"]["conversationId"] == id
+            || row["native_key"]["conversation_id"] == id) {
+            violations.push(format!("ordinary picker included excluded synthetic row {id}"));
+        }
+        let response = client.post(format!("{base}/api/conversations/handoff"))
+            .header(ENV_HEADER, "default")
+            .json(&json!({"id":id,"provider":"codex","mode":"reference"}))
+            .send().await.unwrap();
+        if response.status().is_success() {
+            violations.push(format!("ordinary reference accepted excluded synthetic row {id}"));
+        }
+    }
+    server.abort();
+    assert!(violations.is_empty(), "{violations:?}");
+}

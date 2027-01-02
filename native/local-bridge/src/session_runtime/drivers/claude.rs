@@ -442,9 +442,10 @@ pub(crate) fn build_user_content_blocks(
             if !mime.starts_with("audio/") && !mime.starts_with("video/") && approx_bytes <= INLINE_TEXT_BYTES {
                 if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(data) {
                     if let Ok(utf8) = String::from_utf8(decoded) {
+                        let body = format!("Attached file: {label}\n{utf8}").replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
                         blocks.push(json!({
                             "type": "text",
-                            "text": format!("Attached file: {label}\n{utf8}"),
+                            "text": format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>"),
                         }));
                         continue;
                     }
@@ -474,12 +475,14 @@ pub(crate) fn build_user_content_blocks(
         sections.push(mem.to_owned());
     }
     if !path_refs.is_empty() {
-        sections.push(format!(
-            "<attached-files>\n{}\n</attached-files>",
-            path_refs.join("\n")
-        ));
+        let body = format!("<attached-files>\n{}\n</attached-files>", path_refs.join("\n"))
+            .replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
+        sections.push(format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>"));
     }
-    sections.extend(notes);
+    if !notes.is_empty() {
+        let body = notes.join("\n\n").replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
+        sections.push(format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>"));
+    }
     if !text.trim().is_empty() {
         sections.push(text.trim().to_owned());
     }

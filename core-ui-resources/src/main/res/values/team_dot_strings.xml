@@ -331,7 +331,8 @@
     <string name="team_dot_notice_preset_novel_applied">Applied Novel Team preset (Upstream &amp; Downstream Leads, WORK mode).</string>
     <string name="team_dot_notice_preset_general_applied">Switched to General Group preset.</string>
     <string name="team_dot_group_preset_video_title">Video Editing Team</string>
-    <string name="team_dot_group_preset_video_subtitle">Lead Editor owns timeline writes; lurker Gemini assists on @mention for audio and frame inspection.</string>
+    <string name="team_dot_group_preset_video_subtitle">Lead Editor owns timeline writes; lurker Gemini assists on @mention (requires vision-capable models).</string>
+    <string name="team_dot_video_vision_model_hint">Video Editing Team inspects keyframe contact sheets—assign vision-capable multimodal models to group members.</string>
     <string name="team_dot_group_preset_video_no_models">Enable at least one supported model before applying the Video Editing Team preset.</string>
     <string name="team_dot_notice_preset_video_applied">Applied Video Editing Team preset (Lead Editor + lurker Gemini helper).</string>
     <string name="team_dot_room_switcher_title">Switch Room</string>

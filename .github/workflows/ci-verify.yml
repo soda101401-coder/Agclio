@@ -17,7 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - novel-compaction
+          - reference-compaction
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -107,8 +107,8 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: Novel and compaction targeted Kotlin regressions
-        if: ${{ inputs.profile == 'novel-compaction' }}
+      - name: Reference and compaction targeted Kotlin regressions
+        if: ${{ inputs.profile == 'reference-compaction' }}
         run: |
           set -euo pipefail
           ./gradlew :core-bridge:compileReleaseKotlin :core-ui-components:compileReleaseKotlin :feature-chat:compileReleaseKotlin --no-parallel --max-workers=2 --console=plain
@@ -183,7 +183,7 @@ jobs:
 
   rust-check:
     needs: kotlin-check
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","novel-compaction"]'), inputs.profile || 'normal') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","reference-compaction"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -203,29 +203,19 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
 
-      - name: FORMAL novel source lifecycle regressions
-        id: novel_formal
-        if: ${{ inputs.profile == 'novel-compaction' }}
+      - name: FORMAL public reference regressions
+        id: reference_formal
+        if: ${{ inputs.profile == 'reference-compaction' }}
         working-directory: native
         run: |
           set -euo pipefail
-          for filter in tests_source_lifecycle stale_propagation_stage_anchor_and_ledger_rebuild; do
+          for filter in public_reference_picker services::unified_history::search::tests services::unified_history::reference::tests upserts_merges_engine_bindings_and_builds_cross_engine_handoff; do
             CARGO_BUILD_JOBS=4 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge "$filter" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/cli-tests.log"
             grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$RUNNER_TEMP/cli-tests.log"
           done
 
-      - name: EXPLORATORY ONLY public reference visibility regression (synthetic draft, not product)
-        if: ${{ inputs.profile == 'novel-compaction' && steps.novel_formal.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          git apply --check .github/diagnostic-public-reference-regression.patch
-          git apply .github/diagnostic-public-reference-regression.patch
-          cd native
-          CARGO_BUILD_JOBS=4 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge public_reference_picker -- --nocapture 2>&1 | tee "$RUNNER_TEMP/reference-diagnostic.log"
-          grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$RUNNER_TEMP/reference-diagnostic.log"
-
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'novel-compaction' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'reference-compaction' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
       - name: Run Rust workspace + Android NDK validation

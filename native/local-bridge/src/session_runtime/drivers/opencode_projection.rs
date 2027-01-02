@@ -67,9 +67,10 @@ fn parse_v1_message(item: &Value) -> SessionMessage {
     let mut texts = Vec::new();
     let mut thoughts = Vec::new();
     let mut tools = Vec::new();
+    let mut attachments = Vec::new();
 
     if let Some(parts) = item["parts"].as_array() {
-        for part in parts {
+        for (idx, part) in parts.iter().enumerate() {
             match part["type"].as_str() {
                 Some("text") => {
                     if let Some(t) = part["text"].as_str() {
@@ -91,13 +92,57 @@ fn parse_v1_message(item: &Value) -> SessionMessage {
                         tools.push(t);
                     }
                 }
+                Some("file" | "image") if attachments.len() < 32 => {
+                    let mime = part["mime"].as_str()
+                        .or_else(|| part["mimeType"].as_str())
+                        .or_else(|| part["mediaType"].as_str())
+                        .or_else(|| {
+                            part["url"].as_str().or_else(|| part["uri"].as_str())
+                                .and_then(|u| u.strip_prefix("data:"))
+                                .and_then(|rest| rest.split_once(';').or_else(|| rest.split_once(',')))
+                                .map(|(m, _)| m)
+                                .filter(|m| !m.is_empty())
+                        });
+                    let name = part["filename"].as_str()
+                        .or_else(|| part["name"].as_str())
+                        .or_else(|| part["title"].as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(if part["type"].as_str() == Some("image") || mime.is_some_and(|m| m.starts_with("image/")) { "Image" } else { "attachment" });
+                    let kind = if part["type"].as_str() == Some("image") || mime.is_some_and(|m| m.starts_with("image/")) {
+                        "image"
+                    } else if mime.is_some_and(|m| m.starts_with("audio/")) {
+                        "audio"
+                    } else {
+                        "file"
+                    };
+                    let mut desc = json!({
+                        "id": part["id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| format!("oc_att:{idx}")),
+                        "type": kind,
+                        "name": name,
+                    });
+                    if let Some(m) = mime {
+                        desc["mimeType"] = json!(m);
+                    }
+                    if let Some(size) = part["size"].as_u64() {
+                        desc["size"] = json!(size);
+                    }
+                    attachments.push(desc);
+                }
                 _ => {}
             }
         }
     }
 
-    let native_meta = if role == "assistant" { info["id"].as_str().filter(|s| !s.is_empty())
-        .map(|id| json!({"nativeMessageId":id})).unwrap_or(Value::Null) } else { Value::Null };
+    let mut meta_obj = serde_json::Map::new();
+    if role == "assistant" {
+        if let Some(native_id) = info["id"].as_str().filter(|s| !s.is_empty()) {
+            meta_obj.insert("nativeMessageId".to_owned(), json!(native_id));
+        }
+    }
+    if !attachments.is_empty() {
+        meta_obj.insert("attachments".to_owned(), Value::Array(attachments));
+    }
+    let native_meta = if meta_obj.is_empty() { Value::Null } else { Value::Object(meta_obj) };
     let msg = SessionMessage {
         id,
         role,
