@@ -367,6 +367,8 @@ data class CanonicalTerminalReceipt(
     val identity: String,
     val turnId: String,
     val phase: String,
+    val summary: String? = null,
+    val counter: Long? = null,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */

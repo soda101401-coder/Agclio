@@ -236,19 +236,12 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         private fun belongs(snapshot: SessionSnapshot): Boolean {
             val currentOwner = owner ?: return false
             if (!currentOwner.isCurrent() || !binding.isLive() || snapshot.key != key) return false
-            val claudeOwner = (snapshot.nativeExt as? JsonObject)?.get("claudeOwner") as? JsonObject ?: return false
-            val runtimeId = (claudeOwner["runtimeId"] as? JsonPrimitive)?.contentOrNull
-            val generation = (claudeOwner["generation"] as? JsonPrimitive)?.longOrNull
-            return runtimeId == binding.runtime.id && generation == currentOwner.generation
+            val meta = snapshot.canonicalMeta
+            return meta.runtimeId == binding.runtime.id && meta.ownerGeneration == currentOwner.generation.toString()
         }
 
-        private fun receiptOf(snapshot: SessionSnapshot): JsonObject? {
-            val currentOwner = owner ?: return null
-            val receipt = (snapshot.nativeExt as? JsonObject)?.get("teamTurnReceipt") as? JsonObject ?: return null
-            val runtimeId = (receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull
-            val generation = (receipt["generation"] as? JsonPrimitive)?.contentOrNull
-            return receipt.takeIf { runtimeId == binding.runtime.id && generation == currentOwner.generation.toString() }
-        }
+        private fun receiptOf(snapshot: SessionSnapshot) =
+            snapshot.canonicalMeta.terminalReceipt?.takeIf { belongs(snapshot) }
 
         private suspend fun sendNative(text: String, attachments: List<ChatAttachment>, mode: TeamDeliveryMode? = null): Result<kotlinx.serialization.json.JsonElement> {
             if (!liveOwner()) return Result.failure(IllegalStateException("Claude Team owner changed"))
@@ -360,7 +353,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 val initial = if (enqueue == null) (lastObserved ?: now) else now
                 if (!belongs(now) || initial.bridgeEpoch != now.bridgeEpoch) return failure("Claude Team owner changed")
                 val before = initial.messages.associate { it.id to it.text }
-                val baselineTurnId = (receiptOf(initial)?.get("turnId") as? JsonPrimitive)?.contentOrNull
+                val baselineTurnId = receiptOf(initial)?.turnId
                 var lastAssistantText = ""
                 var lastFallback = ""
                 val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]
@@ -379,7 +372,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     }
                     latestOwned = snapshot
                     val receipt = receiptOf(snapshot)
-                    val turnId = (receipt?.get("turnId") as? JsonPrimitive)?.contentOrNull
+                    val turnId = receipt?.turnId
                     val terminal = receipt != null && !turnId.isNullOrBlank() && turnId != baselineTurnId
                     frame.project(terminal)
                     if (nativeUpdates != null) {
@@ -414,14 +407,14 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     }
                     if (terminal) {
                         lastObserved = snapshot
-                        val receiptStatus = (receipt["status"] as? JsonPrimitive)?.contentOrNull
+                        val receiptPhase = receipt.phase
                         val summary = lastAssistantText.takeIf { nativeUpdates != null && !nativeUpdates.observationOnly && it.isNotBlank() }
-                            ?: (receipt["summary"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: receipt.summary?.takeIf { it.isNotBlank() }
                             ?: lastAssistantText.ifBlank { snapshot.runState.error.orEmpty() }
                         val status = when {
                             canceled -> TeamSessionStatus.CANCELLED
-                            receiptStatus == "COMPLETED" -> TeamSessionStatus.COMPLETED
-                            receiptStatus == "CANCELLED" -> TeamSessionStatus.CANCELLED
+                            receiptPhase == "COMPLETED" -> TeamSessionStatus.COMPLETED
+                            receiptPhase == "CANCELED" || receiptPhase == "CANCELLED" -> TeamSessionStatus.CANCELLED
                             else -> TeamSessionStatus.FAILED
                         }
                         TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, summary))

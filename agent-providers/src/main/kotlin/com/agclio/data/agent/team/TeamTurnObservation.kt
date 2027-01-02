@@ -26,19 +26,15 @@ private fun SessionMessage.clientMessageId(): String? {
 /** Completion is the native Rust receipt, never the generic idle flag or a truncated summary. */
 internal fun TeamNativeOwner.nativeTeamReceipt(snapshot: SessionSnapshot): Pair<String, TeamSessionStatus>? {
     if (!dotSnapshotBelongs(snapshot)) return null
-    val receipt = (snapshot.nativeExt as? JsonObject)?.get("teamTurnReceipt") as? JsonObject ?: return null
-    if (receipt.text("runtimeId") != runtimeId) return null
-    if (provider == "acp") {
-        if (executionId == null || receipt.text("executionId") != executionId) return null
-    } else if (receipt.text("generation") != generation) return null
-    val id = receipt.text("turnId")?.takeIf(String::isNotBlank) ?: return null
+    val receipt = snapshot.canonicalMeta.terminalReceipt ?: return null
+    val id = receipt.turnId.takeIf(String::isNotBlank) ?: return null
     // ACP publishes its native receipt before sealing the streaming messages.
     // Consume it after the original turn is settled, not between those deltas.
     if (provider == "acp" && snapshot.runState.activeTurnId == id) return null
-    val status = when (receipt.text("status")) {
+    val status = when (receipt.phase) {
         "COMPLETED" -> TeamSessionStatus.COMPLETED
         "FAILED" -> TeamSessionStatus.FAILED
-        "CANCELLED" -> TeamSessionStatus.CANCELLED
+        "CANCELED", "CANCELLED" -> TeamSessionStatus.CANCELLED
         else -> return null
     }
     return id to status

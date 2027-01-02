@@ -18,9 +18,6 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -41,30 +38,19 @@ class DotGroupNativeRequest internal constructor(
         else Result.failure(IllegalStateException("The native request already has a response attempt"))
 }
 
-private fun JsonObject?.scalar(key: String): String? =
-    (this?.get(key) as? JsonPrimitive)?.contentOrNull
-
 internal fun TeamNativeOwner.dotSnapshotBelongs(snapshot: SessionSnapshot): Boolean {
     if (snapshot.key.profile != profile || snapshot.key.provider.wire != provider ||
         snapshot.key.conversationId != conversationId || snapshot.bridgeEpoch <= 0L) return false
-    val ext = snapshot.nativeExt as? JsonObject
+    val meta = snapshot.canonicalMeta
     if (provider == "acp") {
-        return executionId != null && ext.scalar("executionId") == executionId &&
-            ext.scalar("runtimeId") == runtimeId
+        return executionId != null && runtimeId != null &&
+            meta.executionId == executionId && meta.runtimeId == runtimeId
     }
-    if (runtimeId == null || (snapshot.canonicalMeta.runtimeId != null && snapshot.canonicalMeta.runtimeId != runtimeId)) return false
-    val native = when (snapshot.key.provider) {
-        ProviderId.CODEX -> ext?.get("codexOwner") as? JsonObject
-        ProviderId.CLAUDE -> ext?.get("claudeOwner") as? JsonObject
-        ProviderId.AGY -> ext?.get("agyHub") as? JsonObject
-        ProviderId.DSH -> ext?.get("dshOwner") as? JsonObject
-        else -> null // OpenCode transport generation is pinned by the native route.
-    }
+    if (runtimeId == null || meta.runtimeId != runtimeId) return false
     return when (snapshot.key.provider) {
         ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.AGY, ProviderId.DSH ->
-            generation != null && native.scalar("runtimeId") == runtimeId &&
-                native.scalar("generation") == generation
-        else -> snapshot.canonicalMeta.runtimeId == runtimeId
+            generation != null && meta.ownerGeneration == generation
+        else -> true // OpenCode transport generation is pinned by the native route.
     }
 }
 

@@ -378,10 +378,28 @@ pub(super) fn derive_terminal_receipt(
         .map(|part| format!("{}:{}", part.len(), part))
         .collect::<Vec<_>>()
         .join("|");
+    let summary = receipt
+        .get("summary")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let counter = match provider {
+        ProviderId::Dsh => ext_obj
+            .get("dshTeamTerminal")
+            .and_then(|v| v.get("counter"))
+            .and_then(Value::as_u64),
+        ProviderId::Opencode => ext_obj
+            .get("openCodeTerminal")
+            .and_then(|v| v.get("counter"))
+            .and_then(Value::as_u64),
+        _ => None,
+    };
     Some(CanonicalTerminalReceipt {
         identity,
         turn_id,
         phase: phase.to_owned(),
+        summary,
+        counter,
     })
 }
 
@@ -683,5 +701,87 @@ mod tests {
         );
         let stale = store.snapshot(&k).unwrap();
         assert!(stale.canonical_meta.terminal_receipt.is_none());
+    }
+
+    #[test]
+    fn terminal_receipt_projects_summary_and_provider_counters() {
+        let store = SessionStore::new();
+        let claude = key(ProviderId::Claude, "claude-summary");
+        store.apply_delta(
+            &claude,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "claudeOwner": { "runtimeId": "rt-c", "generation": 4 },
+                    "teamTurnReceipt": {
+                        "turnId": "turn-c1",
+                        "status": "COMPLETED",
+                        "runtimeId": "rt-c",
+                        "generation": "4",
+                        "summary": "Final Claude summary"
+                    }
+                }),
+            },
+        );
+        let c_receipt = store
+            .snapshot(&claude)
+            .unwrap()
+            .canonical_meta
+            .terminal_receipt
+            .unwrap();
+        assert_eq!(c_receipt.turn_id, "turn-c1");
+        assert_eq!(c_receipt.phase, "COMPLETED");
+        assert_eq!(c_receipt.summary.as_deref(), Some("Final Claude summary"));
+        assert_eq!(c_receipt.counter, None);
+
+        let dsh = key(ProviderId::Dsh, "dsh-counter");
+        store.apply_delta(
+            &dsh,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "dshOwner": { "kind": "hosted", "runtimeId": "rt-d", "generation": "9" },
+                    "dshTeamTerminal": { "counter": 3, "seq": 12, "kind": "completed", "generation": "9" },
+                    "teamTurnReceipt": {
+                        "turnId": "7",
+                        "status": "COMPLETED",
+                        "runtimeId": "rt-d",
+                        "generation": "9"
+                    }
+                }),
+            },
+        );
+        let d_receipt = store
+            .snapshot(&dsh)
+            .unwrap()
+            .canonical_meta
+            .terminal_receipt
+            .unwrap();
+        assert_eq!(d_receipt.phase, "COMPLETED");
+        assert_eq!(d_receipt.counter, Some(3));
+        assert_eq!(d_receipt.summary, None);
+
+        let oc = key(ProviderId::Opencode, "oc-counter");
+        store.apply_delta(
+            &oc,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "openCodeRuntimeId": "rt-o",
+                    "openCodeTerminal": { "kind": "cancelled", "counter": 5, "executionId": "ev-5", "generation": "g2", "seq": 8 },
+                    "teamTurnReceipt": {
+                        "turnId": "ev-5",
+                        "status": "CANCELLED",
+                        "runtimeId": "rt-o",
+                        "generation": "g2"
+                    }
+                }),
+            },
+        );
+        let o_receipt = store
+            .snapshot(&oc)
+            .unwrap()
+            .canonical_meta
+            .terminal_receipt
+            .unwrap();
+        assert_eq!(o_receipt.phase, "CANCELED");
+        assert_eq!(o_receipt.counter, Some(5));
     }
 }

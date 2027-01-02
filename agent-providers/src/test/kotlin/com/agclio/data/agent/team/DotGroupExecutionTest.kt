@@ -32,10 +32,7 @@ class DotGroupExecutionTest {
         val snapshot = SessionSnapshot(
             key = SessionKey("private", ProviderId.CODEX, "member-a"),
             bridgeEpoch = 2,
-            canonicalMeta = SessionCanonicalMeta(runtimeId = "ubuntu"),
-            nativeExt = buildJsonObject {
-                put("codexOwner", buildJsonObject { put("runtimeId", "ubuntu"); put("generation", 7) })
-            },
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "ubuntu", ownerGeneration = "7"),
         )
         assertTrue(owner.dotSnapshotBelongs(snapshot))
         assertFalse(owner.dotSnapshotBelongs(snapshot.copy(key = snapshot.key.copy(conversationId = "member-b"))))
@@ -50,9 +47,7 @@ class DotGroupExecutionTest {
         val snapshot = SessionSnapshot(
             key = SessionKey("private", ProviderId.ACP, "member-a"),
             bridgeEpoch = 2,
-            nativeExt = buildJsonObject {
-                put("runtimeId", "ubuntu"); put("executionId", "acp-1")
-            },
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "ubuntu", executionId = "acp-1"),
         )
         assertTrue(owner.dotSnapshotBelongs(snapshot))
         assertFalse(owner.copy(executionId = "acp-2").dotSnapshotBelongs(snapshot))
@@ -64,9 +59,7 @@ class DotGroupExecutionTest {
         val request = ApprovalItem("same-id", "tool", "Run command")
         val initial = SessionSnapshot(
             key = SessionKey("private", ProviderId.CODEX, "member-a"), bridgeEpoch = 2, revision = 1,
-            nativeExt = buildJsonObject {
-                put("codexOwner", buildJsonObject { put("runtimeId", "ubuntu"); put("generation", 7) })
-            },
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "ubuntu", ownerGeneration = "7"),
         )
         var confirmed = initial
         var writes = 0

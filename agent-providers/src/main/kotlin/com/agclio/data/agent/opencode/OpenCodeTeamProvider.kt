@@ -84,8 +84,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         }
         private fun belongs(s:SessionSnapshot)=binding.isLive()&&target.connection?.host?.isAlive==true&&s.key==key&&s.canonicalMeta.runtimeId==target.runtimeId
         private suspend fun snapshot()=client.snapshot(key,headers).getOrThrow().also{check(belongs(it));backend.client.verifyLocation(target)}
-        private fun marker(s:SessionSnapshot)=(s.nativeExt as? JsonObject)?.get("openCodeTerminal") as? JsonObject
-        private fun counter(s:SessionSnapshot)=marker(s)?.get("counter")?.jsonPrimitive?.longOrNull?:0L
+        private fun counter(s:SessionSnapshot)=s.canonicalMeta.terminalReceipt?.counter?:0L
         private suspend fun send(text:String,attachments:List<ChatAttachment>,mode:TeamDeliveryMode):Boolean{
             check(!cancelled.get()&&!closed.get());snapshot();val msgId=OpenCodeSessionFacade.newId("msg",descending=false)
             dispatch.dispatchSend(key,checkNotNull(target.runtimeId),JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{it.isTeamNativeMedia() || (it.isImage&&!it.base64.isNullOrBlank())}.map{it.toSessionAttachment()},buildJsonObject{retainTeamMediaResources(app,attachments);put("id",msgId);put("directory",cwd);put("deliveryMode",if(mode==TeamDeliveryMode.STEER)"steer" else "followUp")},extraHeaders=headers).getOrThrow()
@@ -152,10 +151,10 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
                     }
                     if (terminal) {
                         lastObserved = row
-                        val status = when (marker(row)?.str("kind")) {
-                            "completed" -> TeamSessionStatus.COMPLETED
-                            "cancelled" -> TeamSessionStatus.CANCELLED
-                            "failed" -> TeamSessionStatus.FAILED
+                        val status = when (row.canonicalMeta.terminalReceipt?.phase) {
+                            "COMPLETED" -> TeamSessionStatus.COMPLETED
+                            "CANCELED", "CANCELLED" -> TeamSessionStatus.CANCELLED
+                            "FAILED" -> TeamSessionStatus.FAILED
                             else -> TeamSessionStatus.UNCONFIRMED
                         }
                         TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, text))

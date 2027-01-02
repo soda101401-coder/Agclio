@@ -40,7 +40,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         val preset=if(request.dotImMode&&catalog.configOptions.firstOrNull{it.id=="agentPreset"}?.choices.orEmpty().any{(it as? JsonObject)?.str("id")=="minimal"})"minimal" else null
         val cwd=resolveValidatedTeamCwd(binding,request.worktreePath)
         val created=client.createSession(binding.profile,ProviderId.DSH,buildJsonObject{put("runtimeId",binding.runtime.id);put("cwd",cwd);if(model.isNotBlank())put("model",model);put("dshDraft",buildDshTeamDraft(request.readOnly,request.dotImMode,preset,model,request.reasoningEffort,request.autonomousDotWork))}).getOrThrow()
-        val owner=(created.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject?:error("DSH returned no native owner");val generation=owner.str("generation")?.takeIf(String::isNotBlank)?:error("DSH returned no native generation")
+        val generation=created.canonicalMeta.ownerGeneration?.takeIf(String::isNotBlank)?:error("DSH returned no native generation")
         val child=Child(app,client,dispatch(host),created,binding.runtime.id,generation,{current(binding)===host},capabilities,request.teamMcpEndpoint)
         check(child.belongs(created)&&created.key.profile==binding.profile&&created.key.provider==ProviderId.DSH&&created.key.conversationId.isNotBlank())
         try{if(request.isolatedDotBranch||request.dotImMode)DotIsolatedSessionRegistry.get(app).register(child.id);child.prepareScopedTeam();return child}catch(failure:Exception){withContext(NonCancellable){runCatching{child.close()}.exceptionOrNull()?.let(failure::addSuppressed)};throw failure}
@@ -57,11 +57,9 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
             val receipt=client.nativeAction(key,"team_scope_attach",buildJsonObject{put("generation",generation);put("actor",actor);put("actorToken",token)},runtimeId=runtimeId).getOrThrow() as? JsonObject
             check(receipt?.str("sessionId")==id && receipt?.str("actor")==actor && belongs(snapshot())){"DSH Team scope receipt changed"};scopedActor=actor
         }
-        private fun owner(s:SessionSnapshot)=(s.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject
-        fun belongs(s:SessionSnapshot)=live()&&s.key==key&&owner(s)?.str("kind")=="hosted"&&owner(s)?.str("runtimeId")==runtimeId&&owner(s)?.str("generation")==generation
+        fun belongs(s:SessionSnapshot)=live()&&s.key==key&&s.canonicalMeta.runtimeId==runtimeId&&s.canonicalMeta.ownerGeneration==generation
         private suspend fun snapshot()=client.snapshot(key).getOrThrow().also{check(belongs(it)){"DSH Team owner changed"}}
-        private fun marker(s:SessionSnapshot)=(s.nativeExt as? JsonObject)?.get("dshTeamTerminal") as? JsonObject
-        private fun counter(s:SessionSnapshot)=marker(s)?.get("counter")?.jsonPrimitive?.longOrNull?:0L
+        private fun counter(s:SessionSnapshot)=s.canonicalMeta.terminalReceipt?.counter?:0L
         private suspend fun native(action:String){check(live());client.nativeAction(key,action,buildJsonObject{put("generation",generation);scopedActor?.let{put("actor",it)}},runtimeId=runtimeId).getOrThrow()}
         private suspend fun send(text:String,attachments:List<ChatAttachment>,mode:TeamDeliveryMode):Boolean{
             check(live()&&!closed.get()&&!cancelled.get());snapshot()
@@ -132,10 +130,10 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
                     }
                     if (terminal) {
                         lastObserved = row
-                        val status = when (marker(row)?.str("kind")) {
-                            "completed" -> TeamSessionStatus.COMPLETED
-                            "cancelled" -> TeamSessionStatus.CANCELLED
-                            "failed" -> TeamSessionStatus.FAILED
+                        val status = when (row.canonicalMeta.terminalReceipt?.phase) {
+                            "COMPLETED" -> TeamSessionStatus.COMPLETED
+                            "CANCELED", "CANCELLED" -> TeamSessionStatus.CANCELLED
+                            "FAILED" -> TeamSessionStatus.FAILED
                             else -> TeamSessionStatus.UNCONFIRMED
                         }
                         TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, text))

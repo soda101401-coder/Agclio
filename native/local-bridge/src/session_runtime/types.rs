@@ -674,6 +674,10 @@ pub struct CanonicalTerminalReceipt {
     pub identity: String,
     pub turn_id: String,
     pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<u64>,
 }
 
 impl SessionCanonicalMeta {

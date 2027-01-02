@@ -4,6 +4,8 @@ import com.agclio.data.session.ProviderId
 import com.agclio.data.session.ApprovalItem
 import com.agclio.data.session.RunPhase
 import com.agclio.data.session.RunState
+import com.agclio.data.session.CanonicalTerminalReceipt
+import com.agclio.data.session.SessionCanonicalMeta
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionMessage
 import com.agclio.data.session.SessionSnapshot
@@ -21,17 +23,18 @@ class TeamTurnObservationTest {
     private fun snapshot(provider: ProviderId, messages: List<SessionMessage>, receipt: String? = null,
         receiptGeneration: String = "9", status: String = "COMPLETED"): SessionSnapshot =
         SessionSnapshot(key = SessionKey("p", provider, "thread"), bridgeEpoch = 2, revision = 8,
-            messages = messages, nativeExt = buildJsonObject {
-                put(if (provider == ProviderId.AGY) "agyHub" else "codexOwner", buildJsonObject {
-                    put("runtimeId", "runtime"); put("generation", 9)
-                })
-                receipt?.let {
-                    put("teamTurnReceipt", buildJsonObject {
-                        put("turnId", it); put("runtimeId", "runtime"); put("generation", receiptGeneration)
-                        put("status", status); put("summary", "truncated")
-                    })
-                }
-            })
+            messages = messages, canonicalMeta = SessionCanonicalMeta(
+                runtimeId = "runtime",
+                ownerGeneration = "9",
+                terminalReceipt = receipt?.takeIf { receiptGeneration == "9" }?.let {
+                    CanonicalTerminalReceipt(
+                        identity = "7:runtime|1:$receiptGeneration|0:|${it.length}:$it",
+                        turnId = it,
+                        phase = if (status == "CANCELLED") "CANCELED" else status,
+                        summary = "truncated",
+                    )
+                },
+            ))
 
     @Test fun agyRequiresScopedRealTerminalAndReadsUntruncatedTurnMessages() {
         val owner = TeamNativeOwner("p", "agy", "thread", "runtime", "9")
@@ -92,12 +95,20 @@ class TeamTurnObservationTest {
             SessionSnapshot(key = SessionKey("p", ProviderId.ACP, "thread"), bridgeEpoch = 2, revision = 10,
                 runState = if (active) RunState(RunPhase.RUNNING, activeTurnId = "native-turn") else RunState(RunPhase.IDLE),
                 messages = listOf(unrelated, first.copy(streaming = active), later),
+                canonicalMeta = SessionCanonicalMeta(
+                    runtimeId = "runtime",
+                    executionId = "execution",
+                    terminalReceipt = if (!failure && receiptExecution == "execution") {
+                        CanonicalTerminalReceipt(
+                            identity = "7:runtime|0:|9:execution|11:native-turn",
+                            turnId = "native-turn",
+                            phase = "COMPLETED",
+                        )
+                    } else null,
+                ),
                 nativeExt = buildJsonObject {
-                    put("runtimeId", "runtime"); put("executionId", "execution")
                     if (failure) put("lastPromptFailure", buildJsonObject {
                         put("turnId","native-turn"); put("executionId", receiptExecution); put("message", "disconnected")
-                    }) else put("teamTurnReceipt", buildJsonObject {
-                        put("turnId","native-turn"); put("runtimeId","runtime"); put("executionId", receiptExecution); put("status","COMPLETED")
                     })
                 })
         val active = snapshot(true)

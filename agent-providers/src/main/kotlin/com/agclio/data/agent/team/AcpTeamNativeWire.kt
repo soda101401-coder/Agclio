@@ -118,7 +118,10 @@ internal class AcpTeamNativeWire(
 
     fun belongsTo(snapshot: SessionSnapshot, key: SessionKey): Boolean =
         isCurrent() && snapshot.key == key && key.profile == profile && key.provider == ProviderId.ACP &&
-            (snapshot.nativeExt as? JsonObject)?.matchesExecution() == true
+            snapshot.canonicalMeta.providerPresentation?.acpProvider == providerId &&
+            snapshot.canonicalMeta.runtimeId == runtimeId &&
+            snapshot.canonicalMeta.cwd == cwd &&
+            snapshot.canonicalMeta.executionId == headers[AgclioSessionClient.INSTANCE_ID_HEADER]
 
     suspend fun send(key: SessionKey, prompt: String, attachments: List<SessionAttachment>, steer: Boolean,
         resourceKeys: List<String> = emptyList(), userPriority: Boolean = false, expectedTurnId: String? = null) =
@@ -153,10 +156,6 @@ internal class AcpTeamNativeWire(
             "ACP team session returned an unexpected native owner"
         }
     }
-
-    private fun JsonObject.matchesExecution() =
-        scalar("acpProvider") == providerId && scalar("runtimeId") == runtimeId && scalar("cwd") == cwd &&
-            scalar("executionId") == headers[AgclioSessionClient.INSTANCE_ID_HEADER]
 
     private fun JsonObject.scalar(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull
 }

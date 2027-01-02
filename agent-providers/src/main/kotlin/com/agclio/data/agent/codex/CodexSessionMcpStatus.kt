@@ -33,9 +33,8 @@ internal suspend fun CodexSessionFacade.existingNativeThreadBinding(threadId: St
     if (!client.usesRustRuntime() || !isCurrentNativeThreadIntent(threadId)) return null
     val snapshot = rustBackend.observeFocusedSnapshot(threadId).first() ?: return null
     if (snapshot.key.provider != ProviderId.CODEX || snapshot.key.conversationId != threadId) return null
-    val owner = snapshot.nativeExt.obj().o("codexOwner")
-    val runtimeId = owner.str("runtimeId") ?: return null
-    val generation = owner.long("generation") ?: return null
+    val runtimeId = snapshot.canonicalMeta.runtimeId ?: return null
+    val generation = snapshot.canonicalMeta.ownerGeneration?.toLongOrNull() ?: return null
     val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return null
     return binding.takeIf {
         it.profile == snapshot.key.profile && it.generation == generation &&
