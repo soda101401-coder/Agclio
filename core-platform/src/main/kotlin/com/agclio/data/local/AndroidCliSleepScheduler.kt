@@ -45,12 +45,12 @@ internal data class CliSleepTierConfig(
 internal fun cliSleepTierConfig(strategy: AppRuntimeStrategy): CliSleepTierConfig = when (strategy) {
     AppRuntimeStrategy.MEMORY -> CliSleepTierConfig(
         foregroundIdleMs = 15_000L,
-        backgroundIdleMs = 0L,
+        backgroundIdleMs = 60_000L,
         warmSpares = 0,
     )
     AppRuntimeStrategy.BALANCED -> CliSleepTierConfig(
         foregroundIdleMs = 120_000L,
-        backgroundIdleMs = 60_000L,
+        backgroundIdleMs = 300_000L,
         warmSpares = 1,
     )
     AppRuntimeStrategy.FAST -> CliSleepTierConfig(

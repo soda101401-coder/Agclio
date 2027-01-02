@@ -36,7 +36,7 @@ suspend fun LocalServerManager.canReleaseForegroundLease(context:Context):Boolea
     if(host==null)return@withContext (before.status==LocalServerStatus.Idle||before.status is LocalServerStatus.Stopped)&&!platformHostHasActiveWork()
     // The private service remains the foreground owner of Rust/native work.
     // Only actual Android work in this app process requires its separate lease.
-    if(host.serviceOwned)return@withContext privateRuntimeOwnsNativeWork()&&!platformHostHasActiveWork()
+    if(host.serviceOwned&&privateRuntimeOwnsNativeWork())return@withContext !platformHostHasActiveWork()
     if("runtime-residency-v1" !in host.capabilities)return@withContext false
     val profile=AgentPersistentStorage.configuredProfile(context)
     try {val idle=host.call("/api/v2/runtime/lifecycle").optJSONObject("hostIdle")?:return@withContext false

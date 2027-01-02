@@ -18,6 +18,7 @@ import android.os.SystemClock
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 
 /** Private :runtime process. Owns explicit commands and PTYs, and the Android/Guest DNS writer. Rust remains the reaper. */
 class RuntimeHostService : Service() {
@@ -42,6 +43,7 @@ class RuntimeHostService : Service() {
     private var bridgeControllerExecutorRevision: Long? = null
     private var bridgeExecutorEpoch = 0L
     private var bridgeIdleConfirmed = false
+    private var bridgeIdleSinceMs: Long? = null
     private var bridgeIdleRetireRequested = false
     private val exitAdmission = RuntimeExitAdmission()
     private var stoppingLocalWork: Deferred<String?>? = null
@@ -142,7 +144,14 @@ class RuntimeHostService : Service() {
                         bridgeControllerExecutorRevision = selection.executorRevision
                         val updated = selection.copy(executorRevision = bridgeExecutorEpoch)
                         RuntimeSharedBridgeScope.selected.value = updated
-                        if (updated != previous) bridgeIdleConfirmed = false
+                        if (updated != previous) {
+                            bridgeIdleConfirmed = false
+                            bridgeIdleSinceMs = null
+                        }
+                        // Re-promote FGS cleanly when returning to foreground after tombstone idle release.
+                        if (updated.foreground && !foreground && bridgeActive()) {
+                            runCatching { promote() }
+                        }
                         syncWake()
                         respond(reply, data) { putBridgeOwner() }
                     }
@@ -486,30 +495,60 @@ class RuntimeHostService : Service() {
                         }
                         val idle = launch {
                             while (owner.isAlive) {
+                                val currentScope = RuntimeSharedBridgeScope.selected.value
+                                // Zero timer wakeups while in foreground or already yielded to Android's cgroup freezer.
+                                if (currentScope == null || currentScope.foreground) {
+                                    RuntimeSharedBridgeScope.selected.first { it != null && !it.foreground }
+                                    continue
+                                }
+                                val parkedInTombstone = withContext(Dispatchers.Main.immediate) {
+                                    bridgeIdleConfirmed && !foreground && jobs.values.none { it.active }
+                                }
+                                if (parkedInTombstone) {
+                                    RuntimeSharedBridgeScope.selected.first { it == null || it.foreground || it != currentScope }
+                                    continue
+                                }
                                 delay(5_000)
                                 val before = RuntimeSharedBridgeScope.selected.value ?: continue
+                                if (before.foreground) continue
                                 val idle = readBackgroundIdleReceipt(before.foreground) {
                                     try { owner.call("/api/v2/runtime/lifecycle").optJSONObject("hostIdle") }
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (_: Exception) { null }
                                 }
-                                val idleConfirmed = !before.foreground && !platformHostHasActiveWork() &&
+                                val hostIdleConfirmed = !before.foreground && !platformHostHasActiveWork() &&
                                     idle?.optBoolean("freshHostObservation") == true &&
                                     idle.optString("profile") == before.profile && idle.optBoolean("canRelease")
-                                // A resident CLI is not a running turn. Keep
-                                // the service/daemon, but release an idle CPU wake lock.
                                 val mayRetire = idle?.optBoolean("canRetire") == true
                                 val retire = withContext(Dispatchers.Main.immediate) {
                                     if (destroyed || bridgeOwnerRequest != id || bridgeSession !== owner ||
                                         bridgePhase != RuntimeSharedBridgePhase.RUNNING ||
                                         RuntimeSharedBridgeScope.selected.value != before) false
                                     else {
-                                        bridgeIdleConfirmed = idleConfirmed
-                                        val ready = idleConfirmed && mayRetire &&
-                                            SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) >= 15_000L
-                                        bridgeIdleRetireRequested = ready
-                                        if (!ready) publish()
-                                        ready
+                                        // Active background turns, commands, team work, or PTY jobs ALWAYS keep FGS + WakeLock.
+                                        val fullyIdle = hostIdleConfirmed && jobs.values.none { it.active }
+                                        bridgeIdleConfirmed = fullyIdle
+                                        val now = SystemClock.elapsedRealtime()
+                                        if (!fullyIdle) {
+                                            bridgeIdleSinceMs = null
+                                            bridgeIdleRetireRequested = false
+                                            publish()
+                                            false
+                                        } else {
+                                            val idleSince = bridgeIdleSinceMs ?: now.also { bridgeIdleSinceMs = it }
+                                            val idleLongEnough = now - idleSince >= 15_000L
+                                            val readyToRetire = idleLongEnough && mayRetire
+                                            bridgeIdleRetireRequested = readyToRetire
+                                            if (!readyToRetire && idleLongEnough && foreground) {
+                                                // Drop FGS without killing the Bridge or focused CLI so Android's
+                                                // cgroup v2 freezer (tombstone) can freeze the idle tree at 0% CPU.
+                                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                                foreground = false
+                                                notifiedActiveCount = null
+                                            }
+                                            if (!readyToRetire) publish()
+                                            readyToRetire
+                                        }
                                     }
                                 }
                                 if (retire) {
@@ -522,7 +561,10 @@ class RuntimeHostService : Service() {
                                         if (!destroyed && bridgeOwnerRequest == id && bridgeSession === owner) {
                                             bridgeIdleRetireRequested = accepted
                                             if (accepted) bridgePhase = RuntimeSharedBridgePhase.STOPPING
-                                            else bridgeIdleConfirmed = false
+                                            else {
+                                                bridgeIdleConfirmed = false
+                                                bridgeIdleSinceMs = null
+                                            }
                                             publish()
                                         }
                                     }

@@ -54,12 +54,12 @@ class AndroidCliSleepSchedulerTest {
     fun tierConfigsMatchAgreedThresholds() {
         val mem = cliSleepTierConfig(AppRuntimeStrategy.MEMORY)
         assertEquals(15_000L, mem.foregroundIdleMs)
-        assertEquals(0L, mem.backgroundIdleMs)
+        assertEquals(60_000L, mem.backgroundIdleMs)
         assertEquals(0, mem.warmSpares)
 
         val bal = cliSleepTierConfig(AppRuntimeStrategy.BALANCED)
         assertEquals(120_000L, bal.foregroundIdleMs)
-        assertEquals(60_000L, bal.backgroundIdleMs)
+        assertEquals(300_000L, bal.backgroundIdleMs)
         assertEquals(1, bal.warmSpares)
 
         val fast = cliSleepTierConfig(AppRuntimeStrategy.FAST)
