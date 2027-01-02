@@ -171,6 +171,8 @@
     <string name="interactive_ui_view_downloaded">"已将 %1$s 保存到系统下载"</string>
     <string name="interactive_ui_view_download_failed">"保存 HTML 失败"</string>
     <string name="interactive_ui_view_more_actions">"更多操作"</string>
+    <string name="interactive_ui_view_tab_preview">"预览"</string>
+    <string name="interactive_ui_view_tab_source">"源码"</string>
     <string name="interactive_ui_view_view_source">"查看源码"</string>
     <string name="interactive_ui_view_back_to_preview">"返回预览"</string>
     <string name="interactive_ui_view_copy_code">"复制代码"</string>
