@@ -28,6 +28,26 @@ class TeamDotSchedulingTest {
     }
 
     @Test
+    fun pureChatHidesHostDefaultPathWithoutChangingDirectoryContract() {
+        val scoped = context.copy(home = "/synthetic/private-home")
+        val explicit = "/synthetic/user-created-project"
+        val userText = "Schedule my explicit directory $explicit"
+        val pure = scoped.prompt(userText, now, DotWorkProfile.PURE_CHAT)
+        val work = scoped.prompt(userText, now, DotWorkProfile.WORK)
+        assertFalse(pure.contains(scoped.home))
+        assertTrue(pure.endsWith(userText))
+        val authorizedHome = "Use ${scoped.home} explicitly"
+        assertTrue(scoped.prompt(authorizedHome, now, DotWorkProfile.PURE_CHAT).endsWith(authorizedHome))
+        assertTrue(pure.contains("Include \"directory\" only for an absolute Linux project path supplied by the user."))
+        assertTrue(pure.contains("Agclio asks the user to approve the proposal before saving it."))
+        assertTrue(work.contains("Default directory: ${scoped.home}."))
+        assertEquals(scoped.prompt(userText, now), work)
+        assertEquals(scoped.home, checkNotNull(parseDotScheduleReply(reply(""""type":"interval","minutes":15"""), scoped, now)).task.workingDir)
+        assertEquals(explicit, checkNotNull(parseDotScheduleReply(reply(""""type":"interval","minutes":15,"directory":"$explicit""""), scoped, now)).task.workingDir)
+        assertNull(parseDotScheduleReply(reply(""""type":"interval","minutes":15,"directory":"relative""""), scoped, now))
+    }
+
+    @Test
     fun acceptsOnlyAnExactProposalFromTheCurrentTurn() {
         val reply = reply(""""type":"interval","minutes":15""")
         assertNull(parseDotScheduleReply("For example:\n$reply", context, now))

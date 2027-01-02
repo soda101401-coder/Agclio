@@ -527,7 +527,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
         text
     }
     val outboundPrompt = if (scheduling != null) {
-        scheduling.prompt(basePrompt, now)
+        scheduling.prompt(basePrompt, now, config.dotWorkProfile)
     } else if (!voiceDirective.isNullOrBlank()) {
         "[Voice call style]\n${voiceDirective.trim()}\n\n$basePrompt"
     } else {
