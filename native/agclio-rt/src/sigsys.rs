@@ -20,14 +20,14 @@ use crate::sys::{
     ENAMETOOLONG, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO, EOVERFLOW, O_CLOEXEC, O_CREAT,
     MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_PATH, O_RDONLY, O_TMPFILE_BIT,
     O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV, PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE,
-    SA_NODEFER, SA_RESTORER, SA_SIGINFO,
+    SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
     CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
     SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
-    SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
+    SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_SIGALTSTACK, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
     SYS_TRUNCATE, SYS_UNLINKAT, SYS_UTIMENSAT, SYS_WRITE, S_IFDIR, S_IFMT,
 };
 
@@ -436,11 +436,29 @@ const TRAPPED_SYSCALLS: &[u32] = &[
 
 /// Install the `SIGSYS` handler and `nr`-first seccomp BPF filter.
 pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
-    // Deliver SIGSYS synchronously on the trapping thread's regular stack rather than
-    // SA_ONSTACK: multi-threaded guests (e.g. Rust/Tokio) install small guard-paged
-    // sigaltstacks for SIGSEGV overflow reporting, and running SIGSYS on those altstacks
-    // overflows the guard page into an unrecoverable SIGSEGV (exit 139).
-    let sa_flags = SA_SIGINFO | SA_RESTORER | SA_NODEFER;
+    // Install a dedicated 64 KiB alternate signal stack for SIGSYS delivery.
+    const ALTSTACK_SIZE: usize = 64 * 1024;
+    let alt_base = syscall6(
+        SYS_MMAP,
+        0,
+        ALTSTACK_SIZE,
+        PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS,
+        usize::MAX,
+        0,
+    );
+    let mut sa_flags = SA_SIGINFO | SA_RESTORER | SA_NODEFER;
+    if !(alt_base < 0 && alt_base > -4096) {
+        let ss = Kstack {
+            sp: alt_base as usize,
+            flags: 0,
+            _pad: 0,
+            size: ALTSTACK_SIZE,
+        };
+        if syscall2(SYS_SIGALTSTACK, (&ss as *const Kstack) as usize, 0) == 0 {
+            sa_flags |= SA_ONSTACK;
+        }
+    }
 
     let sa = KernelSigAction {
         handler: agclio_sigsys_entry as *const () as usize,
