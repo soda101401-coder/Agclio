@@ -146,7 +146,7 @@ pub struct ToolRecord {
 pub enum MessageBlock {
     Text {
         text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "markdownBlocks")]
+        #[serde(default, rename = "markdownBlocks")]
         markdown_blocks: Vec<CanonicalMarkdownBlock>,
     },
     Reasoning {

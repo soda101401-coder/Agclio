@@ -177,7 +177,9 @@ sealed interface StructuredBlock {
         /** Legacy serialized flag. Narration is always rendered outside execution records. */
         val foldAsProcess: Boolean = false,
         /** Pre-parsed canonical Markdown blocks projected by Rust session_runtime. */
-        val markdownBlocks: List<CanonicalMarkdownBlock> = emptyList()
+        val markdownBlocks: List<CanonicalMarkdownBlock> = emptyList(),
+        /** Present even when a current Rust projection intentionally has no blocks. */
+        val canonicalMarkdownPresent: Boolean = false
     ) : StructuredBlock
 
     @Serializable

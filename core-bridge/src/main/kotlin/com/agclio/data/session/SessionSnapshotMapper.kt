@@ -363,7 +363,8 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                         isIntermediate = commentary || (hasLaterTool && !partialAnswer),
                         isFinal = !streaming && !isReplyFragment && !commentary && !partialAnswer && !hasLaterTool && index == lastIndex,
                         isStreaming = isTailStreaming,
-                        markdownBlocks = block.markdownBlocks,
+                        markdownBlocks = block.markdownBlocks.orEmpty(),
+                        canonicalMarkdownPresent = role == "assistant" && block.markdownBlocks != null,
                     )
                 )
             }

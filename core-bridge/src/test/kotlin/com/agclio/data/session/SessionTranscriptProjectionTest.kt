@@ -38,6 +38,34 @@ class SessionTranscriptProjectionTest {
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
 
+    @Test fun multiBlockMarkdownFinalizationConsumesEveryNativePatchAndPreservesLegacyAbsence() {
+        val first = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("first")
+        val second = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("second")
+        val message = SessionMessage("m", "assistant", "firstsecond", streaming = true,
+            blocks = listOf(MessageBlock.Text("first"), MessageBlock.Reasoning("reason"), MessageBlock.Text("second")))
+        val before = snapshot(ProviderId.CODEX, listOf(message))
+        val receipt = com.agclio.domain.model.MarkdownBlockPatch("m", 2, 0, listOf(second),
+            additionalPatches = listOf(com.agclio.domain.model.MarkdownBlockPatch("m", 0, 0, listOf(first))))
+        val next = before.applyEnvelope(SessionEventEnvelope(before.key, before.bridgeEpoch, before.revision + 1, 100,
+            SessionDelta.MessageFinish("m"), markdownBlockPatch = receipt))
+        val blocks = next.messages.single().blocks
+        assertEquals(listOf(first), (blocks[0] as MessageBlock.Text).markdownBlocks)
+        assertEquals(listOf(second), (blocks[2] as MessageBlock.Text).markdownBlocks)
+        val mapped = next.projectChatMessages().single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
+        assertTrue(mapped.all { it.canonicalMarkdownPresent })
+        val explicitEmpty = before.applyEnvelope(SessionEventEnvelope(before.key, before.bridgeEpoch, before.revision + 1, 100,
+            SessionDelta.MessageFinish("m"), markdownBlockPatch =
+            com.agclio.domain.model.MarkdownBlockPatch("m", 0, 0)))
+        val partial = explicitEmpty.projectChatMessages().single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
+        assertTrue(partial.first().canonicalMarkdownPresent)
+        assertTrue(partial.first().markdownBlocks.isEmpty())
+        assertFalse(partial.last().canonicalMarkdownPresent)
+        val user = SessionMessage("user", "user", "plain user content", blocks = listOf(MessageBlock.Text("plain user content", emptyList())))
+        val userRow = snapshot(ProviderId.CODEX, listOf(user)).projectChatMessages().single()
+        assertEquals("plain user content", userRow.content)
+        assertFalse(userRow.structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().canonicalMarkdownPresent)
+    }
+
     @Test fun canonicalTurnReceiptsReachTheIncrementalTranscriptAndInvalidateOnlyAnchors() {
         val user = SessionMessage("prompt", "user", "go")
         val first = toolMessage(1)

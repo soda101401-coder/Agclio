@@ -92,15 +92,7 @@ impl SessionSlot {
         snapshot.bridge_epoch = bridge_epoch;
         sync_canonical_meta(&mut snapshot);
         for msg in &mut snapshot.messages {
-            if msg.role == "assistant" {
-                for block in &mut msg.blocks {
-                    if let MessageBlock::Text { text, markdown_blocks } = block {
-                        if markdown_blocks.is_empty() && !text.is_empty() {
-                            *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
-                        }
-                    }
-                }
-            }
+            project_message_markdown(msg);
         }
         let last_touch_ms = snapshot.updated_at_ms.max(now_ms());
         let durable_revision = snapshot.revision;
@@ -616,19 +608,7 @@ impl SessionStore {
             let mut usage_prices_complete = None;
             match &mut delta {
                 SessionDelta::MessageUpsert { message } => {
-                    if message.role == "assistant" {
-                        if message.blocks.is_empty() {
-                            message.blocks = synthesize_default_blocks(message);
-                        } else {
-                            for block in &mut message.blocks {
-                                if let MessageBlock::Text { text, markdown_blocks } = block {
-                                    if markdown_blocks.is_empty() && !text.is_empty() {
-                                        *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    project_message_markdown(message);
                 }
                 SessionDelta::ContextUpdated { context_state } => {
                     super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
@@ -638,6 +618,9 @@ impl SessionStore {
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
+                    for message in &mut snapshot.messages {
+                        project_message_markdown(message);
+                    }
                     super::memory_context_boundary::retain_on_replace(&slot.snapshot,snapshot);
                     super::telemetry_recovery::retain_history_receipts(&slot.snapshot, snapshot);
                     let mut ctx = snapshot.context_state.clone();
@@ -698,7 +681,7 @@ impl SessionStore {
                                     let state = slot.markdown_streams.entry((message_id.clone(), block_idx)).or_default();
                                     let (parsed, patch) = state.update(message_id, block_idx, text);
                                     *markdown_blocks = parsed;
-                                    markdown_block_patch = Some(patch);
+                                    markdown_block_patch = Some(patch.with_previous(markdown_block_patch.take()));
                                 }
                             }
                         }
@@ -1103,7 +1086,7 @@ fn ensure_tool_block(blocks: &mut Vec<MessageBlock>, tool_id: &str) {
     }
 }
 
-fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
+fn project_message_markdown(msg: &mut SessionMessage) {
     if msg.blocks.is_empty() {
         msg.blocks = synthesize_default_blocks(msg);
     } else if msg.role == "assistant" {
@@ -1115,6 +1098,10 @@ fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
             }
         }
     }
+}
+
+fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
+    project_message_markdown(msg);
     if msg.content_rev <= prev_rev {
         msg.content_rev = prev_rev.saturating_add(1);
     }
@@ -1122,9 +1109,7 @@ fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
 
 fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
     for msg in &mut snapshot.messages {
-        if msg.blocks.is_empty() {
-            msg.blocks = synthesize_default_blocks(msg);
-        }
+        project_message_markdown(msg);
         if msg.content_rev == 0 {
             msg.content_rev = 1;
         }

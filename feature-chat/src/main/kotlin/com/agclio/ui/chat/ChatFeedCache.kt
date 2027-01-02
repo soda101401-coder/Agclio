@@ -421,7 +421,7 @@ object ChatFeedCache {
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
                     if (sb.markdownBlocks.isNotEmpty() || md.isNotBlank()) {
-                        val parsed = if (sb.markdownBlocks.isNotEmpty()) {
+                        val parsed = if (sb.canonicalMarkdownPresent || sb.markdownBlocks.isNotEmpty()) {
                             sb.markdownBlocks.map { it.toUiMarkdownBlock() }
                         } else if (isStreaming && sb === lastBlock && sessionParser != null) {
                             sessionParser.parseStreamingMarkdown(msg, sb.id, md)

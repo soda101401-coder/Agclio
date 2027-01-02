@@ -90,7 +90,7 @@ sealed interface MessageBlock {
     @SerialName("text")
     data class Text(
         val text: String,
-        val markdownBlocks: List<CanonicalMarkdownBlock> = emptyList(),
+        val markdownBlocks: List<CanonicalMarkdownBlock>? = null,
     ) : MessageBlock
 
     @Serializable
@@ -716,15 +716,26 @@ private fun applyMarkdownBlockPatch(
     messageId: String,
 ): List<MessageBlock> {
     if (patch == null || patch.messageId != messageId) return blocks
-    val idx = patch.blockIndex
-    if (idx !in blocks.indices) return blocks
-    val target = blocks[idx] as? MessageBlock.Text ?: return blocks
-    val keep = patch.keepPrefix.coerceIn(0, target.markdownBlocks.size)
-    val nextMd = ArrayList<CanonicalMarkdownBlock>(keep + patch.tail.size).apply {
-        for (i in 0 until keep) add(target.markdownBlocks[i])
-        addAll(patch.tail)
+    var next: ArrayList<MessageBlock>? = null
+    fun applyOne(part: MarkdownBlockPatch) {
+        if (part.messageId != messageId) return
+        val idx = part.blockIndex
+        val source = next ?: blocks
+        val target = source.getOrNull(idx) as? MessageBlock.Text ?: return
+        val preceding = target.markdownBlocks.orEmpty()
+        val keep = part.keepPrefix.coerceIn(0, preceding.size)
+        val nextMd = ArrayList<CanonicalMarkdownBlock>(keep + part.tail.size).apply {
+            for (i in 0 until keep) add(preceding[i])
+            addAll(part.tail)
+        }
+        val changed = target.copy(markdownBlocks = nextMd)
+        if (changed == target) return
+        if (next == null) next = ArrayList(blocks)
+        next?.set(idx, changed)
     }
-    return ArrayList(blocks).apply { set(idx, target.copy(markdownBlocks = nextMd)) }
+    for (part in patch.additionalPatches) applyOne(part)
+    applyOne(patch)
+    return next ?: blocks
 }
 
 fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapshot {
@@ -756,7 +767,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                                     lastIndex,
                                     last.copy(
                                         text = if (last.text === cur.text) nextText else last.text + delta.delta,
-                                        markdownBlocks = if (envelope.markdownBlockPatch != null) last.markdownBlocks else emptyList(),
+                                        markdownBlocks = if (envelope.markdownBlockPatch != null) last.markdownBlocks else null,
                                     )
                                 )
                             }
@@ -801,7 +812,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         if (block is MessageBlock.Text) {
                             block.copy(
                                 text = finalText,
-                                markdownBlocks = if (envelope.markdownBlockPatch != null) block.markdownBlocks else emptyList(),
+                                markdownBlocks = if (envelope.markdownBlockPatch != null) block.markdownBlocks else null,
                             )
                         } else block
                     }

@@ -144,6 +144,21 @@ pub struct MarkdownBlockPatch {
     pub block_index: usize,
     pub keep_prefix: usize,
     pub tail: Vec<CanonicalMarkdownBlock>,
+    /// Other text blocks finalized by the same native event (no duplicated payload).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_patches: Vec<MarkdownBlockPatch>,
+}
+
+impl MarkdownBlockPatch {
+    /// Fold another text block into the same receipt, keeping the last patch primary
+    /// for old clients and each independent prior block exactly once.
+    pub(crate) fn with_previous(mut self, previous: Option<Self>) -> Self {
+        if let Some(mut previous) = previous {
+            self.additional_patches = std::mem::take(&mut previous.additional_patches);
+            self.additional_patches.push(previous);
+        }
+        self
+    }
 }
 
 /// Per-message incremental Markdown block cache kept in memory inside `SessionSlot`
@@ -224,6 +239,7 @@ impl IncrementalMarkdownState {
                 block_index,
                 keep_prefix,
                 tail,
+                additional_patches: Vec::new(),
             },
         )
     }
@@ -1364,6 +1380,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn finalization_receipt_keeps_all_text_blocks_once() {
+        let mut first = IncrementalMarkdownState::default();
+        let mut second = IncrementalMarkdownState::default();
+        let mut third = IncrementalMarkdownState::default();
+        let (_, a) = first.update("m", 0, "first");
+        let (_, b) = second.update("m", 2, "second");
+        let (_, c) = third.update("m", 4, "third");
+        let combined = c.with_previous(Some(b.with_previous(Some(a))));
+        let encoded = serde_json::to_value(&combined).unwrap();
+        assert_eq!(encoded["blockIndex"], 4);
+        assert_eq!(encoded["additionalPatches"][0]["blockIndex"], 0);
+        assert_eq!(encoded["additionalPatches"][1]["blockIndex"], 2);
+        assert!(encoded["additionalPatches"][1].get("additionalPatches").is_none());
+        assert_eq!(serde_json::from_value::<MarkdownBlockPatch>(encoded).unwrap(), combined);
+    }
+
+
+    #[test]
     fn parses_headings_lists_tables_alerts_and_fences() {
         let md = "\
 <chat_title>Ignored Title</chat_title>
@@ -1518,6 +1552,30 @@ Hidden body
                 assert_eq!(patch.tail.len(), 1);
             }
         }
+    }
+
+    #[test]
+    fn store_finish_projects_all_interleaved_text_blocks() {
+        use crate::session_runtime::{
+            store::SessionStore,
+            types::{ProviderId, SessionDelta, SessionKey},
+        };
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Codex, "conv-md-multi").unwrap();
+        for delta in [
+            SessionDelta::MessageAppend { message_id: "m".to_owned(), role: "assistant".to_owned(),
+                turn_id: Some("t".to_owned()), delta: "first".to_owned() },
+            SessionDelta::ThoughtAppend { message_id: "m".to_owned(), turn_id: Some("t".to_owned()), delta: "reason".to_owned() },
+            SessionDelta::MessageAppend { message_id: "m".to_owned(), role: "assistant".to_owned(),
+                turn_id: Some("t".to_owned()), delta: "second".to_owned() },
+        ] {
+            store.apply_delta(&key, delta);
+        }
+        let finish = store.apply_delta(&key, SessionDelta::MessageFinish { message_id: "m".to_owned(), final_text: None });
+        let receipt = finish.markdown_block_patch.as_ref().expect("finalization receipt");
+        assert_eq!(receipt.block_index, 2);
+        assert_eq!(receipt.additional_patches.len(), 1);
+        assert_eq!(receipt.additional_patches[0].block_index, 0);
     }
 
     #[test]

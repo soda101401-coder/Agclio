@@ -142,4 +142,5 @@ data class MarkdownBlockPatch(
     val blockIndex: Int,
     val keepPrefix: Int,
     val tail: List<CanonicalMarkdownBlock> = emptyList(),
+    val additionalPatches: List<MarkdownBlockPatch> = emptyList(),
 )
