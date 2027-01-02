@@ -115,7 +115,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
     val signal = LocalAgentLifecycleSignal
     val state = EnabledCliStartupState()
     val completions = Channel<EnabledCliStartCompletion>(Channel.UNLIMITED)
-    val events = listOf<Flow<*>>(RuntimeSharedBridgeScope.selected, preferences.enabled, preferences.hasChosen,
+    val events = listOf<Flow<*>>(RuntimeSharedBridgeScope.selected, signal.window, preferences.enabled, preferences.hasChosen,
         signal.focus, signal.admission, LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges,
         ComponentTasks.busy, LocalCliJobs.busy, AgentPersistentStorage.observeActiveProfile(context))
     val observations: Flow<EnabledCliStartCompletion?> = events.map { it.map { null } }.merge().conflate()
@@ -145,6 +145,11 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
             if (state.select(revision)) signal.openStartupSelectionWindow()
             completed?.let(state::complete)
             if (!stamp.getBoolean("installed") || !current()) return@collect
+            // Headless background wakes (e.g. LocalAutomationWorker) execute their own
+            // scheduled turn directly; never pre-launch enabled interactive CLIs while
+            // the UI is not in the foreground.
+            val isUiForeground = RuntimeSharedBridgeScope.selected.value?.foreground ?: signal.window.value.foreground
+            if (!isUiForeground) return@collect
             // The enabled selection itself authorizes a real launch. No second
             // CLI installation/probe/stop whitelist before native startup.
             val enabled = preferences.enabled.value
@@ -191,6 +196,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         // native authentication; never create a blank conversation
                         // just to keep a process resident.
                         var agyGeneration: Long? = null
+                        var launchedGeneration: String? = null
                         if (agent != AgentKind.CLAUDE) {
                             val receipt = LocalProviderWakeCoordinator.ensureReady(
                                 context = context,
@@ -201,6 +207,8 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                             )
                             check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
                                 !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
+                            launchedGeneration = receipt.result.opt("generation")?.toString()
+                                ?.takeIf { it.isNotBlank() && it != "null" }
                             if (agent == AgentKind.AGY) agyGeneration = receipt.result.getLong("generation")
                         }
                         // Observe native auth and quota panels asynchronously without blocking startup.
@@ -225,7 +233,39 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                                         Log.w("EnabledLocalCliStartup", "Control catalog observation failed for ${agent.name} (${runtime.id})", err)
                                     }
                                 }
-
+                                // One-shot cold catalog probe: if this non-focused CLI was woken solely
+                                // to populate an empty at-rest catalog and the user still isn't focused
+                                // on or leasing it, retire it immediately instead of leaving it resident
+                                // under the user-session retention tiers.
+                                val gen = launchedGeneration
+                                if (!isPrimaryFocus && gen != null && stillRequested() && "cli-stop-idle-v1" in session.capabilities) {
+                                    val protection = RuntimeSharedBridgeScope.selected.value?.protection
+                                        ?: captureCliSleepProtection(profile)
+                                    val owner = CliSleepOwner(
+                                        provider = provider,
+                                        runtimeId = runtime.id,
+                                        generation = gen,
+                                        profile = profile,
+                                    )
+                                    if (signal.focus.value?.agent != agent && !protection.protects(owner)) {
+                                        val stopped = runCatching {
+                                            session.stopIdleCli(
+                                                provider = provider,
+                                                runtimeId = runtime.id,
+                                                generation = gen,
+                                                profile = profile,
+                                                idleAfterMs = 0L,
+                                            ).stopped > 0
+                                        }.onFailure { err ->
+                                            if (err is CancellationException) throw err
+                                            Log.w("EnabledLocalCliStartup", "Post-probe retire failed for ${agent.name} (${runtime.id})", err)
+                                        }.getOrDefault(false)
+                                        if (stopped) {
+                                            deferredCached = true
+                                            signal.changed()
+                                        }
+                                    }
+                                }
                             }
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }

@@ -40,7 +40,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.LocalAgentLifecycleSignal
 import com.agclio.data.local.RuntimeEnvironment
+import com.agclio.data.local.RuntimeSharedBridgeScope
+import com.agclio.data.local.RustLocalBridge
+import com.agclio.data.local.captureCliSleepProtection
+import com.agclio.data.local.extractLiveLocalOwners
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -600,6 +605,12 @@ object LocalAutomationScheduler {
                 runCatching { host.cancelScheduledTurn(profile,id) }
             }
             throw cancelled
+        } finally {
+            if (!manual) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    retireHeadlessScheduledCli(host, profile, runtime.id, task.engine.id)
+                }
+            }
         }
         if (!current() || !LocalServerManager.isCurrentRustHost(host) || !receipt.optBoolean("terminal")) {
             return result(task, id, now, manual, AutomationRunStatus.UNKNOWN)
@@ -614,6 +625,53 @@ object LocalAutomationScheduler {
             if (status == AutomationRunStatus.SUCCESS) 0 else -1,
             receipt.optString("text").ifBlank { receipt.optString("error") })
 
+    }
+
+    /**
+     * Headless background automation wakes are not governed by the user's interactive
+     * retention tiers. Once the scheduled turn finishes, immediately retire the CLI it
+     * woke if the UI is still in the background and no active focus/lease protects it.
+     */
+    private suspend fun retireHeadlessScheduledCli(
+        host: RustLocalBridge.Session,
+        profile: String,
+        runtimeId: String,
+        provider: String,
+    ) {
+        val headless = RuntimeSharedBridgeScope.selected.value
+        val isUiForeground = headless?.foreground ?: LocalAgentLifecycleSignal.window.value.foreground
+        if (isUiForeground) return
+        if (!host.isAlive || !LocalServerManager.isCurrentRustHost(host)) return
+        if ("cli-stop-idle-v1" !in host.capabilities) return
+        val protection = headless?.protection ?: captureCliSleepProtection(profile)
+        val owners = withContext(Dispatchers.IO) {
+            runCatching { extractLiveLocalOwners(host.serviceInventory(), profile) }
+                .onFailure { err -> if (err is CancellationException) throw err }
+                .getOrDefault(emptyList())
+        }.filter { owner ->
+            owner.provider.equals(provider, ignoreCase = true) &&
+                owner.runtimeId == runtimeId &&
+                !protection.protects(owner)
+        }
+        var stoppedAny = false
+        for (owner in owners) {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    host.stopIdleCli(
+                        provider = owner.provider,
+                        runtimeId = owner.runtimeId,
+                        generation = owner.generation,
+                        profile = owner.profile,
+                        idleAfterMs = 0L,
+                    )
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    Log.w(TAG, "Post-automation CLI retire failed for ${owner.provider} (${owner.runtimeId})", err)
+                }.getOrNull()
+            }
+            if (outcome != null && outcome.stopped > 0) stoppedAny = true
+        }
+        if (stoppedAny) LocalAgentLifecycleSignal.changed()
     }
 
     /** Fail closed on a missing or rotated credential file. Never store raw auth material. */
