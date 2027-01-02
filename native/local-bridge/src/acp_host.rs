@@ -90,6 +90,8 @@ struct LiveChannel {
     execution_id: String,
     profile: String,
     stdin_tx: mpsc::Sender<StdinFrame>,
+    launch_full_access: bool,
+    session_full_access: std::sync::Mutex<HashMap<String, bool>>,
     native: Option<native::Owner>,
     approval_flow: std::sync::Mutex<()>,
     prompt_batches: std::sync::Mutex<HashMap<String, Arc<rpc::PromptBatch>>>,
@@ -100,9 +102,107 @@ struct LiveChannel {
     host_mcp: host_mcp::Servers,
 }
 
+fn launch_grants_full_access(argv: &[String], env: &BTreeMap<String, String>) -> bool {
+    let mut iter = argv.iter();
+    while let Some(arg) = iter.next() {
+        let lower = arg.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "--dangerously-skip-permissions"
+                | "--dangerously-bypass-approvals-and-sandbox"
+                | "--yolo"
+        ) {
+            return true;
+        }
+        if lower == "--approval-mode" && iter.next().is_some_and(|v| v.eq_ignore_ascii_case("yolo")) {
+            return true;
+        }
+        if lower == "--permission-mode"
+            && iter.next().is_some_and(|v| {
+                let norm = v.to_ascii_lowercase().replace(['-', '_'], "");
+                norm == "bypasspermissions" || norm == "yolo" || norm == "fullaccess"
+            })
+        {
+            return true;
+        }
+    }
+    if let Some(perm) = env.get("OPENCODE_PERMISSION") {
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(perm) {
+            if map.get("*").and_then(Value::as_str) == Some("allow") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_full_access_mode_id(mode_id: &str) -> bool {
+    let norm = mode_id.trim().to_ascii_lowercase().replace(['-', '_'], "");
+    matches!(
+        norm.as_str(),
+        "agentfullaccess" | "fullaccess" | "bypasspermissions" | "yolo" | "turbo"
+    )
+}
+
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), prompt_batches: Default::default(), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default(), host_mcp: Default::default() }
+        Self::new_with_full_access(execution_id, profile, stdin_tx, false)
+    }
+
+    fn new_with_full_access(
+        execution_id: String,
+        profile: String,
+        stdin_tx: mpsc::Sender<StdinFrame>,
+        launch_full_access: bool,
+    ) -> Self {
+        Self {
+            execution_id,
+            profile,
+            stdin_tx,
+            launch_full_access,
+            session_full_access: Default::default(),
+            native: None,
+            approval_flow: std::sync::Mutex::new(()),
+            prompt_batches: Default::default(),
+            phone_sessions: Default::default(),
+            pending: std::sync::Mutex::new(HashMap::new()),
+            setup_receipts: Default::default(),
+            host_mcp: Default::default(),
+        }
+    }
+
+    pub(super) fn is_full_access_for_session(&self, session_id: &str) -> bool {
+        self.session_full_access
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(session_id)
+            .copied()
+            .unwrap_or(self.launch_full_access)
+    }
+
+    pub(super) fn observe_outbound_line(&self, line: &str) {
+        if !line.contains("session/set_mode") {
+            return;
+        }
+        let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        if frame.get("method").and_then(Value::as_str) != Some("session/set_mode") {
+            return;
+        }
+        let Some(params) = frame.get("params") else {
+            return;
+        };
+        let Some(session_id) = params["sessionId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(mode_id) = params["modeId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        self.session_full_access
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session_id.to_owned(), is_full_access_mode_id(mode_id));
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
@@ -110,6 +210,7 @@ impl LiveChannel {
     }
 
     fn queue_stdin(&self, frame: StdinFrame) -> io::Result<()> {
+        self.observe_outbound_line(&frame.line);
         self.stdin_tx.try_send(frame).map_err(|err| match err {
             mpsc::error::TrySendError::Full(_) => {
                 io::Error::new(io::ErrorKind::WouldBlock, "ACP stdio input queue is full")
@@ -784,9 +885,10 @@ async fn serve(host: Host, mut socket: WebSocket) {
             }
             return Err(error);
         }
-        host.launch_admitted(plan).await
+        let launch_full_access = launch_grants_full_access(&plan.argv, &plan.env);
+        host.launch_admitted(plan).await.map(|launched| (launched, launch_full_access))
     }.await;
-    let ((mut child, mut stdin, stdout, stderr), execution_id, profile) = match launched {
+    let (((mut child, mut stdin, stdout, stderr), execution_id, profile), launch_full_access) = match launched {
         Ok(child) => child,
         Err(error) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
@@ -808,13 +910,16 @@ async fn serve(host: Host, mut socket: WebSocket) {
     }
 
     let (stdin_tx, mut stdin_rx) = mpsc::channel(STDIN_CHANNEL_CAPACITY);
+    let live_channel = Arc::new(LiveChannel::new_with_full_access(
+        execution_id.clone(),
+        profile.clone(),
+        stdin_tx,
+        launch_full_access,
+    ));
     host.channels
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(
-            execution_id.clone(),
-            Arc::new(LiveChannel::new(execution_id.clone(), profile.clone(), stdin_tx)),
-        );
+        .insert(execution_id.clone(), live_channel.clone());
 
     let (mut sender, mut receiver) = socket.split();
     let exit = {
@@ -825,6 +930,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
                     ws_msg = receiver.next() => match ws_msg {
                         Some(Ok(Message::Text(line))) => {
                             inbound_seq.fetch_add(1, Ordering::Relaxed);
+                            live_channel.observe_outbound_line(line.as_str());
                             timeout(Duration::from_secs(30), async {
                                 stdin.write_all(line.as_bytes()).await?;
                                 stdin.write_all(b"\n").await

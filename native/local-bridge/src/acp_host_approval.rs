@@ -185,6 +185,31 @@ impl Host {
             return cancel_permission(&channel, &id).is_ok();
         }
 
+        // Orca-style full-access host safety net: when the ACP session is confirmed in
+        // full-access mode, auto-select an allow option for `session/request_permission`
+        // so stray engine-native tool/MCP prompts do not leak to chat, while preserving
+        // non-permission elicitations/questions for the user.
+        if permission && channel.is_full_access_for_session(session_id) {
+            let options = parse_acp_approval_options(params.get("options"));
+            if let Some(option) = options
+                .iter()
+                .find(|opt| opt.kind.as_deref() == Some("allow_once"))
+                .or_else(|| options.iter().find(|opt| opt.kind.as_deref() == Some("allow_always")))
+            {
+                if send(
+                    &channel,
+                    encode_response_ok(
+                        &id,
+                        json!({"outcome": {"outcome": "selected", "optionId": option.id}}),
+                    ),
+                )
+                .is_ok()
+                {
+                    return true;
+                }
+            }
+        }
+
         let request_id = rpc_id_string(&id);
         let rpc_id = id.to_value();
         self.approval_routes.lock().unwrap_or_else(|e| e.into_inner()).insert(

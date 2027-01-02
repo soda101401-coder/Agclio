@@ -408,7 +408,95 @@ private fun CommandsSubScreen(
     }
 
     DsSettingsSubPage {
-        // 1. Execution & Review
+        // 1. Primary Permission Mode (unified preset at top)
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSectionHeader(title = "权限模式")
+            val activePresetKey = when {
+                customExpanded || catalog?.customPreset == true -> "CUSTOM"
+                selectedPreset == "manual" -> "DEFAULT"
+                selectedPreset == "wide" -> "FULL_MACHINE"
+                selectedPreset == "auto" -> "TURBO"
+                else -> visiblePresets.firstOrNull().orEmpty()
+            }
+            val presetTitle = stringResource(R.string.settings_dialog_security_presets)
+            val presetOptions = visiblePresets.map { presetKey ->
+                val (labelRes, descRes) = when (presetKey) {
+                    "DEFAULT" -> R.string.review_ui_mode_default_title to R.string.review_ui_mode_default_description
+                    "FULL_MACHINE" -> R.string.review_ui_mode_full_machine_title to R.string.review_ui_mode_full_machine_description
+                    "TURBO" -> R.string.review_ui_mode_turbo_title to R.string.review_ui_mode_turbo_description
+                    else -> R.string.review_ui_mode_custom_title to R.string.review_ui_mode_custom_description
+                }
+                SettingsPermissionChoice(presetKey, stringResource(labelRes), stringResource(descRes))
+            }
+            var showPresetChoices by remember { mutableStateOf(false) }
+            val showCustomPolicies = activePresetKey == "CUSTOM"
+            if (showPresetChoices) {
+                SettingsPermissionChoices(
+                    title = presetTitle,
+                    options = presetOptions,
+                    selectedKey = activePresetKey,
+                    enabled = true,
+                    onDismiss = { showPresetChoices = false },
+                    onSelect = { presetKey ->
+                        if (presetKey != activePresetKey) {
+                            when (presetKey) {
+                                "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
+                                "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
+                                "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
+                                "CUSTOM" -> { customExpanded = true }
+                            }
+                        }
+                    }
+                )
+            }
+            DsGroupedCard(containerColor = cardBg) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val activePresetOption = presetOptions.firstOrNull { it.id == activePresetKey }
+                    DsSettingsRow(
+                        title = activePresetOption?.label ?: presetTitle,
+                        subtitle = activePresetOption?.description,
+                        showChevron = true,
+                        enabled = presetOptions.isNotEmpty(),
+                        onClick = { showPresetChoices = true }
+                    )
+                    DsExpandableContent(expanded = showCustomPolicies) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            DsOptionRow(
+                                title = stringResource(R.string.settings_dialog_terminal_command_execution),
+                                options = listOf(
+                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", stringResource(R.string.settings_dialog_ask_every_time)),
+                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
+                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
+                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", stringResource(R.string.settings_dialog_auto_run_eager))
+                                ),
+                                selected = activeAutoExec,
+                                onSelect = onSetGlobalCustomTerminalPolicy
+                            )
+                            com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            val selectedFilePolicy = when {
+                                activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
+                                activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
+                                activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
+                                else -> ""
+                            }
+                            DsOptionRow(
+                                title = stringResource(R.string.settings_dialog_files_outside_workspace),
+                                options = listOf(
+                                    DsSegmentOption("AGENT_SETTING_POLICY_ASK", stringResource(R.string.settings_dialog_ask)),
+                                    DsSegmentOption("AGENT_SETTING_POLICY_ALLOW", stringResource(R.string.settings_dialog_allow)),
+                                    DsSegmentOption("AGENT_SETTING_POLICY_DENY", stringResource(R.string.settings_dialog_deny))
+                                ),
+                                selected = selectedFilePolicy,
+                                onSelect = onSetGlobalCustomFileAccessPolicy
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Fine-grained Execution & Review
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = "执行与审阅")
 
@@ -493,92 +581,6 @@ private fun CommandsSubScreen(
                     selected = defaultApprovalScope,
                     onSelect = onSetDefaultApprovalScope
                 )
-            }
-        }
-
-        // 2. Security Presets
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            val activePresetKey = when {
-                customExpanded || catalog?.customPreset == true -> "CUSTOM"
-                selectedPreset == "manual" -> "DEFAULT"
-                selectedPreset == "wide" -> "FULL_MACHINE"
-                selectedPreset == "auto" -> "TURBO"
-                else -> visiblePresets.firstOrNull().orEmpty()
-            }
-            val presetTitle = stringResource(R.string.settings_dialog_security_presets)
-            val presetOptions = visiblePresets.map { presetKey ->
-                val (labelRes, descRes) = when (presetKey) {
-                    "DEFAULT" -> R.string.review_ui_mode_default_title to R.string.review_ui_mode_default_description
-                    "FULL_MACHINE" -> R.string.review_ui_mode_full_machine_title to R.string.review_ui_mode_full_machine_description
-                    "TURBO" -> R.string.review_ui_mode_turbo_title to R.string.review_ui_mode_turbo_description
-                    else -> R.string.review_ui_mode_custom_title to R.string.review_ui_mode_custom_description
-                }
-                SettingsPermissionChoice(presetKey, stringResource(labelRes), stringResource(descRes))
-            }
-            var showPresetChoices by remember { mutableStateOf(false) }
-            val showCustomPolicies = activePresetKey == "CUSTOM"
-            if (showPresetChoices) {
-                SettingsPermissionChoices(
-                    title = presetTitle,
-                    options = presetOptions,
-                    selectedKey = activePresetKey,
-                    enabled = true,
-                    onDismiss = { showPresetChoices = false },
-                    onSelect = { presetKey ->
-                        if (presetKey != activePresetKey) {
-                            when (presetKey) {
-                                "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
-                                "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
-                                "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
-                                "CUSTOM" -> { customExpanded = true }
-                            }
-                        }
-                    }
-                )
-            }
-            DsGroupedCard(containerColor = cardBg) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    DsSettingsRow(
-                        title = presetTitle,
-                        subtitle = presetOptions.firstOrNull { it.id == activePresetKey }?.label,
-                        showChevron = true,
-                        enabled = presetOptions.isNotEmpty(),
-                        onClick = { showPresetChoices = true }
-                    )
-                    DsExpandableContent(expanded = showCustomPolicies) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
-                            DsOptionRow(
-                                title = stringResource(R.string.settings_dialog_terminal_command_execution),
-                                options = listOf(
-                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", stringResource(R.string.settings_dialog_ask_every_time)),
-                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
-                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
-                                    DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", stringResource(R.string.settings_dialog_auto_run_eager))
-                                ),
-                                selected = activeAutoExec,
-                                onSelect = onSetGlobalCustomTerminalPolicy
-                            )
-                            com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
-                            val selectedFilePolicy = when {
-                                activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
-                                activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
-                                activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
-                                else -> ""
-                            }
-                            DsOptionRow(
-                                title = stringResource(R.string.settings_dialog_files_outside_workspace),
-                                options = listOf(
-                                    DsSegmentOption("AGENT_SETTING_POLICY_ASK", stringResource(R.string.settings_dialog_ask)),
-                                    DsSegmentOption("AGENT_SETTING_POLICY_ALLOW", stringResource(R.string.settings_dialog_allow)),
-                                    DsSegmentOption("AGENT_SETTING_POLICY_DENY", stringResource(R.string.settings_dialog_deny))
-                                ),
-                                selected = selectedFilePolicy,
-                                onSelect = onSetGlobalCustomFileAccessPolicy
-                            )
-                        }
-                    }
-                }
             }
         }
 

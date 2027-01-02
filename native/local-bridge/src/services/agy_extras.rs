@@ -442,6 +442,7 @@ pub(crate) fn apply_config_patch(
         current.permission_preset.clone()
     };
 
+    let is_turbo_preset = resolved_preset == PRESET_TURBO;
     let resolved_secure_mode = if req.enable_terminal_sandbox == Some(false) {
         false
     } else {
@@ -464,10 +465,22 @@ pub(crate) fn apply_config_patch(
             .map(normalize_planning_mode)
             .map(str::to_owned)
             .unwrap_or_else(|| current.planning_mode.clone()),
-        global_permission_grants: req
-            .global_permission_grants
-            .clone()
-            .unwrap_or_else(|| current.global_permission_grants.clone()),
+        global_permission_grants: if let Some(explicit) = req.global_permission_grants.clone() {
+            explicit
+        } else {
+            let mut grants = current.global_permission_grants.clone();
+            // Applying Turbo (full-auto) aligns MCP tools with the preset unless the user
+            // explicitly denied `mcp(*)`, preventing stray AGY Hub MCP approval prompts.
+            if is_turbo_preset
+                && !grants.deny.iter().any(|r| r.eq_ignore_ascii_case("mcp(*)"))
+            {
+                grants.ask.retain(|r| !r.eq_ignore_ascii_case("mcp(*)"));
+                if !grants.allow.iter().any(|r| r.eq_ignore_ascii_case("mcp(*)")) {
+                    grants.allow.push("mcp(*)".to_owned());
+                }
+            }
+            grants
+        },
     }
 }
 
@@ -876,6 +889,20 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(default.permission_preset, PRESET_DEFAULT);
+        assert!(turbo.global_permission_grants.allow.iter().any(|r| r.eq_ignore_ascii_case("mcp(*)")));
+
+        let mut denied_base = base.clone();
+        denied_base.global_permission_grants.deny.push("mcp(*)".into());
+        let turbo_denied = apply_config_patch(
+            &denied_base,
+            &AgyConfigUpdateRequest {
+                auto_execution_policy: Some(EAGER_AUTO_EXEC.to_owned()),
+                non_workspace_file_access_policy: Some(POLICY_ALLOW.to_owned()),
+                ..Default::default()
+            },
+        );
+        assert!(turbo_denied.global_permission_grants.deny.iter().any(|r| r.eq_ignore_ascii_case("mcp(*)")));
+        assert!(!turbo_denied.global_permission_grants.allow.iter().any(|r| r.eq_ignore_ascii_case("mcp(*)")));
     }
 
     #[test]
