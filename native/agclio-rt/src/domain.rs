@@ -69,8 +69,12 @@ pub enum TmpfileDisposition {
 
 /// Match a guest absolute path against the longest matching mount prefix.
 pub fn match_mount<'a>(mounts: &'a [MountEntry<'a>], guest_path: &[u8]) -> Option<MountEntry<'a>> {
+    match_mount_iter(mounts.iter().copied(), guest_path)
+}
+
+fn match_mount_iter<'a>(mounts: impl Iterator<Item=MountEntry<'a>>, guest_path: &[u8]) -> Option<MountEntry<'a>> {
     let mut best: Option<MountEntry<'a>> = None;
-    for &m in mounts {
+    for m in mounts {
         if path_under_prefix(guest_path, m.guest_prefix) {
             match best {
                 None => best = Some(m),
@@ -137,11 +141,21 @@ pub fn classify_linkat(
     src_guest: &[u8],
     dst_guest: &[u8],
 ) -> LinkDisposition {
-    let src_m = match match_mount(mounts, src_guest) {
+    classify_linkat_iter(mounts.iter().copied(), src_guest, dst_guest)
+}
+
+/// Apply the same longest-prefix and first-wins policy to a streamed mount
+/// table, avoiding a second materialized table on the syscall handler stack.
+pub(crate) fn classify_linkat_iter<'a>(
+    mounts: impl Iterator<Item=MountEntry<'a>> + Clone,
+    src_guest: &[u8],
+    dst_guest: &[u8],
+) -> LinkDisposition {
+    let src_m = match match_mount_iter(mounts.clone(), src_guest) {
         Some(m) => m,
         None => return LinkDisposition::CrossMountOrDirExdev,
     };
-    let dst_m = match match_mount(mounts, dst_guest) {
+    let dst_m = match match_mount_iter(mounts, dst_guest) {
         Some(m) => m,
         None => return LinkDisposition::CrossMountOrDirExdev,
     };
@@ -232,6 +246,31 @@ mod tests {
         assert_eq!(classify_bind_kind(b"/workspace", b"/dev", false), MountKind::PersistentBind);
         assert_eq!(classify_bind_kind(b"/dev/null", b"/workspace/null", false), MountKind::PersistentBind);
         assert_eq!(classify_bind_kind(b"/workspace/file", b"/dev/null", true), MountKind::ReadOnlyBind);
+    }
+
+    #[test]
+    fn streamed_linkat_preserves_root_order_and_longest_bind() {
+        let entries=[
+            MountEntry{id:0,guest_prefix:b"/",kind:MountKind::Rootfs},
+            MountEntry{id:1,guest_prefix:b"/",kind:MountKind::ReadOnlyBind},
+            MountEntry{id:2,guest_prefix:b"/work",kind:MountKind::PersistentBind},
+            MountEntry{id:3,guest_prefix:b"/work",kind:MountKind::ReadOnlyBind},
+            MountEntry{id:4,guest_prefix:b"/work/nested",kind:MountKind::ReadOnlyBind},
+            MountEntry{id:5,guest_prefix:b"/dev",kind:MountKind::VirtualProcSys},
+        ];
+        let cases:&[(&[u8],&[u8],LinkDisposition)]=&[
+            (b"/a",b"/b",LinkDisposition::RootfsInodeStore),
+            (b"/work/a",b"/work/b",LinkDisposition::PersistentBindInvertRename),
+            (b"/work/a",b"/work/other/b",LinkDisposition::CrossMountOrDirExdev),
+            (b"/work/a",b"/work/nested/b",LinkDisposition::ReadOnlyErofs),
+            (b"/work/a",b"/workish/b",LinkDisposition::CrossMountOrDirExdev),
+            (b"/dev/a",b"/b",LinkDisposition::VirtualRejectEperm),
+            (b"relative",b"/b",LinkDisposition::CrossMountOrDirExdev),
+        ];
+        for &(src,dst,expected) in cases {
+            assert_eq!(classify_linkat_iter(entries.iter().copied(),src,dst),expected);
+            assert_eq!(classify_linkat(&entries,src,dst),expected);
+        }
     }
 
     fn agclio_mounts() -> [MountEntry<'static>; 6] {

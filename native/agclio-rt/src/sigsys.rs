@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::domain::{classify_linkat, parent_dir, LinkDisposition, MountEntry, MountKind, MAX_MOUNTS};
+use crate::domain::{classify_linkat_iter, parent_dir, LinkDisposition, MountEntry, MountKind};
 use crate::elf::loader::{ul_exec_trapped, ul_exec_opened, ExecWorkGuard, LoaderWork, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
 use crate::fmt::format_u64;
 use crate::path::{
@@ -937,25 +937,12 @@ unsafe fn resolve_at_path_opts(
     )
 }}
 
-unsafe fn build_mount_entries<'a>(
-    cfg: &'a RuntimeConfig,
-    buf: &mut [MountEntry<'a>; MAX_MOUNTS + 1],
-) -> usize {
-    buf[0] = MountEntry {
-        id: 0,
-        guest_prefix: b"/",
-        kind: MountKind::Rootfs,
-    };
-    let mut n = 1usize;
-    for i in 0..cfg.bind_count {
-        buf[n] = MountEntry {
-            id: cfg.binds[i].id,
-            guest_prefix: cfg.binds[i].guest_bytes(),
-            kind: cfg.binds[i].kind,
-        };
-        n += 1;
-    }
-    n
+#[inline]
+fn cfg_mount_entries(cfg:&RuntimeConfig)->impl Iterator<Item=MountEntry<'_>>+Clone{
+    core::iter::once(MountEntry{id:0,guest_prefix:b"/",kind:MountKind::Rootfs})
+        .chain(cfg.binds[..cfg.bind_count].iter().map(|b|MountEntry{
+            id:b.id,guest_prefix:b.guest_bytes(),kind:b.kind,
+        }))
 }
 
 fn is_self_exe(guest: &[u8]) -> bool {
@@ -2248,9 +2235,7 @@ unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
             else{resolve_dirfd_base(cfg,x[2] as isize,base,&mut slot.path.rem,&mut slot.path.link)?};
         let (dn,_,_)=resolve_guest_path_with_work(cfg,&base[..blen],&raw[..len],false,
             &mut slot.cwd,&mut slot.aux,&mut slot.path.rem,&mut slot.path.link)?;
-        let mut entries=[MountEntry{id:0,guest_prefix:b"/",kind:MountKind::Rootfs};MAX_MOUNTS+1];
-        let count=build_mount_entries(cfg,&mut entries);
-        match classify_linkat(&entries[..count],&slot.g[..sn],&slot.cwd[..dn]){
+        match classify_linkat_iter(cfg_mount_entries(cfg),&slot.g[..sn],&slot.cwd[..dn]){
             LinkDisposition::RootfsInodeStore|LinkDisposition::PersistentBindInvertRename=>{},
             LinkDisposition::ReadOnlyErofs=>return Err(-EROFS),
             LinkDisposition::VirtualRejectEperm=>return Err(-EPERM),
@@ -2291,13 +2276,7 @@ unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
             Err(e) => return e,
         };
 
-    let mut m_entries = [MountEntry {
-        id: 0,
-        guest_prefix: b"/",
-        kind: MountKind::Rootfs,
-    }; MAX_MOUNTS + 1];
-    let m_count = build_mount_entries(cfg, &mut m_entries);
-    let disp = classify_linkat(&m_entries[..m_count], &sg[..sglen], &dg[..dglen]);
+    let disp = classify_linkat_iter(cfg_mount_entries(cfg), &sg[..sglen], &dg[..dglen]);
 
     if disp == LinkDisposition::ReadOnlyErofs {
         return -EROFS;
