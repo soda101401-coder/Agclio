@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 data class SessionSubagent(
     val subagentId: String,
     val childSessionId: String? = null,
+    val parentToolCallId: String? = null,
     val role: String? = null,
     val agentType: String? = null,
     val status: String = "running",
@@ -83,6 +84,7 @@ internal fun List<SessionSubagent>.upsertLegacySubagent(incoming: SessionSubagen
         }
         next[idx] = prev.copy(
             childSessionId = incoming.childSessionId.nonBlankOrNull() ?: prev.childSessionId,
+            parentToolCallId = incoming.parentToolCallId.nonBlankOrNull() ?: prev.parentToolCallId,
             role = incoming.role.nonBlankOrNull() ?: prev.role,
             agentType = incoming.agentType.nonBlankOrNull() ?: prev.agentType,
             status = mergedStatus,
@@ -148,6 +150,7 @@ fun SessionSubagent.toSubagentActivity(sequence: Int = 0): StructuredBlock.Subag
         sequence = sequence,
         timestampMs = maxOf(updatedAtMs, childActivity?.latestTimestampMs ?: 0),
         status = state,
+        parentTaskId = parentToolCallId.nonBlankOrNull(),
         nativeEventId = subagentId,
         childConversationId = childSessionId.nonBlankOrNull() ?: subagentId,
         role = role.orEmpty().ifBlank { agentType.orEmpty() },

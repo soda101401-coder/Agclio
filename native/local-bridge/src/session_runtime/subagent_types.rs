@@ -8,6 +8,10 @@ pub struct SessionSubagent {
     pub subagent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_session_id: Option<String>,
+    /// Canonical AG-UI 1.0 parent tool-call attribution linking a nested subagent run
+    /// back to the triggering tool call in the parent session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +151,9 @@ pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: Ses
         if non_blank(&incoming.child_session_id).is_some() {
             prev.child_session_id = incoming.child_session_id;
         }
+        if non_blank(&incoming.parent_tool_call_id).is_some() {
+            prev.parent_tool_call_id = incoming.parent_tool_call_id;
+        }
         if non_blank(&incoming.role).is_some() {
             prev.role = incoming.role;
         }
@@ -194,6 +201,7 @@ mod tests {
         SessionSubagent {
             subagent_id: id.to_owned(),
             child_session_id: Some(format!("child-{id}")),
+            parent_tool_call_id: Some(format!("call-{id}")),
             role: Some("explorer".to_owned()),
             agent_type: Some("Explore".to_owned()),
             status: status.to_owned(),
@@ -213,6 +221,7 @@ mod tests {
         let mut list = Vec::new();
         upsert_subagent(&mut list, sample("sa-1", "running", 100));
         let mut patch = sample("sa-1", "completed", 200);
+        patch.parent_tool_call_id = None;
         patch.role = None;
         patch.task_prompt = None;
         patch.result_summary = Some("Found 3 callers".to_owned());
@@ -220,10 +229,13 @@ mod tests {
 
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].status, "completed");
+        assert_eq!(list[0].parent_tool_call_id.as_deref(), Some("call-sa-1"));
         assert_eq!(list[0].role.as_deref(), Some("explorer"));
         assert_eq!(list[0].task_prompt.as_deref(), Some("Inspect bridge"));
         assert_eq!(list[0].result_summary.as_deref(), Some("Found 3 callers"));
         assert!(!list[0].can_cancel);
+        let wire = serde_json::to_value(&list[0]).expect("serialize subagent");
+        assert_eq!(wire["parentToolCallId"].as_str(), Some("call-sa-1"));
     }
 
     #[test]

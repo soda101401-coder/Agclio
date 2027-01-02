@@ -157,10 +157,14 @@ pub(super) fn step(index: usize, step: &Value, source: Source, mut emit: impl Fn
             _ => "unknown",
         };
         let meta = &step["metadata"];
+        let parent_tool_call_id = text(&meta["parentToolCallId"])
+            .or_else(|| text(&meta["toolCallId"]))
+            .or_else(|| text(&step["toolCallId"]));
         emit(SessionDelta::SubagentUpdated {
             subagent: SessionSubagent {
                 subagent_id: format!("agy:{index}:{slot}"),
                 child_session_id: child,
+                parent_tool_call_id,
                 role: text(&spec["role"])
                     .or_else(|| text(&browser["taskName"]))
                     .or_else(|| text(&invoke["subagentName"])),

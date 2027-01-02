@@ -152,10 +152,16 @@ pub(crate) fn project_acp_subagent_owned(store: &SessionStore, key: &SessionKey,
         state: standard_state,
         can_cancel: update.get("capabilities").map(|caps| caps["cancel"].is_object()),
     });
+    let parent_tool_call_id = non_empty_str(
+        update,
+        &["parentToolCallId", "parent_tool_call_id", "toolCallId", "tool_call_id"],
+    )
+    .map(str::to_owned);
     let delta = SessionDelta::SubagentUpdated {
             subagent: SessionSubagent {
                 subagent_id: subagent_id.to_owned(),
                 child_session_id,
+                parent_tool_call_id,
                 role,
                 agent_type,
                 status,
@@ -205,6 +211,7 @@ pub(crate) fn build_claude_task_subagent(ev: &Value) -> Option<SessionSubagent> 
     Some(SessionSubagent {
         subagent_id,
         child_session_id: Some(task_id.to_owned()),
+        parent_tool_call_id: tool_use_id.map(str::to_owned),
         role,
         agent_type,
         status,
@@ -324,10 +331,20 @@ pub(crate) fn build_tool_subagent(
         let norm = normalize_subagent_status(Some(&tool.status));
         if norm == "unknown" { "running".to_owned() } else { norm }
     };
+    let parent_tool_call_id = non_empty_str(
+        meta,
+        &["parentToolCallId", "parent_tool_call_id", "toolCallId", "tool_call_id"],
+    )
+    .map(str::to_owned)
+    .or_else(|| {
+        let trimmed = tool.id.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    });
     let can_cancel = status == "running";
     Some(SessionSubagent {
         subagent_id,
         child_session_id,
+        parent_tool_call_id,
         role,
         agent_type,
         status,
@@ -499,6 +516,7 @@ mod tests {
         }))
         .expect("started");
         assert_eq!(started.subagent_id, "agent-tu-1");
+        assert_eq!(started.parent_tool_call_id.as_deref(), Some("agent-tu-1"));
         assert_eq!(started.status, "running");
 
         let finished = build_claude_task_subagent(&json!({
@@ -544,8 +562,36 @@ mod tests {
         let sub = build_tool_subagent(&tool, Some("turn-7")).expect("subagent");
         assert_eq!(sub.subagent_id, "thr-child-42");
         assert_eq!(sub.child_session_id.as_deref(), Some("thr-child-42"));
+        assert_eq!(sub.parent_tool_call_id.as_deref(), Some("subagent:thr-child-42"));
         assert_eq!(sub.role.as_deref(), Some("explorer"));
         assert_eq!(sub.status, "running");
         assert!(sub.can_cancel);
+    }
+
+    #[test]
+    fn projects_acp_parent_tool_call_id_and_preserves_across_updates() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Acp, "parent-acp").unwrap();
+        project_acp_subagent(
+            &store,
+            &key,
+            &json!({
+                "sessionId": "child-acp-1",
+                "parentToolCallId": "tool-call-99",
+                "state": { "state": "running" }
+            }),
+        );
+        project_acp_subagent(
+            &store,
+            &key,
+            &json!({
+                "sessionId": "child-acp-1",
+                "state": { "state": "idle", "stopReason": "end_turn" }
+            }),
+        );
+        let snap = store.snapshot(&key).expect("snapshot");
+        assert_eq!(snap.subagents.len(), 1);
+        assert_eq!(snap.subagents[0].parent_tool_call_id.as_deref(), Some("tool-call-99"));
+        assert_eq!(snap.subagents[0].status, "completed");
     }
 }

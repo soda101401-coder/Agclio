@@ -76,6 +76,28 @@ class SessionTranscriptProjectionTest {
         assertEquals("completed", legacy.subagents.single().status)
     }
 
+    @Test fun subagentParentToolCallIdMapsToParentTaskIdAndSurvivesLegacyPartialUpdates() {
+        val attributed = SessionSubagent(
+            subagentId = "sa-child-1",
+            childSessionId = "child-1",
+            parentToolCallId = "call-agent-7",
+            role = "Explore",
+            status = "running",
+            updatedAtMs = 100,
+        )
+        assertEquals("call-agent-7", attributed.toSubagentActivity().parentTaskId)
+        val partialFollowUp = SessionSubagent(
+            subagentId = "sa-child-1",
+            status = "completed",
+            resultSummary = "Done",
+            updatedAtMs = 200,
+        )
+        val merged = listOf(attributed).upsertLegacySubagent(partialFollowUp).single()
+        assertEquals("call-agent-7", merged.parentToolCallId)
+        assertEquals("call-agent-7", merged.toSubagentActivity().parentTaskId)
+        assertEquals("Done", merged.toSubagentActivity().resultSummary)
+    }
+
     @Test fun currentPlanProjectionReplacesOnlyTypedNativePlansAndNeverParsesToolSteps() {
         val tool = ToolRecord("legacy-plan", "plan", "update_plan", "SUCCESS", meta = buildJsonObject {
             put("steps", JsonArray(listOf(buildJsonObject { put("content", "stale raw text"); put("status", "pending") })))

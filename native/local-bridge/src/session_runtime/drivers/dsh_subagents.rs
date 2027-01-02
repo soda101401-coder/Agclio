@@ -158,9 +158,16 @@ impl Children {
             self.remove(store, key, id);
             return;
         }
+        let parent_tool_call_id = entry["parentToolCallId"]
+            .as_str()
+            .or_else(|| entry["toolCallId"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let subagent = SessionSubagent {
             subagent_id: id.into(),
             child_session_id: Some(id.into()),
+            parent_tool_call_id,
             role: entry["name"].as_str().map(str::to_owned),
             task_prompt: entry["label"].as_str().map(str::to_owned),
             agent_type: None,
