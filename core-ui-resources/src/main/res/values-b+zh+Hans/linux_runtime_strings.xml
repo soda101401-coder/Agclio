@@ -109,7 +109,7 @@
     <string name="linux_executor_root_title">Root Chroot</string>
     <string name="linux_executor_root_description">通过 su 在全局命名空间运行原生内核 chroot（需已 Root）。所有智能体和终端均以完整 root 权限原生运行，自动挂载宿主 Android 目录到 /mnt/android/，并内置 android-root 直接执行宿主系统命令。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>
-    <string name="linux_executor_auto_description">自动选择兼容的执行器</string>
+    <string name="linux_executor_auto_description">自动使用 Agclio-RT；Root 需手动选择</string>
     <string name="linux_executor_explicit_description">固定使用此执行器，不自动回退</string>
     <string name="linux_executor_auto_resolved">新进程将使用：%1$s</string>
     <string name="linux_executor_format_incompatible">当前环境已使用不兼容的执行器文件格式</string>

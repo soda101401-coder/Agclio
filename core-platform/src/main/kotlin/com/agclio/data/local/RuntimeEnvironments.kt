@@ -461,7 +461,7 @@ object RuntimeEnvironments {
         context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy? = null,
         workspace: File? = null
     ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro,
-        policy ?: LinuxExecPolicy.DEFAULT, workspace,
+        policy ?: LinuxExecPolicy.AGCLIO_RT, workspace,
         preference = policy?.let(LinuxExecutorSelector::preference) ?:
             LinuxEnvironmentManager.executorPreference(context, distro))
 
@@ -474,7 +474,7 @@ object RuntimeEnvironments {
         context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(), workspace: File? = null
     ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro,
-        LinuxExecPolicy.DEFAULT, workspace, preference = preference, requirements = requirements)
+        LinuxExecPolicy.AGCLIO_RT, workspace, preference = preference, requirements = requirements)
 
     fun observeCurrent(context: Context): Flow<RuntimeEnvironment> {
         val app = context.applicationContext

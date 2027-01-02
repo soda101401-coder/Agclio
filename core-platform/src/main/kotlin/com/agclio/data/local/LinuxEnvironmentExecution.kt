@@ -38,7 +38,7 @@ internal fun buildCrestLaunchArgs(
 }
 
 internal fun LinuxEnvironmentManager.canExecutePreferenceImpl(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
-    LinuxExecutorPreference.AUTO -> supported(context)
+    LinuxExecutorPreference.AUTO -> canExecute(context, LinuxExecPolicy.AGCLIO_RT)
     LinuxExecutorPreference.AGCLIO_RT -> canExecute(context, LinuxExecPolicy.AGCLIO_RT)
     LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
     LinuxExecutorPreference.BURROW -> canExecute(context, LinuxExecPolicy.BURROW)

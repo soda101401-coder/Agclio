@@ -31,18 +31,15 @@ fn locks_burrow_revision_and_manifest_archive() {
     assert_eq!(lock.agclio_rt.target, "aarch64-unknown-none-softfloat");
 
     let manifest = ExecutorsManifest {
-        schema: 5,
+        schema: 6,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: "f".repeat(64),
         release_tag: "test".to_string(),
-        crest_tar_sha256: "c".repeat(64),
         termux_jni_tar_sha256: "t".repeat(64),
-        burrow_tar_sha256: "b".repeat(64),
         agclio_rt_tar_sha256: "a".repeat(64),
         host_git_tar_sha256: "g".repeat(64),
     };
-    assert_eq!(manifest.burrow_tar_sha256, "b".repeat(64));
     assert_eq!(manifest.agclio_rt_tar_sha256, "a".repeat(64));
 }
 

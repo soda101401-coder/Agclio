@@ -9,7 +9,7 @@ sealed interface HostTerminalTarget {
     data object Android : HostTerminalTarget
     data object Termux : HostTerminalTarget
     data class Linux(val distro: LinuxTerminalRuntime, val workspace: File? = null,
-        val policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) : HostTerminalTarget
+        val policy: LinuxExecPolicy = LinuxExecPolicy.AGCLIO_RT) : HostTerminalTarget
 }
 
 /** Android app-UID execution, without Termux initialization or inherited CLI credentials. */

@@ -9,7 +9,7 @@ use base64::Engine as _;
 use zip::ZipArchive;
 
 use crate::elf::{ElfRole, verify_elf_file, verify_stripped_copy};
-use crate::executors::{read_lock, verify_agclio_rt_dir, verify_burrow_dir, verify_crest_dir, verify_host_git_dir, verify_termux_jni_dir};
+use crate::executors::{read_lock, verify_agclio_rt_dir, verify_host_git_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
     sha256_bytes, sha256_file, find_ndk_llvm_bin, install_if_changed, read_pinned_ndk_version,
@@ -329,18 +329,14 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     }
     let runtime_core = rust_jni_dir.join("arm64-v8a/libagclio_runtime_core.so");
     let local_bridge = rust_jni_dir.join("arm64-v8a/libagclio_local_bridge.so");
-    let crest_dir = root.join("app/build/crest");
-    let crest_so = crest_dir.join("jniLibs/arm64-v8a/libcrest_chroot.so");
     let termux_dir = root.join("app/build/termux-jni");
     let termux_so = termux_dir.join("jniLibs/arm64-v8a/libtermux.so");
-    let burrow_dir = root.join("app/build/burrow");
-    let burrow_so = burrow_dir.join("jniLibs/arm64-v8a/libburrow.so");
     let agclio_rt_dir = root.join("app/build/agclio-rt");
     let agclio_rt_so = agclio_rt_dir.join("jniLibs/arm64-v8a/libagclio_rt.so");
 
     let host_git_dir = root.join("app/build/host-git");
     let host_git_so = host_git_dir.join("jniLibs/arm64-v8a/libagclio_git.so");
-    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so, &agclio_rt_so, &host_git_so] {
+    for lib in [&runtime_core, &local_bridge, &termux_so, &agclio_rt_so, &host_git_so] {
         if !lib.is_file() {
             return Err(format!("Missing ARM64 runtime input: {}", lib.display()));
         }
@@ -349,9 +345,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     let lock = read_lock(root)?;
     verify_elf_file(&runtime_core, ElfRole::Pie, None, None)?;
     verify_elf_file(&local_bridge, ElfRole::Pie, None, None)?;
-    verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
-    verify_burrow_dir(&lock, &burrow_dir)?;
     verify_agclio_rt_dir(root, &lock, &agclio_rt_dir)?;
     verify_host_git_dir(&lock, &host_git_dir)?;
     native_timer.finish();
@@ -434,6 +428,13 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         return Err("APK missing classes.dex".to_string());
     }
     // The bundled Termux am client and rooted chroot script were retired from Android.
+    for entry in &entry_set {
+        if entry.starts_with("assets/crest/") || entry.starts_with("assets/burrow/") ||
+            entry.starts_with("assets/proot/") || entry.contains("/libcrest_chroot.so") ||
+            entry.contains("/libburrow.so") || entry.contains("/libagclio_proot") {
+            return Err(format!("Retired Linux executor in APK: {entry}"));
+        }
+    }
     for retired in ["assets/bin/am.apk", "assets/chroot/chrootctl.sh"] {
         if entry_set.contains(retired) {
             return Err(format!("Retired runtime asset found in APK: {retired}"));
@@ -454,32 +455,8 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     verify_elf_file(&runtime_core, ElfRole::Pie, None, Some(&built_apk))?;
     verify_elf_file(&packaged_bridge, ElfRole::Pie, None, Some(&built_apk))?;
 
-    if read_zip_entry(&built_apk, "lib/arm64-v8a/libcrest_chroot.so")? != fs::read(&crest_so).map_err(|e| e.to_string())? {
-        return Err("APK libcrest_chroot.so differs from verified input".to_string());
-    }
     if read_zip_entry(&built_apk, "lib/arm64-v8a/libtermux.so")? != fs::read(&termux_so).map_err(|e| e.to_string())? {
         return Err("APK libtermux.so differs from verified input".to_string());
-    }
-    for name in ["LICENSE", "NOTICE", "source.txt"] {
-        let in_apk = read_zip_entry(&built_apk, &format!("assets/crest/{name}"))?;
-        let on_disk = fs::read(crest_dir.join("assets/crest").join(name))
-            .map_err(|e| format!("Failed to read assets/crest/{name}: {e}"))?;
-        if in_apk != on_disk {
-            return Err(format!("APK assets/crest/{name} differs from verified input"));
-        }
-    }
-    if read_zip_entry(&built_apk, "lib/arm64-v8a/libburrow.so")?
-        != fs::read(&burrow_so).map_err(|e| e.to_string())?
-    {
-        return Err("APK libburrow.so differs from verified input".to_string());
-    }
-    for name in ["LICENSE", "source.txt"] {
-        let in_apk = read_zip_entry(&built_apk, &format!("assets/burrow/{name}"))?;
-        let on_disk = fs::read(burrow_dir.join("assets/burrow").join(name))
-            .map_err(|e| format!("Failed to read assets/burrow/{name}: {e}"))?;
-        if in_apk != on_disk {
-            return Err(format!("APK assets/burrow/{name} differs from verified input"));
-        }
     }
     if read_zip_entry(&built_apk, "lib/arm64-v8a/libagclio_rt.so")?
         != fs::read(&agclio_rt_so).map_err(|e| e.to_string())?

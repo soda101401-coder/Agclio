@@ -87,6 +87,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
 
         /** APK payload only, not rootfs readiness or supervisor health. */
         fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean {
+            if (executor == LinuxExecutor.CREST || executor == LinuxExecutor.BURROW) return false
             val dir = context.applicationInfo.nativeLibraryDir
             val cacheKey = if (dir != null) "$dir:${executor.name}" else null
             if (cacheKey != null) {
@@ -104,7 +105,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
 
         fun isLegacyExecutorAvailable(context: Context, executor: LinuxExecutor): Boolean =
             LocalEnvironmentManager.isTermuxInstalled(context) && when (executor) {
-                LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
+                LinuxExecutor.CREST -> false
                 LinuxExecutor.AGCLIO_RT -> false
                 LinuxExecutor.BURROW -> false
                 LinuxExecutor.ROOT -> false

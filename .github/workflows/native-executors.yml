@@ -154,7 +154,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/native-bundle
-          key: native-executors-bundle-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fp.outputs.fingerprint }}
+          key: native-executors-bundle-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.fp.outputs.fingerprint }}
 
       - name: Build native executors from source on cache miss
         if: ${{ inputs.force_rebuild || (steps.prebuilt.outputs.hit != 'true' && steps.bundle-cache.outputs.cache-hit != 'true') }}

@@ -58,9 +58,7 @@ pub struct ExecutorsManifest {
     pub ndk: String,
     pub inputs_fingerprint: String,
     pub release_tag: String,
-    pub crest_tar_sha256: String,
     pub termux_jni_tar_sha256: String,
-    pub burrow_tar_sha256: String,
     pub agclio_rt_tar_sha256: String,
     pub host_git_tar_sha256: String,
 }
@@ -87,7 +85,7 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
     ];
     files.extend(agclio_rt_source_files(root, lock)?);
 
-    for extra_rel in ["native/crest/patches", "native/burrow/patches", "native/host-git/patches"] {
+    for extra_rel in ["native/host-git/patches"] {
         let extra_dir = root.join(extra_rel);
         if extra_dir.is_dir() {
             let mut extra_patches: Vec<PathBuf> = fs::read_dir(&extra_dir)
@@ -101,7 +99,7 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
     }
 
     let mut hasher = Sha256::new();
-    hasher.update(b"agclio-native-executors-v2\n");
+    hasher.update(b"agclio-native-executors-v3\n");
     for path in &files {
         let rel = path
             .strip_prefix(root)
@@ -454,9 +452,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
         }
         "all" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
-            build_crest(root, &lock, &crest_dir)?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
-            build_burrow(root, &lock, &ndk, &burrow_dir)?;
             build_agclio_rt(root, &lock, &agclio_rt_dir)?;
             build_host_git(root, &lock, &ndk, &host_git_dir)?;
         }
@@ -466,26 +462,16 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
 }
 
 fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
-    let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
-    let mut burrow_dir = root.join("app/build/burrow");
     let mut agclio_rt_dir = root.join("app/build/agclio-rt");
     let mut host_git_dir = root.join("app/build/host-git");
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--crest-dir" => {
-                i += 1;
-                crest_dir = PathBuf::from(args.get(i).ok_or("--crest-dir requires a path")?);
-            }
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
-            }
-            "--burrow-dir" => {
-                i += 1;
-                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--agclio-rt-dir" => {
                 i += 1;
@@ -501,9 +487,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
     }
 
     let lock = read_lock(root)?;
-    verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
-    verify_burrow_dir(&lock, &burrow_dir)?;
     verify_agclio_rt_dir(root, &lock, &agclio_rt_dir)?;
     verify_host_git_dir(&lock, &host_git_dir)?;
     println!("[xtask] native-executors verified successfully");
@@ -511,9 +495,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
 }
 
 fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
-    let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
-    let mut burrow_dir = root.join("app/build/burrow");
     let mut agclio_rt_dir = root.join("app/build/agclio-rt");
     let mut host_git_dir = root.join("app/build/host-git");
     let mut out_dir: Option<PathBuf> = None;
@@ -521,17 +503,9 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--crest-dir" => {
-                i += 1;
-                crest_dir = PathBuf::from(args.get(i).ok_or("--crest-dir requires a path")?);
-            }
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
-            }
-            "--burrow-dir" => {
-                i += 1;
-                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--agclio-rt-dir" => {
                 i += 1;
@@ -555,22 +529,12 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let fp = compute_inputs_fingerprint(root, &lock)?;
     let tag = release_tag_for(&lock, &fp);
 
-    verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
-    verify_burrow_dir(&lock, &burrow_dir)?;
     verify_agclio_rt_dir(root, &lock, &agclio_rt_dir)?;
     verify_host_git_dir(&lock, &host_git_dir)?;
 
     fs::create_dir_all(&out_dir)
         .map_err(|e| format!("Failed to create {}: {e}", out_dir.display()))?;
-
-    let crest_parent = crest_dir.parent().ok_or("Invalid crest dir")?;
-    let crest_name = crest_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or("Invalid crest dir name")?;
-    let crest_tar = out_dir.join("crest.tar.gz");
-    tar_gz_dirs(&crest_tar, crest_parent, &[crest_name])?;
 
     let termux_parent = termux_dir.parent().ok_or("Invalid termux dir")?;
     let termux_name = termux_dir
@@ -579,14 +543,6 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
         .ok_or("Invalid termux dir name")?;
     let termux_tar = out_dir.join("termux-jni.tar.gz");
     tar_gz_dirs(&termux_tar, termux_parent, &[termux_name])?;
-
-    let burrow_parent = burrow_dir.parent().ok_or("Invalid burrow dir")?;
-    let burrow_name = burrow_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or("Invalid burrow dir name")?;
-    let burrow_tar = out_dir.join("burrow.tar.gz");
-    tar_gz_dirs(&burrow_tar, burrow_parent, &[burrow_name])?;
 
     let agclio_rt_parent = agclio_rt_dir.parent().ok_or("Invalid agclio-rt dir")?;
     let agclio_rt_name = agclio_rt_dir.file_name().and_then(|s| s.to_str()).ok_or("Invalid agclio-rt dir name")?;
@@ -599,14 +555,12 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     tar_gz_dirs(&host_git_tar, host_git_parent, &[host_git_name])?;
 
     let manifest = ExecutorsManifest {
-        schema: 5,
+        schema: 6,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: fp,
         release_tag: tag,
-        crest_tar_sha256: sha256_file(&crest_tar)?,
         termux_jni_tar_sha256: sha256_file(&termux_tar)?,
-        burrow_tar_sha256: sha256_file(&burrow_tar)?,
         agclio_rt_tar_sha256: sha256_file(&agclio_rt_tar)?,
         host_git_tar_sha256: sha256_file(&host_git_tar)?,
     };
@@ -621,9 +575,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
         &bundle_tar,
         &out_dir,
         &[
-            "crest.tar.gz",
             "termux-jni.tar.gz",
-            "burrow.tar.gz",
             "agclio-rt.tar.gz",
             "host-git.tar.gz",
             "native-executors-manifest.json",
@@ -665,12 +617,10 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     // If individual component archives are not yet unpacked, extract the unified bundle tarball.
     let manifest_path = bundle_dir.join("native-executors-manifest.json");
     let unified_tar = bundle_dir.join("agclio-native-executors-arm64.tar.gz");
-    let crest_tar = bundle_dir.join("crest.tar.gz");
     let termux_tar = bundle_dir.join("termux-jni.tar.gz");
-    let burrow_tar = bundle_dir.join("burrow.tar.gz");
     let agclio_rt_tar = bundle_dir.join("agclio-rt.tar.gz");
     let host_git_tar = bundle_dir.join("host-git.tar.gz");
-    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !burrow_tar.is_file() || !agclio_rt_tar.is_file() || !host_git_tar.is_file())
+    if (!manifest_path.is_file() || !termux_tar.is_file() || !agclio_rt_tar.is_file() || !host_git_tar.is_file())
         && unified_tar.is_file()
     {
         untar_gz(&unified_tar, &bundle_dir)?;
@@ -687,21 +637,15 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
             manifest.inputs_fingerprint, expected_fp
         ));
     }
-    if manifest.schema != 5 {
+    if manifest.schema != 6 {
         return Err(format!("Unsupported native executors manifest schema: {}", manifest.schema));
     }
     if manifest.abi != lock.abi || manifest.ndk != lock.ndk {
         return Err("Native executors ABI/NDK mismatch".to_string());
     }
 
-    if sha256_file(&crest_tar)? != manifest.crest_tar_sha256 {
-        return Err("crest.tar.gz SHA-256 mismatch".to_string());
-    }
     if sha256_file(&termux_tar)? != manifest.termux_jni_tar_sha256 {
         return Err("termux-jni.tar.gz SHA-256 mismatch".to_string());
-    }
-    if sha256_file(&burrow_tar)? != manifest.burrow_tar_sha256 {
-        return Err("burrow.tar.gz SHA-256 mismatch".to_string());
     }
     if sha256_file(&agclio_rt_tar)? != manifest.agclio_rt_tar_sha256 {
         return Err("agclio-rt.tar.gz SHA-256 mismatch".to_string());
@@ -711,15 +655,11 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     }
 
     let app_build = root.join("app/build");
-    untar_gz(&crest_tar, &app_build)?;
     untar_gz(&termux_tar, &app_build)?;
-    untar_gz(&burrow_tar, &app_build)?;
     untar_gz(&agclio_rt_tar, &app_build)?;
     untar_gz(&host_git_tar, &app_build)?;
 
-    verify_crest_dir(&lock, &app_build.join("crest"))?;
     verify_termux_jni_dir(&lock, &app_build.join("termux-jni"))?;
-    verify_burrow_dir(&lock, &app_build.join("burrow"))?;
     verify_agclio_rt_dir(root, &lock, &app_build.join("agclio-rt"))?;
     verify_host_git_dir(&lock, &app_build.join("host-git"))?;
 

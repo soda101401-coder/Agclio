@@ -18,7 +18,7 @@
     <string name="onboarding_executor_crest_desc">免 Root 默认，稳定均衡</string>
     <string name="onboarding_executor_agclio_rt_desc">原生 AArch64 seccomp-SIGSYS 运行时</string>
     <string name="onboarding_executor_burrow_desc">用户态兼容执行器</string>
-    <string name="onboarding_executor_auto_desc">按设备环境自动选择</string>
+    <string name="onboarding_executor_auto_desc">自动使用 Agclio-RT</string>
 
     <string name="onboarding_mirror_section">Linux 镜像源</string>
     <string name="onboarding_mirror_row_title">镜像下载源</string>
