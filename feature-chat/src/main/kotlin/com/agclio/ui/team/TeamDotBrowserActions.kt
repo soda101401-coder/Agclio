@@ -35,6 +35,14 @@ private fun TeamDotController.browserRoom(): DotBrowserRoom? {
     return DotBrowserRoom(room, mapOf(member to model), member)
 }
 
+internal fun TeamDotController.notifyDotBrowserUserTurnStarted(roomId: String) {
+    browserRoom()?.takeIf { it.room == roomId }?.let { room ->
+        NativeBrowserSessions.onUserTurnStarted(
+            ownerMatches = { owner -> viewModel.teamRuntime.dotGroup.ownsBrowserSession(room.room, owner, room.members) },
+        )
+    }
+}
+
 internal class DotBrowserActions(
     val open: () -> Unit,
     val hasBrowser: Boolean,
