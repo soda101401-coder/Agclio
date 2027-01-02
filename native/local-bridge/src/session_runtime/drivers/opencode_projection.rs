@@ -475,10 +475,11 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
             } else if ev_type.ends_with(".ended") {
                 // Only emit ended text if not already streamed as deltas.
                 let already_has_thought = store
-                    .snapshot(&key)
-                    .and_then(|s| s.messages.into_iter().find(|m| m.id == msg_id))
-                    .and_then(|m| m.thought)
-                    .is_some_and(|t| !t.is_empty());
+                    .inspect_snapshot(&key, |s| {
+                        s.messages.iter().find(|m| m.id == msg_id)
+                            .and_then(|m| m.thought.as_deref())
+                            .is_some_and(|t| !t.is_empty())
+                    }) == Some(true);
                 if already_has_thought {
                     None
                 } else {

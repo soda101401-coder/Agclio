@@ -4,6 +4,7 @@ import com.agclio.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -62,7 +63,7 @@ object RustLocalBridge {
         init {
             LocalBridgeUnixSockets.register(baseUrl, unixSocketPath)
         }
-        private val closing = AtomicBoolean()
+        private val closing = MutableStateFlow(false)
         internal val serviceOwned: Boolean get() = serviceOwner != null
         private fun observedSameOwner(): RuntimeSharedBridgeConnection? {
             val expected = serviceOwner ?: return null
@@ -70,21 +71,18 @@ object RustLocalBridge {
                 it.serviceGeneration == expected.serviceGeneration && it.ownerRequest == expected.ownerRequest
             }
         }
-        val isAlive: Boolean get() = !closing.get() && (handle?.process?.isAlive
+        val isAlive: Boolean get() = !closing.value && (handle?.process?.isAlive
             ?: observedSameOwner()?.let { it.phase == RuntimeSharedBridgePhase.RUNNING && it.bridgeGeneration == generation } ?: false)
         internal val processExited: Boolean get() = handle?.let { !it.process.isAlive }
-            ?: RuntimeHostClient.bridgeOwner.value?.let {
-                it.serviceGeneration != serviceOwner?.serviceGeneration || it.ownerRequest != serviceOwner?.ownerRequest ||
-                    it.phase == RuntimeSharedBridgePhase.IDLE || it.phase == RuntimeSharedBridgePhase.FAILED
-            } ?: false
+            ?: observedBridgeOwnerExit(serviceOwner, RuntimeHostClient.bridgeOwner.value)
         internal val confirmedCleanExit: Boolean get() = handle?.let {
             !it.process.isAlive && runCatching { it.process.exitValue() == 0 }.getOrDefault(false)
         } ?: observedSameOwner()?.phase?.let { it == RuntimeSharedBridgePhase.IDLE } ?: false
 
-        internal fun awaitExit() {
+        internal suspend fun awaitExit() {
             val native = handle
             if (native != null) runCatching { native.process.waitFor() }
-            else while (!processExited && !closing.get()) Thread.sleep(250)
+            else awaitSharedBridgeExit(serviceOwner, RuntimeHostClient.bridgeOwner, closing)
         }
 
         private fun serviceOperation(kind: String, profile: String, payload: JSONObject, seconds: Long): JSONObject =
@@ -418,7 +416,7 @@ object RustLocalBridge {
                     observed.ownerRequest != serviceOwner.ownerRequest) return false
                 RuntimeHostClient.stopSharedBridgeOwner(ctx, serviceOwner)
                 val result = RuntimeHostClient.awaitSharedBridge(ctx, serviceOwner, allowStopping = true)
-                closing.set(true)
+                closing.value = true
                 return result.ownerRequest == serviceOwner.ownerRequest && result.phase == RuntimeSharedBridgePhase.IDLE
             }
             if (isAlive) runCatching { call("/api/shutdown", JSONObject(), timeoutSeconds = 3) }
@@ -428,7 +426,7 @@ object RustLocalBridge {
         @Synchronized
         override fun close() {
             LocalBridgeUnixSockets.unregister(baseUrl, unixSocketPath)
-            if (serviceOwned) closing.set(true) else closeProcess()
+            if (serviceOwned) closing.value = true else closeProcess()
         }
 
         private fun closeProcess(): Boolean {

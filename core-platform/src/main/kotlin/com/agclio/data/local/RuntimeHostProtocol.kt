@@ -1,6 +1,9 @@
 package com.agclio.data.local
 
 import android.os.Bundle
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import java.io.Serializable
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
@@ -95,6 +98,21 @@ class RuntimeSharedBridgeConnection internal constructor(
     val capabilities: List<String>,
     val unixSocketPath: String? = null,
 )
+
+/** Binder disconnect (null) is unknown. Keep this predicate identical for
+ * both observation and the post-listener retirement check. */
+internal fun observedBridgeOwnerExit(expected: RuntimeSharedBridgeConnection?, observed: RuntimeSharedBridgeConnection?): Boolean =
+    observed?.let {
+        it.serviceGeneration != expected?.serviceGeneration || it.ownerRequest != expected?.ownerRequest ||
+            it.phase == RuntimeSharedBridgePhase.IDLE || it.phase == RuntimeSharedBridgePhase.FAILED
+    } ?: false
+
+/** Detach only ends the listener; the caller still checks actual owner exit before cleanup. */
+internal suspend fun awaitSharedBridgeExit(expected: RuntimeSharedBridgeConnection?,
+    owner: StateFlow<RuntimeSharedBridgeConnection?>, detached: StateFlow<Boolean>) {
+    combine(owner, detached) { observed, closing -> closing || observedBridgeOwnerExit(expected, observed) }
+        .first { it }
+}
 
 enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMUX_PTY }
 

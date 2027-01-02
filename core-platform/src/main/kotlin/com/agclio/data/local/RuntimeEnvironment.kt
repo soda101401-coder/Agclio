@@ -185,7 +185,10 @@ sealed class RuntimeEnvironment {
             Thread({
                 try {
                     val code = execution.process.waitFor()
-                    lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
+                    val confirmed = if (execution.persistedId == recordId) {
+                        execution.confirmedStdioCompletion(code) { RustTerminalRuntime.inspectStdio(context, it) } != null
+                    } else LinuxEnvironmentLease.confirmed(context, recordId, code, true)
+                    lease.complete(confirmed)
                 } catch (_: Exception) { lease.close() }
             }, "owned-stdio-lease").apply { isDaemon = true; start() }
             return execution

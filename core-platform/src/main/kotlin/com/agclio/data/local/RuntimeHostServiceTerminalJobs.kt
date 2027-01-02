@@ -93,9 +93,7 @@ internal suspend fun RuntimeHostService.execute(entry: Entry, command: String, d
             }
         }
         code = process.waitFor()
-        val observed = execution.persistedId?.let { id ->
-            runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
-        }
+        val observed = execution.confirmedStdioCompletion(code) { RustTerminalRuntime.inspectStdio(this, it) }
         outcome = when {
             observed == null || !observed.confirmsCleanup(execution.persistedId, code, true) -> RuntimeHostPhase.LOST
             observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED

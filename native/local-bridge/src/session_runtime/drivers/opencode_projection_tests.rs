@@ -398,3 +398,30 @@ fn native_model_info_before_or_after_step_receipt_preserves_exact_usage(){
         assert_eq!(snapshot.usage.total_requests,1);
     }
 }
+
+#[test]
+fn reasoning_ended_long_history_uses_final_only_without_prior_delta() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Opencode,"long-reasoning").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.messages=(0..10_000).map(|i|serde_json::from_value(json!({
+        "id":format!("old-{i}"),"role":"assistant","text":"historical content"
+    })).unwrap()).collect();
+    store.replace_snapshot(snapshot);
+    let send=|kind:&str,id:&str,body:Value|{
+        let mut data=body;
+        data["sessionID"]=json!("long-reasoning");
+        data["assistantMessageID"]=json!(id);
+        project_opencode_sse_event(&store,"default",&json!({"type":kind,"data":data}));
+    };
+    send("session.reasoning.started","stream",json!({}));
+    send("session.reasoning.delta","stream",json!({"delta":"streamed"}));
+    send("session.reasoning.ended","stream",json!({"text":"streamed"}));
+    send("reasoning.ended","final",json!({"text":"final only"}));
+    send("reasoning.ended","final",json!({"text":"final only"}));
+    let observed=store.inspect_snapshot(&key,|s|{
+        let text=|id:&str|s.messages.iter().find(|m|m.id==id).and_then(|m|m.thought.clone());
+        (s.messages.len(),text("stream"),text("final"))
+    }).unwrap();
+    assert_eq!(observed,(10_002,Some("streamed".into()),Some("final only".into())));
+}

@@ -398,7 +398,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                         continue;
                     };
                     let name = if att.name.is_empty() { None } else { Some(att.name.as_str()) };
-                    let receipt_id = self.upload_file(&ep, &key.conversation_id, &raw_bytes, name).await?;
+                    let receipt_id = self.upload_file(&ep, &key.conversation_id, raw_bytes.into(), name).await?;
                     content.push(json!({ "type": "file", "receiptId": receipt_id }));
                 }
             }

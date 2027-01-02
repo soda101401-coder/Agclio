@@ -66,6 +66,26 @@ class RuntimeExecutionHandle internal constructor(
     private val registeredAt = System.currentTimeMillis()
     private val exitObservedAt = java.util.concurrent.atomic.AtomicLong(0)
 
+    // Only this live handle can share its attested native terminal receipt.
+    // Never persist it or publish a transport exit as native cleanup evidence.
+    private var stdioCompletion: PersistedRuntimeExecution? = null
+
+    @Synchronized
+    internal fun confirmedStdioCompletion(code: Int?, inspect: (String) -> PersistedRuntimeExecution?): PersistedRuntimeExecution? {
+        val nativeId = persistedId ?: return null
+        fun supervisorExited() = code != null && try { process.exitValue() == code }
+            catch (_: IllegalThreadStateException) { false }
+        if (supervisorExited()) {
+            stdioCompletion?.takeIf { it.confirmsCleanup(nativeId, code, true) }?.let { return it }
+        }
+        val fresh = runCatching { inspect(nativeId) }.getOrNull()
+        // Keep unknown, live, mismatched and unattested results uncached;
+        // the other consumer can still perform its original fresh query.
+        if (!supervisorExited() || fresh?.confirmsCleanup(nativeId, code, true) != true) return null
+        stdioCompletion = fresh
+        return fresh
+    }
+
     fun status(): RuntimeExecutionStatus {
         val code = try {
             process.exitValue()
