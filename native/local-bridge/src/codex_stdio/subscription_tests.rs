@@ -17,8 +17,8 @@ fn replay_requires_a_cursor_in_the_retained_sequence_range() {
     state.next_seq = 5;
     assert!(!state.can_replay(4));
     assert!(state.can_replay(5));
-    state.events.push_back((3, Utf8Bytes::from_static("three")));
-    state.events.push_back((4, Utf8Bytes::from_static("four")));
+    state.events.push_back((3, ReplayFrame::Wire(Utf8Bytes::from_static("three"))));
+    state.events.push_back((4, ReplayFrame::Wire(Utf8Bytes::from_static("four"))));
     assert!(!state.can_replay(2));
     assert!(state.can_replay(3));
     assert!(state.can_replay(5));
@@ -359,15 +359,83 @@ async fn authoritative_projection_backpressures_without_holding_native_mutex_or_
     // Projector's native pending-approval/account access must never wait behind a full queue's sender.
     assert!(tokio::time::timeout(Duration::from_secs(1), codex.inner.lock()).await.is_ok());
     for expected in 0..EVENT_BROADCAST_CAPACITY {
-        let NativeProjectionEvent::Frame(raw) = receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
-        let frame:Value=serde_json::from_str(raw.as_str()).unwrap();
+        let NativeProjectionEvent::Frame(frame) = receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
         assert_eq!(frame["seq"], expected as u64);
     }
     writer.await.unwrap();
-    let NativeProjectionEvent::Frame(raw)=receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
-    assert_eq!(serde_json::from_str::<Value>(raw.as_str()).unwrap()["data"]["method"],"turn/completed");
+    let NativeProjectionEvent::Frame(frame)=receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
+    assert_eq!(frame["data"]["method"],"turn/completed");
     codex.finish_projector("native exit".into());
     let NativeProjectionEvent::Exited(reason)=receiver.recv().await.unwrap() else {panic!("missing EOF")};
     assert_eq!(reason,"native exit");
     assert!(receiver.recv().await.is_none());
+}
+
+
+#[tokio::test]
+async fn same_read_text_batch_preserves_native_projection_and_legacy_observers() {
+    use crate::session_runtime::{drivers::codex_projection::project_owned_codex_frame,
+        store::SessionStore, types::{ProviderId,RunPhase,SessionKey}};
+    use tokio::io::BufReader;
+    let notify = |method: &str, params: Value| {
+        let mut params=params;params["threadId"]=json!("batch-thread");
+        json!({"method":method,"params":params})
+    };
+    let delta = |text: &str| notify("item/agentMessage/delta",json!({"turnId":"t","itemId":"answer","delta":text}));
+    let mut approval=notify("item/commandExecution/requestApproval",json!({"turnId":"t","itemId":"tool","command":"true"}));
+    approval["id"]=json!(7);
+    let mut input=Vec::new();
+    for event in [notify("turn/started",json!({"turn":{"id":"t"}})),
+        notify("item/started",json!({"turnId":"t","item":{"id":"answer","type":"agentMessage","text":"","phase":"final_answer"}})),
+        delta("first"),delta(" 你"),delta("好"),approval,
+        notify("serverRequest/resolved",json!({"requestId":7})),
+        notify("item/mcpToolCall/progress",json!({"turnId":"t","itemId":"tool","message":"progress"})),
+        delta(" tail"),
+        notify("item/completed",json!({"turnId":"t","item":{"id":"answer","type":"agentMessage","text":"first 你好 tail","phase":"final_answer"}})),
+        notify("turn/completed",json!({"turn":{"id":"t","status":"completed"}}))] {
+        input.extend(serde_json::to_vec(&event).unwrap());input.push(b'\n');
+    }
+    async fn run(input:&[u8], batch:bool, legacy:bool) -> (usize,Vec<String>,Vec<String>,String) {
+        let codex=test_codex();let _legacy=legacy.then(||codex.events.subscribe());
+        let mut projector=codex.subscribe_projector().unwrap();let stopping=codex.stop_requested.subscribe();
+        let requests=codex.native_requests();let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Codex,"batch-thread").unwrap();
+        let mut reader=BufReader::new(input);let mut line=Vec::new();let mut seq=0;
+        let mut barriers=Vec::new();let mut text_frames=Vec::new();
+        loop {
+            line.clear();let n=reader.read_until(b'\n',&mut line).await.unwrap();if n==0 {break;}
+            let value:Value=serde_json::from_slice(&line).unwrap();
+            if batch {codex.receive_read_line(value,n,&mut reader,MAX_LINE,&stopping).await;}
+            else {codex.receive_with_len(value,n).await;}
+            while let Ok(NativeProjectionEvent::Frame(frame))=projector.try_recv() {
+                assert_eq!(frame["seq"],seq as u64);seq+=1;
+                project_owned_codex_frame(&store,"default",&requests,&frame,None).await;
+                let method=frame["data"]["method"].as_str().unwrap();
+                if method=="item/agentMessage/delta" {text_frames.push(frame["data"]["params"]["delta"].as_str().unwrap().to_owned());}
+                else {
+                    barriers.push(method.to_owned());
+                    if method=="item/commandExecution/requestApproval" {
+                        let s=store.snapshot(&key).unwrap();assert_eq!(s.pending_approvals.len(),1);
+                        assert_eq!(s.messages.iter().find(|m|m.id=="answer").unwrap().text,"first 你好");
+                    }
+                    if method=="serverRequest/resolved" {assert!(store.snapshot(&key).unwrap().pending_approvals.is_empty());}
+                    if method=="item/mcpToolCall/progress" {assert_eq!(store.snapshot(&key).unwrap().native_ext["mcpToolProgress"]["tool"]["message"],"progress");}
+                }
+            }
+        }
+        codex.finish_projector("native EOF".into());
+        assert!(matches!(projector.recv().await,Some(NativeProjectionEvent::Exited(reason)) if reason=="native EOF"));
+        let snapshot=store.snapshot(&key).unwrap();assert_eq!(snapshot.run_state.phase,RunPhase::Idle);
+        assert!(snapshot.pending_approvals.is_empty());
+        let answer=snapshot.messages.iter().find(|m|m.id=="answer").unwrap().text.clone();
+        assert_eq!(answer,"first 你好 tail");
+        (seq,barriers,text_frames,answer)
+    }
+    let old=run(&input,false,false).await;
+    let new=run(&input,true,false).await;
+    let legacy=run(&input,true,true).await;
+    assert_eq!(new.0+1,old.0);assert_eq!(new.1,old.1);
+    assert_eq!(new.2.first().map(String::as_str),Some("first"));
+    assert_eq!(new.2.concat(),old.2.concat());assert_eq!(new.3,old.3);
+    assert_eq!(legacy,old);
 }

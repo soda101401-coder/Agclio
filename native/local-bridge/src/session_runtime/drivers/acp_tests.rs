@@ -1680,3 +1680,56 @@ async fn acp_probe_cli_auth_action_updates_auth_catalog_for_local_and_remote() {
     assert_eq!(acp.native_ext["acpProviders"]["gemini"]["state"], "authenticated");
     assert_eq!(acp.native_ext["acpProviders"]["gemini"]["accountLabel"], "Google");
 }
+
+#[tokio::test]
+async fn acp_list_summary_preserves_scope_drafts_and_first_user_title() {
+    let store = SessionStore::new();
+    let driver = AcpDriver::new(store.clone());
+    let make = |profile: &str, id: &str, time: i64, ext: Value| {
+        let mut snapshot = SessionSnapshot::empty(SessionKey::validated(profile, ProviderId::Acp, id).unwrap());
+        snapshot.updated_at_ms = time;
+        snapshot.native_ext = ext;
+        snapshot
+    };
+    let mut history = make("work", "history", 30, json!({"acpProvider":"one","cwd":"/repo","title":""}));
+    for (i, role, body) in [
+        (0, "assistant", "ignored".to_owned()),
+        (1, "user", String::new()),
+        (2, "user", "界".repeat(100)),
+        (3, "assistant", "large history".repeat(100_000)),
+    ] {
+        history.messages.push(SessionMessage {
+            id: i.to_string(), role: role.into(), text: body, thought: None,
+            tool_calls: vec![], blocks: vec![], content_rev: 0, turn_id: None,
+            streaming: false, meta: Value::Null, updated_at_ms: 30,
+        });
+    }
+    store.replace_snapshot(history);
+    for snapshot in [
+        make("work", "empty", 10, json!({"acpProvider":"two"})),
+        make("work", "explicit", 20, json!({"acpProvider":"one","title":"Explicit title","cwd":"/other"})),
+        make("work", "hidden", 50, json!({"acpProvider":"one","acpDraftLifecycle":{"state":"prepared"}})),
+        make("work", "unidentified", 60, json!({"title":"not ACP metadata"})),
+        make("personal", "history", 70, json!({"acpProvider":"one","title":"Other profile"})),
+    ] {
+        store.replace_snapshot(snapshot);
+    }
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    let mut expected = ["empty", "explicit", "history"].map(|id| {
+        let key = SessionKey::validated("work", ProviderId::Acp, id).unwrap();
+        (id, store.inspect_snapshot(&key, |s| s.updated_at_ms).unwrap())
+    });
+    expected.sort_by(|a, b| b.1.cmp(&a.1));
+    assert_eq!(rows.iter().map(|row| (row.key.conversation_id.as_str(), row.updated_at_ms)).collect::<Vec<_>>(), expected);
+    let row = |id: &str| rows.iter().find(|row| row.key.conversation_id == id).unwrap();
+    assert_eq!(row("history").title, "界".repeat(80));
+    assert_eq!(row("history").cwd.as_deref(), Some("/repo"));
+    assert_eq!(row("explicit").title, "Explicit title");
+    assert_eq!(row("empty").title, "two");
+    assert!(rows.iter().all(|row| row.key.profile == "work"));
+    let other = DriverContext { profile: "personal".into(), ..Default::default() };
+    let rows = driver.list_sessions(&other).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "Other profile");
+}

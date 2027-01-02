@@ -35,6 +35,7 @@ import kotlin.math.roundToInt
 private const val AGCLIO_IMAGE_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Agclio/1.0"
 
+const val AGCLIO_ANIMATED_REPEAT_COUNT_PARAM = "agclio#animated_repeat_count"
 private const val HEADER_PEEK_BYTES = 64
 private data class ScopedMedia(val source: String)
 
@@ -395,7 +396,8 @@ class NativeAnimatedImageDecoder(
             }
         }
         if (drawable is AnimatedImageDrawable) {
-            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+            val requestedRepeat = options.parameters.value<Int>(AGCLIO_ANIMATED_REPEAT_COUNT_PARAM)
+            drawable.repeatCount = requestedRepeat ?: AnimatedImageDrawable.REPEAT_INFINITE
         }
         DecodeResult(drawable = drawable, isSampled = isSampled)
     }

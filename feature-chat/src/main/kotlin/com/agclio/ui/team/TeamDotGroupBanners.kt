@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.agclio.ui.components.AGCLIO_ANIMATED_REPEAT_COUNT_PARAM
 import java.io.File
 
 /**
@@ -123,6 +125,8 @@ internal fun TeamDotNotoAvatarImage(
     animated: Boolean,
     size: Dp,
     modifier: Modifier = Modifier,
+    repeatCount: Int? = null,
+    playbackNonce: Int = 0,
 ) {
     val context = LocalContext.current
     var assetFile by remember(codepoint, animated) {
@@ -153,10 +157,20 @@ internal fun TeamDotNotoAvatarImage(
     }
     if (file != null && !failed) {
         AsyncImage(
-            model = remember(file.absolutePath) {
+            model = remember(file.absolutePath, repeatCount, playbackNonce) {
                 ImageRequest.Builder(context)
                     .data(file)
                     .crossfade(false)
+                    .apply {
+                        if (repeatCount != null) {
+                            setParameter(AGCLIO_ANIMATED_REPEAT_COUNT_PARAM, repeatCount)
+                            // Avoid sharing a stateful once-played AnimatedImageDrawable across instances.
+                            memoryCachePolicy(CachePolicy.DISABLED)
+                        }
+                        if (playbackNonce != 0) {
+                            setParameter("agclio#playback_nonce", playbackNonce, memoryCacheKey = null)
+                        }
+                    }
                     .build()
             },
             contentDescription = null,

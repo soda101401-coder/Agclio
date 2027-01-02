@@ -87,6 +87,7 @@ internal fun TeamDotMessageContextOverlay(
     onSelectText: (TeamDotMessageMenuTarget) -> Unit,
     onDismiss: () -> Unit,
     isPinned: Boolean = false,
+    selectedReactionEmojis: Set<String> = emptySet(),
     onTogglePin: ((TeamDotMessageMenuTarget) -> Unit)? = null,
     onSelectReaction: ((TeamDotMessageMenuTarget, String, Offset, Float) -> Unit)? = null,
     bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
@@ -95,6 +96,7 @@ internal fun TeamDotMessageContextOverlay(
     val expanded = target?.anchor != null
     var activeTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var activeIsPinned by remember { mutableStateOf(isPinned) }
+    var activeSelectedReactionEmojis by remember { mutableStateOf(selectedReactionEmojis) }
     var mounted by remember { mutableStateOf(false) }
     var liftedBoundsReady by remember { mutableStateOf(false) }
     var liftMatchesSource by remember { mutableStateOf(false) }
@@ -125,6 +127,7 @@ internal fun TeamDotMessageContextOverlay(
             val switchedMessage = activeTarget?.messageId != target.messageId
             activeTarget = target
             activeIsPinned = isPinned
+            activeSelectedReactionEmojis = selectedReactionEmojis
             reactionGridExpanded = false
             exitingViaReaction = false
             afterClose = null
@@ -322,6 +325,7 @@ internal fun TeamDotMessageContextOverlay(
                         TeamDotReactionPickerBar(
                             isUser = shown.isUser,
                             expanded = reactionGridExpanded,
+                            selectedEmojis = activeSelectedReactionEmojis,
                             shadowScale = menuProgress.value.coerceIn(0f, 1f),
                             onExpandedChange = { if (expanded) reactionGridExpanded = it },
                             onSelectEmoji = { emoji, startWindowOffset, chargeLevel ->

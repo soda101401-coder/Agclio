@@ -1542,12 +1542,13 @@ class RustAgentChatBackend(
             }?.let {
                 SessionKey(profile = profile, provider = provider, conversationId = it)
             }
-            val sessionAttachments = withContext(Dispatchers.IO) {
+            val emptyLocalAttachments = attachments.isEmpty() && !AuthPreferences.isRemoteEndpoint()
+            val sessionAttachments = if (emptyLocalAttachments) emptyList() else withContext(Dispatchers.IO) {
                 val native = attachmentContext?.let { com.agclio.data.files.AttachedFiles.nativeMediaForSend(it, attachments) }
                     ?: attachments
                 native.map { it.toSessionAttachment() }
             }
-            val physicalKeys = attachmentContext?.let { app -> withContext(Dispatchers.IO) {
+            val physicalKeys = if (emptyLocalAttachments) emptyList() else attachmentContext?.let { app -> withContext(Dispatchers.IO) {
                 com.agclio.data.files.AttachedFiles.prepareHostResourceKeys(app, attachments, AuthPreferences.isRemoteEndpoint())
             } }.orEmpty()
             // The direct send uses the existing temporary resource index, not the offline delivery journal.

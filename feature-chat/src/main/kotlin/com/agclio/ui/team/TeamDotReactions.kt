@@ -1,41 +1,20 @@
 package com.agclio.ui.team
 
 import android.content.Context
-import android.graphics.Paint
-import android.graphics.Typeface
-import com.agclio.core.resources.R
-import com.agclio.theme.AgclioDesign
-import com.agclio.theme.AppMotion
-import com.agclio.theme.isAppInDarkTheme
-import com.agclio.ui.chat.gestureScreenBounds
-import com.agclio.ui.designsystem.DsFloatingPopover
-import com.agclio.ui.designsystem.DsMaterialPreset
-import com.agclio.ui.designsystem.DsRoundedIcons
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -48,19 +27,12 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -80,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,23 +59,28 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.agclio.core.resources.R
+import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
+import com.agclio.theme.isAppInDarkTheme
+import com.agclio.ui.chat.gestureScreenBounds
+import com.agclio.ui.designsystem.DsFloatingPopover
+import com.agclio.ui.designsystem.DsMaterialPreset
+import com.agclio.ui.designsystem.DsRoundedIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.random.Random
 
 private val QUICK_REACTION_EMOJIS = listOf(
     "\u2764\uFE0F",
@@ -166,6 +141,7 @@ internal fun TeamDotReactionPickerBar(
     onExpandedChange: (Boolean) -> Unit,
     onSelectEmoji: (emoji: String, startWindowOffset: Offset, chargeLevel: Float) -> Unit,
     modifier: Modifier = Modifier,
+    selectedEmojis: Set<String> = emptySet(),
     shadowScale: Float = 1f,
 ) {
     val isDark = isAppInDarkTheme()
@@ -239,6 +215,9 @@ internal fun TeamDotReactionPickerBar(
                                 ReactionInteractiveEmojiCell(
                                     emoji = emoji,
                                     staggerIndex = orderIdx,
+                                    selected = emoji in selectedEmojis,
+                                    animated = !reducedMotion,
+                                    repeatCount = 0,
                                     pickerRootCoords = pickerRootCoords,
                                     activeCharge = activeCharge,
                                     repulsionRadiusPx = repulsionRadiusPx,
@@ -289,19 +268,10 @@ internal fun TeamDotReactionPickerBar(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
+                                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QUICK_REACTION_EMOJIS.take(4).forEach { quick ->
-                                    Text(
-                                        text = quick,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.graphicsLayer { alpha = 0.55f },
-                                    )
-                                }
-                            }
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
@@ -341,6 +311,9 @@ internal fun TeamDotReactionPickerBar(
                                 ReactionInteractiveEmojiCell(
                                     emoji = emoji,
                                     staggerIndex = min(idx, 14),
+                                    selected = emoji in selectedEmojis,
+                                    animated = false,
+                                    repeatCount = null,
                                     pickerRootCoords = pickerRootCoords,
                                     activeCharge = activeCharge,
                                     repulsionRadiusPx = repulsionRadiusPx,
@@ -453,6 +426,9 @@ internal fun TeamDotReactionPickerBar(
 private fun ReactionInteractiveEmojiCell(
     emoji: String,
     staggerIndex: Int,
+    selected: Boolean,
+    animated: Boolean,
+    repeatCount: Int?,
     pickerRootCoords: LayoutCoordinates?,
     activeCharge: ActiveEmojiCharge?,
     repulsionRadiusPx: Float,
@@ -462,6 +438,7 @@ private fun ReactionInteractiveEmojiCell(
     onReleaseSelect: (emoji: String, startWindowOffset: Offset, chargeLevel: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var cellCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -610,20 +587,36 @@ private fun ReactionInteractiveEmojiCell(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f))
+                    .border(
+                        width = AgclioDesign.borders.hairline,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.24f),
+                        shape = CircleShape,
+                    ),
+            )
+        }
         ReactionAnimatedEmoji(
             emoji = emoji,
             size = 28.dp,
-            animated = !reducedMotion,
+            animated = animated,
+            repeatCount = repeatCount,
         )
     }
 }
 
 @Composable
-private fun ReactionAnimatedEmoji(
+internal fun ReactionAnimatedEmoji(
     emoji: String,
     size: Dp,
     animated: Boolean,
     modifier: Modifier = Modifier,
+    repeatCount: Int? = null,
+    playbackNonce: Int = 0,
 ) {
     val codepoint = remember(emoji) { TeamDotNotoAvatarCatalog.unicodeToCodepoint(emoji) }
     if (codepoint.isNotEmpty()) {
@@ -632,6 +625,8 @@ private fun ReactionAnimatedEmoji(
             animated = animated,
             size = size,
             modifier = modifier,
+            repeatCount = repeatCount,
+            playbackNonce = playbackNonce,
         )
     } else {
         Text(

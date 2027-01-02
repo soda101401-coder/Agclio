@@ -207,16 +207,17 @@ impl CodexDriver {
         let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
-                let raw=match event {
-                    crate::session_runtime::native_projection::NativeProjectionEvent::Frame(raw)=>raw,
-                    crate::session_runtime::native_projection::NativeProjectionEvent::Exited(reason)=>{
+                let frame = match event {
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Frame(frame) => frame,
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Exited(reason) => {
                         if !hosted || runtime.is_some() {
-                            project_codex_owner_exit(&store,&profile,runtime.as_deref().map(|id|(id,key)),&reason);
+                            project_codex_owner_exit(&store, &profile, runtime.as_deref().map(|id| (id, key)), &reason);
                         }
                         break;
                     }
                 };
-                if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
+                {
+                            let frame = frame.as_ref();
                             let data = frame.get("data").unwrap_or(&frame["payload"]);
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }

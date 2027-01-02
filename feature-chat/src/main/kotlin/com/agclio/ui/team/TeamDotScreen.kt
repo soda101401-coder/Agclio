@@ -780,8 +780,21 @@ private fun TeamDotRoomConversation(
     TeamDotReactionFlightOverlay(coordinator = reactionCoordinator)
     }
 
+    val contextSelectedReactionEmojis = remember(contextTarget?.messageId, state.activeThreadId) {
+        val targetId = contextTarget?.messageId ?: return@remember emptySet()
+        val existingItem = controller.timelineMessagesFlow.value
+            .messagesFor(state.activeThreadId)
+            ?.firstOrNull { it.id == targetId }
+        val existingReactions = when (existingItem) {
+            is TeamDotThreadItem.UserBubble -> existingItem.reactions
+            is TeamDotThreadItem.DotBubble -> existingItem.reactions
+            else -> emptyList()
+        }
+        existingReactions.asSequence().filter { it.mine }.map { it.emoji }.toSet()
+    }
     TeamDotMessageContextOverlay(
         target = contextTarget,
+        selectedReactionEmojis = contextSelectedReactionEmojis,
         bubbleStyle = state.dotBubbleStyle,
         onLiftedMessageChanged = { liftedContextMessage = it },
         onReply = { target ->

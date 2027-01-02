@@ -675,11 +675,26 @@ impl SessionStore {
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
+            // Subsequent chunks appended to an already non-empty tail reasoning block
+            // do not alter `derive_turn_summaries` (which only checks non-emptiness).
+            let skip_thought_turn_summary = match &delta {
+                SessionDelta::ThoughtAppend { message_id, .. } => {
+                    slot.snapshot.canonical_meta.turn_summaries.is_some()
+                        && slot.snapshot.messages.iter().rev().find(|m| m.id == *message_id).is_some_and(|m| {
+                            m.streaming
+                                && matches!(
+                                    m.blocks.last(),
+                                    Some(MessageBlock::Reasoning { text }) if !text.trim().is_empty()
+                                )
+                        })
+                }
+                _ => false,
+            };
             let meta_before = (usage_inputs_changed || usage_prices_complete.is_some() || matches!(&delta,
                 SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
                 SessionDelta::RunStateChanged { .. } | SessionDelta::ToolRecordUpsert { .. } |
-                SessionDelta::MessageUpsert { .. } | SessionDelta::MessageFinish { .. } |
-                SessionDelta::ThoughtAppend { .. }))
+                SessionDelta::MessageUpsert { .. } | SessionDelta::MessageFinish { .. })
+                || (matches!(&delta, SessionDelta::ThoughtAppend { .. }) && !skip_thought_turn_summary))
                 .then(|| slot.snapshot.canonical_meta.clone());
             let previous_plans = matches!(&delta, SessionDelta::NativeExtPatched { patch }
                 if key.provider == ProviderId::Dsh && (patch.get("todos").is_some() ||
@@ -739,8 +754,7 @@ impl SessionStore {
                     SessionDelta::ToolRecordUpsert { .. }
                         | SessionDelta::MessageUpsert { .. }
                         | SessionDelta::MessageFinish { .. }
-                        | SessionDelta::ThoughtAppend { .. }
-                ) {
+                ) || (matches!(&delta, SessionDelta::ThoughtAppend { .. }) && !skip_thought_turn_summary) {
                     let derived_turns = feed_projection::derive_turn_summaries(&slot.snapshot);
                     slot.snapshot.canonical_meta.turn_summaries = Some(derived_turns);
                 }
@@ -841,14 +855,14 @@ impl SessionStore {
                 folded_children,
             });
             slot.push_event(event.clone());
-            let snap = delta_is_durable.then(|| slot.snapshot.clone());
+            let snap = (delta_is_durable && self.sync.is_some()).then(|| slot.snapshot.clone());
             let dirty = if delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
                 else { ProjectionDirty::default() };
             (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh)
         };
-        if let Some(snap) = persisted_snap {
+        if delta_is_durable {
             self.persist_current_checkpoint(key);
-            if let Some(sync) = &self.sync {
+            if let (Some(sync), Some(snap)) = (&self.sync, persisted_snap) {
                 let failed = sync.sync_delta(&snap, &event.delta, dirty);
                 self.retry_projection(key, failed);
             }
@@ -1046,13 +1060,22 @@ impl SessionStore {
     }
 }
 
-fn should_persist_delta(delta: &SessionDelta) -> bool {
-    !matches!(
-        delta,
-        SessionDelta::MessageAppend { .. }
-            | SessionDelta::ThoughtAppend { .. }
-            | SessionDelta::ToolOutputAppend { .. }
+fn is_in_flight_tool_status(status: &str) -> bool {
+    matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "running" | "in_progress" | "pending" | "queued" | "executing" | "starting"
     )
+}
+
+fn should_persist_delta(delta: &SessionDelta) -> bool {
+    match delta {
+        SessionDelta::MessageAppend { .. }
+        | SessionDelta::ThoughtAppend { .. }
+        | SessionDelta::ToolOutputAppend { .. } => false,
+        SessionDelta::ToolRecordUpsert { tool, .. }
+            if tool.exit_code.is_none() && is_in_flight_tool_status(&tool.status) => false,
+        _ => true,
+    }
 }
 
 fn stream_delta_bytes(delta: &SessionDelta) -> usize {
@@ -1060,6 +1083,13 @@ fn stream_delta_bytes(delta: &SessionDelta) -> usize {
         SessionDelta::MessageAppend { delta, .. }
         | SessionDelta::ThoughtAppend { delta, .. }
         | SessionDelta::ToolOutputAppend { delta, .. } => delta.len(),
+        SessionDelta::ToolRecordUpsert { tool, .. }
+            if tool.exit_code.is_none() && is_in_flight_tool_status(&tool.status) =>
+        {
+            tool.output.len()
+                .saturating_add(tool.command.as_deref().map_or(0, str::len))
+                .saturating_add(64)
+        }
         _ => 0,
     }
 }
