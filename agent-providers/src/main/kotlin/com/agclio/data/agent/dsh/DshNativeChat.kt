@@ -97,7 +97,7 @@ class DshNativeChat(
     val current = backend.currentConversation.map { it?.takeIf { chat -> chat.agent == com.agclio.domain.model.AgentKind.DSH && chat.acpProvider == null } }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val pending = combine(current, backend.nativeExt, backend.pendingApprovals) { chat, wire, items ->
+    val pending = combine(current, backend.observeDshUserQuestions(), backend.pendingApprovals) { chat, questions, items ->
         val id = chat?.id?.takeIf { backend.dshFocusToken(it) != null } ?: return@combine DshPendingInteractions()
         val approvals = items.mapNotNull { item ->
             val native = (item.payload as? JsonObject).orEmptyObject()
@@ -111,7 +111,7 @@ class DshNativeChat(
             item.takeIf { native.str("event") == "user-questions/request" }
                 ?.let { DshProtocol.decodeUserQuestionRequest(it.requestId, id, payload) }
         }
-        val continued = wire.obj("userQuestions").array("active").mapNotNull {
+        val continued = questions.array("active").mapNotNull {
             val entry = it as? JsonObject ?: return@mapNotNull null
             val call = entry.str("callId") ?: return@mapNotNull null
             if (entry.str("state") != "continued" || waiting.any { row -> row.waitCallId == call || row.callId == call }) {
@@ -123,13 +123,13 @@ class DshNativeChat(
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), DshPendingInteractions())
 
     val plan = backend.planModeActive
-    val goalState: StateFlow<DshGoalState?> = combine(current, backend.nativeExt) { chat, wire ->
+    val goalState: StateFlow<DshGoalState?> = combine(current, backend.observeDshGoalReceipt()) { chat, goal ->
         if (chat == null || backend.dshFocusToken(chat.id) == null) null
-        else DshExtensionsProtocol.decodeGoalState(wire.objOrNull()?.get("goal"))
+        else DshExtensionsProtocol.decodeGoalState(goal)
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
-    val actionCards: StateFlow<List<DshActionCard>> = combine(current, backend.nativeExt) { chat, wire ->
+    val actionCards: StateFlow<List<DshActionCard>> = combine(current, backend.observeDshActionCards()) { chat, cards ->
         if (chat == null || backend.dshFocusToken(chat.id) == null) emptyList()
-        else wire.objOrNull().array("actionCards").mapNotNull { item ->
+        else cards.orEmpty().mapNotNull { item ->
             val card = item as? JsonObject ?: return@mapNotNull null
             val id = card.str("cardId") ?: return@mapNotNull null
             DshActionCard(id, card.int("turn") ?: 0, card.str("action").orEmpty(),
@@ -167,8 +167,7 @@ class DshNativeChat(
         _defaultPermissionPreset.value = value
     }
 
-    val agentTeamState: StateFlow<DshAgentTeamState?> = combine(current, backend.nativeExt) { chat, wire ->
-        val team = wire.objOrNull()?.get("agentTeam") as? JsonObject
+    val agentTeamState: StateFlow<DshAgentTeamState?> = combine(current, backend.observeDshAgentTeam()) { chat, team ->
         if (chat == null || backend.dshFocusToken(chat.id) == null || team == null) null
         else DshAgentTeamState(enabled = team.bool("enabled") == true, tasks = team.array("tasks").mapNotNull { item ->
             val task = item as? JsonObject ?: return@mapNotNull null
@@ -371,16 +370,14 @@ class DshNativeChat(
         permissionTitle: (Boolean) -> String,
     ): Flow<List<AgentControl>> = combine(
         combine(catalog, permissions, agents, ::Triple),
-        backend.nativeExt, current,
-    ) { (catalog, presets, agents), wire, chat ->
+        backend.observeDshControls(), current,
+    ) { (catalog, presets, agents), controls, chat ->
         // Draft controls belong to the shared Rust catalog and first-send receipt path.
         if (chat == null || backend.isDraft(chat.id)) return@combine emptyList()
-        val selected = wire.obj("modelSelection").obj("next")
-        val effort = selected.str("reasoningEffort")
-        val currentPermission = wire.obj("permissions").str("currentValue")
-        val currentAgent = wire.obj("agentPreset").str("id")
-            ?: wire.obj("agentPreset").str("currentValue") ?: wire.objOrNull()?.str("agentPreset")
-        val plan = wire.obj("plan").bool("active")
+        val effort = controls?.reasoningEffort
+        val currentPermission = controls?.permissionPreset
+        val currentAgent = controls?.agentPreset
+        val plan = controls?.planActive
         val spec = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             .firstOrNull { it.compositeId == modelId.ifBlank { catalog.defaultSelection?.compositeId.orEmpty() } }
         buildList {
@@ -408,7 +405,7 @@ class DshNativeChat(
                 selectedId = if (plan) "plan" else "execute",
                 choices = listOf(AgentControlChoice("execute", "Execute"), AgentControlChoice("plan", "Plan")),
             ))
-            if (wire.objOrNull()?.bool("agentPresetSelectable") != false) {
+            if (controls?.agentPresetSelectable != false) {
                 dshAgentPresetControl(agents, currentAgent.orEmpty(), null, draft = false)?.let(::add)
             }
         }
@@ -433,9 +430,9 @@ class DshNativeChat(
             else -> return completed(AgentControlWriteState.Rejected())
         }
         val target = request.binding
-        val nativeOwner = backend.nativeExt.value.obj("dshOwner")
+        val nativeOwner = backend.currentDshOwnerReceipt()
         fun current() = binding(target.conversationId, target.modelId) == target &&
-            backend.nativeExt.value.obj("dshOwner") == nativeOwner &&
+            backend.currentDshOwnerReceipt() == nativeOwner &&
             (request.optionId != "reasoning" ||
                 (target.modelId.isNotBlank() && backend.selectedModelId.value == target.modelId))
         if (!current()) return completed(AgentControlWriteState.Rejected())
@@ -453,13 +450,13 @@ class DshNativeChat(
         val id = currentId() ?: return
         val pending = backend.pendingApprovals.value.firstOrNull { it.requestId == eventId && it.kind == "dsh_permission" } ?: return
         val owner = backend.dshFocusToken() ?: return
-        val nativeOwner = backend.nativeExt.value.obj("dshOwner")
+        val nativeOwner = backend.currentDshOwnerReceipt()
         backend.respondCurrentApproval(
             id, pending,
             result = buildJsonObject { put("decision", if (allow) "allowed-once" else "rejected") },
             onAccepted = {
                 if (allow && preset != null) scope.launch {
-                    if (backend.dshFocusToken() === owner && backend.nativeExt.value.obj("dshOwner") == nativeOwner) {
+                    if (backend.dshFocusToken() === owner && backend.currentDshOwnerReceipt() == nativeOwner) {
                         client.setConfig(key(id), wireConfig(nativeOwner, buildJsonObject { put("permissionPreset", preset) }), extraHeaders = header(runtime()))
                             .onFailure { it.rethrowCancellation(); if (backend.dshFocusToken() === owner) error(it.message) }
                     }
@@ -545,7 +542,7 @@ class DshNativeChat(
         val focus = checkNotNull(backend.dshFocusToken(id))
         val boundProfile = profile()
         val selected = runtime()
-        val owner = backend.nativeExt.value.obj("dshOwner")
+        val owner = backend.currentDshOwnerReceipt()
         val generation = checkNotNull(owner.str("generation")) { "DSH session owner unavailable" }
         val runtimeId = owner.str("runtimeId")
         val instance = if (owner.str("kind") == "direct") generation else runtimeId
@@ -553,7 +550,7 @@ class DshNativeChat(
         val route = RustPublicServices.sharedBridgeScope()
         val host = LocalServerManager.rustHostConnection().generation
         fun current() = backend.dshFocusToken(id) === focus && profile() == boundProfile &&
-            selected == runtime() && backend.nativeExt.value.obj("dshOwner") == owner &&
+            selected == runtime() && backend.currentDshOwnerReceipt() == owner &&
             RustPublicServices.sharedBridgeScope() == route && LocalServerManager.rustHostConnection().generation == host
         val key = SessionKey(boundProfile, ProviderId.DSH, id)
         block { action, params ->
@@ -571,7 +568,7 @@ class DshNativeChat(
     }
 
     suspend fun goalAction(action: String, objective: String? = null): Result<DshGoalState?> = withFocusedNative { call ->
-        val goal = DshExtensionsProtocol.decodeGoalState(backend.nativeExt.value.objOrNull()?.get("goal"))
+        val goal = DshExtensionsProtocol.decodeGoalState(backend.currentDshGoalReceipt())
             ?: DshExtensionsProtocol.decodeGoalState(call("goal_get", JsonObject(emptyMap())))
             ?: throw IllegalStateException("No active DSH goal")
         val receipt = call(action, buildJsonObject {
