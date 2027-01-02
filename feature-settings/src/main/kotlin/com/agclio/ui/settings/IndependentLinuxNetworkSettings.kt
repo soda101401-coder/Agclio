@@ -97,7 +97,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
         if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID && !s.automaticHttps) DsHintBanner(
             text = stringResource(R.string.linux_dns_policy), tone = DsStatusTone.WARNING)
         s.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+        val policies = LinuxExecPolicy.selectable.filter { LinuxEnvironmentManager.canExecute(context, it) }
         DsSectionHeader(stringResource(R.string.linux_guide_dns_modes))
         val target = selected
         val requiresTakeover = s.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)

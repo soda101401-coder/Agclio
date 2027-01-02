@@ -2,115 +2,11 @@
   "schema": 1,
   "abi": "arm64-v8a",
   "ndk": "28.2.13676358",
-  "crest": {
-    "repository": "https://github.com/Crest-IDE/Crest-Chroot.git",
-    "revision": "1ccad611c9c5156e3cdefcb3e2a569a01672fe47",
-    "binary_name": "libcrest_chroot.so",
-    "patches_dir": "native/crest/patches",
-    "patches": [
-      {
-        "file": "0001-fix-pcache-race-and-proc-bypass.patch",
-        "sha256": "2a4e3f3d05deb5f356b31b27b5405e7a05b8dc6c13d7b7cd59a02cd921e5751b"
-      },
-      {
-        "file": "0002-fix-scratch-slot-tls-tid-and-fork-race.patch",
-        "sha256": "15186740017dc4017043095d19b99070cd9afa1fd22844265fde110096a64f7f"
-      },
-      {
-        "file": "0003-fix-stat-remap-fault-safety.patch",
-        "sha256": "662b7bc734cd39c2fb8b1b006dcc3b2fc347c892881e4ab5621c0e826eb4aec3"
-      },
-      {
-        "file": "0004-fix-ro-mount-rdonly-creat-and-bind-boundary.patch",
-        "sha256": "972e57f67fa1a77c2686bfcebfeea9eb2b741950e1677a9d43ae3f9fe97eafaf"
-      },
-      {
-        "file": "0005-open-scoped-hardlink-members.patch",
-        "sha256": "74eebcdfa70d2d14884f575587bada4b6258cd1f40b1184d6df25fe002d9e00f"
-      },
-      {
-        "file": "0006-reuse-caller-pid-in-fork-registration.patch",
-        "sha256": "867c2cdf20bddd0d644b644fd7676ecda0761db2cc6d2b6993703c2aff9f9e02"
-      },
-      {
-        "file": "0007-stop-updating-disabled-path-cache-generation.patch",
-        "sha256": "a189925d9fe07b288fe6badd205873be6dcb4b5ce2ddb3ae1af4bb2c05a38b9e"
-      },
-      {
-        "file": "0008-return-guest-auxiliary-vector.patch",
-        "sha256": "d0139b894e19054667f460b72ef7a702e185dcb2706c5cdae591e23aa1b5223e"
-      }
-    ]
-  },
   "termux_jni": {
     "source": "native/termux-jni/termux.c",
     "source_sha256": "642de1286fd49799680b21b4abe316978eb750956141e55e514971ee7dc81fe7",
     "api": 24,
     "soname": "libtermux.so"
-  },
-  "burrow": {
-    "repository": "https://github.com/RickyTr99/burrow.git",
-    "revision": "a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce",
-    "binary_name": "libburrow.so",
-    "patches_dir": "native/burrow/patches",
-    "patches": [
-      {
-        "file": "0001-fix-l2s-concurrency-boundary-and-rename.patch",
-        "sha256": "a2a29db828646bb76eca83af71d7aa5f87cd635a6e31b5a97de21926c2d4a145"
-      },
-      {
-        "file": "0002-fix-16kb-page-size-elf-and-shmlba.patch",
-        "sha256": "67288154c1ff264006b7f95301004cc21cf6c37593d157d1e8c061ca509e0bcf"
-      },
-      {
-        "file": "0003-add-readonly-bind-mounts.patch",
-        "sha256": "acb778c0ff4bd23487d55e785efa5f2096a2ba8be82dfaae225c1f96795c65ca"
-      },
-      {
-        "file": "0004-add-probe-version-and-hardening.patch",
-        "sha256": "0fd5e5544b735d735646b9d403f9e737bb538439268f99511d77cde414ad84bc"
-      },
-      {
-        "file": "0005-fix-rename-boundary-tar-hardlink-proc-and-probe.patch",
-        "sha256": "7e6fbf75fa6bde0ccd94c2d39916550d53fea760b0f7b94f8041fd7705e7f683"
-      },
-      {
-        "file": "0006-harden-link-counts-and-fd-identity.patch",
-        "sha256": "f119dcbeb063f0058ded23ab724001e91fd23d2f15abbfb6111c58fc02687681"
-      },
-      {
-        "file": "0007-reuse-open-resolution-and-fast-path-bindings.patch",
-        "sha256": "c4f7a50a34573cb6ee557821293447daef3efc4501cc575bb4a1b503e3efff98"
-      },
-      {
-        "file": "0008-track-removed-shm-mapping-lifetime.patch",
-        "sha256": "9a57bb5a0f96e69910f9abe2bb4bcf9502ba1567586da8a5d9f041d5546f3ce9"
-      },
-      {
-        "file": "0009-guard-runtime-syscall-results.patch",
-        "sha256": "353e14fb75800e6118baf6beb2104c536334248a9e9cdd3b977d3eb1f4886eea"
-      },
-      {
-        "file": "0010-isolate-adjacent-shm-attachments.patch",
-        "sha256": "755179aeffa51e6f194832a37deb221b457a27bd1303f0a078482fab468a71c7"
-      },
-      {
-        "file": "0011-scope-openat2-and-preserve-bind-link-errors.patch",
-        "sha256": "116cd2be19f21f202ab4e0e49eb275dc408a18dd018b25da3594d017ed00af39"
-      },
-      {
-        "file": "0012-open-scoped-hardlink-members.patch",
-        "sha256": "fc8a45a1a70042f2a1ba225f7fe47f680228403a0a07d29d2360b8a7455b4f1b"
-      },
-      {
-        "file": "0013-emulate-project-hardlinks.patch",
-        "sha256": "707474115bbdcbe029dadcb1ea6e2c957301f65fe653adc11c72f1f5edc4f648"
-      },
-      {
-        "file": "0014-return-guest-auxiliary-vector.patch",
-        "sha256": "8effa3887f1b3f14afbc3d99783f990ed7bcbd4892637a1af2312478337f141d"
-      }
-    ]
   },
   "release_tag_prefix": "native-executors-arm64-",
   "host_git": {

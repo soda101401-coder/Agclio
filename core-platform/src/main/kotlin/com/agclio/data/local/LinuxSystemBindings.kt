@@ -21,6 +21,9 @@ internal object LinuxSystemBindings {
     private val devices = listOf("null", "zero", "random", "urandom", "tty", "ptmx", "pts")
     private val lock = Any()
     private val preparedScratchDirs = ConcurrentHashMap<String, Boolean>()
+    private val deviceBindsCache = ConcurrentHashMap<String, List<String>>()
+    private data class CachedExecutorFormat(val owner: String, val modified: Long)
+    private val verifiedExecutorFormatCache = ConcurrentHashMap<String, CachedExecutorFormat>()
     private data class CachedPasswdIdentity(val length: Long, val modified: Long, val home: String, val shell: String)
     private val passwdIdentityCache = ConcurrentHashMap<String, CachedPasswdIdentity>()
     private val preparedProcFallbackCache = ConcurrentHashMap<String, List<Pair<java.nio.file.Path, Long>>>()
@@ -37,9 +40,37 @@ internal object LinuxSystemBindings {
             record.substringAfter('@').matches(Regex("sha256:[0-9a-f]{64}"))
     }
 
-    fun deviceBinds(hostDev: File): List<String> = devices.mapNotNull { name ->
-        val source = File(hostDev, name)
-        if (source.exists()) "${source.absolutePath}:/dev/$name" else null
+    fun deviceBinds(hostDev: File): List<String> {
+        val compute = {
+            devices.mapNotNull { name ->
+                val source = File(hostDev, name)
+                if (source.exists()) "${source.absolutePath}:/dev/$name" else null
+            }
+        }
+        return if (hostDev.absolutePath == "/dev") {
+            deviceBindsCache.computeIfAbsent("/dev") { compute() }
+        } else {
+            compute()
+        }
+    }
+
+    internal fun isVerifiedExecutorFormatCached(root: File, executor: LinuxExecutor): Boolean {
+        val cached = verifiedExecutorFormatCache[root.absolutePath] ?: return false
+        if (cached.owner != executor.name) return false
+        val ownerFile = executorOwnerFile(root)
+        val mtime = ownerFile.lastModified()
+        return mtime > 0L && mtime == cached.modified
+    }
+
+    internal fun recordVerifiedExecutorFormat(root: File, executor: LinuxExecutor) {
+        val mtime = executorOwnerFile(root).lastModified()
+        if (mtime > 0L) {
+            verifiedExecutorFormatCache[root.absolutePath] = CachedExecutorFormat(executor.name, mtime)
+        }
+    }
+
+    internal fun invalidateExecutorFormatCache(root: File) {
+        verifiedExecutorFormatCache.remove(root.absolutePath)
     }
 
     /** Host scratch directories are scoped to the installed environment. */
@@ -134,6 +165,7 @@ internal object LinuxSystemBindings {
             Files.move(stage, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(stage) }
+        invalidateExecutorFormatCache(root)
     }
 
     internal fun ensureL2sStore(root: File) {

@@ -169,7 +169,7 @@ object LinuxSystemManagement {
                 val artifacts = (listOf(File(native, "libagclio_runtime_core.so")) +
                     listOf("libagclio_local_bridge.so")
                         .map { File(native, it) }.filter { it.exists() } +
-                    selection.attempts.flatMap { LinuxEnvironmentManager.executorFiles(context, it.executor) })
+                    LinuxEnvironmentManager.executorFiles(context, selection.attempt.executor))
                     .distinctBy { it.absolutePath }.map(::artifactObservation)
                 Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
                     selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,

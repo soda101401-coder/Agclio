@@ -129,6 +129,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
                 }
                 LinuxSystemBindings.deleteEmptyL2sStore(root)
                 Files.deleteIfExists(LinuxSystemBindings.executorOwnerFile(root).toPath())
+                LinuxSystemBindings.invalidateExecutorFormatCache(root)
             }
             publishPreference()
         }

@@ -103,7 +103,6 @@ internal fun GitEditableDiffDialog(
     }
 
     val focusMotion = rememberDsFocusOverlayState(change.path)
-    val latestDismiss by rememberUpdatedState(onDismiss)
     val dismissWithMotion = { if (!busy) focusMotion.dismiss { latestDismiss() } }
 
     DsFullScreenDialog(

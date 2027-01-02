@@ -8,17 +8,15 @@ import org.junit.rules.TemporaryFolder
 class LinuxExecutorSelectionTest {
     @get:Rule val temp = TemporaryFolder()
 
-    private fun availability(crest: Boolean = true, burrow: Boolean = true,
-        metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC,
+    private fun availability(metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC,
         root: Boolean = true, agclioRt: Boolean = false) =
-        LinuxExecutorAvailability(installed, true, true, crest, burrow, metadata,
+        LinuxExecutorAvailability(installed, true, true, metadata,
             "arm64-v8a", 37, "6.12", 16384L, "image", libc, rootPackaged = root, agclioRtPackaged = agclioRt)
 
     private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
         when (executor) {
             LinuxExecutor.AGCLIO_RT -> LinuxExecutorMode.AGCLIO_RT_NORMAL
-            LinuxExecutor.CREST -> LinuxExecutorMode.CREST_NORMAL
-            LinuxExecutor.BURROW -> LinuxExecutorMode.BURROW_NORMAL
+            LinuxExecutor.CREST, LinuxExecutor.BURROW -> error("Retired executor")
             LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
         })
 
@@ -45,7 +43,7 @@ class LinuxExecutorSelectionTest {
         assertEquals(listOf(LinuxExecutor.AGCLIO_RT), calls)
         val missing = LinuxExecutorSelector.select(available.copy(agclioRtPackaged = false),
             LinuxExecutorPreference.AUTO, LinuxExecutorRequirements()) { error("must not fall back") }
-        assertEquals(LinuxExecutorFailure.EXECUTOR_MISSING, missing.attempts.single().failure)
+        assertEquals(LinuxExecutorFailure.EXECUTOR_MISSING, missing.attempt.failure)
         for (old in listOf(LinuxExecutorPreference.CREST, LinuxExecutorPreference.BURROW)) {
             assertNull(LinuxExecutorSelector.select(available, old, LinuxExecutorRequirements()) {
                 error("must not probe retired executor")
@@ -81,7 +79,7 @@ class LinuxExecutorSelectionTest {
         for ((need, expectedFailure) in requirements) {
             val result = LinuxExecutorSelector.select(ready.copy(libc = RuntimeLibc.MUSL),
                 LinuxExecutorPreference.AUTO, need) { error("must not probe incompatible runtime") }
-            assertEquals(expectedFailure, result.attempts.single().failure)
+            assertEquals(expectedFailure, result.attempt.failure)
         }
     }
 
@@ -94,18 +92,18 @@ class LinuxExecutorSelectionTest {
             LinuxExecutorRequirements()) {
             LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)
         }
-        assertEquals(LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN, result.attempts.single().failure)
+        assertEquals(LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN, result.attempt.failure)
     }
 
     @Test fun rootExecutorIsOptInAndSupportsReadOnlyAndNativeHardlinks() {
         val auto = LinuxExecutorSelector.select(
-            availability(crest = false, burrow = false, root = true),
+            availability(root = true),
             LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success
         )
         assertNull(auto.executor)
 
         val explicit = LinuxExecutorSelector.select(
-            availability(crest = false, burrow = false, root = true),
+            availability(root = true),
             LinuxExecutorPreference.ROOT,
             LinuxExecutorRequirements(readOnlyMappings = true, nativeHardlinks = true),
             ::success

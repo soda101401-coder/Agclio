@@ -105,7 +105,6 @@
     <string name="linux_executor_title">Linux 执行器</string>
     <string name="linux_executor_agclio_rt_description">原生 AArch64 seccomp-SIGSYS 执行器，支持 16 KB 页大小与独立 .agclio-l2s 硬链接存储。</string>
     <string name="linux_executor_burrow_experimental">Burrow</string>
-    <string name="linux_executor_burrow_limitations">无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
     <string name="linux_executor_root_title">Root Chroot</string>
     <string name="linux_executor_root_description">通过 su 在全局命名空间运行原生内核 chroot（需已 Root）。所有智能体和终端均以完整 root 权限原生运行，自动挂载宿主 Android 目录到 /mnt/android/，并内置 android-root 直接执行宿主系统命令。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>

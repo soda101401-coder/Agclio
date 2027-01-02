@@ -22,16 +22,9 @@ internal object LinuxCompatibility {
             file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
     }
     private fun rootFiles(root: File) = LinuxRootfsIdentity.keyFiles(root).toTypedArray()
-    internal data class CrestObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
-    private val crestModes = ConcurrentHashMap<Key, CrestObservation>()
-    private fun crestKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
-        LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
-
-    internal data class BurrowObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
-    private val agclioRtModes = ConcurrentHashMap<Key, BurrowObservation>()
-    private val burrowModes = ConcurrentHashMap<Key, BurrowObservation>()
-    private val rootModes = ConcurrentHashMap<Key, BurrowObservation>()
-    private fun burrowKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
+    internal data class GuestObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
+    private val guestModes = ConcurrentHashMap<Key, GuestObservation>()
+    private fun guestKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
         LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
 
     private fun decodeFilesystemCapabilities(output: String): Map<String, String>? {
@@ -50,45 +43,7 @@ internal object LinuxCompatibility {
         )
     }
 
-    internal val CREST_DEFAULT_MODE = LinuxExecutorMode.CREST_NORMAL
-    /**
-     * AoT svc #0 rewrite (`-R` / `--rewrite`) is disabled by default: real-device
-     * retesting on Xiaomi 17 Pro reproduced 5/5 Go SIGSEGV crashes (exit 139) and
-     * regressions in `exec_true_ms` (0.94x) and `runtime_cold_ms` (0.88x).
-     */
-    internal const val CREST_REWRITE_DEFAULT_ENABLED = false
-    // Prefer CREST_NORMAL (map_anon with EACCES fallback) without -R over
-    // --file-backed, which hard-fails 4 KB-aligned guest ELFs on 16 KB Android 15+ devices.
-    internal val CREST_PROBE_CANDIDATES: List<Pair<Boolean, Boolean>> = listOf(
-        false to false,
-        true to false
-    )
-
-    internal fun decodeCrestResult(value: String): CrestObservation? {
-        val parts = value.split('\n', limit = 2)
-        if (parts.size != 2) return null
-        val header = parts[0].split(',')
-        if (header.size !in 1..2) return null
-        val backed = header[0].toBooleanStrictOrNull() ?: return null
-        val rewrite = if (header.size == 2) {
-            header[1].toBooleanStrictOrNull() ?: return null
-        } else {
-            !backed && result(parts[1], "rewrite") == Capability.AVAILABLE
-        }
-        if (backed && rewrite) return null
-        val capabilities = decodeFilesystemCapabilities(parts[1]) ?: return null
-        val rewriteState = when {
-            rewrite -> Capability.AVAILABLE.name
-            header.size == 2 || backed -> Capability.UNAVAILABLE.name
-            else -> result(parts[1], "rewrite").name
-        }
-        return CrestObservation(
-            if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL,
-            capabilities + ("rewrite" to rewriteState)
-        )
-    }
-
-    internal fun decodeBurrowResult(output: String): BurrowObservation? {
+    internal fun decodeGuestResult(output: String, mode: LinuxExecutorMode): GuestObservation? {
         val capabilities = decodeFilesystemCapabilities(output) ?: return null
         val roState = when {
             output.lineSequence().any { it == "read-only-mappings=unsupported" || it == "readOnlyMappings=unsupported" } ->
@@ -99,19 +54,13 @@ internal object LinuxCompatibility {
                 result(output, "readOnlyMappings").name
             else -> Capability.AVAILABLE.name
         }
-        return BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, capabilities + ("readOnlyMappings" to roState))
+        return GuestObservation(mode, capabilities + ("readOnlyMappings" to roState))
     }
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
     private val hostChecks = ConcurrentHashMap<Key, String>()
 
-    internal data class BurrowHostProbe(
-        val version: String?,
-        val capabilities: Map<String, String>
-    )
-
-    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:agclio-rt|crest(?:-chroot)?|burrow|agclio-root-chroot)(?:\s+version)?\s+v?[0-9]+(?:\.[0-9]+)+""")
-    private val BURROW_HOST_CAPABILITY_KEYS = setOf("pagesz", "memfd_create", "no_new_privs", "seccomp_filter")
+    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:agclio-rt|agclio-root-chroot)(?:\s+version)?\s+v?[0-9]+(?:\.[0-9]+)+""")
 
     internal fun parseHostVersion(output: String): String? =
         output.lineSequence()
@@ -124,23 +73,6 @@ internal object LinuxCompatibility {
             }
             ?.take(256)
 
-    internal fun parseBurrowHostProbe(output: String): BurrowHostProbe {
-        val version = parseHostVersion(output)
-        val capabilities = buildMap {
-            for (rawLine in output.lineSequence()) {
-                val line = rawLine.trim()
-                val eq = line.indexOf('=')
-                if (eq <= 0 || eq == line.lastIndex) continue
-                val key = line.substring(0, eq)
-                val value = line.substring(eq + 1)
-                if (key in BURROW_HOST_CAPABILITY_KEYS) {
-                    put(key, value)
-                }
-            }
-        }
-        return BurrowHostProbe(version, capabilities)
-    }
-
     internal fun mergeHostVersion(probeOutput: String, fallbackVersionOutput: () -> String?): String {
         if (parseHostVersion(probeOutput) != null) return probeOutput
         val versionLine = fallbackVersionOutput()?.let(::parseHostVersion) ?: return probeOutput
@@ -151,12 +83,6 @@ internal object LinuxCompatibility {
         if (files.isEmpty()) return null
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         return hostChecks[key]?.let(::parseHostVersion)
-    }
-
-    fun observedBurrowHostProbe(context: Context, files: List<File>): BurrowHostProbe? {
-        if (files.isEmpty()) return null
-        val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
-        return hostChecks[key]?.let(::parseBurrowHostProbe)
     }
 
     // Only classify observed errno, typed failures or explicit linker diagnostics.
@@ -216,7 +142,6 @@ internal object LinuxCompatibility {
         executor: LinuxExecutor,
         files: List<File>,
         plan: LocalPtyLaunch,
-        fallbackPlan: LocalPtyLaunch? = null,
         versionPlan: LocalPtyLaunch? = null
     ) {
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
@@ -239,13 +164,8 @@ internal object LinuxCompatibility {
                 if (enriched != cached) saveResult(context, null, kind, key, enriched)
                 return@computeIfAbsent enriched
             }
-            var result = probe(context, plan)
-            var ok = result.passed
-            if (!ok && fallbackPlan != null) {
-                result = probe(context, fallbackPlan)
-                ok = result.passed
-            }
-            if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
+            val result = probe(context, plan)
+            if (!result.passed) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
             mergeHostVersion(result.output, ::fetchFallbackVersion)
                 .take(4096)
                 .also { saveResult(context, null, kind, key, it) }
@@ -304,7 +224,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-agclio_rt", "host-crest", "host-burrow", "host-root", "agclio_rt", "crest", "burrow", "root"))
+        require(kind in setOf("host-agclio_rt", "host-root", "agclio_rt", "root"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -351,132 +271,33 @@ internal object LinuxCompatibility {
         }
     }
 
-    /** Launch with the known device mode, without spawning diagnostic processes.
-     * Unobserved environments use the existing compatibility defaults. */
-    fun launchMode(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor): LinuxExecutorMode {
-        val binaries = LinuxEnvironmentManager.executorFiles(context, executor)
-        return if (executor == LinuxExecutor.AGCLIO_RT) {
-            LinuxExecutorMode.AGCLIO_RT_NORMAL
-        } else if (executor == LinuxExecutor.BURROW) {
-            LinuxExecutorMode.BURROW_NORMAL
-        } else if (executor == LinuxExecutor.ROOT) {
-            LinuxExecutorMode.ROOT_NORMAL
-        } else {
-            val binary = binaries[0]
-            val key = crestKey(context, root, binary)
-            (crestModes[key] ?: readResult(context, distro, "crest", key)
-                ?.let(::decodeCrestResult)
-                ?.also { crestModes.putIfAbsent(key, it) })?.mode ?: CREST_DEFAULT_MODE
-        }
+    /** Both retained engines have exactly one launch mode; diagnostics never choose it. */
+    fun launchMode(executor: LinuxExecutor): LinuxExecutorMode = when (executor) {
+        LinuxExecutor.AGCLIO_RT -> LinuxExecutorMode.AGCLIO_RT_NORMAL
+        LinuxExecutor.ROOT -> LinuxExecutorMode.ROOT_NORMAL
+        else -> error("Retired Linux executor")
     }
 
-    fun crestRewriteAvailable(context: Context, distro: LinuxTerminalRuntime, root: File): Boolean {
-        if (!CREST_REWRITE_DEFAULT_ENABLED) return false
-        val binary = LinuxEnvironmentManager.executorFiles(context, LinuxExecutor.CREST).first()
-        val key = crestKey(context, root, binary)
-        val observed = crestModes[key] ?: readResult(context, distro, "crest", key)
-            ?.let(::decodeCrestResult)
-            ?.also { crestModes.putIfAbsent(key, it) }
-        return observed?.mode == LinuxExecutorMode.CREST_NORMAL &&
-            observed.capabilities["rewrite"] == Capability.AVAILABLE.name
-    }
-
-    fun crestMode(context: Context, root: File, executor: File,
-        distro: LinuxTerminalRuntime? = null,
-        plan: (Boolean, Boolean) -> LocalPtyLaunch): CrestObservation {
-        val key = crestKey(context, root, executor)
-        return crestModes.computeIfAbsent(key) {
-            readResult(context, distro, "crest", key)?.let(::decodeCrestResult)?.let {
+    fun guestMode(context: Context, root: File, binary: File,
+        distro: LinuxTerminalRuntime?, executor: LinuxExecutor,
+        plan: () -> LocalPtyLaunch): GuestObservation {
+        val mode = launchMode(executor)
+        val key = guestKey(context, root, binary)
+        val kind = executor.id
+        return guestModes.computeIfAbsent(key) {
+            readResult(context, distro, kind, key)?.let { decodeGuestResult(it, mode) }?.let {
                 return@computeIfAbsent it
             }
-            val attempts = mutableListOf<String>()
-            // Each candidate is freshly supervised. An uncertain cleanup
-            // throws before another candidate can be attempted.
-            for ((backed, rewrite) in CREST_PROBE_CANDIDATES) {
-                val observation = probe(context, plan(backed, rewrite), distro, LinuxExecutor.CREST)
-                val label = when {
-                    backed -> "file-backed "
-                    rewrite -> "normal+rewrite "
-                    else -> "normal "
-                }
-                attempts += label + observation.detail()
-                if (!observation.passed) continue
-                val encoded = "$backed,$rewrite\n" + observation.output
-                val decoded = decodeCrestResult(encoded)
-                if (decoded != null) {
-                    saveResult(context, distro, "crest", key, encoded)
-                    return@computeIfAbsent decoded
-                }
-                val mode = when {
-                    backed -> LinuxExecutorMode.CREST_FILE_BACKED
-                    else -> LinuxExecutorMode.CREST_NORMAL
-                }
-                return@computeIfAbsent CrestObservation(mode, emptyMap())
-            }
-            error("Crest rootfs preflight: " + attempts.joinToString("; "))
-        }
-    }
-
-    fun agclioRtMode(context: Context, root: File, executor: File,
-        distro: LinuxTerminalRuntime? = null,
-        plan: () -> LocalPtyLaunch): BurrowObservation {
-        val key = burrowKey(context, root, executor)
-        return agclioRtModes.computeIfAbsent(key) {
-            readResult(context, distro, "agclio_rt", key)?.let(::decodeBurrowResult)?.let {
-                return@computeIfAbsent it.copy(mode = LinuxExecutorMode.AGCLIO_RT_NORMAL)
-            }
-            val observation = probe(context, plan(), distro, LinuxExecutor.AGCLIO_RT)
+            val observation = probe(context, plan(), distro, executor)
             if (observation.passed) {
-                val decoded = decodeBurrowResult(observation.output)?.copy(mode = LinuxExecutorMode.AGCLIO_RT_NORMAL)
+                val decoded = decodeGuestResult(observation.output, mode)
                 if (decoded != null) {
-                    saveResult(context, distro, "agclio_rt", key, observation.output)
+                    saveResult(context, distro, kind, key, observation.output)
                     return@computeIfAbsent decoded
                 }
-                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.AGCLIO_RT_NORMAL, emptyMap())
+                return@computeIfAbsent GuestObservation(mode, emptyMap())
             }
-            error("Agclio-RT rootfs preflight: " + observation.detail())
-        }
-    }
-
-    fun burrowMode(context: Context, root: File, executor: File,
-        distro: LinuxTerminalRuntime? = null,
-        plan: () -> LocalPtyLaunch): BurrowObservation {
-        val key = burrowKey(context, root, executor)
-        return burrowModes.computeIfAbsent(key) {
-            readResult(context, distro, "burrow", key)?.let(::decodeBurrowResult)?.let {
-                return@computeIfAbsent it
-            }
-            val observation = probe(context, plan(), distro, LinuxExecutor.BURROW)
-            if (observation.passed) {
-                val decoded = decodeBurrowResult(observation.output)
-                if (decoded != null) {
-                    saveResult(context, distro, "burrow", key, observation.output)
-                    return@computeIfAbsent decoded
-                }
-                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, emptyMap())
-            }
-            error("Burrow rootfs preflight: " + observation.detail())
-        }
-    }
-
-    fun rootMode(context: Context, root: File, executor: File,
-        distro: LinuxTerminalRuntime? = null,
-        plan: () -> LocalPtyLaunch): BurrowObservation {
-        val key = burrowKey(context, root, executor)
-        return rootModes.computeIfAbsent(key) {
-            readResult(context, distro, "root", key)?.let(::decodeBurrowResult)?.let {
-                return@computeIfAbsent it.copy(mode = LinuxExecutorMode.ROOT_NORMAL)
-            }
-            val observation = probe(context, plan(), distro, LinuxExecutor.ROOT)
-            if (observation.passed) {
-                val decoded = decodeBurrowResult(observation.output)?.copy(mode = LinuxExecutorMode.ROOT_NORMAL)
-                if (decoded != null) {
-                    saveResult(context, distro, "root", key, observation.output)
-                    return@computeIfAbsent decoded
-                }
-                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.ROOT_NORMAL, emptyMap())
-            }
-            error("Root Chroot rootfs preflight: " + observation.detail())
+            error(executor.title + " rootfs preflight: " + observation.detail())
         }
     }
 

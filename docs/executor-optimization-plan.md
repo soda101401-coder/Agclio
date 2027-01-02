@@ -6,7 +6,7 @@
 
 ## 1. 补丁清单与修复目标
 
-锁定源码与二进制名称见 `native/native-executors-lock.json`（Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：
+历史锁定源码及补丁见 [退休前 Git 归档 26c8b677](https://github.com/soda101401-coder/Agclio/tree/26c8b6773197fc4434b217430210f014972aaa6a/native) 中的 `native-executors-lock.json`（以下为历史记录，不再是 APP 的活跃构建入口）（Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：
 
 | 目标执行器 | 补丁/优化领域 | 解决的具体问题 | 对应验证探针 |
 | --- | --- | --- | --- |

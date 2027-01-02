@@ -87,7 +87,7 @@ class LinuxRootfsIdentityTest {
     }
 
     @Test fun invalidRootfsDoesNotFallbackEvenWhenHostWorks() {
-        val availability = LinuxExecutorAvailability(true, true, true, true, true, "CLEAR",
+        val availability = LinuxExecutorAvailability(true, true, true, "CLEAR",
             "arm64-v8a", 37, "6.12", 16384L, "image", RuntimeLibc.GLIBC, agclioRtPackaged = true)
         val result = LinuxExecutorSelector.select(availability, LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements()) {
@@ -95,8 +95,7 @@ class LinuxRootfsIdentityTest {
                 detail = "missing guest loader", hostReady = true)
         }
         assertNull(result.executor)
-        assertEquals(1, result.attempts.size)
-        assertEquals(true, result.attempts.single().hostReady)
+        assertEquals(true, result.attempt.hostReady)
     }
 
     @Test fun probeMarkerRequiresSuccessfulExitAndNoTimeout() {

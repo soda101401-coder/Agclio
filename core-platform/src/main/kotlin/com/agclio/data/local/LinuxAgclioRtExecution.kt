@@ -45,14 +45,20 @@ internal fun LinuxEnvironmentManager.agclioRtPlan(
     )
 }
 
-// The freestanding RT passes this isolated vector directly to its first guest
-// image. Keep the original guest shell's PATH, umask and exec/script semantics.
+// The freestanding RT handles shebangs, symlinks, and `--umask 022` natively in `ul_exec`.
+// Launch absolute guest executables directly without an extra `/bin/sh` wrapper; keep `/bin/sh`
+// only when `argv[0]` is a bare command name requiring `$PATH` lookup.
 internal fun MutableList<String>.appendAgclioRtGuestCommand(
     guestCwd: String, guestEnv: Map<String, String>, argv: List<String>,
 ) {
-    addAll(listOf("-w", guestCwd, "--guest-env"))
+    addAll(listOf("-w", guestCwd, "--umask", "022", "--guest-env"))
     guestEnv.forEach { (key, value) -> add("$key=$value") }
-    addAll(listOf("--", "/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
-    addAll(argv)
+    add("--")
+    if (argv.firstOrNull()?.startsWith("/") == true) {
+        addAll(argv)
+    } else {
+        addAll(listOf("/bin/sh", "-c", "exec \"\$@\"", "sh"))
+        addAll(argv)
+    }
 }
 

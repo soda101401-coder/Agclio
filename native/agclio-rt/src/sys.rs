@@ -64,6 +64,7 @@ pub const SYS_GETRESGID: usize = 150;
 pub const SYS_SETFSUID: usize = 151;
 pub const SYS_SETFSGID: usize = 152;
 pub const SYS_SETGROUPS: usize = 159;
+pub const SYS_UMASK: usize = 166;
 pub const SYS_PRCTL: usize = 167;
 pub const SYS_GETPID: usize = 172;
 pub const SYS_SYSINFO: usize = 179;

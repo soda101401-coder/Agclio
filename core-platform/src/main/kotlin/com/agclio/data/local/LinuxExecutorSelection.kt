@@ -5,7 +5,7 @@ enum class LinuxExecutorPreference { AUTO, AGCLIO_RT, CREST, BURROW, ROOT;
         val selectable = listOf(AUTO, AGCLIO_RT, ROOT)
     }
 }
-enum class LinuxExecutorMode { AGCLIO_RT_NORMAL, CREST_FILE_BACKED, CREST_NORMAL, BURROW_NORMAL, ROOT_NORMAL }
+enum class LinuxExecutorMode { AGCLIO_RT_NORMAL, ROOT_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
     EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
@@ -19,13 +19,11 @@ data class LinuxExecutorAttempt(val executor: LinuxExecutor, val mode: LinuxExec
     val probedCapabilities: Map<String, String> = emptyMap(),
     /** null = not observed; true does not guarantee guest readiness. */
     val hostReady: Boolean? = null)
-data class LinuxExecutorArtifact(val name: String, val path: String, val size: Long, val modified: Long)
 data class LinuxExecutorAvailability(
     val rootfsInstalled: Boolean, val arm64: Boolean, val rustPackaged: Boolean,
-    val crestPackaged: Boolean, val burrowPackaged: Boolean, val hardlinkMetadata: String,
+    val hardlinkMetadata: String,
     val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
     val image: String?, val libc: RuntimeLibc,
-    val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
     val executorOwner: String? = null,
     val rootPackaged: Boolean = false,
     val agclioRtPackaged: Boolean = false
@@ -46,13 +44,12 @@ data class LinuxExecutorSettingsSnapshot(
 
 data class LinuxExecutorSelection(
     val preference: LinuxExecutorPreference, val requirements: LinuxExecutorRequirements,
-    val availability: LinuxExecutorAvailability, val attempts: List<LinuxExecutorAttempt>
+    val availability: LinuxExecutorAvailability, val attempt: LinuxExecutorAttempt
 ) {
-    val selected get() = attempts.lastOrNull()?.takeIf { it.failure == null && it.mode != null }
+    val selected get() = attempt.takeIf { it.failure == null && it.mode != null }
     val executor get() = selected?.executor
     val reason: String get() = when {
-        selected == null -> attempts.joinToString("; ") { it.executor.id + ": " + it.failure + " " + it.detail.orEmpty() }
-        attempts.size > 1 -> "Automatic preflight fallback: " + attempts.first().failure
+        selected == null -> attempt.executor.id + ": " + attempt.failure + " " + attempt.detail.orEmpty()
         preference == LinuxExecutorPreference.AUTO -> "Automatic preference: " + selected?.executor?.title
         else -> "Explicit preference"
     }
@@ -85,8 +82,7 @@ internal object LinuxExecutorSelector {
         // Only reject genuine cross-executor .l2s / .agclio-l2s metadata conflicts;
         // let the native executor handle everything else directly.
         LinuxExecutor.AGCLIO_RT -> metadata in setOf("CLEAR", "AGCLIO_RT")
-        LinuxExecutor.BURROW -> metadata != "CREST" && metadata != "AGCLIO_RT"
-        LinuxExecutor.CREST -> metadata != "BURROW" && metadata != "AGCLIO_RT"
+        LinuxExecutor.BURROW, LinuxExecutor.CREST -> false
         LinuxExecutor.ROOT -> metadata != "CREST" && metadata != "BURROW" && metadata != "AGCLIO_RT"
     }
 
@@ -96,13 +92,11 @@ internal object LinuxExecutorSelector {
     fun acceptsLaunch(metadata: String, owner: String?, executor: LinuxExecutor): Boolean =
         (owner == null || owner == executor.name) && acceptsFormat(metadata, owner, executor)
 
-    fun candidates(preference: LinuxExecutorPreference, owner: String?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
-        preference == LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.AGCLIO_RT)
-        preference == LinuxExecutorPreference.AGCLIO_RT -> listOf(LinuxExecutor.AGCLIO_RT)
-        preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
-        preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
-        preference == LinuxExecutorPreference.ROOT -> listOf(LinuxExecutor.ROOT)
-        else -> error("Unsupported Linux executor preference: $preference")
+    fun requestedExecutor(preference: LinuxExecutorPreference): LinuxExecutor = when (preference) {
+        LinuxExecutorPreference.AUTO, LinuxExecutorPreference.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT
+        LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT
+        LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
+        LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
     }
 
     fun settingsFormatAvailable(metadata: String, owner: String?, preference: LinuxExecutorPreference): Boolean =
@@ -110,7 +104,7 @@ internal object LinuxExecutorSelector {
         else if (preference == LinuxExecutorPreference.AUTO) {
             acceptsLaunch(metadata, owner, LinuxExecutor.AGCLIO_RT)
         } else if (metadata in setOf("PROOT", "MANAGED", "UNKNOWN")) false
-        else acceptsFormat(metadata, owner, candidates(preference, owner, metadata).single())
+        else acceptsFormat(metadata, owner, requestedExecutor(preference))
 
     fun settingsFormatRequiresMigration(metadata: String, preference: LinuxExecutorPreference): Boolean =
         when (metadata) {
@@ -124,9 +118,7 @@ internal object LinuxExecutorSelector {
         Map<LinuxExecutorPreference, LinuxExecutorSettingsOption> =
         LinuxExecutorPreference.selectable.associateWith { preference ->
             val packaged = availability.arm64 && availability.rustPackaged &&
-                if (preference == LinuxExecutorPreference.AUTO) {
-                    availability.packaged(LinuxExecutor.AGCLIO_RT)
-                } else availability.packaged(candidates(preference, availability.executorOwner).single())
+                availability.packaged(requestedExecutor(preference))
             val available = packaged && (!installed ||
                 settingsFormatAvailable(availability.hardlinkMetadata, availability.executorOwner, preference))
             LinuxExecutorSettingsOption(packaged, available, !available && packaged && installed &&
@@ -136,34 +128,26 @@ internal object LinuxExecutorSelector {
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
-        val order = candidates(preference, availability.executorOwner, availability.hardlinkMetadata)
-        val attempts = mutableListOf<LinuxExecutorAttempt>()
-        for (executor in order) {
-            val failure = when {
-                !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
-                !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
-                !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
-                executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.EXECUTOR_MISSING
-                !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
-                !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
-                (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
-                requirements.nativeHardlinks && executor in setOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
-                else -> null
-            }
-            val result = if (failure != null) {
-                val detail = if (failure == LinuxExecutorFailure.HARDLINK_METADATA &&
-                    (availability.executorOwner in setOf("PROOT", "CREST", "BURROW") ||
-                     availability.hardlinkMetadata in setOf("PROOT", "CREST", "BURROW")))
-                    "The previous executor is retired; select Agclio-RT in settings to review migration. Existing files have not been changed" else null
-                LinuxExecutorAttempt(executor, failure = failure, detail = detail)
-            } else preflight(executor)
-            require(result.executor == executor)
-            attempts += result
-            if (result.failure == null && result.mode != null) break
-            if (result.failure in setOf(LinuxExecutorFailure.ROOTFS_MISSING, LinuxExecutorFailure.HOST_ABI,
-                    LinuxExecutorFailure.SUPERVISOR_MISSING, LinuxExecutorFailure.HARDLINK_METADATA, LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,
-                    LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)) break
+        val executor = requestedExecutor(preference)
+        val failure = when {
+            !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
+            !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
+            !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
+            executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.EXECUTOR_MISSING
+            !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
+            !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
+            (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
+            requirements.nativeHardlinks && executor == LinuxExecutor.AGCLIO_RT -> LinuxExecutorFailure.NATIVE_HARDLINKS
+            else -> null
         }
-        return LinuxExecutorSelection(preference, requirements, availability, attempts.toList())
+        val result = if (failure != null) {
+            val detail = if (failure == LinuxExecutorFailure.HARDLINK_METADATA &&
+                (availability.executorOwner in setOf("PROOT", "CREST", "BURROW") ||
+                 availability.hardlinkMetadata in setOf("PROOT", "CREST", "BURROW")))
+                "The previous executor is retired; select Agclio-RT in settings to review migration. Existing files have not been changed" else null
+            LinuxExecutorAttempt(executor, failure = failure, detail = detail)
+        } else preflight(executor)
+        require(result.executor == executor)
+        return LinuxExecutorSelection(preference, requirements, availability, result)
     }
 }

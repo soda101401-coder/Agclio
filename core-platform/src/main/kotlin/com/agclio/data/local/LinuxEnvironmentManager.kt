@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 
 /** Requirements are bound before starting the requested command. */
-enum class LinuxExecPolicy { AGCLIO_RT, DEFAULT, BURROW, ROOT }
+enum class LinuxExecPolicy { AGCLIO_RT, DEFAULT, BURROW, ROOT;
+    companion object { val selectable = listOf(AGCLIO_RT, ROOT) }
+}
 
 enum class LinuxInstallPhase {
     DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING, READY, FAILED, CANCELLED;
@@ -155,7 +157,7 @@ object LinuxEnvironmentManager {
 
     fun supported(context: Context): Boolean =
         canInstall() && RustProcessRuntime.packaged(context) &&
-            LinuxExecutor.entries.any { LinuxTerminalRuntime.isExecutorPackaged(context, it) }
+            listOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.ROOT).any { LinuxTerminalRuntime.isExecutorPackaged(context, it) }
 
     /** The installed image is independent of the current APK image catalog. */
     fun installedImage(context: Context, distro: LinuxTerminalRuntime): String? =
