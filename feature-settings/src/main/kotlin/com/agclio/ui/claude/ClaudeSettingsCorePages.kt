@@ -90,10 +90,19 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     val runtime by remember(context) { com.agclio.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.RuntimeEnvironments.current(context))
     val quotaScope by deps.account.quotaScope.collectAsStateWithLifecycle()
-    OnAppResume { deps.account.refreshStatus() }
+    OnAppResume {
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            deps.account.refreshStatus()
+        }
+    }
     LaunchedEffect(runtime.id, quotaScope) {
         deps.config.refreshCliJob()
-        deps.account.refreshStatus()
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            deps.account.refreshStatus()
+        } else {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight(runtimeId = runtime.id)
+            if (status == null) deps.account.refreshStatus()
+        }
     }
 
     val managed = com.agclio.data.local.LocalCliJobs.available(context)

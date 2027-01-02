@@ -128,13 +128,20 @@ internal fun DshServerPage(backend: DshChatBackend) {
     val canInstallNativeNode = SharedTools.canInstallNative(currentRuntime, SharedTool.NODE)
     val showInstallNodePrereq = localRuntimeReady && hasNodeNpm == false && (canInstallPortableNode || canInstallNativeNode)
 
+    val rustPreflight by com.agclio.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    val rustDshBinaryInstalled = rustPreflight?.takeIf {
+        it.runtimeId == null || it.runtimeId == currentRuntime.id
+    }?.providers?.firstOrNull { it.provider.equals("dsh", ignoreCase = true) }?.binaryInstalled
     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
+    val dshInstalled = rustDshBinaryInstalled ?: runtimeStatus.installed
+    val dshMissing = (rustDshBinaryInstalled == false && !installing) ||
+        (rustDshBinaryInstalled == null && runtimeStatus.missingExecutable)
     val busy = installing || starting || pendingOpenWebConsole
     val canManageDsh = localRuntimeReady && SharedTools.supported(context)
-    val dshVersion = if (runtimeStatus.installed && localRuntimeReady && !installing) rememberDshInstalledVersion(runtimeStatus) else null
+    val dshVersion = if (dshInstalled && localRuntimeReady && !installing) rememberDshInstalledVersion(runtimeStatus) else null
     val dshCliAction = com.agclio.ui.settings.cliComponentAction(canManageDsh,
-        runtimeStatus.installed, runtimeStatus.missingExecutable || installing)
+        dshInstalled, dshMissing || installing)
 
     DsSettingsSubPage {
         // 1. Local Engine Status Card
@@ -151,8 +158,8 @@ internal fun DshServerPage(backend: DshChatBackend) {
                     DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agent_secondary_dsh_error)
                     DshLocalRuntime.Phase.STOPPED -> stringResource(
                         when {
-                            runtimeStatus.installed -> R.string.agent_secondary_dsh_stopped
-                            runtimeStatus.missingExecutable -> R.string.agent_secondary_not_installed
+                            dshInstalled -> R.string.agent_secondary_dsh_stopped
+                            dshMissing -> R.string.agent_secondary_not_installed
                             else -> R.string.agclio_settings_not_connected
                         }
                     )

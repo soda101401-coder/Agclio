@@ -72,7 +72,7 @@ private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, befo
     if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
     if (AgentKind.CLAUDE in agents) {
         claudeBackend.start()
-        claudeAccount.refreshStatus()
+        if (AuthPreferences.isRemoteEndpoint()) claudeAccount.refreshStatus()
     }
     if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
     if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()

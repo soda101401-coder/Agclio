@@ -98,17 +98,32 @@ fun DshSettingsGroup(
     val schedules by backend.schedules.collectAsStateWithLifecycle()
     val defaultPerm by backend.defaultPermissionPreset.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val currentRuntime by remember(context) { com.agclio.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.RuntimeEnvironments.current(context))
+    val rustPreflight by com.agclio.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    val rustDshBinaryInstalled = rustPreflight?.takeIf {
+        it.runtimeId == null || it.runtimeId == currentRuntime.id
+    }?.providers?.firstOrNull { it.provider.equals("dsh", ignoreCase = true) }?.binaryInstalled
+    val dshInstalled = rustDshBinaryInstalled ?: runtimeStatus.installed
+    val dshMissing = (rustDshBinaryInstalled == false && runtimeStatus.phase != DshLocalRuntime.Phase.INSTALLING) ||
+        (rustDshBinaryInstalled == null && runtimeStatus.missingExecutable)
+
     val routeSettled by rememberRouteMotionSettled()
     val dshPricing by com.agclio.data.session.RustBridgeControlStore.dshPricing.collectAsStateWithLifecycle()
     LaunchedEffect(routeSettled, backend) {
         if (!routeSettled) return@LaunchedEffect
-        backend.refreshAccountInfo()
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() || backend.remoteBaseUrl.value.isNotBlank()) {
+            backend.refreshAccountInfo()
+        } else {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight(runtimeId = currentRuntime.id)
+        }
         com.agclio.data.session.RustBridgeControlStore.refreshDshPricing()
     }
 
     val heroState = projectDshHero(
         accountState.phase,
-        needsInstall = runtimeStatus.missingExecutable,
+        needsInstall = dshMissing,
         runtimePending = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING || runtimeStatus.phase == DshLocalRuntime.Phase.STARTING,
     )
     val accountValue = stringResource(heroState.labelRes)
@@ -120,8 +135,8 @@ fun DshSettingsGroup(
         DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agclio_settings_dsh_start_failed)
         DshLocalRuntime.Phase.STOPPED -> stringResource(when {
             accountState.signedIn -> R.string.main_ui_ready
-            runtimeStatus.installed -> R.string.agclio_settings_dsh_installed_stopped
-            runtimeStatus.missingExecutable -> R.string.agclio_settings_dsh_not_installed
+            dshInstalled -> R.string.agclio_settings_dsh_installed_stopped
+            dshMissing -> R.string.agclio_settings_dsh_not_installed
             else -> R.string.agclio_settings_not_connected
         })
     }

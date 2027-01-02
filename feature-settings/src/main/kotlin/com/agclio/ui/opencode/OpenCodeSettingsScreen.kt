@@ -95,7 +95,11 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
     val models by backend.availableModels.collectAsStateWithLifecycle()
     var endpoints by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
-        backend.refreshStatus()
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            backend.refreshStatus()
+        } else {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight()
+        }
         backend.refreshModels()
         backend.client.customProviders().onSuccess { endpoints = it.size }
     }

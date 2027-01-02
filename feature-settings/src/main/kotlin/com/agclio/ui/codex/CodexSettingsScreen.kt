@@ -96,7 +96,11 @@ fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Com
     val routeSettled by rememberRouteMotionSettled()
     LaunchedEffect(routeSettled) {
         if (!routeSettled) return@LaunchedEffect
-        backend.refreshStatus()
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            backend.refreshStatus()
+        } else {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight()
+        }
     }
     @Composable
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =

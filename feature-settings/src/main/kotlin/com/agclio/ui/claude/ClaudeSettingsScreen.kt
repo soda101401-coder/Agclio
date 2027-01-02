@@ -53,7 +53,11 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
     val status by deps.account.status.collectAsStateWithLifecycle()
     val settings by deps.config.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        if (status == null) deps.account.refreshStatus()
+        if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            if (status == null) deps.account.refreshStatus()
+        } else {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight()
+        }
         if (settings == null) deps.config.loadSettings()
     }
     val state by deps.account.state.collectAsStateWithLifecycle()

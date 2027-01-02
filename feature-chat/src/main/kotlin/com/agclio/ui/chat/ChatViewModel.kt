@@ -1138,12 +1138,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal fun availableModelsFor(kind: AgentKind): List<AiModel> =
         if (kind == AgentKind.OPENCODE) openCodeBackend.chatAvailableModels.value
         else backendRegistry.rustBackend(kind.toProviderId())?.availableModels?.value.orEmpty()
-    internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
-        AgentKind.CODEX -> codexBackend.refreshStatus()
-        AgentKind.OPENCODE -> openCodeBackend.refreshStatus()
-        AgentKind.CLAUDE -> claudeAccount.refreshStatus()
-        AgentKind.DSH -> dshBackend.refreshAccountInfo()
-        AgentKind.AGY -> Unit
+    internal suspend fun refreshAgentStatus(kind: AgentKind) {
+        if (!AuthPreferences.isRemoteEndpoint()) {
+            // Local Android readiness is Rust-owned (zero-subprocess rootfs preflight + WS AuthCatalog).
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight(
+                profile = rustSessionHub.chatStorageProfile(),
+            )
+            return
+        }
+        when (kind) {
+            AgentKind.CODEX -> codexBackend.refreshStatus()
+            AgentKind.OPENCODE -> openCodeBackend.refreshStatus()
+            AgentKind.CLAUDE -> claudeAccount.refreshStatus()
+            AgentKind.DSH -> dshBackend.refreshAccountInfo()
+            AgentKind.AGY -> Unit
+        }
     }
     internal fun agentToastsFor(kind: AgentKind): kotlinx.coroutines.flow.Flow<String> = when (kind) {
         AgentKind.OPENCODE -> openCodeBackend.toasts
