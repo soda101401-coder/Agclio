@@ -480,15 +480,22 @@ impl ProviderDefaultsStore {
         // This only filters inherited defaults. Explicit user intent is still sent
         // unchanged and the native provider remains the authority.
         if let Some(catalog) = catalog {
-            if let Some(model) = effective_model.as_deref() {
-                let bound = catalog.model_bound_controls.get(model);
-                let meta = catalog.model_control_meta.get(model);
-                merged.retain(|id,value| {
-                    let offered = bound.and_then(|rows| rows.iter().find(|o| o.id == *id && !o.choices.is_empty()));
-                    if let Some(option) = offered { option_allows_value(option,value) }
-                    else { !model_control_known(meta,id) }
-                });
-            }
+            let model_opt = effective_model.as_deref();
+            let bound = model_opt.and_then(|model| catalog.model_bound_controls.get(model));
+            let meta = model_opt.and_then(|model| catalog.model_control_meta.get(model));
+            merged.retain(|id, value| {
+                let offered = bound.and_then(|rows| rows.iter().find(|o| o.id == *id && !o.choices.is_empty()));
+                if let Some(option) = offered {
+                    return option_allows_value(option, value);
+                }
+                if model_control_known(meta, id) {
+                    return false;
+                }
+                if let Some(option) = catalog.config_options.iter().find(|o| o.id == *id && !o.choices.is_empty()) {
+                    return option_allows_value(option, value);
+                }
+                true
+            });
         }
         if merged.is_empty() {
             return;
@@ -745,5 +752,17 @@ mod tests {
         let mut explicit=json!({"model":model,"agclioDraftControls":{"effort":"high"}});
         store.merge_into_draft_controls_observed("default",ProviderId::Codex,None,&mut explicit,None,Some(&catalog));
         assert_eq!(explicit["agclioDraftControls"]["effort"],"high");
+    }
+
+    #[test]
+    fn merge_into_draft_controls_filters_retired_non_model_bound_options() {
+        let store = ProviderDefaultsStore::new();
+        store.upsert_option("default", ProviderId::Codex, None, "approvalPolicy", json!("retired-policy"), None, Some(false)).unwrap();
+        store.upsert_option("default", ProviderId::Codex, None, "effort", json!("high"), Some("gpt-5.4-mini"), Some(true)).unwrap();
+        let catalog = sample_catalog(ProviderId::Codex);
+        let mut params = json!({});
+        store.merge_into_draft_controls_observed("default", ProviderId::Codex, None, &mut params, None, Some(&catalog));
+        assert!(params["agclioDraftControls"].get("approvalPolicy").is_none());
+        assert_eq!(params["agclioDraftControls"]["effort"], json!("high"));
     }
 }

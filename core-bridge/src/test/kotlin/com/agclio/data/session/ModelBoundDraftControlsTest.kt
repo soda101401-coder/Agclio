@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -57,6 +58,25 @@ class ModelBoundDraftControlsTest {
         assertEquals(JsonPrimitive("default"), projected.getValue("serviceTier").choices[0].jsonObject["id"])
         assertFalse(projectModelBoundDraftControls(catalog, "missing").any { it.id == "effort" })
     }
+    @Test fun modelSwitchFallsBackToNativeDefaultWhenStructuredValueIsJsonNull() {
+        val models = Json.parseToJsonElement("""[
+          {"id":"one","native":{"isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}},
+          {"id":"two","native":{"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"},{"reasoningEffort":"high"}]}}]""").jsonArray
+        val catalog = ProviderControlCatalog(
+            provider = ProviderId.CODEX,
+            configOptions = listOf(
+                ConfigOption("model", "model", "Model", JsonPrimitive("one"), models),
+                ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("low"), listOf(JsonPrimitive("low"), JsonPrimitive("high"))),
+            ),
+            modelBoundControls = mapOf(
+                "two" to listOf(ConfigOption("effort", "thought_level", "Reasoning Effort", JsonNull,
+                    listOf(JsonPrimitive("low"), JsonPrimitive("medium"), JsonPrimitive("high")))),
+            ),
+        )
+        val projected = projectModelBoundDraftControls(catalog, "two").associateBy { it.id }
+        assertEquals(JsonPrimitive("medium"), projected.getValue("effort").value)
+    }
+
     @Test fun liveCatalogPinsGenerationAndDormantCatalogDisablesWake() = runBlocking {
         val requests = mutableListOf<okhttp3.Request>()
         val http = OkHttpClient.Builder().addInterceptor { chain ->

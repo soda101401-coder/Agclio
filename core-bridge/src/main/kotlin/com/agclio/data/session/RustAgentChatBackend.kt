@@ -2236,7 +2236,9 @@ class RustAgentChatBackend(
                 return@launch
             }
             retirePromotedControl(owner.key, request.optionId)
-            client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key),mayDispatch=::stillCurrent)
+            val persistAsDefault = com.agclio.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
+                com.agclio.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS
+            client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key), mayDispatch = ::stillCurrent, persistDefault = persistAsDefault)
                 .fold(
                     onSuccess = { result -> onComplete(if(!isCurrentFocus(owner))AgentControlWriteState.Rejected() else if(((result as? JsonObject)?.get("deferred") as? JsonPrimitive)?.booleanOrNull==true)AgentControlWriteState.PreparedForNextTurn else AgentControlWriteState.AwaitingNative) },
                     onFailure = { error ->

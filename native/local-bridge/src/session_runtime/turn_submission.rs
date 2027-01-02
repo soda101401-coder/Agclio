@@ -308,10 +308,31 @@ pub(super) async fn submit_linked(
     } else { None };
     // Fingerprint above covers the original frozen intent, not its provider-specific projection.
     if provider != ProviderId::Acp && params["agclioComposer"]["firstTurn"] == true {
-        let cwd=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.cwd.clone()).flatten();
-        let scope=control_catalog_scope(runtime,&ctx,provider,cwd.as_deref());
-        let known=runtime.at_rest_controls.get_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),scope.as_deref());
-        runtime.provider_defaults.merge_into_draft_controls_observed(&ctx.profile,provider,ctx.runtime_id.as_deref(),&mut params,None,known.as_ref().map(|entry|&entry.catalog));
+        let (cwd, snapshot_model) = runtime
+            .store
+            .inspect_snapshot(&key, |s| {
+                let model = s
+                    .config_options
+                    .iter()
+                    .find(|o| o.id == "model" || o.category == "model")
+                    .and_then(|o| o.value.as_str())
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_owned);
+                (s.canonical_meta.cwd.clone(), model)
+            })
+            .unwrap_or((None, None));
+        let scope = control_catalog_scope(runtime, &ctx, provider, cwd.as_deref());
+        let known = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref());
+        runtime.provider_defaults.merge_into_draft_controls_observed(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params, None, known.as_ref().map(|entry| &entry.catalog));
+        if provider == ProviderId::Codex
+            && params["agclioDraftControls"].get("collaborationMode").is_some()
+            && params["model"].as_str().is_none_or(|s| s.is_empty())
+            && params["agclioDraftControls"]["model"].as_str().is_none_or(|s| s.is_empty())
+        {
+            if let Some(model) = snapshot_model {
+                params["model"] = json!(model);
+            }
+        }
     }
     if let Err(error) = draft_controls::turn(provider, &mut params) { return Err(error); }
     // Application voice receipt binds to the exact existing native send.

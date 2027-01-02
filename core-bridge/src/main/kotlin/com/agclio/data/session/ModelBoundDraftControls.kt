@@ -63,7 +63,7 @@ fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, selectedMode
             return
         }
         val actual = prior?.value?.takeIf { modelId == observedModel && it != JsonNull && allowed(it, choices) }
-        val default = (structured?.value ?: defaults).takeIf { draftDefaults && allowed(it, choices) }
+        val default = (structured?.value?.takeUnless { it == JsonNull } ?: defaults).takeIf { draftDefaults && allowed(it, choices) }
         result[id] = (structured ?: prior ?: ConfigOption(id, category, label)).copy(
             value = actual ?: default ?: JsonNull, choices = choices, controlType = structured?.controlType ?: type)
     }

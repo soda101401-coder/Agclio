@@ -287,7 +287,9 @@ internal fun RustAgentChatBackend.configureFocusedClaudeNative(ownerToken: Any, 
     fun current() = claudeInteractionOwner(conversationId) === owner
     scope.launch {
         if (!current()) return@launch onResult(changed)
-        val result = client.setConfig(owner.key, patch, headersForSession(owner.key))
+        val persistAsDefault = com.agclio.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
+            com.agclio.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS
+        val result = client.setConfig(owner.key, patch, headersForSession(owner.key), persistDefault = persistAsDefault)
         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         onResult(if (current()) result else changed)
     }
