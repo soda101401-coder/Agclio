@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.agclio.ui.settings
+import com.agclio.core.resources.R
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.agclio.data.backup.remote.BackupDecryptionException
@@ -49,6 +51,7 @@ import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsLoadingRow
 import com.agclio.ui.designsystem.DsPasswordFormFieldRow
 import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
@@ -440,6 +443,7 @@ private fun RemoteBackupArchivesSheet(
         }
     }
 
+    val listFailedMsg = stringResource(R.string.remote_backup_list_failed)
     fun reload() {
         loading = true
         errorText = null
@@ -447,7 +451,7 @@ private fun RemoteBackupArchivesSheet(
             try {
                 val res = RemoteBackupTransfer.run { storage.list().getOrThrow() }
                 res.onSuccess { items = it.filter { item -> RemoteBackupFiles.isBasename(item.name) } }
-                    .onFailure { errorText = "读取远端列表失败" }
+                    .onFailure { errorText = listFailedMsg }
             } finally {
                 loading = false
             }
@@ -461,67 +465,68 @@ private fun RemoteBackupArchivesSheet(
     }
 
     SettingsSheet(
-        title = "云端备份",
+        title = stringResource(R.string.remote_backup_archives_title),
         onDismiss = onDismiss,
-        leading = {
-            DsTopBarIconButton(icon = DsRoundedIcons.Close, contentDescription = "关闭", onClick = onDismiss)
-        },
         headerActions = {
             DsTopBarIconButton(
                 icon = DsRoundedIcons.Upload,
-                contentDescription = "加密上传",
+                contentDescription = stringResource(R.string.remote_backup_encrypted_upload),
                 enabled = busyMessage == null,
                 onClick = { picker.launch("*/*") },
             )
-            DsTopBarIconButton(
-                icon = DsRoundedIcons.Refresh,
-                contentDescription = "刷新",
-                enabled = !loading && busyMessage == null,
-                onClick = { reload() },
-            )
         },
     ) {
-        errorText?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        errorText?.let {
+            DsHintBanner(
+                text = it,
+                tone = DsStatusTone.DANGER,
+                actionLabel = stringResource(R.string.remote_backup_retry),
+                onAction = { reload() },
+            )
+        }
         busyMessage?.let { DsLoadingRow(it) }
         if (loading && busyMessage == null) {
-            DsLoadingRow("正在获取云端备份列表…")
+            DsLoadingRow(stringResource(R.string.remote_backup_loading_list))
         } else if (items.isEmpty() && errorText == null) {
-            Text(
-                text = "远端暂无备份文件，点击右上角上传按钮即可加密上传。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.sm),
-            )
-        } else {
-            items.forEach { item ->
-                key(item.remoteId) {
-                    val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
-                    DsSettingsRow(
-                        title = RemoteBackupFiles.displayName(item.name),
-                        subtitle = listOf(if (encrypted) "加密后缀（下载后验证）" else "下载后识别文件格式",
-                            formatBackupMeta(item), itemIdentityHint(item, items)).filter { it.isNotEmpty() }.joinToString(" · "),
-                        icon = if (encrypted) DsRoundedIcons.Lock else DsRoundedIcons.Download,
-                        trailing = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                            ) {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Download,
-                                    label = if (encrypted) "下载解密" else "下载",
-                                    enabled = busyMessage == null,
-                                    onClick = { if (encrypted) pendingDownloadItem = item else download(item) },
-                                )
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Delete,
-                                    label = "删除",
-                                    enabled = busyMessage == null,
-                                    onClick = { pendingDeleteItem = item },
-                                )
-                            }
-                        },
-                    )
-                }
+            DsSectionFooter(text = stringResource(R.string.remote_backup_empty_hint))
+        } else if (items.isNotEmpty()) {
+            val encryptedHint = stringResource(R.string.remote_backup_encrypted_ext_hint)
+            val detectHint = stringResource(R.string.remote_backup_detect_format_hint)
+            val downloadDecryptLabel = stringResource(R.string.remote_backup_download_decrypt)
+            val downloadLabel = stringResource(R.string.remote_backup_download)
+            val deleteLabel = stringResource(R.string.remote_backup_delete)
+            DsSettingsGroup(
+                count = items.size,
+                dividerStartIndent = 54.dp,
+                itemKey = { items[it].remoteId },
+            ) { index ->
+                val item = items[index]
+                val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
+                DsSettingsRow(
+                    title = RemoteBackupFiles.displayName(item.name),
+                    subtitle = listOf(if (encrypted) encryptedHint else detectHint,
+                        formatBackupMeta(item), itemIdentityHint(item, items)).filter { it.isNotEmpty() }.joinToString(" · "),
+                    icon = if (encrypted) DsRoundedIcons.Lock else DsRoundedIcons.Download,
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Download,
+                                label = if (encrypted) downloadDecryptLabel else downloadLabel,
+                                enabled = busyMessage == null,
+                                onClick = { if (encrypted) pendingDownloadItem = item else download(item) },
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = deleteLabel,
+                                enabled = busyMessage == null,
+                                onClick = { pendingDeleteItem = item },
+                            )
+                        }
+                    },
+                )
             }
         }
     }

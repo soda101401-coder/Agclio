@@ -10,6 +10,7 @@ import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsFormFieldRow
@@ -640,11 +641,10 @@ private fun ClaudeHookRuleExpandCard(
             },
         )
         if (displayInitial != null && onDelete != null) {
-            DsButton(
-                text = stringResource(R.string.claude_hooks_delete_rule),
-                kind = DsButtonKind.DANGER,
+            DsDangerRow(
+                label = stringResource(R.string.claude_hooks_delete_rule),
+                icon = DsRoundedIcons.Delete,
                 onClick = onDelete,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

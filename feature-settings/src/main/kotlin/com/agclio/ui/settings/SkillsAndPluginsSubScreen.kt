@@ -15,8 +15,10 @@ import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsGroupedListRow
 import com.agclio.ui.designsystem.DsHintBanner
-import com.agclio.ui.designsystem.DsPresetChip
 import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsFilterPickerStyle
+import com.agclio.ui.designsystem.DsFilterPickerButton
 import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentedContent
@@ -258,28 +260,22 @@ private fun SkillsTabView(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        // Scope Filter Row (flat chips, avoids stacking a second sliding selector below the top tabs)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            DsPresetChip(
-                label = stringResource(R.string.skills_and_plugins_sub_screen_global_default),
-                selected = filterScope == "GLOBAL",
-                onClick = { onSetScope("GLOBAL") }
-            )
-            DsPresetChip(
-                label = stringResource(R.string.skills_and_plugins_sub_screen_project_workspace),
-                selected = filterScope == "WORKSPACE",
-                onClick = { onSetScope("WORKSPACE") }
-            )
-            DsPresetChip(
-                label = stringResource(R.string.skills_and_plugins_sub_screen_all),
-                selected = filterScope == "ALL",
-                onClick = { onSetScope("ALL") }
-            )
-        }
+        val scopeOptions = listOf(
+            DsSegmentOption("GLOBAL", stringResource(R.string.skills_and_plugins_sub_screen_global_default)),
+            DsSegmentOption("WORKSPACE", stringResource(R.string.skills_and_plugins_sub_screen_project_workspace)),
+            DsSegmentOption("ALL", stringResource(R.string.skills_and_plugins_sub_screen_all)),
+        )
+        val activeScopeLabel = scopeOptions.firstOrNull { it.value == filterScope }?.label
+            ?: stringResource(R.string.skills_and_plugins_sub_screen_all)
+        DsFilterPickerButton(
+            label = activeScopeLabel,
+            options = scopeOptions,
+            selected = filterScope,
+            onSelect = onSetScope,
+            style = DsFilterPickerStyle.BARE,
+            highlightActive = filterScope != "ALL",
+            modifier = Modifier.align(Alignment.End),
+        )
 
         if (isLoading && skills.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

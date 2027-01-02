@@ -917,4 +917,15 @@
     <string name="video_shots_update_sheet_failed">更新分镜表失败</string>
     <string name="video_shots_compiled_fmt">已编译分镜 · v%1$d</string>
     <string name="video_shots_compile_failed">编译分镜表失败</string>
+    <string name="remote_backup_archives_title">云端备份</string>
+    <string name="remote_backup_encrypted_upload">加密上传</string>
+    <string name="remote_backup_list_failed">读取远端列表失败</string>
+    <string name="remote_backup_loading_list">正在获取云端备份列表…</string>
+    <string name="remote_backup_empty_hint">远端暂无备份文件，点击右上角上传按钮即可加密上传。</string>
+    <string name="remote_backup_encrypted_ext_hint">加密后缀（下载后验证）</string>
+    <string name="remote_backup_detect_format_hint">下载后识别文件格式</string>
+    <string name="remote_backup_download_decrypt">下载解密</string>
+    <string name="remote_backup_download">下载</string>
+    <string name="remote_backup_delete">删除</string>
+    <string name="remote_backup_retry">重试</string>
 </resources>

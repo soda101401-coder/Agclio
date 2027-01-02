@@ -917,4 +917,15 @@
     <string name="video_shots_update_sheet_failed">Failed to update storyboard sheet</string>
     <string name="video_shots_compiled_fmt">Compiled storyboard · v%1$d</string>
     <string name="video_shots_compile_failed">Failed to compile storyboard</string>
+    <string name="remote_backup_archives_title">Cloud Backups</string>
+    <string name="remote_backup_encrypted_upload">Encrypted Upload</string>
+    <string name="remote_backup_list_failed">Failed to load remote backups</string>
+    <string name="remote_backup_loading_list">Loading cloud backups…</string>
+    <string name="remote_backup_empty_hint">No remote backup files yet. Tap the upload button in the top-right corner to upload an encrypted backup.</string>
+    <string name="remote_backup_encrypted_ext_hint">Encrypted extension (verified after download)</string>
+    <string name="remote_backup_detect_format_hint">Format detected after download</string>
+    <string name="remote_backup_download_decrypt">Download &amp; Decrypt</string>
+    <string name="remote_backup_download">Download</string>
+    <string name="remote_backup_delete">Delete</string>
+    <string name="remote_backup_retry">Retry</string>
 </resources>

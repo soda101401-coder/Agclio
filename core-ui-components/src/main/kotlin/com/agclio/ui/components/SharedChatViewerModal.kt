@@ -10,14 +10,13 @@ import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
 import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsLoadingRow
-import com.agclio.ui.designsystem.DsModalDialog
+import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +31,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun SharedChatViewerModal(
@@ -127,32 +125,29 @@ internal fun sharedViewerBodySupportsFocusMotion(message: ChatMessage): Boolean 
 fun SharedChatLoadingDialog(
     onCancel: () -> Unit = {}
 ) {
-    DsModalDialog(
-        onDismissRequest = onCancel,
-        modifier = Modifier.fillMaxWidth(),
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true
-        ),
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    DsBottomSheet(
+        onDismiss = onCancel,
+        title = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(AgclioDesign.spacing.lg),
+                .padding(
+                    horizontal = AgclioDesign.spacing.screenHorizontal,
+                    vertical = AgclioDesign.spacing.md,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             DsLoadingRow(
-                label = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat)
+                label = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat),
+                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
-
             DsButton(
                 text = stringResource(R.string.shared_chat_viewer_modal_don_t_open),
                 onClick = onCancel,
                 kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
