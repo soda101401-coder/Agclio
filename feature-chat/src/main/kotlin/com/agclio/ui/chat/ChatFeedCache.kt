@@ -19,7 +19,7 @@ import com.agclio.ui.components.diagnosticOnlyFooterText
 import com.agclio.ui.components.parseMarkdownBlocks
 import com.agclio.ui.components.toUiMarkdownBlock
 
-private fun turnExecutionFeedKey(anchor: String) = "completed_tools_$anchor"
+internal fun turnExecutionFeedKey(anchor: String) = "completed_tools_$anchor"
 
 @Immutable
 sealed class ChatFeedItem(val key: String, val contentType: String) {
@@ -710,8 +710,8 @@ object ChatFeedCache {
                 val parsed = parser?.getOrParse(msg) ?: getOrParse(msg)
                 // A reply segment before an injected instruction is not a separate completed answer.
                 val nextIsSupplement = messages.getOrNull(index + 1)?.let { it.role == MessageRole.USER && it.isSupplement } == true
-                val continuesWithAssistant = msg.toolCalls.isNotEmpty() && msg.replyDurationMs == null &&
-                    messages.getOrNull(index + 1)?.role == MessageRole.ASSISTANT
+                val continuesWithAssistant = msg.role == MessageRole.ASSISTANT &&
+                    hasContinuingAssistantInTurn(messages, index, parser)
                 for (item in parsed) {
                     if (item is ChatFeedItem.AssistantFooter &&
                         item.message.attachments.isEmpty() &&
@@ -734,6 +734,28 @@ object ChatFeedCache {
         }
         parser?.recordBuiltPrefix(messages, result)
         return result
+    }
+
+    /** True when a later assistant message in the same turn is still streaming or owns the turn's footer. */
+    private fun hasContinuingAssistantInTurn(
+        messages: List<ChatMessage>,
+        index: Int,
+        parser: SessionParser?,
+    ): Boolean {
+        for (nextIdx in (index + 1) until messages.size) {
+            val candidate = messages[nextIdx]
+            if ((candidate.role == MessageRole.USER && !candidate.isSupplement) ||
+                candidate.role == MessageRole.SUMMARY
+            ) {
+                return false
+            }
+            if (candidate.role == MessageRole.ASSISTANT) {
+                if (candidate.isStreaming) return true
+                val nextParsed = parser?.getOrParse(candidate) ?: getOrParse(candidate)
+                if (nextParsed.any { it is ChatFeedItem.AssistantFooter }) return true
+            }
+        }
+        return false
     }
 
     fun clear() {

@@ -151,6 +151,9 @@ internal fun ChatTimeline(
     val showTailWorkingSpinner = remember(feedItems, workingSnapshot, activeTraceKey) {
         needsTailWorkingRow(feedItems, workingSnapshot, activeTraceKey)
     }
+    val workingRowKey = remember(feedItems) {
+        tailWorkingRowKey(feedItems)
+    }
     val reducedMotion = com.agclio.theme.LocalReducedMotion.current
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
@@ -424,7 +427,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = 16.dp, end = 16.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 3.dp)
                                                     .then(thinkingMotion)
                                             ) {
                                                 ThinkingAccordion(
@@ -727,7 +730,10 @@ internal fun ChatTimeline(
                                     }
 
                                     if (showWorkingRow && workingSnapshot != null) {
-                                        item(key = "working_spinner", contentType = "working_spinner") {
+                                        item(key = workingRowKey, contentType = "working_spinner") {
+                                            LaunchedEffect(workingRowKey) {
+                                                userEnterTracker.markExecutionSlotVisible(workingRowKey)
+                                            }
                                             com.agclio.ui.components.AgentWorkingSpinner(
                                                 snapshot = workingSnapshot,
                                                 modifier = dsObjectItemMotion(appearanceOnly = true)

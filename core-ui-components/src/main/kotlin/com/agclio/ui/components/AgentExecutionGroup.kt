@@ -315,10 +315,14 @@ fun AgentExecutionGroup(
                 modifier = Modifier,
                 leading = leading,
                 compact = compact,
+                inlineRow = inlineRow,
                 contentColor = headerContentColor,
-                minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow
-                    else AgclioDesign.sizes.agentExecutionRow,
-                cornerRadius = AgclioDesign.radii.sm
+                minHeight = when {
+                    inlineRow -> 32.dp
+                    compact -> AgclioDesign.sizes.agentExecutionCompactRow
+                    else -> AgclioDesign.sizes.agentExecutionRow
+                },
+                cornerRadius = if (inlineRow) 10.dp else AgclioDesign.radii.sm
             )
             if (content != null) DsExpandableContent(expanded) {
                 Column(
@@ -346,6 +350,7 @@ private fun RollingDisclosureHeader(
     summaryContent: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
+    inlineRow: Boolean = false,
     contentColor: Color? = null,
     minHeight: androidx.compose.ui.unit.Dp = AgclioDesign.sizes.touchTarget,
     cornerRadius: androidx.compose.ui.unit.Dp = AgclioDesign.radii.sm
@@ -359,15 +364,25 @@ private fun RollingDisclosureHeader(
             .clip(RoundedCornerShape(cornerRadius))
             .clickable(onClick = onToggle)
             .heightIn(min = minHeight)
-            .padding(horizontal = AgclioDesign.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            .padding(
+                horizontal = if (inlineRow) 4.dp else AgclioDesign.spacing.sm,
+                vertical = if (inlineRow) 5.dp else 0.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(if (inlineRow) 8.dp else AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         leading?.invoke()
         DsRollingText(
             text = title,
             modifier = Modifier.weight(1f),
-            style = if (compact) AgclioDesign.typography.rowSubtitle else AgclioDesign.typography.rowTitle,
+            style = when {
+                inlineRow -> MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                )
+                compact -> AgclioDesign.typography.rowSubtitle
+                else -> AgclioDesign.typography.rowTitle
+            },
             color = contentColor ?: if (compact) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

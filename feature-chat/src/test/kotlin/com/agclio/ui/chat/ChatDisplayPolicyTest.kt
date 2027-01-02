@@ -862,4 +862,47 @@ class ChatDisplayPolicyTest {
         parser.retain(emptyList())
         assertEquals(0, parser.activeStreamingParserCount())
     }
+
+    @Test
+    fun multiplePureThinkingStepsFoldIntoSingleCompletedToolsGroup() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Open DeepSeek"))
+        val thoughts = (1..5).map { idx ->
+            ChatFeedItem.AssistantThinking("reply", "step $idx", 200L, isStreaming = false, blockId = "t$idx")
+        }
+        val answer = ChatFeedItem.AssistantBlock("reply", 0, MarkdownBlock.Paragraph("Opened."), true, true)
+
+        val standard = display(listOf(prompt) + thoughts + answer, ChatDisplayMode.STANDARD)
+        val group = standard.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(prompt.key, group.firstBlockKey)
+        assertEquals(5, group.thinkingCount)
+        assertEquals(5, group.records.size)
+        assertEquals(listOf(prompt, group, answer), standard)
+
+        // Single thought remains a standalone collapsible row; CONCISE still omits completed pure thinking.
+        val singleStandard = display(listOf(prompt, thoughts.first(), answer), ChatDisplayMode.STANDARD)
+        assertEquals(1, singleStandard.filterIsInstance<ChatFeedItem.AssistantThinking>().size)
+        assertTrue(singleStandard.none { it is ChatFeedItem.CompletedTools })
+        val concise = display(listOf(prompt) + thoughts + answer, ChatDisplayMode.CONCISE)
+        assertEquals(listOf(prompt, answer), concise)
+    }
+
+    @Test
+    fun consecutiveAssistantMessagesInSameTurnEmitOnlyOneFooter() {
+        val prompt = ChatMessage(id = "u1", conversationId = "c", role = MessageRole.USER, content = "Can you open browser?")
+        val preface = ChatMessage(id = "a1", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Let me check available browser tools first.")
+        val finalAnswer = ChatMessage(id = "a2", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Yes, I can open the built-in browser.", responseDurationMs = 3100L)
+        val feed = ChatFeedCache.buildFeedItems(listOf(prompt, preface, finalAnswer), "model")
+        assertEquals(listOf("a2"), feed.filterIsInstance<ChatFeedItem.AssistantFooter>().map { it.message.id })
+
+        // If the trailing assistant message is execution-only with no footer, keep the preceding answer's footer.
+        val execOnly = ChatMessage(
+            id = "a3", conversationId = "c", role = MessageRole.ASSISTANT, content = "",
+            structuredBlocks = listOf(StructuredBlock.Thinking(id = "t1", text = "done", isStreaming = false))
+        )
+        val trailingExecFeed = ChatFeedCache.buildFeedItems(listOf(prompt, preface, execOnly), "model")
+        assertEquals(listOf("a1"), trailingExecFeed.filterIsInstance<ChatFeedItem.AssistantFooter>().map { it.message.id })
+    }
 }

@@ -65,6 +65,15 @@ internal fun isStreamingProseAtTail(
     return false
 }
 
+/** Share the active turn's execution slot key while waiting for the first native thought/tool
+ * so LazyColumn updates the same row in place on handoff instead of unmounting and remounting. */
+internal fun tailWorkingRowKey(feedItems: List<ChatFeedItem>): String {
+    val anchor = feedItems.lastOrNull { it is ChatFeedItem.User && !it.message.isSupplement }?.key
+        ?: return "working_spinner"
+    val candidate = turnExecutionFeedKey(anchor)
+    return if (feedItems.none { it.key == candidate }) candidate else "working_spinner"
+}
+
 /**
  * Explicit disclosure belongs to the stable turn anchor, not to the current
  * presentation phase. Streaming prose may hide the default live preview, but

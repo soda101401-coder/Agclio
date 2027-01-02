@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -212,20 +213,18 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
         "agent_working_shimmer"
     )
-    val textStyle = TextStyle(
-        fontSize = 12.5.sp,
+    val textStyle = MaterialTheme.typography.labelLarge.copy(
         fontWeight = FontWeight.Medium,
         color = foreground,
         fontFeatureSettings = "tnum"
     )
     Row(
         modifier = modifier
-            .padding(horizontal = AgclioDesign.spacing.lg)
-            .padding(top = AgclioDesign.spacing.xs)
             .fillMaxWidth()
-            .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow)
-            .padding(horizontal = AgclioDesign.spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .heightIn(min = 32.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(

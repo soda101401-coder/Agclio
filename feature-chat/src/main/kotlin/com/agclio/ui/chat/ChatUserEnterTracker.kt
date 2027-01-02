@@ -211,6 +211,13 @@ internal class ChatUserEnterTracker {
         animatingThinkingKeys.remove(key)
     }
 
+    /** Record that this turn's execution slot is already visible (e.g. via the live startup row)
+     * so handing off the same key to AssistantThinking updates in place without re-entering. */
+    fun markExecutionSlotVisible(key: String) {
+        seenThinkingKeys.add(key)
+        animatingThinkingKeys.remove(key)
+    }
+
     private fun recordAllAsSeen(users: List<ChatFeedItem.User>) {
         val map = LinkedHashMap<String, ChatFeedItem.User>(users.size)
         for (item in users) {

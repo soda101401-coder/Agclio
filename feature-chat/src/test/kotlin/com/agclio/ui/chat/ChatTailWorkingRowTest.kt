@@ -417,4 +417,28 @@ class ChatTailWorkingRowTest {
         assertEquals(listOf("checking", "answer"), feed.filterIsInstance<ChatFeedItem.AssistantBlock>().map { it.messageId })
         assertEquals(completed, feed.filterIsInstance<ChatFeedItem.AssistantFooter>().single().message)
     }
+
+    @Test
+    fun tailWorkingRowSharesTurnExecutionKeyAndSuppressesThinkingReEnterOnHandoff() {
+        val user = ChatFeedItem.User(message("u1"))
+        val pendingFeed = listOf<ChatFeedItem>(user)
+        val startupKey = tailWorkingRowKey(pendingFeed)
+        assertEquals(turnExecutionFeedKey(user.key), startupKey)
+
+        val liveThought = ChatFeedItem.AssistantThinking("a1", "checking", null, isStreaming = true)
+        val thinkingFeed = applyDisplayPolicyAndFolding(
+            listOf(user, liveThought),
+            ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD),
+            expandedKeys = emptySet(),
+        )
+        val thoughtRow = thinkingFeed.filterIsInstance<ChatFeedItem.AssistantThinking>().single()
+        assertEquals(startupKey, thoughtRow.key)
+        assertEquals("working_spinner", tailWorkingRowKey(thinkingFeed))
+
+        val tracker = ChatUserEnterTracker()
+        tracker.onFeedUpdated("chat", pendingFeed, isExistingConversation = true, isLoadingConversation = false)
+        tracker.markExecutionSlotVisible(startupKey)
+        tracker.onFeedUpdated("chat", thinkingFeed, isExistingConversation = true, isLoadingConversation = false)
+        assertFalse(tracker.shouldAnimateThinking(thoughtRow.key))
+    }
 }

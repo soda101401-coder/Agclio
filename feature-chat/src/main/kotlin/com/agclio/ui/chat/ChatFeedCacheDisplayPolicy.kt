@@ -156,7 +156,7 @@ private inline fun forEachFoldRun(
             // if a tool arrives, without swapping past prose or restarting the live entrance.
             onPlain(listOf(singleThought.copy(turnAnchorKey = anchor ?: singleThought.key)))
             emitNonExecutionItems(items, start, end, onPlain)
-        } else if (pureThinking && records.none { it.isLiveProcess() }) {
+        } else if (pureThinking && records.none { it.isLiveProcess() } && (omitPureThinking || records.size < 2)) {
             if (omitPureThinking) {
                 emitNonExecutionItems(items, start, end, onPlain)
             } else {
