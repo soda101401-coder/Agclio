@@ -143,9 +143,15 @@ internal fun mergeCanonicalSubagents(
         val keys = listOfNotNull(
             entry.childConversationId?.trim()?.takeIf { it.isNotEmpty() },
             entry.nativeEventId?.trim()?.takeIf { it.isNotEmpty() },
+            entry.parentTaskId?.trim()?.takeIf { it.isNotEmpty() },
         )
         val existingIdx = merged.indexOfFirst { prev ->
-            keys.any { k -> prev.childConversationId == k || prev.nativeEventId == k }
+            keys.any { k ->
+                prev.childConversationId == k ||
+                    prev.nativeEventId == k ||
+                    prev.parentTaskId == k ||
+                    prev.id == k
+            }
         }
         if (existingIdx >= 0) {
             val prev = merged[existingIdx]
@@ -153,6 +159,7 @@ internal fun mergeCanonicalSubagents(
             merged[existingIdx] = prev.copy(
                 timestampMs = maxOf(prev.timestampMs, entry.timestampMs),
                 status = mergedStatus,
+                parentTaskId = entry.parentTaskId?.takeIf { it.isNotBlank() } ?: prev.parentTaskId,
                 childConversationId = entry.childConversationId?.takeIf { it.isNotBlank() } ?: prev.childConversationId,
                 role = entry.role.ifBlank { prev.role },
                 agentType = entry.agentType.ifBlank { prev.agentType },

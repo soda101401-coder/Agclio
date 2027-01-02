@@ -6,6 +6,8 @@ import com.agclio.domain.model.ExecutionState
 import com.agclio.domain.model.MessageRole
 import com.agclio.domain.model.PlanStepItem
 import com.agclio.domain.model.StructuredBlock
+import com.agclio.domain.model.ToolCall
+import com.agclio.ui.components.MarkdownBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -160,5 +162,73 @@ class ChatChromeStatusTest {
         assertEquals("Done", merged[0].resultSummary)
         assertEquals("child-2", merged[1].childConversationId)
         assertEquals(ExecutionState.RUNNING, merged[1].status)
+    }
+
+    @Test
+    fun mergeCanonicalSubagentsDeduplicatesByParentTaskIdAndPreservesAttribution() {
+        val projected = listOf(
+            StructuredBlock.SubagentActivity(
+                id = "tool-call-9",
+                timestampMs = 100L,
+                status = ExecutionState.RUNNING,
+                nativeEventId = "tool-call-9",
+                role = "Explorer",
+            )
+        )
+        val canonical = listOf(
+            StructuredBlock.SubagentActivity(
+                id = "rust-subagent:thr-child-9",
+                timestampMs = 250L,
+                status = ExecutionState.SUCCESS,
+                parentTaskId = "tool-call-9",
+                nativeEventId = "thr-child-9",
+                childConversationId = "thr-child-9",
+                resultSummary = "Verified",
+            )
+        )
+        val merged = mergeCanonicalSubagents(projected, canonical)
+        assertEquals(1, merged.size)
+        assertEquals("tool-call-9", merged.single().parentTaskId)
+        assertEquals("thr-child-9", merged.single().childConversationId)
+        assertEquals(ExecutionState.SUCCESS, merged.single().status)
+        assertEquals("Verified", merged.single().resultSummary)
+    }
+
+    @Test
+    fun orderExecutionRecordsByParentToolNestsAttributedSubagentsUnderParentTool() {
+        val parentTool = ChatFeedItem.AssistantBlock(
+            messageId = "m1",
+            blockIndex = 0,
+            block = MarkdownBlock.AgentTool(ToolCall(id = "call-agent-1", name = "Agent", command = "Audit")),
+            isFirst = true,
+            isLast = false,
+        )
+        val otherTool = ChatFeedItem.AssistantBlock(
+            messageId = "m1",
+            blockIndex = 1,
+            block = MarkdownBlock.AgentTool(ToolCall(id = "call-bash-2", name = "Bash", command = "ls")),
+            isFirst = false,
+            isLast = false,
+        )
+        val nestedChild = ChatFeedItem.Structured(
+            messageId = "m1",
+            block = StructuredBlock.SubagentActivity(
+                id = "rust-subagent:child-1",
+                parentTaskId = "call-agent-1",
+                role = "Explore",
+            ),
+        )
+        val orphanChild = ChatFeedItem.Structured(
+            messageId = "m1",
+            block = StructuredBlock.SubagentActivity(
+                id = "rust-subagent:child-orphan",
+                parentTaskId = "missing-call",
+                role = "Orphan",
+            ),
+        )
+
+        val ordered = orderExecutionRecordsByParentTool(listOf(parentTool, otherTool, nestedChild, orphanChild))
+        assertEquals(listOf(parentTool, nestedChild, otherTool, orphanChild), ordered.map { it.item })
+        assertEquals(listOf(false, true, false, false), ordered.map { it.isChildOfParentTool })
     }
 }

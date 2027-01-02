@@ -676,12 +676,15 @@ internal fun legacyActiveSessionSubagents(messages: List<ChatMessage>): List<Str
             val block = entry as? StructuredBlock.SubagentActivity ?: continue
             val childKey = block.childConversationId?.trim()?.takeIf { it.isNotEmpty() }?.let { "child:$it" }
             val nativeKey = block.nativeEventId?.trim()?.takeIf { it.isNotEmpty() }?.let { "event:$it" }
-            val key = childKey ?: nativeKey ?: "id:${block.id}"
-            val idx = indexByKey[key]
+            val parentKey = block.parentTaskId?.trim()?.takeIf { it.isNotEmpty() }?.let { "parent:$it" }
+            val candidateKeys = listOfNotNull(childKey, nativeKey, parentKey, "id:${block.id}")
+            val idx = candidateKeys.firstNotNullOfOrNull { indexByKey[it] }
             if (idx == null) {
-                indexByKey[key] = ordered.size
+                val newIdx = ordered.size
+                candidateKeys.forEach { indexByKey[it] = newIdx }
                 ordered.add(block)
             } else {
+                candidateKeys.forEach { indexByKey.putIfAbsent(it, idx) }
                 val prev = ordered[idx]
                 val mergedRole = when {
                     prev.role.isNotBlank() && prev.role != "子智能体" -> prev.role
@@ -695,6 +698,7 @@ internal fun legacyActiveSessionSubagents(messages: List<ChatMessage>): List<Str
                 ordered[idx] = prev.copy(
                     timestampMs = maxOf(prev.timestampMs, block.timestampMs),
                     status = mergedStatus,
+                    parentTaskId = prev.parentTaskId?.takeIf { it.isNotBlank() } ?: block.parentTaskId,
                     childConversationId = prev.childConversationId?.takeIf { it.isNotBlank() } ?: block.childConversationId,
                     role = mergedRole,
                     agentType = prev.agentType.takeIf { it.isNotBlank() && it != "codex" } ?: block.agentType.ifBlank { prev.agentType },

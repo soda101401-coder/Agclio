@@ -19,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -132,6 +134,48 @@ internal fun executionRecordRenderer(
 
 private enum class ExecutionGhostTab { STEPS, CHANGES }
 
+internal data class OrderedExecutionRecord(
+    val item: ChatFeedItem,
+    val isChildOfParentTool: Boolean = false,
+)
+
+/**
+ * Groups `SubagentActivity` records directly beneath their triggering parent `AgentTool`
+ * record when `parentTaskId` matches a tool call present in the same execution trace.
+ */
+internal fun orderExecutionRecordsByParentTool(records: List<ChatFeedItem>): List<OrderedExecutionRecord> {
+    if (records.size < 2) return records.map { OrderedExecutionRecord(it) }
+    val toolIds = HashSet<String>()
+    for (item in records) {
+        val tool = (item as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool ?: continue
+        val id = tool.toolCall.id.trim()
+        if (id.isNotEmpty()) toolIds.add(id)
+    }
+    if (toolIds.isEmpty()) return records.map { OrderedExecutionRecord(it) }
+
+    val childrenByParent = LinkedHashMap<String, MutableList<ChatFeedItem>>()
+    val attached = HashSet<String>()
+    for (item in records) {
+        val subagent = (item as? ChatFeedItem.Structured)?.block as? StructuredBlock.SubagentActivity ?: continue
+        val parentId = subagent.parentTaskId?.trim()?.takeIf { it.isNotEmpty() && it in toolIds } ?: continue
+        childrenByParent.getOrPut(parentId) { ArrayList() }.add(item)
+        attached.add(item.key)
+    }
+    if (attached.isEmpty()) return records.map { OrderedExecutionRecord(it) }
+
+    val ordered = ArrayList<OrderedExecutionRecord>(records.size)
+    for (item in records) {
+        if (item.key in attached) continue
+        ordered.add(OrderedExecutionRecord(item, isChildOfParentTool = false))
+        val tool = (item as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool ?: continue
+        val children = childrenByParent.remove(tool.toolCall.id.trim()) ?: continue
+        for (child in children) {
+            ordered.add(OrderedExecutionRecord(child, isChildOfParentTool = true))
+        }
+    }
+    return ordered
+}
+
 @Composable
 internal fun ExecutionRecordDetails(
     records: List<ChatFeedItem>,
@@ -144,6 +188,9 @@ internal fun ExecutionRecordDetails(
             block?.isVisibleInChat() != false
         }
     }
+    val orderedSteps = remember(visibleRecords) {
+        orderExecutionRecordsByParentTool(visibleRecords)
+    }
     // CompletedTools.records have already passed the turn diff projection before folding.
     // The Changes tab filters the same immutable records; do not merge them a second time.
     val mergedDiffs = remember(visibleRecords) {
@@ -154,7 +201,11 @@ internal fun ExecutionRecordDetails(
     val hasChanges = mergedDiffs.isNotEmpty()
     var selectedTab by remember(hasChanges) { mutableStateOf(ExecutionGhostTab.STEPS) }
     val activeTab = if (hasChanges) selectedTab else ExecutionGhostTab.STEPS
-    val visible = if (activeTab == ExecutionGhostTab.CHANGES) mergedDiffs else visibleRecords
+    val visible = if (activeTab == ExecutionGhostTab.CHANGES) {
+        mergedDiffs.map { OrderedExecutionRecord(it) }
+    } else {
+        orderedSteps
+    }
     val diffEntries = remember(mergedDiffs) {
         mergedDiffs.filterIsInstance<ChatFeedItem.Structured>()
             .mapNotNull { it.block as? StructuredBlock.FileDiff }
@@ -189,8 +240,31 @@ internal fun ExecutionRecordDetails(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            displayed.forEach { record ->
-                key(activeTab, record.key) { renderRecord(record) }
+            val childRailColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            displayed.forEach { entry ->
+                key(activeTab, entry.item.key) {
+                    if (entry.isChildOfParentTool) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp)
+                                .drawBehind {
+                                    val x = 1.dp.toPx()
+                                    drawLine(
+                                        color = childRailColor,
+                                        start = Offset(x, 2.dp.toPx()),
+                                        end = Offset(x, size.height - 2.dp.toPx()),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                                .padding(start = 8.dp)
+                        ) {
+                            renderRecord(entry.item)
+                        }
+                    } else {
+                        renderRecord(entry.item)
+                    }
+                }
             }
             if (remainingCount > 0) {
                 Box(
