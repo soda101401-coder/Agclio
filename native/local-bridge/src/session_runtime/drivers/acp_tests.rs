@@ -41,6 +41,24 @@ async fn acp_account_button_uses_only_the_advertised_method_of_the_same_native_o
 }
 
 #[tokio::test]
+async fn acp_auth_recycle_stops_matching_provider_executions_only() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    let _w1 = host.attach_ready_native_fixture("exec-target", "work", "android:linux", "gemini", "/repo");
+    let _w2 = host.attach_ready_native_fixture("exec-other-provider", "work", "android:linux", "qwen", "/repo");
+    let _w3 = host.attach_ready_native_fixture("exec-other-profile", "personal", "android:linux", "gemini", "/repo");
+    let driver = AcpDriver::with_host(host.clone(), store);
+    let ctx = DriverContext { profile: "work".into(), runtime_id: Some("android:linux".into()), ..Default::default() };
+
+    let recycled = driver.auth_action(&ctx, "recycle", json!({"providerId": "gemini"})).await.unwrap();
+    assert_eq!(recycled["recycled"], 1);
+    assert!(host.native_ready_execution("work", "android:linux", "gemini", "/repo").is_err());
+    assert_eq!(host.native_ready_execution("work", "android:linux", "qwen", "/repo").unwrap(), "exec-other-provider");
+    assert_eq!(host.native_ready_execution("personal", "android:linux", "gemini", "/repo").unwrap(), "exec-other-profile");
+}
+
+#[tokio::test]
 async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::with_home_dir(dir.path().to_path_buf());

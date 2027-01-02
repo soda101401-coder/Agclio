@@ -7,7 +7,13 @@ import com.agclio.data.agent.acp.AcpSessionFacade
 import com.agclio.data.agent.acp.AcpInstallState
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.acp.AcpLoginSpec
+import com.agclio.data.agent.acp.AcpCliAuthProbe
 import com.agclio.data.agent.acp.AcpProvider
+import com.agclio.data.agent.acp.probeCliAuthStatus
+import com.agclio.ui.cloud.OnAppResume
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import com.agclio.data.local.LocalTerminalManager
 import com.agclio.data.local.RuntimeEnvironment
 import com.agclio.navigation.AppRoute
@@ -52,6 +58,7 @@ internal fun AcpProviderDetailPage(
     currentRuntime: RuntimeEnvironment,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
+    authRefreshNonce: Int = 0,
     onBack: () -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
     onDelete: (AcpProvider) -> Unit,
@@ -73,10 +80,24 @@ internal fun AcpProviderDetailPage(
     val configuredAuthKeys = remember(provider.id, provider.environment) {
         AcpLoginSpec.configuredAuthEnvKeys(provider)
     }
-    val authSummary = if (configuredAuthKeys.isNotEmpty()) {
-        configuredAuthKeys.joinToString(", ")
-    } else {
-        stringResource(R.string.agclio_acp_providers_login_unreported)
+    var authRefreshTick by remember(provider.id, currentRuntime.identity) { mutableIntStateOf(0) }
+    var cliAuth by remember(provider.id, currentRuntime.identity) { mutableStateOf<AcpCliAuthProbe.CliAuthStatus?>(null) }
+    LaunchedEffect(provider.id, currentRuntime.identity, authRefreshTick, authRefreshNonce) {
+        cliAuth = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
+    }
+    OnAppResume { authRefreshTick++ }
+    val authSummary = when (cliAuth?.state) {
+        "authenticated" -> cliAuth?.accountLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
+        "unauthenticated" -> if (configuredAuthKeys.isNotEmpty()) {
+            configuredAuthKeys.joinToString(", ")
+        } else {
+            stringResource(R.string.agclio_acp_providers_signed_out)
+        }
+        else -> if (configuredAuthKeys.isNotEmpty()) {
+            configuredAuthKeys.joinToString(", ")
+        } else {
+            stringResource(R.string.agclio_acp_providers_login_unreported)
+        }
     }
     val activeSessions = runningSessions.takeIf { it > 0 }?.let {
         pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, it, it)
@@ -109,7 +130,12 @@ internal fun AcpProviderDetailPage(
             agent = null,
             brand = provider.name,
             state = projectProviderAccountHero(
-                phase = if (!installState?.error.isNullOrBlank()) com.agclio.data.session.AuthPhase.ERROR else null,
+                phase = when {
+                    !installState?.error.isNullOrBlank() -> com.agclio.data.session.AuthPhase.ERROR
+                    cliAuth?.state == "authenticated" || configuredAuthKeys.isNotEmpty() -> com.agclio.data.session.AuthPhase.SIGNED_IN
+                    cliAuth?.state == "unauthenticated" -> com.agclio.data.session.AuthPhase.SIGNED_OUT
+                    else -> null
+                },
                 pending = busy,
             ),
             cardBg = com.agclio.ui.designsystem.dsGroupedCardColor(),

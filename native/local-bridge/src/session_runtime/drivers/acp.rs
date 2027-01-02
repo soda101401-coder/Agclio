@@ -503,6 +503,15 @@ impl ProviderDriver for AcpDriver {
             }
             let provider = params["providerId"].as_str().filter(|s| !s.is_empty())
                 .ok_or_else(|| DriverError::bad_request("ACP authentication requires providerId"))?;
+            if action == "recycle" {
+                let recycled = host.release_provider_executions(&ctx.profile, runtime, provider);
+                return Ok(json!({
+                    "profile": ctx.profile,
+                    "runtimeId": runtime,
+                    "providerId": provider,
+                    "recycled": recycled,
+                }));
+            }
             let cwd = params["cwd"].as_str().filter(|s| s.starts_with('/') && !s.chars().any(char::is_control))
                 .ok_or_else(|| DriverError::bad_request("ACP authentication requires cwd"))?;
             let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());

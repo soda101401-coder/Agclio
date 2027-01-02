@@ -384,6 +384,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         onDelete = { deleting = it },
     )
 
+    var detailAuthRefreshNonce by remember { mutableStateOf(0) }
     val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
     if (detailProvider != null) {
         val detailCatalog = detailProvider.registryId?.let { catalogById[it] }
@@ -397,6 +398,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             currentRuntime = currentRuntime,
             preferences = preferences,
             backend = backend,
+            authRefreshNonce = detailAuthRefreshNonce,
             onBack = { detailProviderId = null },
             onOpenAccount = { accountProviderId = it.id },
             onDelete = { deleting = it },
@@ -407,7 +409,10 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         AcpAccountDialog(
             provider = target,
             backend = backend,
-            onDismiss = { accountProviderId = null },
+            onDismiss = {
+                accountProviderId = null
+                detailAuthRefreshNonce++
+            },
             onConfigureEnv = {
                 accountProviderId = null
                 environmentProviderId = target.id

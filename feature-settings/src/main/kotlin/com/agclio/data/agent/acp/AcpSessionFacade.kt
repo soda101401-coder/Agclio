@@ -263,9 +263,12 @@ class AcpSessionFacade private constructor(
         )
     }
 
-    /** Refresh auth status without interrupting other native sessions. */
-    fun onTerminalLoginFinished() {
+    /** Recycle any stale pre-login ACP execution for [providerId] and refresh auth status. */
+    fun onTerminalLoginFinished(providerId: String? = null) {
         scope.launch {
+            if (!providerId.isNullOrBlank()) {
+                runCatching { recycleNativeSignIn(providerId) }
+            }
             runCatching { RustBridgeControlStore.refreshAuthStatuses(if(AuthPreferences.isRemoteEndpoint())AgentPersistentStorage.DEFAULT_PROFILE else AgentPersistentStorage.activeProfile(app)) }
         }
     }

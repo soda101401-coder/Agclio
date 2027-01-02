@@ -6,9 +6,20 @@ import com.agclio.data.agent.acp.AcpLoginSpec
 import com.agclio.data.agent.acp.AcpProvider
 import com.agclio.data.agent.acp.AcpNativeAccountReceipt
 import com.agclio.data.agent.acp.AcpNativeSignInMethod
+import com.agclio.data.agent.acp.AcpCliAuthProbe
 import com.agclio.data.agent.acp.discoverNativeSignIn
+import com.agclio.data.agent.acp.probeCliAuthStatus
 import com.agclio.data.agent.acp.signInNative
+import com.agclio.data.local.LinuxBrowserBridge
 import com.agclio.data.local.LocalPtySession
+import com.agclio.ui.cloud.OnAppResume
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import com.agclio.ui.settings.AutoOpenAgentSignIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import com.agclio.data.local.LocalTerminalManager
 import com.agclio.data.local.RuntimeEnvironmentType
 import com.agclio.data.local.RuntimeEnvironments
@@ -129,43 +140,105 @@ internal fun AcpAccountDialog(
     onConfigureEnv: () -> Unit,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
     var busy by remember(provider.id) { mutableStateOf(false) }
+    var signingIn by remember(provider.id) { mutableStateOf(false) }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
     var nativeAccount by remember(provider.id, runtime.identity) { mutableStateOf<AcpNativeAccountReceipt?>(null) }
+    var cliProbe by remember(provider.id, runtime.identity) { mutableStateOf<AcpCliAuthProbe.CliAuthStatus?>(null) }
     var nativeLoading by remember(provider.id, runtime.identity) { mutableStateOf(false) }
     var returnedFromTerminal by remember(provider.id, runtime.identity) { mutableStateOf(false) }
+    var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
+    var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
+    var bridgeOpenedUrl by remember(provider.id) { mutableStateOf<String?>(null) }
+    var pendingResumeRefresh by remember(provider.id, runtime.identity) { mutableStateOf(false) }
 
     val canNative = runtime.isInstalled && runtime.supportsStdio && !AuthPreferences.currentRemoteMode
-    fun nativeSignIn(method: AcpNativeSignInMethod? = null, checkOnly: Boolean = false) {
+
+    LaunchedEffect(provider.id, runtime.identity) {
+        cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
+    }
+
+    LaunchedEffect(provider.id, signingIn, terminal != null) {
+        if (!signingIn && terminal == null) return@LaunchedEffect
+        LinuxBrowserBridge.openEvents.collect { event ->
+            loginUrl = event.url
+            if (event.openedByBridge) {
+                bridgeOpenedUrl = event.url
+            }
+        }
+    }
+
+    AutoOpenAgentSignIn(
+        attempt = loginAttempt,
+        url = loginUrl,
+        enabled = signingIn && (bridgeOpenedUrl == null || bridgeOpenedUrl != loginUrl),
+    )
+
+    fun nativeSignIn(
+        method: AcpNativeSignInMethod? = null,
+        checkOnly: Boolean = false,
+        forceRestart: Boolean = false,
+    ) {
         if (busy || !canNative) return
         error = null
         busy = true
         nativeLoading = true
+        signingIn = !checkOnly
+        if (!checkOnly) {
+            loginAttempt = UUID.randomUUID().toString()
+            loginUrl = null
+            bridgeOpenedUrl = null
+        }
         operation = scope.launch {
             try {
                 if (method != null) {
                     val selected = nativeAccount ?: return@launch
                     nativeAccount = backend.signInNative(selected, method)
                 } else {
-                    val discovered = backend.discoverNativeSignIn(provider)
+                    val discovered = backend.discoverNativeSignIn(provider, forceRestart = forceRestart)
                     nativeAccount = discovered
                     // This is the user's explicit sign-in click, never a screen-open side effect.
                     if (!checkOnly && discovered.state !in setOf("authenticated", "not_required")) {
                         discovered.methods.singleOrNull()?.let { nativeAccount = backend.signInNative(discovered, it) }
                     }
                 }
+                cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = false) }.getOrNull()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 error = failure.message ?: context.getString(R.string.agclio_acp_dialog_connect_failed, provider.name)
+                cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
             } finally {
                 busy = false
                 nativeLoading = false
+                signingIn = false
+            }
+        }
+    }
+
+    OnAppResume {
+        if (terminal == null && (signingIn || loginUrl != null || nativeAccount?.accepted == true || returnedFromTerminal)) {
+            pendingResumeRefresh = true
+        } else if (terminal == null && !busy) {
+            scope.launch {
+                cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingResumeRefresh, busy, terminal) {
+        if (pendingResumeRefresh && !busy && terminal == null) {
+            pendingResumeRefresh = false
+            cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = false) }.getOrNull()
+            if (canNative) {
+                nativeSignIn(checkOnly = true, forceRestart = true)
             }
         }
     }
@@ -239,6 +312,27 @@ internal fun AcpAccountDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsLoadingRow(stringResource(if (nativeLoading) R.string.main_ui_checking_sign_in
                         else R.string.agclio_acp_dialog_terminal_start))
+                    loginUrl?.let { url ->
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_open_browser),
+                            kind = DsButtonKind.PRIMARY,
+                            leadingIcon = DsRoundedIcons.External,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { runCatching { uriHandler.openUri(url) } }
+                        )
+                        DsButton(
+                            text = stringResource(R.string.agent_browser_copy_url),
+                            kind = DsButtonKind.SECONDARY,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                clipboard.setText(AnnotatedString(url))
+                                AppToastHelper.showToast(
+                                    context.getString(R.string.agent_browser_url_copied),
+                                    ChatToastType.SUCCESS,
+                                )
+                            }
+                        )
+                    }
                     DsButton(
                         text = stringResource(R.string.accounts_ui_cancel),
                         kind = DsButtonKind.SECONDARY,
@@ -254,8 +348,10 @@ internal fun AcpAccountDialog(
                 AcpLoginSpec.configuredAuthEnvKeys(provider)
             }
             val native = nativeAccount?.takeIf { it.target.isCurrent() }
-            val statusSummary = when (native?.state) {
-                "authenticated" -> native?.accountLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
+            val effectiveState = native?.state ?: cliProbe?.state
+            val effectiveLabel = native?.accountLabel ?: cliProbe?.accountLabel
+            val statusSummary = when (effectiveState) {
+                "authenticated" -> effectiveLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
                 "not_required" -> stringResource(R.string.agclio_acp_dialog_native_login_not_required)
                 "unauthenticated" -> stringResource(R.string.agclio_acp_providers_signed_out)
                 else -> if (native?.accepted == true) stringResource(R.string.agclio_acp_dialog_native_login_accepted)
@@ -269,7 +365,7 @@ internal fun AcpAccountDialog(
                 else -> null
             }
             val rows = buildList {
-                if (!busy && canNative && native?.state !in setOf("authenticated", "not_required")) {
+                if (!busy && canNative && effectiveState !in setOf("authenticated", "not_required")) {
                     if (native != null && native.methods.size > 1) {
                         for (method in native.methods) add(AcpRowAction(
                             title = method.name,
@@ -286,11 +382,11 @@ internal fun AcpAccountDialog(
                         ))
                     }
                 }
-                if (!busy && canNative && (returnedFromTerminal || native?.accepted == true)) {
+                if (!busy && canNative && (returnedFromTerminal || native?.accepted == true || loginUrl != null || effectiveState != null)) {
                     add(AcpRowAction(
                         title = context.getString(R.string.agclio_acp_dialog_refresh),
                         icon = DsRoundedIcons.Refresh,
-                        onClick = { nativeSignIn(checkOnly = true) },
+                        onClick = { nativeSignIn(checkOnly = true, forceRestart = true) },
                     ))
                 }
                 if (!busy && canTerminal) {
@@ -334,12 +430,21 @@ internal fun AcpAccountDialog(
             session.close()
             terminal = null
             nativeAccount = null
+            loginUrl = null
+            bridgeOpenedUrl = null
             returnedFromTerminal = true
-            backend.onTerminalLoginFinished()
+            backend.onTerminalLoginFinished(provider.id)
+            if (canNative) {
+                nativeSignIn(checkOnly = true, forceRestart = true)
+            } else {
+                scope.launch {
+                    cliProbe = runCatching { backend.probeCliAuthStatus(provider, hostOnly = false) }.getOrNull()
+                }
+            }
         }
         AcpTerminalLoginDialog(
             session = session,
-            returnButtonLabel = stringResource(R.string.agclio_acp_dialog_return),
+            returnButtonLabel = stringResource(R.string.agclio_acp_dialog_verify_return),
             onClose = ::closeTerminal,
         )
     }

@@ -398,6 +398,25 @@ impl Host {
         Ok(execution)
     }
 
+    /// Request stop for all active native executions owned by (profile, runtime_id, provider_id).
+    /// Used after terminal login or credential updates so stale pre-login ACP processes are not reused.
+    pub(crate) fn release_provider_executions(&self, profile: &str, runtime_id: &str, provider_id: &str) -> usize {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        let mut count = 0usize;
+        for ch in channels.values() {
+            if ch.profile != profile {
+                continue;
+            }
+            if let Some(owner) = ch.native.as_ref() {
+                if owner.runtime_id == runtime_id && owner.provider_id == provider_id && !*owner.stop.borrow() {
+                    owner.stop.send_replace(true);
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
     pub(crate) fn native_auth_negotiation(
         &self, profile: &str, execution_id: &str,
     ) -> io::Result<NativeAuthNegotiation> {
