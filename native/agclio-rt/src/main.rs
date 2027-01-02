@@ -13,8 +13,8 @@ use agclio_rt::path::{guest_to_host, normalize_guest_path, RuntimeConfig, PATH_M
 use agclio_rt::sigsys::{agclio_sigsys_entry, install_seccomp_and_handler, RUNTIME_CFG};
 use agclio_rt::sys::{
     exit_group, syscall1, syscall2, syscall3, syscall4, syscall5, unblock_art_signals, write_all,
-    AT_FDCWD, EEXIST, Kstat, MFD_CLOEXEC, PR_SET_NO_NEW_PRIVS, SECCOMP_SET_MODE_FILTER, SYS_CHDIR,
-    SYS_CLOSE, SYS_MEMFD_CREATE, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_PRCTL, SYS_SECCOMP, S_IFDIR,
+    AT_FDCWD, EEXIST, ENOENT, Kstat, MFD_CLOEXEC, O_CLOEXEC, O_DIRECTORY, O_NOFOLLOW, O_PATH, PR_SET_NO_NEW_PRIVS, SECCOMP_SET_MODE_FILTER, SYS_CHDIR,
+    SYS_CLOSE, SYS_MEMFD_CREATE, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_PRCTL, SYS_SECCOMP, S_IFDIR,
     S_IFMT, SockFilter, SockFprog,
 };
 
@@ -77,77 +77,50 @@ fn parse_bind_arg(spec: &[u8]) -> (&[u8], &[u8], MountKind) {
 /// (`realpath`, `lstat` on `/opt/agclio`, `readdir`) succeed instead of returning `ENOENT`.
 unsafe fn ensure_bind_mountpoints(cfg: &RuntimeConfig) { unsafe {
     let root = cfg.root_bytes();
-    if root.is_empty() {
-        return;
-    }
-    let mut host_buf = [0u8; PATH_MAX];
-    let mut dir_buf = [0u8; PATH_MAX];
+    if root.is_empty() || root.len() + 1 > PATH_MAX { return; }
+    let mut host_buf=[0u8;PATH_MAX];
+    host_buf[..root.len()].copy_from_slice(root);
+    let directory_flags=O_PATH|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC;
+    let rootfd=syscall4(SYS_OPENAT,AT_FDCWD as usize,host_buf.as_ptr() as usize,directory_flags,0);
+    if rootfd<0{return;}
+    let mut component=[0u8;257];
     for i in 0..cfg.bind_count {
-        let b = &cfg.binds[i];
-        if b.kind == MountKind::VirtualProcSys {
-            continue;
-        }
-        let guest = b.guest_bytes();
-        if guest.len() <= 1
-            || guest[0] != b'/'
-            || guest == b"/dev"
-            || guest.starts_with(b"/dev/")
-            || guest == b"/proc"
-            || guest.starts_with(b"/proc/")
-            || guest == b"/sys"
-            || guest.starts_with(b"/sys/")
-        {
-            continue;
-        }
-        let host = b.host_bytes();
-        if host.is_empty() || host.len() + 1 > host_buf.len() {
-            continue;
-        }
+        let b=&cfg.binds[i];
+        if b.kind==MountKind::VirtualProcSys{continue;}
+        let guest=b.guest_bytes();
+        if guest.len()<=1 || guest[0]!=b'/'
+            || guest==b"/dev" || guest.starts_with(b"/dev/")
+            || guest==b"/proc" || guest.starts_with(b"/proc/")
+            || guest==b"/sys" || guest.starts_with(b"/sys/"){continue;}
+        let host=b.host_bytes();
+        if host.is_empty()||host.len()+1>host_buf.len(){continue;}
         host_buf[..host.len()].copy_from_slice(host);
-        host_buf[host.len()] = 0;
-        let mut st = core::mem::MaybeUninit::<Kstat>::zeroed();
-        let sr = syscall4(
-            SYS_NEWFSTATAT,
-            AT_FDCWD as usize,
-            host_buf.as_ptr() as usize,
-            st.as_mut_ptr() as usize,
-            0,
-        );
-        if sr != 0 || (st.assume_init().st_mode & S_IFMT) != S_IFDIR {
-            continue;
+        host_buf[host.len()]=0;
+        let mut st=core::mem::MaybeUninit::<Kstat>::uninit();
+        let sr=syscall4(SYS_NEWFSTATAT,AT_FDCWD as usize,host_buf.as_ptr() as usize,st.as_mut_ptr() as usize,0);
+        if sr!=0||(st.assume_init().st_mode&S_IFMT)!=S_IFDIR{continue;}
+        // Anchor each descent to the already opened directory. Never follow
+        // an existing symlink, even if another guest changes it between calls.
+        // mkdirat's EEXIST is not proof of a directory; reopen it nofollow.
+        let mut current=rootfd;
+        for comp in guest.split(|&b|b==b'/').filter(|c|!c.is_empty()){
+            if comp==b"."||comp==b".."||comp.len()>=component.len(){break;}
+            component[..comp.len()].copy_from_slice(comp);
+            component[comp.len()]=0;
+            let name=component.as_ptr() as usize;
+            let mut next=syscall4(SYS_OPENAT,current as usize,name,directory_flags,0);
+            if next==-ENOENT{
+                let mk=syscall3(SYS_MKDIRAT,current as usize,name,0o755);
+                if mk<0&&mk!=-EEXIST{break;}
+                next=syscall4(SYS_OPENAT,current as usize,name,directory_flags,0);
+            }
+            if next<0{break;}
+            if current!=rootfd{let _=syscall1(SYS_CLOSE,current as usize);}
+            current=next;
         }
-        if root.len() + guest.len() + 1 > dir_buf.len() {
-            continue;
-        }
-        dir_buf[..root.len()].copy_from_slice(root);
-        let mut pos = root.len();
-        let mut gi = 1usize;
-        while gi < guest.len() {
-            while gi < guest.len() && guest[gi] == b'/' {
-                gi += 1;
-            }
-            if gi >= guest.len() {
-                break;
-            }
-            let start = gi;
-            while gi < guest.len() && guest[gi] != b'/' {
-                gi += 1;
-            }
-            let comp = &guest[start..gi];
-            if comp == b"." || comp == b".." {
-                break;
-            }
-            dir_buf[pos] = b'/';
-            pos += 1;
-            dir_buf[pos..pos + comp.len()].copy_from_slice(comp);
-            pos += comp.len();
-            dir_buf[pos] = 0;
-            let mk = syscall3(SYS_MKDIRAT, AT_FDCWD as usize, dir_buf.as_ptr() as usize, 0o755);
-            if mk < 0 && mk != -EEXIST {
-                break;
-            }
-        }
+        if current!=rootfd{let _=syscall1(SYS_CLOSE,current as usize);}
     }
+    let _=syscall1(SYS_CLOSE,rootfd as usize);
 }}
 
 #[unsafe(no_mangle)]
