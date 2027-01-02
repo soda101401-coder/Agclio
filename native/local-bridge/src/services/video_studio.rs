@@ -233,6 +233,18 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
             post(add_session_asset).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route(
+            "/api/video/sessions/{plan_id}/assets/{asset_id}",
+            axum::routing::patch(rename_session_asset).delete(remove_session_asset),
+        )
+        .route(
+            "/api/video/asset-memory",
+            get(list_asset_memory).delete(clear_asset_memory),
+        )
+        .route(
+            "/api/video/asset-memory/{fingerprint}",
+            axum::routing::delete(delete_asset_memory_entry),
+        )
+        .route(
             "/api/video/sessions/{plan_id}/plan",
             post(apply_plan_patch).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
         )
@@ -630,7 +642,7 @@ mod summaries;
 use summaries::*;
 mod assets;
 mod dubbing;
-use assets::add_asset_core;
+use assets::{add_asset_core, remove_asset_core, rename_asset_core};
 
 mod history;
 use history::*;
@@ -778,6 +790,101 @@ async fn add_session_asset(
             "request": snap.request,
             "asset": asset,
             "assets": snap.plan.assets,
+        }))
+        .into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameAssetBody {
+    label: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RemoveAssetQuery {
+    #[serde(default)]
+    force: bool,
+}
+
+async fn rename_session_asset(
+    State(state): State<VideoStudioState>,
+    AxumPath((plan_id, asset_id)): AxumPath<(String, String)>,
+    Json(body): Json<RenameAssetBody>,
+) -> Response {
+    match rename_asset_core(&state, &plan_id, &asset_id, body.label).await {
+        Ok((snap, asset)) => Json(json!({
+            "success": true,
+            "planId": snap.plan_id,
+            "activeVersion": snap.active_version,
+            "versionCount": snap.version_count,
+            "parentVersion": snap.parent_version,
+            "plan": snap.plan,
+            "request": snap.request,
+            "asset": asset,
+            "assets": snap.plan.assets,
+        }))
+        .into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn remove_session_asset(
+    State(state): State<VideoStudioState>,
+    AxumPath((plan_id, asset_id)): AxumPath<(String, String)>,
+    axum::extract::Query(query): axum::extract::Query<RemoveAssetQuery>,
+) -> Response {
+    match remove_asset_core(&state, &plan_id, &asset_id, query.force).await {
+        Ok((snap, removed_refs)) => Json(json!({
+            "success": true,
+            "planId": snap.plan_id,
+            "activeVersion": snap.active_version,
+            "versionCount": snap.version_count,
+            "parentVersion": snap.parent_version,
+            "plan": snap.plan,
+            "request": snap.request,
+            "assets": snap.plan.assets,
+            "removedReferences": removed_refs,
+        }))
+        .into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn list_asset_memory(State(state): State<VideoStudioState>) -> Response {
+    match asset_memory::list_entries(&state).await {
+        Ok(entries) => Json(json!({
+            "success": true,
+            "count": entries.len(),
+            "maxEntries": 512,
+            "entries": entries,
+        }))
+        .into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn delete_asset_memory_entry(
+    State(state): State<VideoStudioState>,
+    AxumPath(fingerprint): AxumPath<String>,
+) -> Response {
+    match asset_memory::delete_entry(&state, &fingerprint).await {
+        Ok(deleted) => Json(json!({
+            "success": true,
+            "fingerprint": fingerprint,
+            "deleted": deleted,
+        }))
+        .into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn clear_asset_memory(State(state): State<VideoStudioState>) -> Response {
+    match asset_memory::clear_entries(&state).await {
+        Ok(cleared) => Json(json!({
+            "success": true,
+            "cleared": cleared,
         }))
         .into_response(),
         Err(e) => edit_error_response(e),

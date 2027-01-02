@@ -487,6 +487,37 @@ pub(super) fn rank_memory_matches_for_brief<'a>(
     (top, more)
 }
 
+pub(super) async fn list_entries(state: &VideoStudioState) -> Result<Vec<AssetMemoryEntry>, EditError> {
+    let dir = state.store_dir.clone();
+    tokio::task::spawn_blocking(move || storage::list_all(&dir))
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to list asset memory: {e}")))
+}
+
+pub(super) async fn delete_entry(
+    state: &VideoStudioState,
+    fingerprint: &str,
+) -> Result<bool, EditError> {
+    let key = fingerprint.trim().to_owned();
+    if key.is_empty() || key.len() > 256 {
+        return Err(edit_error(StatusCode::BAD_REQUEST, "Invalid fingerprint"));
+    }
+    let dir = state.store_dir.clone();
+    tokio::task::spawn_blocking(move || storage::delete_entry(&dir, &key))
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to delete asset memory: {e}")))
+}
+
+pub(super) async fn clear_entries(state: &VideoStudioState) -> Result<usize, EditError> {
+    let dir = state.store_dir.clone();
+    tokio::task::spawn_blocking(move || storage::clear_all(&dir))
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to clear asset memory: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -115,6 +115,48 @@ pub(super) fn record(dir: &Path, updates: Vec<(String, String, AssetMemoryEntry)
     tx.commit().map_err(sql)
 }
 
+pub(super) fn list_all(dir: &Path) -> io::Result<Vec<AssetMemoryEntry>> {
+    let Some(conn) = open_lookup(dir)? else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn
+        .prepare("SELECT payload FROM video_asset_memory ORDER BY updated_at_ms DESC, fingerprint ASC")
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))
+        .map_err(sql)?;
+    let mut entries = Vec::new();
+    for row in rows {
+        let bytes = row.map_err(sql)?;
+        if let Ok(entry) = serde_json::from_slice::<AssetMemoryEntry>(&bytes) {
+            entries.push(entry);
+        }
+    }
+    Ok(entries)
+}
+
+pub(super) fn delete_entry(dir: &Path, fingerprint: &str) -> io::Result<bool> {
+    if open_lookup(dir)?.is_none() {
+        return Ok(false);
+    }
+    let db = open(dir)?;
+    let deleted = db
+        .execute("DELETE FROM video_asset_memory WHERE fingerprint=?1", [fingerprint])
+        .map_err(sql)?;
+    Ok(deleted > 0)
+}
+
+pub(super) fn clear_all(dir: &Path) -> io::Result<usize> {
+    if open_lookup(dir)?.is_none() {
+        return Ok(0);
+    }
+    let db = open(dir)?;
+    let deleted = db
+        .execute("DELETE FROM video_asset_memory", [])
+        .map_err(sql)?;
+    Ok(deleted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +209,31 @@ mod tests {
         assert!(lookup(&conn,"k0001","k0001").unwrap().is_none());
         assert!(lookup(&conn,"k0002","k0002").unwrap().is_some());
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM video_asset_memory",[],|r|r.get::<_,i64>(0)).unwrap(),512);
+    }
+
+    #[test]
+    fn list_delete_and_clear_entries() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(list_all(root.path()).unwrap().is_empty());
+        assert!(!delete_entry(root.path(), "missing").unwrap());
+        assert_eq!(clear_all(root.path()).unwrap(), 0);
+        assert!(!app_db::path(root.path()).exists());
+
+        record(
+            root.path(),
+            vec![
+                ("fp_old".into(), "fp_old".into(), entry("fp_old", 10, "s1", 0)),
+                ("fp_new".into(), "fp_new".into(), entry("fp_new", 20, "s2", 500)),
+            ],
+        )
+        .unwrap();
+        let listed = list_all(root.path()).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].fingerprint, "fp_new");
+        assert!(delete_entry(root.path(), "fp_old").unwrap());
+        assert!(!delete_entry(root.path(), "fp_old").unwrap());
+        assert_eq!(list_all(root.path()).unwrap().len(), 1);
+        assert_eq!(clear_all(root.path()).unwrap(), 1);
+        assert!(list_all(root.path()).unwrap().is_empty());
     }
 }

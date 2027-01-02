@@ -120,6 +120,8 @@ data class VideoStudioUiState(
     val replacingEntryId: String? = null,
     val isAutoReframing: Boolean = false,
     val isAddingAsset: Boolean = false,
+    val assetMemoryEntries: List<VideoBridgeClient.AssetMemoryEntry> = emptyList(),
+    val isLoadingAssetMemory: Boolean = false,
     val personalBgms: List<com.agclio.core.video.PersonalBgmEntry> = emptyList(),
     val isImportingBgm: Boolean = false,
     val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,

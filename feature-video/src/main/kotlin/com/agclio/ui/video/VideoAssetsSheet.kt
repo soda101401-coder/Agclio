@@ -16,7 +16,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,13 +34,22 @@ import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotKind
 import com.agclio.core.video.ShotSamplingMode
-import com.agclio.core.video.Token
+import com.agclio.core.video.MediaAsset
+import com.agclio.core.video.VideoBridgeClient
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsDangerRow
+import com.agclio.ui.designsystem.DsEmptyState
+import com.agclio.ui.designsystem.DsIconButton
+import com.agclio.ui.designsystem.DsInputDialog
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSettingsGroup
@@ -79,10 +92,40 @@ internal fun VideoAssetsSheet(
     onRemoveOverlay: (String) -> Unit = {},
     onUpdatePipTrack: (PipTrackItem) -> Unit = {},
     onRemovePipTrack: (String) -> Unit = {},
+    onRenameAsset: (String, String?) -> Unit = { _, _ -> },
+    onRemoveAsset: (String, Boolean) -> Unit = { _, _ -> },
+    assetMemoryEntries: List<VideoBridgeClient.AssetMemoryEntry> = emptyList(),
+    isLoadingAssetMemory: Boolean = false,
+    onRefreshAssetMemory: () -> Unit = {},
+    onDeleteAssetMemoryEntry: (String) -> Unit = {},
+    onClearAssetMemory: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val secondaryAssets = remember(plan.assets) {
         plan.assets.filter { it.assetId != PRIMARY_ASSET_ID }
+    }
+    val assetRefCounts = remember(plan) {
+        val counts = mutableMapOf<String, Int>()
+        plan.segments.forEach { seg ->
+            if (!seg.isPrimaryAsset) counts[seg.assetId] = (counts[seg.assetId] ?: 0) + 1
+        }
+        plan.audioTracks.forEach { t ->
+            counts[t.assetId] = (counts[t.assetId] ?: 0) + 1
+        }
+        plan.overlays.forEach { o ->
+            o.assetId?.takeIf { it.isNotBlank() }?.let { id -> counts[id] = (counts[id] ?: 0) + 1 }
+        }
+        plan.pipTracks.forEach { p ->
+            counts[p.assetId] = (counts[p.assetId] ?: 0) + 1
+        }
+        counts
+    }
+    var renamingAsset by remember { mutableStateOf<MediaAsset?>(null) }
+    var removingAsset by remember { mutableStateOf<Pair<MediaAsset, Int>?>(null) }
+    var showAssetMemorySheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onRefreshAssetMemory()
     }
 
     DsSnapBottomSheet(
@@ -226,11 +269,36 @@ internal fun VideoAssetsSheet(
                     } else {
                         ""
                     }
+                    val refs = assetRefCounts[asset.assetId] ?: 0
+                    val refLabel = if (refs > 0) {
+                        stringResource(R.string.video_assets_ref_used_fmt, refs)
+                    } else {
+                        stringResource(R.string.video_assets_ref_unused)
+                    }
                     DsSettingsRow(
                         title = asset.label?.takeIf { it.isNotBlank() } ?: asset.probe.fileName.ifBlank { asset.assetId },
-                        subtitle = "${asset.assetId} · $kindLabel$dur",
-                        onClick = {},
+                        subtitle = "$kindLabel$dur · $refLabel",
+                        onClick = { renamingAsset = asset },
                         showChevron = false,
+                        trailing = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Edit,
+                                    label = stringResource(R.string.video_assets_rename_cd),
+                                    enabled = !isAddingAsset,
+                                    onClick = { renamingAsset = asset },
+                                )
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = stringResource(R.string.video_assets_remove_cd),
+                                    enabled = !isAddingAsset,
+                                    onClick = { removingAsset = asset to refs },
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -373,6 +441,24 @@ internal fun VideoAssetsSheet(
                 }
             }
 
+            DsSectionHeader(stringResource(R.string.video_asset_memory_section))
+            DsSettingsGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.video_asset_memory_row_title),
+                    subtitle = if (assetMemoryEntries.isNotEmpty()) {
+                        stringResource(R.string.video_asset_memory_count_fmt, assetMemoryEntries.size)
+                    } else {
+                        stringResource(R.string.video_asset_memory_empty_short)
+                    },
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = {
+                        onRefreshAssetMemory()
+                        showAssetMemorySheet = true
+                    },
+                )
+            }
+
             DsButton(
                 text = stringResource(R.string.video_assets_replace_primary),
                 onClick = {
@@ -384,5 +470,146 @@ internal fun VideoAssetsSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    renamingAsset?.let { asset ->
+        val currentTitle = asset.label?.takeIf { it.isNotBlank() } ?: asset.probe.fileName.ifBlank { asset.assetId }
+        DsInputDialog(
+            title = stringResource(R.string.video_assets_rename_title),
+            initialValue = currentTitle,
+            confirmLabel = stringResource(R.string.video_drafts_save),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
+            placeholder = stringResource(R.string.video_assets_rename_placeholder),
+            maxLength = 80,
+            onConfirm = { nextLabel ->
+                onRenameAsset(asset.assetId, nextLabel)
+                renamingAsset = null
+            },
+            onDismiss = { renamingAsset = null },
+        )
+    }
+
+    removingAsset?.let { (asset, refs) ->
+        val displayTitle = asset.label?.takeIf { it.isNotBlank() } ?: asset.probe.fileName.ifBlank { asset.assetId }
+        DsConfirmDialog(
+            title = stringResource(R.string.video_assets_remove_title),
+            message = if (refs > 0) {
+                stringResource(R.string.video_assets_remove_used_body, displayTitle, refs)
+            } else {
+                stringResource(R.string.video_assets_remove_unused_body, displayTitle)
+            },
+            confirmLabel = stringResource(R.string.video_assets_remove_action),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
+            destructive = true,
+            onConfirm = {
+                onRemoveAsset(asset.assetId, refs > 0)
+                removingAsset = null
+            },
+            onDismiss = { removingAsset = null },
+        )
+    }
+
+    if (showAssetMemorySheet) {
+        VideoAssetMemorySheet(
+            entries = assetMemoryEntries,
+            isLoading = isLoadingAssetMemory,
+            onDeleteEntry = onDeleteAssetMemoryEntry,
+            onClearAll = onClearAssetMemory,
+            onDismiss = { showAssetMemorySheet = false },
+        )
+    }
+}
+
+@Composable
+private fun VideoAssetMemorySheet(
+    entries: List<VideoBridgeClient.AssetMemoryEntry>,
+    isLoading: Boolean,
+    onDeleteEntry: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.video_asset_memory_row_title),
+        subtitle = if (entries.isNotEmpty()) {
+            stringResource(R.string.video_asset_memory_count_fmt, entries.size)
+        } else {
+            stringResource(R.string.video_asset_memory_empty_short)
+        },
+    ) {
+        DsSheetScrollColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.sm,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            if (isLoading && entries.isEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.lg),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
+                }
+            } else if (entries.isEmpty()) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Memory,
+                    title = stringResource(R.string.video_asset_memory_empty_title),
+                    subtitle = stringResource(R.string.video_asset_memory_empty_subtitle),
+                )
+            } else {
+                DsSettingsGroup(count = entries.size) { index ->
+                    val entry = entries[index]
+                    val title = entry.fileName.ifBlank { entry.fingerprint.take(16) }
+                    val dur = if (entry.durationMs > 0L) {
+                        "${VideoStudioUiLogic.formatShortDuration(entry.durationMs)} · "
+                    } else {
+                        ""
+                    }
+                    val meta = stringResource(
+                        R.string.video_asset_memory_entry_meta_fmt,
+                        entry.shots.size,
+                        entry.hitCount,
+                    )
+                    DsSettingsRow(
+                        title = title,
+                        subtitle = "$dur$meta",
+                        onClick = {},
+                        showChevron = false,
+                        trailing = {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = stringResource(R.string.video_asset_memory_delete_cd),
+                                onClick = { onDeleteEntry(entry.fingerprint) },
+                            )
+                        },
+                    )
+                }
+                DsDangerRow(
+                    label = stringResource(R.string.video_asset_memory_clear_all),
+                    icon = DsRoundedIcons.Delete,
+                    onClick = { showClearConfirm = true },
+                )
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        DsConfirmDialog(
+            title = stringResource(R.string.video_asset_memory_clear_title),
+            message = stringResource(R.string.video_asset_memory_clear_body, entries.size),
+            confirmLabel = stringResource(R.string.video_bgm_delete),
+            dismissLabel = stringResource(R.string.video_drafts_cancel),
+            destructive = true,
+            onConfirm = {
+                onClearAll()
+                showClearConfirm = false
+            },
+            onDismiss = { showClearConfirm = false },
+        )
     }
 }
