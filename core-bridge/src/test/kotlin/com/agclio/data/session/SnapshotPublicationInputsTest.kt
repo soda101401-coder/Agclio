@@ -22,7 +22,7 @@ class SnapshotPublicationInputsTest {
         val legacyRawApproval = other.copy(nativeExt = JsonObject((other.nativeExt as JsonObject) + ("interactionRequests" to JsonArray(listOf(JsonPrimitive("request"))))))
         assertTrue(other.sameNativeInteractionInputs(legacyRawApproval))
         val cost = other.copy(nativeExt = JsonObject((other.nativeExt as JsonObject) + ("cost" to JsonPrimitive(3))))
-        assertFalse(other.sameNativeUsageInputs(cost))
+        assertTrue(other.sameNativeUsageInputs(cost))
     }
     @Test fun nativeUsageReceiptMintInvalidationAndScopeChangesRepublishWithoutUsageObjectChanges() {
         val scope = base.copy(revision = 3, canonicalMeta = SessionCanonicalMeta(runtimeId = "rt"))

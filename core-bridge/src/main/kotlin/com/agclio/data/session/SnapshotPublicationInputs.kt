@@ -1,7 +1,5 @@
 package com.agclio.data.session
 
-import kotlinx.serialization.json.JsonObject
-
 /** A reducer's immutable values remain shared on a textual token update.
  * These are all inputs of catalogAuthority/catalogSignature; revision, text,
  * run-state and usage are not catalog identity. Focus is checked separately. */
@@ -15,11 +13,6 @@ internal fun SessionSnapshot.sameCatalogSignatureInputs(other: SessionSnapshot):
 internal fun SessionSnapshot.sameNativeInteractionInputs(other: SessionSnapshot): Boolean =
     canonicalMeta.nonBlockingInteractions == other.canonicalMeta.nonBlockingInteractions
 
-/** The session accounting projection trusts a store-issued usage receipt only
- * for its exact scope/revision. Receipt mint or invalidation may arrive without
- * changing the usage/nativeExt object, and must still republish the summary.
- * Old bridges keep their existing native-ext cost comparison. */
+/** Cumulative usage comes strictly from Rust usage + canonical usageProjection. */
 internal fun SessionSnapshot.sameNativeUsageInputs(other: SessionSnapshot): Boolean =
-    acceptedUsageProjection() == other.acceptedUsageProjection() && (nativeExt === other.nativeExt ||
-        (messages === other.messages &&
-            (nativeExt as? JsonObject)?.get("cost") == (other.nativeExt as? JsonObject)?.get("cost")))
+    acceptedUsageProjection() == other.acceptedUsageProjection()

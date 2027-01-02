@@ -70,59 +70,6 @@ class SessionTelemetryMapperTest {
         assertEquals("USD", explicitUsd.costCurrency)
     }
 
-    @Test fun partialPriceProofUsesOnlyThatFallbackAndKeepsRustCountersAndModelIdentity() {
-        val key = SessionKey("default", ProviderId.CLAUDE, "price-only")
-        val msg = SessionMessage("row", "assistant", "answer", meta = buildJsonObject {
-            put("turnUsage", buildJsonObject {
-                put("model", "different-model")
-                put("inputTokens", 23)
-                put("totalTokens", 23)
-                put("durationMs", 500L)
-                put("requestCount", 2)
-                put("costUsd", .05)
-                put("costCurrency", "USD")
-                put("equivalentCostUsd", .05)
-            })
-        })
-        val snap = SessionSnapshot(
-            key = key, bridgeEpoch = 7, revision = 3, messages = listOf(msg),
-            canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = usageReceipt(key, pricesComplete = false)),
-            nativeExt = buildJsonObject { put("cost", buildJsonObject { put("amount", 20.0) }) },
-            usage = UsageSummary(totalTokens = 23),
-        )
-        val sum = snap.toSessionUsageSummary()
-        assertEquals(23L, sum.totalTokens)
-        assertEquals(null, sum.reportedInputTokens)
-        assertEquals(0, sum.totalRequests)
-        assertEquals(0L, sum.totalDurationMs)
-        assertEquals(.05, requireNotNull(sum.totalCostUsd), 1e-9)
-        assertEquals(.05, requireNotNull(sum.equivalentApiUsd), 1e-9)
-        assertTrue(sum.modelRecords.isEmpty())
-    }
-
-    @Test fun wrongOwnerEpochRevisionOrVersionCannotSuppressRealLegacyReceipts() {
-        val key = SessionKey("default", ProviderId.ACP, "identity")
-        val msg = SessionMessage("m", "assistant", "answer", meta = buildJsonObject {
-            put("turnUsage", buildJsonObject { put("inputTokens", 23); put("totalTokens", 23) })
-        })
-        val correct = usageReceipt(key)
-        val snap = SessionSnapshot(
-            key = key, bridgeEpoch = 7, revision = 3, messages = listOf(msg),
-            usage = UsageSummary(totalTokens = 23),
-        )
-        for (receipt in listOf(
-            correct.copy(key = key.copy(conversationId = "other")),
-            correct.copy(bridgeEpoch = 8),
-            correct.copy(revision = 4),
-            correct.copy(runtimeId = "other-runtime"),
-            correct.copy(version = 2),
-        )) {
-            val sum = snap.copy(canonicalMeta = SessionCanonicalMeta(runtimeId = "rt", usageProjection = receipt))
-                .toSessionUsageSummary()
-            assertEquals(23L, sum.reportedInputTokens)
-        }
-    }
-
     @Test fun sameRevisionNativeReceiptInvalidationAndLateRefreshRemainAuthoritative() {
         val key = SessionKey("default", ProviderId.ACP, "late")
         val receipt = usageReceipt(key)
@@ -135,7 +82,7 @@ class SessionTelemetryMapperTest {
         val changed = base.applyEnvelope(SessionEventEnvelope(key = key, bridgeEpoch = 7, revision = 4, tsMs = 300,
             delta = SessionDelta.MessageUpsert(msg), canonicalMeta = base.canonicalMeta.copy(usageProjection = null)))
         assertEquals(null, changed.canonicalMeta.usageProjection)
-        assertEquals(23L, changed.toSessionUsageSummary().reportedInputTokens)
+        assertEquals(null, changed.toSessionUsageSummary().reportedInputTokens)
         val refreshed = changed.applyEnvelope(SessionEventEnvelope(key = key, bridgeEpoch = 7, revision = 5, tsMs = 400,
             delta = SessionDelta.UsageUpdated(UsageSummary(totalTokens = 23, outputTokens = 23)),
             canonicalMeta = base.canonicalMeta.copy(usageProjection = receipt.copy(revision = 5, observedAtMs = 400))))
@@ -182,38 +129,20 @@ class SessionTelemetryMapperTest {
         assertEquals("observed-model", sum.modelRecords.single().modelId)
     }
 
-    @Test fun missingLegacyFieldsStillUseNativeTurnReceipts() {
-        val msg = SessionMessage(id = "old", role = "assistant", text = "reply", meta = buildJsonObject {
-            put("turnUsage", buildJsonObject {
-                put("model", "historical-model")
-                put("inputTokens", 100L)
-                put("outputTokens", 20L)
-                put("cachedTokens", 10L)
-                put("reasoningTokens", 5L)
-                put("cacheCreationTokens", 5L)
-                put("totalTokens", 140L)
-                put("durationMs", 300L)
-                put("requestCount", 3)
-                put("costUsd", .01)
-                put("costCurrency", "USD")
-                put("equivalentCostUsd", .01)
-                put("equivalentCostCny", .07)
-            })
-        })
+    @Test fun canonicalUsageNeverFabricatesMissingFieldsFromTranscript() {
         val snap = SessionSnapshot(
-            key = SessionKey("default", ProviderId.ACP, "legacy"),
-            messages = listOf(msg),
+            key = SessionKey("default", ProviderId.ACP, "canonical-only"),
+            messages = unreadableTranscript(),
             usage = UsageSummary(inputTokens = 100L, outputTokens = 20L, cachedInputTokens = 10L, totalTokens = 140L),
         )
         val sum = snap.toSessionUsageSummary("unrelated-selected-model")
         assertEquals(140L, sum.totalTokens)
-        assertEquals(5L, sum.totalReasoningTokens)
-        assertEquals(5L, sum.totalCacheWriteTokens)
-        assertEquals(300L, sum.totalDurationMs)
-        assertEquals(3, sum.totalRequests)
-        assertEquals(.01, requireNotNull(sum.totalCostUsd), 1e-9)
-        assertEquals(.07, requireNotNull(sum.equivalentApiCny), 1e-9)
-        assertEquals("historical-model", sum.modelRecords.single().modelId)
+        assertEquals(0L, sum.totalReasoningTokens)
+        assertEquals(0L, sum.totalCacheWriteTokens)
+        assertEquals(0L, sum.totalDurationMs)
+        assertEquals(0, sum.totalRequests)
+        assertEquals(null, sum.totalCostUsd)
+        assertTrue(sum.modelRecords.isEmpty())
     }
 
     @Test fun timingOnlyTurnReceiptKeepsActualFirstTextAndNativeRate() {
@@ -373,6 +302,11 @@ class SessionTelemetryMapperTest {
                 costCurrency = "USD",
                 costEstimated = true,
                 quotaDeltaLabel = "5h -0.8%",
+                modelRecords = listOf(SessionModelUsageRecord(
+                    modelId = "gpt-5.4", requestCount = 1,
+                    inputTokens = 1_000L, outputTokens = 400L, reasoningTokens = 100L,
+                    cacheReadTokens = 3_000L, costUsd = 0.015, costCurrency = "USD", costEstimated = true,
+                )),
             ),
             updatedAtMs = 100L,
         )
@@ -427,24 +361,12 @@ class SessionTelemetryMapperTest {
         assertTrue(sum.modelRecords.isEmpty())
     }
 
-    @Test fun originalCurrencyAndCostBasisAreNeverMixedInFallback() {
-        fun message(id: String, currency: String, cost: Double, estimate: Boolean) =
-            SessionMessage(id = id, role = "assistant", text = "answer", turnId = id, meta = buildJsonObject {
-                put("turnUsage", buildJsonObject {
-                    put("model", "model")
-                    put("inputTokens", 5)
-                    put("costUsd", cost)
-                    put("costCurrency", currency)
-                    put("costEstimated", estimate)
-                })
-            })
-        val mixed = SessionSnapshot(SessionKey("default", ProviderId.ACP, "acp"), messages = listOf(
-            message("a", "CNY", 2.0, false), message("b", "USD", 1.0, true)))
-        val sum = mixed.toSessionUsageSummary()
-        assertEquals(null, sum.totalCostUsd)
-        assertEquals(null, sum.modelRecords.single().costUsd)
-        val authoritative = mixed.copy(usage = UsageSummary(costUsd = 4.0, costCurrency = "USD",
-            equivalentCostUsd = .4, equivalentCostCny = 2.9)).toSessionUsageSummary()
+    @Test fun authoritativeUsageCostAndEquivalentsPassThroughDirectly() {
+        val authoritative = SessionSnapshot(
+            SessionKey("default", ProviderId.ACP, "acp"),
+            messages = unreadableTranscript(),
+            usage = UsageSummary(costUsd = 4.0, costCurrency = "USD", equivalentCostUsd = .4, equivalentCostCny = 2.9),
+        ).toSessionUsageSummary()
         assertEquals(4.0, authoritative.totalCostUsd!!, 1e-8)
         assertEquals(MetricSource.EXACT, authoritative.source)
         assertEquals(.4, authoritative.equivalentApiUsd!!, 1e-8)

@@ -81,8 +81,7 @@ fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, selectedMode
                 .mapNotNull { it.obj()?.get("reasoningEffort")?.takeIf { value -> value.text() != null } }
             project("effort", "thought_level", "Reasoning Effort", effort, native?.get("defaultReasoningEffort") ?: JsonNull,
                 known = meta?.effortsKnown ?: (native?.get("supportedReasoningEfforts") is JsonArray))
-            val tiers = catalog.nativeExt.obj()?.get("serviceTiersByModel").obj()?.get(modelId).rows()
-            project("serviceTier", "speed", "Speed", tiers)
+            project("serviceTier", "speed", "Speed", emptyList())
         }
         ProviderId.OPENCODE -> {
             val variants = model?.get("variants").rows()
