@@ -31,7 +31,7 @@ internal fun projectAgyAcpGroupQuota(
     if (accountEmail.isNullOrBlank() || status?.provider != ProviderId.AGY ||
         status.phase != AuthPhase.SIGNED_IN || status.profile != profile.removePrefix("shared:") ||
         status.runtimeId != runtime || !accountEmail.equals(status.email, ignoreCase = true)) return null
-    val confirmed = confirmedAgyQuickSummary(status, generation) ?: return null
+    val confirmed = confirmedAgyCanonicalSummary(status, generation) ?: return null
     val groups = agyQuickQuotaGroups(confirmed).mapNotNull { group ->
         group.headerWindows.filter { it.remaining.isFinite() && it.remaining in 0f..1f }
             .map { AgentQuotaWindow(it.label, it.remaining, it.resetIso) }

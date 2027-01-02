@@ -192,6 +192,10 @@ impl ProviderDriver for ClaudeDriver {
             status.runtime_id=receipt.as_ref().and_then(|v|v["runtimeId"].as_str()).map(str::to_owned);
             status.phase=if logged{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
             status.email=auth["email"].as_str().map(str::to_owned);status.plan=auth["subscriptionType"].as_str().map(str::to_owned);status.auth_mode=auth["authMethod"].as_str().map(str::to_owned);
+            let mut ext = serde_json::Map::new();
+            if let Some(org) = auth["orgName"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                ext.insert("orgName".into(), json!(org));
+            }
             if logged{
                 let quota_receipt = if managed {
                     let mut usage_ctx = ctx.clone(); usage_ctx.runtime_id = status.runtime_id.clone();
@@ -211,7 +215,18 @@ impl ProviderDriver for ClaudeDriver {
                     for (field,label,mins) in [("five_hour","5h",300),("seven_day","7d",10080),("seven_day_opus","Opus",10080),("seven_day_sonnet","Sonnet",10080)]{let w=&rl[field];push(field.into(),label.into(),w["utilization"].as_f64(),&w["resets_at"],mins);}
                     for (i,m) in rl["model_scoped"].as_array().into_iter().flatten().enumerate(){if let Some(name)=m["display_name"].as_str(){push(format!("model:{i}:{name}"),name.into(),m["utilization"].as_f64(),&m["resets_at"],10080);}}
                     for (i,m) in rl["limits"].as_array().into_iter().flatten().enumerate(){if m["kind"]=="weekly_scoped"{if let Some(name)=m["scope"]["model"]["display_name"].as_str(){push(format!("scoped:{i}:{name}"),name.into(),m["percent"].as_f64(),&m["resets_at"],10080);}}}
+                    let groups = usage.get("quotaGroups")
+                        .and_then(Value::as_array)
+                        .filter(|arr| !arr.is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| crate::session_runtime::drivers::claude_projection::compute_quota_groups(Some(usage), None));
+                    if !groups.is_empty() {
+                        ext.insert("claudeQuotaGroups".into(), Value::Array(groups));
+                    }
                 }
+            }
+            if !ext.is_empty() {
+                status.native_ext = Value::Object(ext);
             }
             Ok(status)
         })

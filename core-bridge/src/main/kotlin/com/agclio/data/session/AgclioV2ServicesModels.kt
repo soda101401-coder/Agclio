@@ -35,11 +35,18 @@ data class QuotaWindow(
     val observedAtMs: Long? = null,
 )
 
+@Serializable
 data class NormalizedBalanceSummary(
     val currency: String,
     val totalBalance: Double,
     val lowThreshold: Double,
     val isLow: Boolean,
+)
+
+@Serializable
+data class CanonicalAccountLinks(
+    val topUpUrl: String? = null,
+    val usageUrl: String? = null,
 )
 
 @Serializable
@@ -119,6 +126,9 @@ data class AuthCanonicalMeta(
     val agyQuotaSummary: JsonElement? = null,
     val displayQuotaWindows: List<CanonicalQuotaWindow>? = null,
     val confirmedAgyQuotaSummary: CanonicalAgyQuotaSummary? = null,
+    val normalizedBalance: NormalizedBalanceSummary? = null,
+    val accountLinks: CanonicalAccountLinks? = null,
+    val claudeQuotaGroups: List<ClaudeQuotaGroupV2>? = null,
 )
 
 @Serializable
@@ -166,14 +176,7 @@ data class ProviderAuthStatus(
         get() = phase == AuthPhase.ERROR && error.equals("Sign-in timed out", ignoreCase = true)
 
     val normalizedBalance: NormalizedBalanceSummary?
-        get() {
-            val obj = balance as? JsonObject ?: return null
-            val currency = (obj["currency"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            val total = (obj["totalBalance"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: return null
-            val threshold = (obj["lowThreshold"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: 5.0
-            val isLow = (obj["isLow"] as? JsonPrimitive)?.booleanOrNull ?: (total < threshold)
-            return NormalizedBalanceSummary(currency, total, threshold, isLow)
-        }
+        get() = canonicalMeta?.normalizedBalance
 }
 
 @Serializable

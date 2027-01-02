@@ -2,7 +2,6 @@ package com.agclio.ui.chat
 
 import com.agclio.data.session.*
 import com.agclio.domain.model.*
-import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,9 +10,9 @@ class AgyScopedQuotaSummaryTest {
     private val auth = ProviderAuthStatus(ProviderId.AGY, "default", AuthPhase.SIGNED_IN, email = "one@example.invalid",
         canonicalMeta = AuthCanonicalMeta(
             generation = "9",
-            agyQuotaSummary = buildJsonObject {
-                put("groups",buildJsonArray{ add(buildJsonObject { put("groupId","fresh"); put("groupName","Gemini") }) })
-            },
+            confirmedAgyQuotaSummary = CanonicalAgyQuotaSummary(
+                groups = listOf(CanonicalAgyQuotaGroup(groupId = "fresh", groupName = "Gemini")),
+            ),
         ))
     @Test fun nativeGroupReceiptReplacesStaleLocalSnapshotButCannotCrossOwners() {
         assertEquals("fresh", projectScopedAgyQuotaSummary(auth, "9", old, auth.email)?.groups?.single()?.groupId)

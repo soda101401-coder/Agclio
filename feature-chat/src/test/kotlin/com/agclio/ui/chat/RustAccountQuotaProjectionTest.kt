@@ -31,15 +31,19 @@ class RustAccountQuotaProjectionTest {
     @Test
     fun cachedQuotaOnlySuppressesReadWhileActualReceiptIsFresh() {
         val now = 100_000L
-        val fresh = receipt.copy(updatedAtMs = now, quotas = listOf(receipt.quotas.single().copy(observedAtMs = now - 1)))
+        val freshWindow = canonicalWindow.copy(observedAtMs = now - 1)
+        val fresh = receipt.copy(
+            updatedAtMs = now,
+            canonicalMeta = AuthCanonicalMeta(displayQuotaWindows = listOf(freshWindow)),
+        )
         assertTrue(nativeQuotaReceiptFresh(fresh, now))
         assertFalse(nativeQuotaReceiptFresh(fresh.copy(phase = AuthPhase.UNKNOWN), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(fresh.quotas.single().copy(observedAtMs = 0))), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(fresh.quotas.single().copy(observedAtMs = now + 1))), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = emptyList()), now))
-        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(
-            fresh.quotas.single().copy(resetsAtMs = now),
-        )), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(canonicalMeta = AuthCanonicalMeta(displayQuotaWindows = listOf(freshWindow.copy(observedAtMs = 0)))), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(canonicalMeta = AuthCanonicalMeta(displayQuotaWindows = listOf(freshWindow.copy(observedAtMs = now + 1)))), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(canonicalMeta = AuthCanonicalMeta(displayQuotaWindows = emptyList())), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(canonicalMeta = AuthCanonicalMeta(displayQuotaWindows = listOf(
+            freshWindow.copy(resetsAtMs = now),
+        ))), now))
         assertFalse(nativeQuotaReceiptFresh(fresh, now + com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS))
     }
 

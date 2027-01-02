@@ -188,8 +188,33 @@ impl ProviderDriver for DshDriver {
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
         let ep=self.resolve_endpoint(ctx,None).await?; let state=self.call_rpc(&ep,"account/getState",json!({})).await?; let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Dsh); out.runtime_id=ctx.runtime_id.clone();
         let view=dsh_dtos::normalize_account_view(&state); out.phase=match view.as_ref(){Some(v) if v.is_signing_in()=>AuthPhase::SigningIn,Some(v)=>match v.status{dsh_dtos::DshAccountStatus::CredentialStored=>AuthPhase::SignedIn,dsh_dtos::DshAccountStatus::SignedOut=>AuthPhase::SignedOut},None=>AuthPhase::Unknown};
-        if out.phase==AuthPhase::SignedIn { let meta=json!({"client":{"version":"1.0.0","locale":"zh-CN","timezoneOffsetSeconds":28800}}); if let Ok(profile)=self.call_rpc(&ep,"account/getProfile",meta.clone()).await{if let Some(p)=dsh_dtos::normalize_account_profile(&profile){out.account_label=p.name.or(p.contact);}} if let Ok(balance)=self.call_rpc(&ep,"account/getBalance",meta).await{out.balance=dsh_dtos::normalize_account_balance(&balance).map(|b|json!(b));} }
-        let confirmed=json!(view); out.native_ext=json!({"accountState":confirmed["status"],"attemptPhase":confirmed["attempt"]["phase"]}); Ok(out)
+        let mut profile_id: Option<String> = None;
+        let mut avatar_url: Option<String> = None;
+        if out.phase==AuthPhase::SignedIn {
+            let meta=json!({"client":{"version":"1.0.0","locale":"zh-CN","timezoneOffsetSeconds":28800}});
+            if let Ok(profile)=self.call_rpc(&ep,"account/getProfile",meta.clone()).await{
+                if let Some(p)=dsh_dtos::normalize_account_profile(&profile){
+                    out.account_label=p.name.or(p.contact);
+                    profile_id=p.id;
+                    avatar_url=p.avatar_url;
+                }
+            }
+            if let Ok(balance)=self.call_rpc(&ep,"account/getBalance",meta).await{
+                out.balance=dsh_dtos::normalize_account_balance(&balance).map(|b|json!(b));
+            }
+        }
+        let confirmed=json!(view);
+        let mut ext = serde_json::Map::new();
+        ext.insert("accountState".into(), confirmed["status"].clone());
+        ext.insert("attemptPhase".into(), confirmed["attempt"]["phase"].clone());
+        if let Some(id) = profile_id { ext.insert("accountId".into(), json!(id)); }
+        if let Some(avatar) = avatar_url { ext.insert("avatarUrl".into(), json!(avatar)); }
+        if let Some(links) = view.as_ref().and_then(|v| v.links.as_ref()) {
+            if !links.top_up_url.trim().is_empty() { ext.insert("topUpUrl".into(), json!(links.top_up_url)); }
+            if !links.usage_url.trim().is_empty() { ext.insert("usageUrl".into(), json!(links.usage_url)); }
+        }
+        out.native_ext = Value::Object(ext);
+        Ok(out)
     })}
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {Box::pin(async move {
 use crate::session_runtime::types::{ProviderControlCatalog,ConfigOption};

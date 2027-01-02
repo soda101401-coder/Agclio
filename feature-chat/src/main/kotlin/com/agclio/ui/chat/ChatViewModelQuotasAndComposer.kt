@@ -180,19 +180,43 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
 
-internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
-    combine(
+internal fun claudeQuotaGroupsFromRustAuth(status: ProviderAuthStatus?): List<com.agclio.domain.model.QuotaGroup> {
+    if (status?.phase != AuthPhase.SIGNED_IN) return emptyList()
+    val nativeGroups = status.canonicalMeta?.claudeQuotaGroups.orEmpty()
+    if (nativeGroups.isEmpty()) return emptyList()
+    val observedAt = status.quotaObservedAtMs ?: 0L
+    return com.agclio.data.agent.claude.ClaudeQuotaGroups.fromNative(nativeGroups).map { group ->
+        group.copy(
+            fiveHour = group.fiveHour?.copy(observedAtMs = observedAt),
+            weekly = group.weekly.map { it.copy(observedAtMs = observedAt) },
+        )
+    }
+}
+
+internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> {
+    val rustClaudeGroups = combine(
+        RustBridgeControlStore.scopedAuthCatalog,
+        store.currentConversation,
+        com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+        runtimeSelection,
+    ) { catalog, conversation, _, _ ->
+        if (conversation != null && conversation.toProviderId() != ProviderId.CLAUDE) return@combine emptyList()
+        claudeQuotaGroupsFromRustAuth(quotaAccountRow(catalog, ProviderId.CLAUDE, conversation))
+    }.distinctUntilChanged()
+    return combine(
         claudeBackend.selectedModelId,
+        rustClaudeGroups,
         claudeChatUsage,
         com.agclio.domain.model.ModelGroupPrefs.overrides(com.agclio.domain.model.QuotaAgent.CLAUDE),
         com.agclio.domain.model.ModelGroupPrefs.pillWindow(com.agclio.domain.model.QuotaAgent.CLAUDE)
-    ) { modelId, usage, overrides, pill ->
+    ) { modelId, rustGroups, usage, overrides, pill ->
         // Plan limits belong to Claude's own models, not a custom provider.
         if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine emptyList()
-        val groups = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
+        val groups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
         val group = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
         listOfNotNull(group?.toModelQuota(modelId, pill))
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
+}
 /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
 
 /** Account observations, never a receipt for a message or session. Projected exclusively from Rust canonicalMeta. */
@@ -246,10 +270,18 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
     val controlFlow = conversation?.let { backendRegistry.controlBackend(it)?.quotas(it.id) } ?: flowOf(null)
     val provider = conversation?.toProviderId() ?: primaryAgent?.toProviderId()
     if (provider == ProviderId.CLAUDE && focusedClaudeId(conversation) != null) {
-        return combine(claudeChatUsage, claudeBackend.selectedModelId) { usage, modelId ->
+        val rustClaudeGroups = combine(
+            RustBridgeControlStore.scopedAuthCatalog,
+            com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+            runtimeSelection,
+        ) { catalog, _, _ ->
+            claudeQuotaGroupsFromRustAuth(quotaAccountRow(catalog, ProviderId.CLAUDE, conversation))
+        }.distinctUntilChanged()
+        return combine(rustClaudeGroups, claudeChatUsage, claudeBackend.selectedModelId) { rustGroups, usage, modelId ->
             if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine null
             if (focusedClaudeId(store.currentConversation.value) != conversationId) return@combine null
-            val groups = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage).map { group ->
+            val sourceGroups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
+            val groups = sourceGroups.map { group ->
                 com.agclio.data.agent.AgentQuotaGroup(group.title, group.headerWindows.map { window ->
                     com.agclio.data.agent.AgentQuotaWindow(window.label, window.remaining, window.resetIso,
                         observedAtMs = window.observedAtMs)
@@ -289,13 +321,25 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
     return when (backend) {
         claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
-        } else combine(
-            claudeChatUsage,
-            ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
-        ) { usage, overrides ->
-            val groups = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
-            com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
-                ?.headerWindows.orEmpty()
+        } else {
+            val rustClaudeGroups = combine(
+                RustBridgeControlStore.scopedAuthCatalog,
+                store.currentConversation,
+                com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application),
+                runtimeSelection,
+            ) { catalog, conversation, _, _ ->
+                if (conversation != null && conversation.toProviderId() != ProviderId.CLAUDE) return@combine emptyList()
+                claudeQuotaGroupsFromRustAuth(quotaAccountRow(catalog, ProviderId.CLAUDE, conversation))
+            }.distinctUntilChanged()
+            combine(
+                rustClaudeGroups,
+                claudeChatUsage,
+                ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
+            ) { rustGroups, usage, overrides ->
+                val groups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
+                com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
+                    ?.headerWindows.orEmpty()
+            }
         }
         codexBackend -> combine(
             RustBridgeControlStore.scopedAuthCatalog, store.currentConversation,
@@ -386,10 +430,13 @@ internal fun projectDshComposerBalance(
     val matchingState = directState?.takeIf {
         directRoute || directAccount == null || receiptAccount == null || directAccount == receiptAccount
     }
+    val rustLinks = if (!directRoute) signedAuth?.canonicalMeta?.accountLinks else null
     val actions = ComposerBalanceUi(
         totalText = null,
-        topUpUrl = matchingState?.links?.topUpUrl?.takeIf { it.isNotBlank() },
-        usageUrl = matchingState?.links?.usageUrl?.takeIf { it.isNotBlank() }
+        topUpUrl = rustLinks?.topUpUrl?.takeIf { it.isNotBlank() }
+            ?: matchingState?.links?.topUpUrl?.takeIf { it.isNotBlank() },
+        usageUrl = rustLinks?.usageUrl?.takeIf { it.isNotBlank() }
+            ?: matchingState?.links?.usageUrl?.takeIf { it.isNotBlank() },
     )
     val balance = signedAuth?.normalizedBalance
     val currency: String
@@ -408,7 +455,8 @@ internal fun projectDshComposerBalance(
             .let { totals -> totals["CNY"]?.let { "CNY" to it } ?: totals.toSortedMap().entries.firstOrNull()?.toPair() }
             ?: return actions
         currency = wallet.first
-        total = wallet.second.takeIf { it.isFinite() } ?: return actions
+        val rawTotal = wallet.second.takeIf { it.isFinite() } ?: return actions
+        total = (kotlin.math.round(rawTotal * 100.0) / 100.0).takeIf { it.isFinite() } ?: return actions
         low = total < 5.0
         observed = directState.balanceObservedAtMs
     } else {
@@ -491,8 +539,10 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
 }
 
 internal fun nativeQuotaReceiptFresh(status: ProviderAuthStatus?, now: Long): Boolean {
-    if (status == null || status.phase != AuthPhase.SIGNED_IN || status.quotas.isEmpty()) return false
-    return status.quotas.all { window ->
+    if (status == null || status.phase != AuthPhase.SIGNED_IN) return false
+    val windows = status.canonicalMeta?.displayQuotaWindows.orEmpty()
+    if (windows.isEmpty()) return false
+    return windows.all { window ->
         val observed = window.observedAtMs ?: 0L
         observed in 1..now && now - observed < com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS &&
             window.resetsAtMs?.let { reset -> reset > 0L && reset <= now } != true

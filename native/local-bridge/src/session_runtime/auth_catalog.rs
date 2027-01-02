@@ -132,6 +132,49 @@ pub struct CanonicalAgyQuotaSummary {
     pub last_updated: Option<String>,
 }
 
+/// Normalized primary wallet balance projected by Rust (shared across DSH managed routes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalBalanceSummary {
+    pub currency: String,
+    pub total_balance: f64,
+    pub low_threshold: f64,
+    pub is_low: bool,
+}
+
+/// Optional account action links (e.g., DSH top-up / usage links).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAccountLinks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_up_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_url: Option<String>,
+}
+
+/// Strongly-typed Claude plan quota window (`ClaudeQuotaWindowV2` wire shape).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalClaudeQuotaWindow {
+    pub label: String,
+    pub remaining: f64,
+    pub used_percent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_iso: Option<String>,
+}
+
+/// Strongly-typed Claude plan quota group (`ClaudeQuotaGroupV2` wire shape).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalClaudeQuotaGroup {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour: Option<CanonicalClaudeQuotaWindow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weekly: Vec<CanonicalClaudeQuotaWindow>,
+}
+
 /// Strongly-typed auth/quota metadata promoted out of `ProviderAuthStatus.native_ext`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +197,12 @@ pub struct AuthCanonicalMeta {
     pub display_quota_windows: Option<Vec<CanonicalQuotaWindow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed_agy_quota_summary: Option<CanonicalAgyQuotaSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalized_balance: Option<CanonicalBalanceSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_links: Option<CanonicalAccountLinks>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_quota_groups: Option<Vec<CanonicalClaudeQuotaGroup>>,
 }
 
 fn derive_display_quota_windows(
@@ -313,6 +362,193 @@ fn derive_confirmed_agy_quota_summary(raw: Option<&Value>) -> Option<CanonicalAg
     Some(CanonicalAgyQuotaSummary { groups, last_updated })
 }
 
+fn derive_normalized_balance(balance: Option<&Value>) -> Option<CanonicalBalanceSummary> {
+    let obj = balance?.as_object()?;
+    if let (Some(currency), Some(total)) = (
+        obj.get("currency").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()),
+        obj.get("totalBalance").and_then(Value::as_f64).filter(|v| v.is_finite()),
+    ) {
+        let low_threshold = obj
+            .get("lowThreshold")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(DSH_LOW_BALANCE_THRESHOLD);
+        let is_low = obj
+            .get("isLow")
+            .and_then(Value::as_bool)
+            .unwrap_or(total < low_threshold);
+        return Some(CanonicalBalanceSummary {
+            currency: currency.to_owned(),
+            total_balance: total,
+            low_threshold,
+            is_low,
+        });
+    }
+    let mut normalized = Value::Object(obj.clone());
+    normalize_dsh_balance(&mut normalized);
+    let nobj = normalized.as_object()?;
+    let currency = nobj.get("currency")?.as_str()?.trim();
+    if currency.is_empty() { return None; }
+    let total = nobj.get("totalBalance")?.as_f64().filter(|v| v.is_finite())?;
+    let low_threshold = nobj.get("lowThreshold").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(DSH_LOW_BALANCE_THRESHOLD);
+    let is_low = nobj.get("isLow").and_then(Value::as_bool).unwrap_or(total < low_threshold);
+    Some(CanonicalBalanceSummary {
+        currency: currency.to_owned(),
+        total_balance: total,
+        low_threshold,
+        is_low,
+    })
+}
+
+fn derive_account_links(ext: &Value) -> Option<CanonicalAccountLinks> {
+    let pick = |key: &str| {
+        ext.get(key)
+            .or_else(|| ext.get("links").and_then(|l| l.get(key)))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let top_up_url = pick("topUpUrl");
+    let usage_url = pick("usageUrl");
+    if top_up_url.is_none() && usage_url.is_none() {
+        return None;
+    }
+    Some(CanonicalAccountLinks { top_up_url, usage_url })
+}
+
+fn parse_claude_quota_window(raw: &Value) -> Option<CanonicalClaudeQuotaWindow> {
+    let obj = raw.as_object()?;
+    let label = obj.get("label").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?.to_owned();
+    let remaining = obj.get("remaining").and_then(Value::as_f64).filter(|v| v.is_finite() && (0.0..=1.0).contains(v))?;
+    let used_percent = obj
+        .get("usedPercent")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+        .unwrap_or_else(|| ((1.0 - remaining) * 100.0).clamp(0.0, 100.0));
+    let reset_iso = obj
+        .get("resetIso")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(CanonicalClaudeQuotaWindow { label, remaining, used_percent, reset_iso })
+}
+
+fn derive_claude_quota_groups(
+    provider: ProviderId,
+    phase: AuthPhase,
+    ext: &Value,
+    quotas: &[QuotaWindow],
+) -> Option<Vec<CanonicalClaudeQuotaGroup>> {
+    if provider != ProviderId::Claude || phase != AuthPhase::SignedIn {
+        return None;
+    }
+    if let Some(raw_groups) = ext
+        .get("claudeQuotaGroups")
+        .or_else(|| ext.get("quotaGroups"))
+        .and_then(Value::as_array)
+    {
+        let mut parsed = Vec::with_capacity(raw_groups.len());
+        for g in raw_groups {
+            let Some(gobj) = g.as_object() else { continue };
+            let Some(id) = gobj.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            let Some(title) = gobj.get("title").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            let five_hour = gobj.get("fiveHour").and_then(parse_claude_quota_window);
+            let weekly: Vec<CanonicalClaudeQuotaWindow> = gobj
+                .get("weekly")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(parse_claude_quota_window)
+                .collect();
+            if five_hour.is_some() || !weekly.is_empty() {
+                parsed.push(CanonicalClaudeQuotaGroup {
+                    id: id.to_owned(),
+                    title: title.to_owned(),
+                    five_hour,
+                    weekly,
+                });
+            }
+        }
+        if !parsed.is_empty() {
+            return Some(parsed);
+        }
+    }
+    if quotas.is_empty() {
+        return None;
+    }
+    let to_win = |w: &QuotaWindow, label: &str| -> Option<CanonicalClaudeQuotaWindow> {
+        let remaining = w
+            .remaining_percent
+            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+            .map(|v| v / 100.0)
+            .or_else(|| {
+                w.used_percent
+                    .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+                    .map(|v| 1.0 - v / 100.0)
+            })?;
+        let used_percent = w
+            .used_percent
+            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+            .unwrap_or_else(|| ((1.0 - remaining) * 100.0).clamp(0.0, 100.0));
+        let reset_iso = w
+            .resets_at_ms
+            .filter(|&ms| ms > 0)
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        Some(CanonicalClaudeQuotaWindow {
+            label: label.to_owned(),
+            remaining,
+            used_percent,
+            reset_iso,
+        })
+    };
+    let five = quotas.iter().find(|w| w.id == "five_hour").and_then(|w| to_win(w, "5h"));
+    let week = quotas.iter().find(|w| w.id == "seven_day").and_then(|w| to_win(w, "7d"));
+    let mut scoped: Vec<(String, CanonicalClaudeQuotaWindow)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for w in quotas {
+        if matches!(w.id.as_str(), "five_hour" | "seven_day") {
+            continue;
+        }
+        let name = w
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(w.id.as_str());
+        if seen.insert(name.to_ascii_lowercase()) {
+            if let Some(win) = to_win(w, "7d") {
+                scoped.push((name.to_owned(), win));
+            }
+        }
+    }
+    if five.is_none() && week.is_none() && scoped.is_empty() {
+        return None;
+    }
+    let mut groups = vec![CanonicalClaudeQuotaGroup {
+        id: "all".to_owned(),
+        title: "All models".to_owned(),
+        five_hour: five.clone(),
+        weekly: week.iter().cloned().collect(),
+    }];
+    for (name, scoped_win) in scoped {
+        let mut weekly = vec![scoped_win];
+        if let Some(mut all_week) = week.clone() {
+            all_week.label = "7d all".to_owned();
+            weekly.push(all_week);
+        }
+        groups.push(CanonicalClaudeQuotaGroup {
+            id: format!("model:{}", name.to_ascii_lowercase()),
+            title: name,
+            five_hour: five.clone(),
+            weekly,
+        });
+    }
+    Some(groups)
+}
+
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -419,6 +655,9 @@ impl ProviderAuthStatus {
         );
         let confirmed_agy_quota_summary =
             derive_confirmed_agy_quota_summary(agy_quota_summary.as_ref());
+        let normalized_balance = derive_normalized_balance(self.balance.as_ref());
+        let account_links = derive_account_links(ext);
+        let claude_quota_groups = derive_claude_quota_groups(self.provider, self.phase, ext, &self.quotas);
         self.canonical_meta = Some(AuthCanonicalMeta {
             retryable: ext.get("retryable").and_then(Value::as_bool),
             account_id: trimmed("accountId"),
@@ -429,6 +668,9 @@ impl ProviderAuthStatus {
             agy_quota_summary,
             display_quota_windows,
             confirmed_agy_quota_summary,
+            normalized_balance,
+            account_links,
+            claude_quota_groups,
         });
     }
 }
@@ -1832,4 +2074,81 @@ mod inventory_auth_tests {
         assert!((confirmed.groups[1].weekly.as_ref().unwrap().remaining_fraction - 0.8).abs() < 1e-6);
     }
 
+
+    #[test]
+    fn sync_canonical_meta_projects_dsh_balance_links_and_claude_quota_groups() {
+        let mut dsh = ProviderAuthStatus::unknown("work", ProviderId::Dsh);
+        dsh.phase = AuthPhase::SignedIn;
+        dsh.balance = Some(json!({
+            "recharge": [{ "currency": "CNY", "balance": "4.999" }],
+            "bonus": []
+        }));
+        dsh.native_ext = json!({
+            "accountId": "dsh-acct-1",
+            "topUpUrl": "https://dsh.example/topup",
+            "usageUrl": "https://dsh.example/usage"
+        });
+        dsh.sync_canonical_meta();
+        let dsh_meta = dsh.canonical_meta.as_ref().expect("dsh meta");
+        assert_eq!(dsh_meta.account_id.as_deref(), Some("dsh-acct-1"));
+        let bal = dsh_meta.normalized_balance.as_ref().expect("normalized balance");
+        assert_eq!(bal.currency, "CNY");
+        assert!((bal.total_balance - 5.0).abs() < 1e-6);
+        assert!(!bal.is_low);
+        let links = dsh_meta.account_links.as_ref().expect("account links");
+        assert_eq!(links.top_up_url.as_deref(), Some("https://dsh.example/topup"));
+        assert_eq!(links.usage_url.as_deref(), Some("https://dsh.example/usage"));
+
+        let mut claude = ProviderAuthStatus::unknown("work", ProviderId::Claude);
+        claude.phase = AuthPhase::SignedIn;
+        claude.quotas = vec![
+            QuotaWindow {
+                id: "five_hour".into(),
+                label: Some("5h".into()),
+                used_percent: Some(30.0),
+                remaining_percent: Some(70.0),
+                window_duration_mins: Some(300),
+                resets_at_ms: Some(1_765_300_000_000),
+                delta_used_percent: None,
+                observed_at_ms: Some(1_765_200_000_000),
+            },
+            QuotaWindow {
+                id: "seven_day".into(),
+                label: Some("7d".into()),
+                used_percent: Some(20.0),
+                remaining_percent: Some(80.0),
+                window_duration_mins: Some(10080),
+                resets_at_ms: None,
+                delta_used_percent: None,
+                observed_at_ms: Some(1_765_200_000_000),
+            },
+            QuotaWindow {
+                id: "seven_day_sonnet".into(),
+                label: Some("Sonnet".into()),
+                used_percent: Some(10.0),
+                remaining_percent: Some(90.0),
+                window_duration_mins: Some(10080),
+                resets_at_ms: None,
+                delta_used_percent: None,
+                observed_at_ms: Some(1_765_200_000_000),
+            },
+        ];
+        claude.sync_canonical_meta();
+        let groups = claude
+            .canonical_meta
+            .as_ref()
+            .and_then(|m| m.claude_quota_groups.as_ref())
+            .expect("claude quota groups");
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].id, "all");
+        assert_eq!(groups[0].five_hour.as_ref().unwrap().label, "5h");
+        assert!((groups[0].five_hour.as_ref().unwrap().remaining - 0.7).abs() < 1e-6);
+        assert_eq!(groups[1].id, "model:sonnet");
+        assert_eq!(groups[1].weekly.len(), 2);
+        assert_eq!(groups[1].weekly[1].label, "7d all");
+
+        claude.phase = AuthPhase::SignedOut;
+        claude.sync_canonical_meta();
+        assert!(claude.canonical_meta.as_ref().unwrap().claude_quota_groups.is_none());
+    }
 }

@@ -36,6 +36,10 @@ class RustAuthCatalogProjectionTest {
               "profile": "default",
               "phase": "signedIn",
               "balance": { "currency": "CNY", "totalBalance": 4.3, "lowThreshold": 5.0, "isLow": true },
+              "canonicalMeta": {
+                "normalizedBalance": { "currency": "CNY", "totalBalance": 4.3, "lowThreshold": 5.0, "isLow": true },
+                "accountLinks": { "topUpUrl": "https://dsh.example/topup", "usageUrl": "https://dsh.example/usage" }
+              },
               "quotas": [{ "id": "codex:primary", "label": "5h", "usedPercent": 27.5, "remainingPercent": 72.5, "deltaUsedPercent": 7.5 }]
             }
         """.trimIndent()

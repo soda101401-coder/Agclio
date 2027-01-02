@@ -17,7 +17,7 @@ class AgyAcpGroupQuotaTest {
                 return CanonicalAgyQuotaWindow(remainingFraction = frac, resetTime = (w["resetTime"] as? JsonPrimitive)?.contentOrNull)
             }
             val isClaude = (id + " " + title).lowercase().split(Regex("[^a-z0-9]+")).contains("claude")
-            CanonicalAgyQuotaGroup(id = id, title = title, fiveHour = win("fiveHour"), weekly = win("weekly"), isClaudeSharedBucket = isClaude)
+            CanonicalAgyQuotaGroup(groupId = id, groupName = title, fiveHour = win("fiveHour"), weekly = win("weekly"), isClaudeSharedBucket = isClaude)
         }
         return ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
             email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,

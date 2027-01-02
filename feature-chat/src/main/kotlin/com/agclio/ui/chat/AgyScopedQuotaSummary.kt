@@ -7,7 +7,6 @@ import com.agclio.data.session.draftCloudTransportRuntimeId
 import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustBridgeControlStore
-import com.agclio.data.session.SessionRuntimeJson
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.QuotaSummaryResponse
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.decodeFromJsonElement
 
 /** The grouped model selector consumes the same account receipt as the composer. */
 internal fun projectScopedAgyQuotaSummary(
@@ -37,10 +35,6 @@ internal fun projectScopedAgyQuotaSummary(
     if (!legacyEmail.isNullOrBlank() && !status.email.isNullOrBlank() &&
         !status.email.equals(legacyEmail, ignoreCase = true)) return verifiedLegacy
     status.canonicalMeta?.confirmedAgyQuotaSummary?.let { return it.toQuotaSummaryResponse() }
-    val summary = status.canonicalMeta?.agyQuotaSummary
-    if (summary != null) return runCatching {
-        SessionRuntimeJson.decodeFromJsonElement<QuotaSummaryResponse>(summary)
-    }.getOrNull()
     // Only old catalog revisions may use the already confirmed pre-refresh projection.
     return verifiedLegacy.takeIf {
         !legacyEmail.isNullOrBlank() && status.email?.equals(legacyEmail, ignoreCase = true) == true
