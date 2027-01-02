@@ -30,7 +30,7 @@ use crate::sys::{
     SYS_SETGID, SYS_SETGROUPS, SYS_SETREGID, SYS_SETRESGID, SYS_SETRESUID, SYS_SETREUID,
     SYS_SETUID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
-    SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
+    SYS_MKDIRAT, SYS_MKNODAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
     SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_SIGALTSTACK, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
     SYS_TRUNCATE, SYS_UNLINKAT, SYS_UTIMENSAT, SYS_WRITE, S_IFDIR, S_IFLNK, S_IFMT,
@@ -431,6 +431,7 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
+    SYS_MKNODAT as u32,
 ];
 
 /// Install the `SIGSYS` handler and `nr`-first seccomp BPF filter.
@@ -1723,6 +1724,19 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
                 Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
                 Ok(_) => syscall3(SYS_MKDIRAT, AT_FDCWD as usize, h.as_ptr() as usize, x[2] as usize),
+                Err(e) => e,
+            }
+        }
+        SYS_MKNODAT => {
+            match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
+                Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
+                Ok(_) => syscall4(
+                    SYS_MKNODAT,
+                    AT_FDCWD as usize,
+                    h.as_ptr() as usize,
+                    x[2] as usize,
+                    x[3] as usize,
+                ),
                 Err(e) => e,
             }
         }
@@ -3190,6 +3204,7 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
         | SYS_FACCESSAT2
         | SYS_READLINKAT
         | SYS_MKDIRAT
+        | SYS_MKNODAT
         | SYS_UNLINKAT
         | SYS_SYMLINKAT
         | SYS_FCHMODAT

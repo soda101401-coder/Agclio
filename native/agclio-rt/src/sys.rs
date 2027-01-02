@@ -13,6 +13,7 @@ pub const SYS_GETCWD: usize = 17;
 pub const SYS_FCNTL: usize = 25;
 pub const SYS_INOTIFY_ADD_WATCH: usize = 27;
 pub const SYS_FLOCK: usize = 32;
+pub const SYS_MKNODAT: usize = 33;
 pub const SYS_MKDIRAT: usize = 34;
 pub const SYS_UNLINKAT: usize = 35;
 pub const SYS_SYMLINKAT: usize = 36;
