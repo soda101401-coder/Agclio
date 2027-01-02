@@ -239,11 +239,11 @@ pub mod loader {
     use crate::exec_reclaim::{self, ImageRx};
     use crate::sys::{
         flush_icache, syscall1, syscall2, syscall3, syscall4, syscall6, AT_FDCWD, E2BIG, EACCES,
-        ELOOP, ENOENT, ENOEXEC, FD_CLOEXEC, F_GETFD, MAP_ANONYMOUS, MAP_FIXED, MAP_PRIVATE,
-        O_CLOEXEC, O_DIRECTORY, O_RDONLY, PROT_EXEC, PROT_NONE, PROT_READ, PROT_WRITE, SIGSYS,
-        SIG_UNBLOCK, SYS_CLOSE, SYS_FCNTL, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
-        SYS_GETRANDOM, SYS_GETUID, SYS_MMAP, SYS_MPROTECT, SYS_MUNMAP, SYS_OPENAT, SYS_PREAD64,
-        SYS_RT_SIGPROCMASK, SYS_FSTAT, Kstat,
+        ELOOP, ENOENT, ENOEXEC, FD_CLOEXEC, F_GETFD, MADV_DONTNEED, MADV_NOHUGEPAGE, MAP_ANONYMOUS,
+        MAP_FIXED, MAP_PRIVATE, O_CLOEXEC, O_DIRECTORY, O_RDONLY, PROT_EXEC, PROT_NONE, PROT_READ,
+        PROT_WRITE, SIGSYS, SIG_UNBLOCK, SYS_CLOSE, SYS_FCNTL, SYS_GETDENTS64, SYS_GETEGID,
+        SYS_GETEUID, SYS_GETGID, SYS_GETRANDOM, SYS_GETUID, SYS_MADVISE, SYS_MMAP, SYS_MPROTECT,
+        SYS_MUNMAP, SYS_OPENAT, SYS_PREAD64, SYS_RT_SIGPROCMASK, SYS_FSTAT, Kstat,
     };
 
     const AT_UID: u64 = 11;
@@ -915,6 +915,9 @@ pub mod loader {
             let _ = syscall1(SYS_CLOSE, fd as usize);
             return Err(stack_base);
         }
+        // Prevent Android THP=always kernels from faulting 2 MiB hugepages on the
+        // 8 MiB guest stack (saves ~4 MiB RSS and 4 MiB page-zeroing per execve).
+        let _ = syscall3(SYS_MADVISE, stack_base as usize, GUEST_STACK_SIZE, MADV_NOHUGEPAGE);
         let mut sp = (stack_base as usize) + GUEST_STACK_SIZE;
 
         // Push 16 kernel-random bytes for AT_RANDOM (glibc stack canary, OpenSSL/Node TLS).
@@ -1184,9 +1187,21 @@ pub mod loader {
             *base_words.add(w) = *env_addrs.add(i) as u64;
             w += 1;
         }
-        // Zero temporary pointer scratch at bottom of guest stack before entering guest.
+        // Zero temporary pointer scratch at bottom of guest stack and release those pages
+        // back to the kernel so child processes keep minimal private dirty RSS.
         core::ptr::write_bytes(env_addrs as *mut u8, 0, envc * size_of::<usize>());
         core::ptr::write_bytes(arg_addrs as *mut u8, 0, argc * size_of::<usize>());
+        let low_end = if !initial && supplied_exec.is_some() {
+            stack_guard_floor
+        } else {
+            (stack_base as usize)
+                + MAX_VEC_ENTRIES * size_of::<usize>()
+                + align_up((argc * size_of::<usize>()) as u64, cfg.pagesz) as usize
+        };
+        let low_len = align_up((low_end - (stack_base as usize)) as u64, cfg.pagesz) as usize;
+        if low_len > 0 && (stack_base as usize) + low_len <= sp {
+            let _ = syscall3(SYS_MADVISE, stack_base as usize, low_len, MADV_DONTNEED);
+        }
         *base_words.add(w) = 0;
         w += 1;
         for &(k, v) in &aux_pairs {

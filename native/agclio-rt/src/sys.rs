@@ -77,6 +77,7 @@ pub const SYS_CLONE: usize = 220;
 pub const SYS_EXECVE: usize = 221;
 pub const SYS_MMAP: usize = 222;
 pub const SYS_MPROTECT: usize = 226;
+pub const SYS_MADVISE: usize = 233;
 pub const SYS_RENAMEAT2: usize = 276;
 pub const SYS_SECCOMP: usize = 277;
 pub const SYS_GETRANDOM: usize = 278;
@@ -131,6 +132,9 @@ pub const MAP_PRIVATE: usize = 0x02;
 pub const MAP_FIXED: usize = 0x10;
 pub const MAP_FIXED_NOREPLACE: usize = 0x10_0000;
 pub const MAP_ANONYMOUS: usize = 0x20;
+
+pub const MADV_DONTNEED: usize = 4;
+pub const MADV_NOHUGEPAGE: usize = 15;
 
 pub const RENAME_NOREPLACE: usize = 1;
 
