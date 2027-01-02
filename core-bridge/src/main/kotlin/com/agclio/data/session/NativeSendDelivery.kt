@@ -92,6 +92,12 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
     fun owner(txn: String?, conv: Conversation?): Row? =
         txn?.let { rows.value[it] }?.takeIf { conv != null && it.hasOwner(conv) && current(it.route) }
 
+    /** A previously observed native echo can be settled after focus returns to its exact owner. */
+    fun hasConfirmedEcho(txn: String, conv: Conversation): Boolean =
+        owner(txn, conv)?.let { row ->
+            row.origin.acpProvider == conv.acpProvider && row.message.deliveryFeedback == MessageDeliveryFeedback.Echoed
+        } == true
+
     fun bind(txn: String?, conv: Conversation?, id: String): String? {
         txn ?: return null
         conv ?: return null

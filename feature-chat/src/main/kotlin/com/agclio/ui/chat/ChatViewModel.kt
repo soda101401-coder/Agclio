@@ -1476,8 +1476,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     fun composerDraftScope(conversationId: String): String = pendingInputScope(currentSendOrigin(), conversationId, newChatAgent.value.name)
 
-    fun hasUnconfirmedEditorInput(storageKey: String): Boolean = draftStore.hasRestorablePending(storageKey)
-
     fun draftVersion(conversationId: String, storageKey: String = composerDraftScope(conversationId)): Long = draftStore.versionOf(storageKey)
 
     fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue =
@@ -1489,8 +1487,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         if ((conv?.id?.ifBlank { "new" } ?: "new") == conversationId && storageKey == composerDraftScope(conversationId)) {
             if (conv != null) {
                 val backend = backendRegistry.rustBackendFor(conv)
-                draftStore.unconfirmedPending(storageKey).forEach { pending ->
-                    backend?.restoreUnconfirmedLocalDelivery(conv, pending.id, pending.text, pending.attachments)
+                if (backend != null) {
+                    draftStore.restoreUnconfirmedDeliveries(storageKey, restore = { pending ->
+                        backend.restoreUnconfirmedLocalDelivery(conv, pending.id, pending.text, pending.attachments)
+                    }, settleEchoed = { transaction ->
+                        settleEchoedComposerIntent(conv, backend, transaction)
+                    })
                 }
             }
             restorePendingDraftAttachments(storageKey)
