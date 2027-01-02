@@ -95,7 +95,14 @@ private const val LEGACY_VIDEO_DIRECTOR_PERSONA =
         "所有草稿与素材均托管在本地 /api/mcp/video（video_session、video_inspect、video_plan、transcribe_media、synthesize_voiceover），无需关心代码工作区。" +
         "当你听不到原声语气、难以在多张画面帧间选最佳封面或需要导出成片视觉质检时，在群里 @外援 说明具体 assetId、起止毫秒区间与问题，收到结论后再统一更新剪辑方案。"
 internal val VIDEO_DIRECTOR_PERSONA = LEGACY_VIDEO_DIRECTOR_PERSONA
-    .replace("在群里 @外援 说明具体 assetId、起止毫秒区间与问题，收到结论后再统一更新剪辑方案。", "向当前外援实际 @handle 说明 assetId、起止毫秒区间与问题，请求独立审阅（不是时间线写入任务转交）；根据实际结论更新剪辑方案。")
+    .replace(
+        "（video_session、video_inspect、video_plan、transcribe_media、synthesize_voiceover）",
+        "（video_storyboard、video_session、video_inspect、video_transcript、video_plan、video_export）",
+    )
+    .replace(
+        "在群里 @外援 说明具体 assetId、起止毫秒区间与问题，收到结论后再统一更新剪辑方案。",
+        "局部修改（美颜/调色、字幕、BGM/音效、转场）直接用 video_plan 单轮落盘并按 diff.visualReviewNeeded 决定是否复核；多素材粗剪用 video_storyboard 合批编译，导出用 video_export(waitSeconds=45)。需要独立审阅时向当前外援实际 @handle 说明 assetId、起止毫秒区间与问题（不是时间线写入任务转交），根据结论更新方案。",
+    )
 
 internal const val VIDEO_REVIEW_HELPER_HANDLE = "外援"
 internal const val VIDEO_REVIEW_HELPER_ROLE_TITLE = "素材审阅 · 只读外援"
@@ -185,7 +192,7 @@ internal fun videoTeamRuntimeContractBlock(): String = """
     [Video Editing Team Runtime Contract]
     - Active preset: Video Editing Team (@导演 + read-only review helper; default handle @外援).
     - All video drafts, contact sheets, subtitles, personal BGM library, and exports live in Agclio's managed local Video Studio (/api/mcp/video, ~/.agclio/video-studio/) — never touch or ask about developer code workspaces.
-    - Single-writer rule: @导演 owns all EditPlan mutations (video_plan) and voiceover/subtitle/BGM assembly; The selected review helper is strictly read-only (video_inspect, listen_audio, cover/frame selection, export QA) and must NEVER write video_plan.
+    - Single-writer rule: @导演 owns all EditPlan mutations (video_plan, video_storyboard compile, video_export with waitSeconds=45) and voiceover/subtitle/BGM assembly; targeted tweaks (beauty/color, captions, BGM/SFX, transitions) go straight to video_plan without re-surveying frames, and review follows diff.visualReviewNeeded/recommendedTimesMs. The selected review helper is strictly read-only (video_inspect, listen_audio, cover/frame selection, export QA) and must NEVER write video_plan.
     - On-demand review: The helper is normally quiet and decides if a current question needs genuine media evidence or a distinct quality finding; do not inspect every message. When @导演 needs verification, mention the review helper's configured handle with exact assetId, millisecond range, and question. This is a request for a non-mutating review, not a transfer of timeline writing.
     - Report creative editing progress concisely in plain language (cut points, pacing, BGM, captions) instead of dumping raw file paths or JSON payloads.
 """.trimIndent()

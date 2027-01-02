@@ -308,16 +308,15 @@ fn generate_plan_id() -> String {
     format!("vp_{now}_{suffix:08x}")
 }
 
-/// Safely materializes `<home>/.agclio/skills/video-edit/SKILL.md` without following symlinks
+/// Safely materializes `<skills_root>/<skill_name>/SKILL.md` without following symlinks
 /// or overwriting user-customized copies that removed our managed header marker.
-fn ensure_builtin_skill(
-    home_dir: &Path,
+fn ensure_builtin_skill_at(
+    skills_root: &Path,
     skill_name: &str,
     content: &str,
     marker: &str,
 ) -> io::Result<PathBuf> {
-    let skills_root = home_dir.join(".agclio").join("skills");
-    fs::create_dir_all(&skills_root)?;
+    fs::create_dir_all(skills_root)?;
     if fs::symlink_metadata(&skills_root)?.file_type().is_symlink() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -358,18 +357,47 @@ fn ensure_builtin_skill(
 }
 
 pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf> {
-    let edit_path = ensure_builtin_skill(
-        home_dir,
+    let primary_root = home_dir.join(".agclio").join("skills");
+    let edit_path = ensure_builtin_skill_at(
+        &primary_root,
         "video-edit",
         BUILTIN_VIDEO_SKILL_MD,
         BUILTIN_SKILL_MARKER,
     )?;
-    let _ = ensure_builtin_skill(
-        home_dir,
+    let _ = ensure_builtin_skill_at(
+        &primary_root,
         "video-trend",
         BUILTIN_TREND_SKILL_MD,
         BUILTIN_TREND_SKILL_MARKER,
     );
+
+    // Mirror built-in skills to universal `.agents/skills` and any already-present native CLI roots
+    // (never following symlinks or overwriting user-customized copies without our header marker).
+    let mut mirror_roots = vec![home_dir.join(".agents").join("skills")];
+    for cli_dir in [".claude", ".codex"] {
+        let base = home_dir.join(cli_dir);
+        if fs::symlink_metadata(&base)
+            .map(|m| m.is_dir() && !m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            mirror_roots.push(base.join("skills"));
+        }
+    }
+    for root in mirror_roots {
+        let _ = ensure_builtin_skill_at(
+            &root,
+            "video-edit",
+            BUILTIN_VIDEO_SKILL_MD,
+            BUILTIN_SKILL_MARKER,
+        );
+        let _ = ensure_builtin_skill_at(
+            &root,
+            "video-trend",
+            BUILTIN_TREND_SKILL_MD,
+            BUILTIN_TREND_SKILL_MARKER,
+        );
+    }
+
     Ok(edit_path)
 }
 

@@ -1,17 +1,16 @@
 use serde_json::{json, Value};
 
 pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "For a supplied chat media attachment, use media_listen(fileRef, startMs, endMs) only if you need to inspect a bounded audio excerpt; no video project is needed. Prefer native media input when available.\n\
-For video editing work only, use the supplied planId for every project call and the supplied assetId for that source when supported. If no plan was supplied, let the first edit brief resolve latest or use video_session(action=\"list\"/\"latest\"); reuse the returned planId. Do not switch to latest after an explicit ID fails. Follow this fast workflow:\n\
-- Choose scriptSource from the task. Read user text directly, or read timed speech before matching visuals. For visual stories inspect action first. For reference recuts identify the reference clock. Listen only to relevant excerpts for tone or uncertain words.\n\
-- Call video_storyboard(action=\"get_edit_brief\", surveyMissing=true) once. Set assetRoles by ID. Use transcribeMissing=true for required speech, voiceover or reference only. Review survey errors and remainingAssetIds. Fresh quick surveys target one frame per second, at most 12 source samples per asset spanning the clip. Confirm action and framing in images; use video_inspect(sceneOverview=true) or explicit frameTimesMs only for uncertain spans. Repeat scriptSource and assetRoles on compile=true or video_plan to persist them.\n\
-- Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
+For video editing work only, use the supplied planId for every project call and the supplied assetId for that source when supported. If no plan was supplied, let the first edit brief resolve latest or use video_session(action=\"list\"/\"latest\"); reuse the returned planId. Do not switch to latest after an explicit ID fails. Full workflow reference is also installed in video-edit SKILL.md. Route by task scope:\n\
+- FAST PATH (targeted edits on an active plan — beauty/pro-color sliders, subtitle text/color/style/font, BGM/SFX/volume/ducking, speed/transition/effect tweaks, or direct export): SKIP surveyMissing=true frame extraction. Call video_plan directly (read video_transcript(captionSheet=true) first only when editing subtitle text/cues, or call video_export(..., waitSeconds=45) directly for export).\n\
+- FULL CUT PATH (multi-clip assembly, rough cuts, B-roll matching, reframing, or visual storytelling): choose scriptSource (user_text/original/voiceover/reference/visual), call video_storyboard(action=\"get_edit_brief\", surveyMissing=true) once with assetRoles by ID (transcribeMissing=true only for required speech/voiceover/reference), and repeat scriptSource + assetRoles on compile=true or video_plan to persist them. Fresh quick surveys target 1 fps (max 12 source samples/asset); use video_inspect(sceneOverview=true) or explicit frameTimesMs only for uncertain spans.\n\
+- Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
+- Incremental review & anti-loop guardrails: inspect the diff returned by video_plan/compile. If diff.visualReviewNeeded=false (audio/volume/BGM/ducking-only edits), SKIP visual review. If diff.recommendedInspectScope is \"changed_segments\" or \"captions_only\", pass diff.recommendedTimesMs to video_inspect(compositePreview=true, frameTimesMs=...) instead of a full smart_qa sweep; use samplePreset=\"smart_qa\" only for full-edit verification before export. If diagnostics.loopWarning appears, stop micro-tweaking and switch shots or undo to suggestedUndoVersion.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use the supplied assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
-- Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true) to dub each cue in its original time window. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
-- For reference-audio recuts, set referenceAudio=true, preserve source timing and mute new footage. First cut for action and speech using original color and straight cuts. Mark required subjectBox, source-time subjectSamples and avoidRects on each shot. Compile by shotId. Then choose canvasLayout and respect locked typography. For repeating top/bottom use repeat_vertical and unlocked layoutPreset=split. Add captions after framing.\n\
-- Read framingQa for normalized subject/face bounds per cell and visible fractions. Mark faceBox separately when known. Composite previews add caption bitmap overlap as a fraction of each visible box. Review warnings in the image. To undo or redo one edit use video_session with planId, action and expectedVersion set to the reviewed activeVersion.\n\
-- Check the fixed version with video_inspect(compositePreview=true, samplePreset=\"smart_qa\"). Review crop warnings and nextSamplePage, inspect cut_edges for timing, then export.\n\
+- Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true). video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice STT for clean text, timed transcript, and SRT.\n\
+- Framing & typography: for reference-audio recuts set referenceAudio=true, preserve source timing and mute new footage. Cut for action/speech first with original color and straight cuts; mark subjectBox, faceBox, source-time subjectSamples, and avoidRects, compile by shotId, then set canvasLayout (repeat_vertical pairs with unlocked layoutPreset=split) and respect locked typography. Read framingQa for normalized visible fractions and caption overlap; undo/redo with video_session(expectedVersion=activeVersion).\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
-- Other tools: video_trends reads Trend Browser snapshots; video_inspect reads sources, composite previews or completed exports; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/redo/select_version.";
+- Other tools: video_trends reads Trend Browser snapshots; video_inspect reads sources, composite previews or completed exports; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/list_bgm/list_sfx/list_stickers/search_broll/add_asset/undo/redo/select_version.";
 
 const PLAN_ID_HINT: &str = "Use the supplied planId. Only when no planId was supplied may you discover or default to latest.";
 
@@ -181,15 +180,15 @@ pub(super) fn tool_definitions() -> Value {
                 "clearOverrideMinCutMs": { "type": "boolean" },
                 "overrideMaxCaptionChars": { "type": "integer" },
                 "clearOverrideMaxCaptionChars": { "type": "boolean" },
-                "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations. set_clip_speed: segmentIndex and speed (0.25–4). set_speed_range: startMs,endMs,speed in current output time, relative to segment when segmentIndex supplied. set_speed_curve: segmentIndex, optional local startMs/endMs, preset (montage,hero_time,bullet,jump_cut,flash_in,flash_out) with optional focusMs or nodes [{offsetMs,speed}] spanning the interval from 0 to duration. Offsets are relative to interval start. intensity 0–1. Check timeline duration and warnings. set_clip_effects: segmentIndex (optional) and effects [{kind,intensity(0-1),durationMs}] with kind in zoom_punch,shake,heartbeat,micro_shake,vignette,blur_bg,glitch,chromatic,film_grain,bloom,vhs,radial_blur,flash_black,pixelate,neon_edge,retro_warm. set_clip_transition: transitionIn/transitionOut {kind,durationMs} with kind in none,fade_black,flash_white,zoom_in,zoom_out,slide_left,slide_right,slide_up,wipe_left,circle_iris,blur_dissolve,glitch_cut,spin_blur. set_clip_color: colorGrade {preset(warm,cool,cinematic,vivid,bw,film_kodak,fuji_clean,cyber_neon,matte_fade,golden_hour),brightness,contrast,saturation,lutPath,lutIntensity,temperature(-1..1),highlights(-1..1),shadows(-1..1),sharpen(0..1),skinSmooth(0..1),skinWhiten(0..1),skinRosy(0..1)}." },
+                "addClipOps": clip_ops_schema(),
                 "clearClipOps": { "type": "boolean" },
-                "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, duckUnderSpeech, and optional wordAnchor. Built-in CC0 SFX assetIds (sfx_whoosh_soft, sfx_whoosh_cinematic, sfx_swoosh_sharp, sfx_swipe_ui, sfx_pop_bubble, sfx_pop_tiny, sfx_click_wood, sfx_shutter_dslr, sfx_chime_notify, sfx_chime_success, sfx_riser_synth, sfx_braam_hit, sfx_impact_punch, sfx_scratch_stop, sfx_sting_dramatic, sfx_keyboard_type, sfx_logo_glass, sfx_logo_shimmer) and saved personal BGM assetIds (bgm_* from list_bgm) work directly without add_asset." },
+                "addAudioTracks": audio_tracks_schema(),
                 "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
                 "clearAudioTracks": { "type": "boolean" },
                 "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
                 "voiceDenoise": { "type": "boolean", "description": "Enable on-device GTCRN AI speech denoising on primary talking-head / detached voice tracks (default false)." },
                 "voiceDenoiseStrength": { "type": "number", "description": "GTCRN AI speech denoising blend strength in 0.0..1.0 (default 0.85)." },
-                "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark/sticker/image overlays with entranceAnim, mask, and keyframes." },
+                "addOverlays": overlays_schema(),
                 "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
                 "clearOverlays": { "type": "boolean" },
                 "addPipTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert Picture-in-Picture video/image tracks ({pipId, assetId, outStartMs, outEndMs, x, y, scale, mask, keyframes})." },
@@ -289,4 +288,155 @@ pub(super) fn tool_definitions() -> Value {
             }
         }),
     ])
+}
+
+
+fn clip_ops_schema() -> Value {
+    let transition = json!({
+        "type": "object",
+        "properties": {
+            "kind": { "type": "string", "enum": ["none", "fade_black", "flash_white", "zoom_in", "zoom_out", "slide_left", "slide_right", "slide_up", "wipe_left", "circle_iris", "blur_dissolve", "glitch_cut", "spin_blur"] },
+            "durationMs": { "type": "integer", "minimum": 50, "maximum": 2000 }
+        }
+    });
+    let color_grade = json!({
+        "type": "object",
+        "properties": {
+            "preset": { "type": "string", "enum": ["warm", "cool", "cinematic", "vivid", "bw", "film_kodak", "fuji_clean", "cyber_neon", "matte_fade", "golden_hour"] },
+            "brightness": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "contrast": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "saturation": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "lutPath": { "type": "string" },
+            "lutIntensity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "temperature": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "highlights": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "shadows": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+            "sharpen": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "skinSmooth": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "skinWhiten": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "skinRosy": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+        }
+    });
+    let effects = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+                "kind": { "type": "string", "enum": ["zoom_punch", "shake", "heartbeat", "micro_shake", "vignette", "blur_bg", "glitch", "chromatic", "film_grain", "bloom", "vhs", "radial_blur", "flash_black", "pixelate", "neon_edge", "retro_warm"] },
+                "intensity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "durationMs": { "type": "integer", "minimum": 0 }
+            }
+        }
+    });
+    let mut item_props = match json!({
+        "op": { "type": "string", "enum": ["append_clip", "insert_broll", "set_clip_speed", "set_speed_range", "set_speed_curve", "set_clip_audio", "set_clip_color", "set_clip_transform", "set_clip_transition", "split_segment", "delete_segment", "reorder_segments", "set_clip_crop", "set_clip_mask", "set_clip_effects", "set_clip_keyframes", "assemble_timeline"] },
+        "segmentIndex": { "type": "integer", "minimum": 0 },
+        "assetId": { "type": "string" },
+        "srcStartMs": { "type": "integer", "minimum": 0 },
+        "srcEndMs": { "type": "integer", "minimum": 0 },
+        "outStartMs": { "type": "integer", "minimum": 0 },
+        "outEndMs": { "type": "integer", "minimum": 0 },
+        "keepPrimaryAudio": { "type": "boolean" },
+        "speed": { "type": "number", "minimum": 0.25, "maximum": 4.0 },
+        "startMs": { "type": "integer", "minimum": 0 },
+        "endMs": { "type": "integer", "minimum": 0 },
+        "preset": { "type": "string", "enum": ["montage", "hero_time", "bullet", "jump_cut", "flash_in", "flash_out"] },
+        "focusMs": { "type": "integer", "minimum": 0 },
+        "intensity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "nodes": { "type": "array", "items": { "type": "object", "required": ["offsetMs", "speed"], "properties": { "offsetMs": { "type": "integer", "minimum": 0 }, "speed": { "type": "number", "minimum": 0.25, "maximum": 4.0 } } } },
+        "volume": { "type": "number", "minimum": 0.0, "maximum": 2.0 },
+        "muted": { "type": "boolean" },
+        "colorGrade": color_grade,
+        "transitionIn": transition,
+        "transitionOut": transition,
+        "effects": effects
+    }) {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    };
+    if let Value::Object(more) = json!({
+        "scale": { "type": "number" },
+        "focusX": { "type": "number" },
+        "focusY": { "type": "number" },
+        "rotationDegrees": { "type": "integer" },
+        "flipHorizontal": { "type": "boolean" },
+        "flipVertical": { "type": "boolean" },
+        "offsetMs": { "type": "integer", "minimum": 0 },
+        "order": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "cropRect": { "type": "object", "properties": { "left": { "type": "number" }, "top": { "type": "number" }, "right": { "type": "number" }, "bottom": { "type": "number" } } },
+        "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] },
+        "mask": { "type": "object" },
+        "keyframes": { "type": "array", "items": { "type": "object" } },
+        "clips": { "type": "array", "items": { "type": "object" } },
+        "muteVideoAudio": { "type": "boolean" }
+    }) {
+        item_props.extend(more);
+    }
+    json!({
+        "type": "array",
+        "description": "Ordered multi-clip/B-roll/speed/audio/color/beauty/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations. Omit segmentIndex on per-clip ops to apply to all segments.",
+        "items": {
+            "type": "object",
+            "required": ["op"],
+            "properties": Value::Object(item_props)
+        }
+    })
+}
+
+fn audio_tracks_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "Upsert independent audio tracks (BGM/voiceover/dubbing/SFX) with looping, volume, fades, duckUnderSpeech, and optional wordAnchor. Built-in CC0 SFX assetIds (sfx_whoosh_soft, sfx_whoosh_cinematic, sfx_swoosh_sharp, sfx_swipe_ui, sfx_pop_bubble, sfx_pop_tiny, sfx_click_wood, sfx_shutter_dslr, sfx_chime_notify, sfx_chime_success, sfx_riser_synth, sfx_braam_hit, sfx_impact_punch, sfx_scratch_stop, sfx_sting_dramatic, sfx_keyboard_type, sfx_logo_glass, sfx_logo_shimmer) and saved personal BGM assetIds (bgm_* from list_bgm) work directly without add_asset.",
+        "items": {
+            "type": "object",
+            "required": ["clipId", "assetId"],
+            "properties": {
+                "clipId": { "type": "string" },
+                "assetId": { "type": "string" },
+                "role": { "type": "string", "enum": ["bgm", "voiceover", "dubbing", "sfx", "detached_voice"] },
+                "srcStartMs": { "type": "integer", "minimum": 0 },
+                "srcEndMs": { "type": "integer", "minimum": 0 },
+                "outStartMs": { "type": "integer", "minimum": 0 },
+                "outEndMs": { "type": "integer", "minimum": 0 },
+                "volume": { "type": "number", "minimum": 0.0, "maximum": 2.0 },
+                "looping": { "type": "boolean" },
+                "fadeInMs": { "type": "integer", "minimum": 0 },
+                "fadeOutMs": { "type": "integer", "minimum": 0 },
+                "duckUnderSpeech": { "type": "boolean" },
+                "wordAnchor": { "type": "object" }
+            }
+        }
+    })
+}
+
+fn overlays_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "Upsert timed title/callout/lower_third/watermark/sticker/image overlays with entranceAnim, mask, keyframes, and optional wordAnchor.",
+        "items": {
+            "type": "object",
+            "required": ["overlayId"],
+            "properties": {
+                "overlayId": { "type": "string" },
+                "kind": { "type": "string", "enum": ["title", "callout", "lower_third", "watermark", "sticker", "image"] },
+                "text": { "type": "string" },
+                "subtitle": { "type": "string" },
+                "outStartMs": { "type": "integer", "minimum": 0 },
+                "outEndMs": { "type": "integer", "minimum": 0 },
+                "position": { "type": "string", "enum": ["top", "center", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"] },
+                "stylePreset": { "type": "string" },
+                "assetId": { "type": "string" },
+                "x": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "y": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "scale": { "type": "number" },
+                "rotationDegrees": { "type": "number" },
+                "opacity": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "entranceAnim": { "type": "string", "enum": ["none", "pop", "slide_up", "fade"] },
+                "mask": { "type": "object" },
+                "keyframes": { "type": "array", "items": { "type": "object" } },
+                "wordAnchor": { "type": "object" }
+            }
+        }
+    })
 }
