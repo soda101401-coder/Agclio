@@ -9,7 +9,7 @@ jobs:
     uses: ./.github/workflows/android-apk.yml
     with:
       build_type: signed-fast
-      source_sha: 'd937d20a489cf902c811d1675153badeab2d499f'
+      source_sha: 'd3d53245823679184b65b0e7034afaba465464bb'
       private_apk_certificate: ''
       publish: false
     secrets: inherit

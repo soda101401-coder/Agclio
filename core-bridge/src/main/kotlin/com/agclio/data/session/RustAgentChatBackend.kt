@@ -558,6 +558,9 @@ class RustAgentChatBackend(
     fun promotedDraftSelection(conversationId: String): DraftControlSelection? =
         draftPanelPromotion?.let { promotedDraftSelection(it.owner, conversationId) }
 
+    internal fun hasFocusedCloudProject(owner: Focus): Boolean =
+        lastSnapshot.value?.takeIf { it.key == owner.key && isCurrentFocus(owner) }?.canonicalCloudProjectId() != null
+
     fun currentCloudAccount(): String? =
         lastSnapshot.value?.canonicalMeta?.chatChrome?.cloudAccount
 
