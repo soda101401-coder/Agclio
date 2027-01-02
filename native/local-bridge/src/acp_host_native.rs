@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -32,12 +32,14 @@ pub(super) struct Owner {
     mcp_transports:AtomicU8,
     restore_modes: AtomicU8,
     auth_negotiation: std::sync::Mutex<NativeAuthNegotiation>,
+    auth_status_generation: AtomicU64,
     stop: watch::Sender<bool>,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct NativeAuthNegotiation {
     pub(crate) methods: Vec<Value>,
+    pub(crate) terminal_methods: Vec<Value>,
     pub(crate) supports_status: bool,
     pub(crate) supports_logout: bool,
 }
@@ -45,17 +47,44 @@ pub(crate) struct NativeAuthNegotiation {
 impl NativeAuthNegotiation {
     fn from_initialize(result: &Value, caps: &crate::protocols::acp::AcpCapabilities) -> Self {
         let mut methods = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut terminal_methods = Vec::new();
+        let mut seen_agent = std::collections::HashSet::new();
+        let mut seen_terminal = std::collections::HashSet::new();
         for method in result["authMethods"].as_array().into_iter().flatten().take(64) {
-            // Do not advertise terminal support or reinterpret its args/env as RPC.
-            if !method.is_object() || method.get("type").is_some_and(|kind| kind.as_str() != Some("agent")) { continue; }
+            if !method.is_object() { continue; }
+            let kind = match method.get("type") {
+                None => "agent",
+                Some(v) => match v.as_str() {
+                    Some(k @ ("agent" | "terminal")) => k,
+                    _ => continue,
+                },
+            };
             let Some(id) = method["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)) else { continue; };
-            if !seen.insert(id) { continue; }
             let name = method["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(id);
             let desc = method["description"].as_str().map(|s| s.chars().take(400).collect::<String>());
-            methods.push(json!({"id":id,"name":name.chars().take(100).collect::<String>(),"description":desc}));
+            if kind == "agent" {
+                if !seen_agent.insert(id) { continue; }
+                methods.push(json!({"id":id,"name":name.chars().take(100).collect::<String>(),"description":desc}));
+            } else {
+                if !seen_terminal.insert(id) { continue; }
+                let args: Vec<String> = method["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(32)
+                    .filter_map(|v| v.as_str())
+                    .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+                    .map(str::to_owned)
+                    .collect();
+                terminal_methods.push(json!({
+                    "id": id,
+                    "name": name.chars().take(100).collect::<String>(),
+                    "description": desc,
+                    "args": args,
+                }));
+            }
         }
-        Self { methods, supports_status: caps.can_auth_status(), supports_logout: caps.can_logout() }
+        Self { methods, terminal_methods, supports_status: caps.can_auth_status(), supports_logout: caps.can_logout() }
     }
 }
 
@@ -75,6 +104,12 @@ impl Owner {
     }
     pub(super) fn cwd(&self) -> &str {
         &self.cwd
+    }
+    pub(super) fn auth_generation(&self) -> u64 {
+        self.auth_status_generation.load(Ordering::Acquire)
+    }
+    pub(super) fn bump_auth_generation(&self) -> u64 {
+        self.auth_status_generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 }
 
@@ -204,7 +239,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), auth_status_generation: AtomicU64::new(0),
             stop: stop_tx,
         });
         let channel = Arc::new(channel);
@@ -236,9 +271,10 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
     owner.ready.store(true, Ordering::Release);
     let auth_methods = initialized.get("authMethods").filter(|v| v.is_array());
     if caps.can_auth_status() {
+        let auth_gen = host.acp_auth_generation(&profile, &execution_id);
         let status = host.rpc_request(&profile, None, Some(&execution_id), "auth/status", json!({}), Duration::from_secs(5))
             .await.ok().map(|(_, status)| status).unwrap_or(Value::Null);
-        host.record_acp_auth_status(&profile, &execution_id, &status, auth_methods);
+        host.record_acp_auth_status_if_generation(&profile, &execution_id, auth_gen, &status, auth_methods);
     } else {
         host.record_acp_auth_status(&profile, &execution_id, &Value::Null, auth_methods);
     }
@@ -374,7 +410,7 @@ impl Host {
             cwd: "/repo".to_owned(),
             ready: AtomicBool::new(true),
             steering_supported: AtomicBool::new(caps.supports_steer), prompt_steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
+            negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), auth_status_generation: AtomicU64::new(0),
             stop: stop_tx,
         });
         self.channels
@@ -603,7 +639,7 @@ impl Host {
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
             cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), stop,
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), auth_status_generation: AtomicU64::new(0), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
         super::FixtureStdin(rx)
@@ -659,7 +695,7 @@ mod tests {
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), auth_status_generation: AtomicU64::new(0),
             stop,
         });
         let ch = Arc::new(ch);

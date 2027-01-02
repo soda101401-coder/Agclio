@@ -2,26 +2,104 @@
 
 use super::{Host, Value, json};
 use crate::session_runtime::{
-    auth_catalog::{AuthPhase, AuthStatusUpdate, QuotaWindow},
+    auth_catalog::{AcpProviderAuthEntry, AuthPhase, AuthStatusUpdate, QuotaWindow},
     types::ProviderId,
 };
 
 impl Host {
+    pub(crate) fn acp_auth_generation(&self, profile: &str, execution_id: &str) -> Option<u64> {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        channels
+            .get(execution_id)
+            .filter(|ch| ch.profile == profile)
+            .and_then(|ch| ch.native.as_ref())
+            .map(|owner| owner.auth_generation())
+    }
+
+    pub(crate) fn clear_acp_provider_auth_error(&self, profile: &str, provider_id: &str) {
+        if let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() {
+            catalog.clear_acp_provider_error(profile, provider_id);
+        }
+    }
+
     fn publish_acp_auth_status(&self, profile: &str, execution_id: &str, update: Option<AuthStatusUpdate>) {
         let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
-        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
-        if !channels.get(execution_id).is_some_and(|channel| channel.profile == profile) { return; }
-        // The shared catalog has one ACP row per profile, with no way to select one of several engines.
-        if channels.values().filter(|channel| channel.profile == profile).take(2).count() > 1 {
+        let (owner_meta, multi_engine) = {
+            let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(channel) = channels.get(execution_id).filter(|ch| ch.profile == profile) else { return; };
+            let meta = channel.native.as_ref().map(|o| (o.provider_id().to_owned(), o.runtime_id().to_owned()));
+            let multi = channels.values().filter(|ch| ch.profile == profile).take(2).count() > 1;
+            (meta, multi)
+        };
+        let acp_entry = if let (Some((acp_provider_id, runtime_id)), Some(u)) = (owner_meta, update.as_ref()) {
+            if u.phase.is_some() || u.error.is_some() {
+                let state = u.auth_mode.clone();
+                let needs_login = u.native_ext.as_ref()
+                    .and_then(|ext| ext.get("needsLogin"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(u.phase == Some(AuthPhase::SignedOut));
+                Some(AcpProviderAuthEntry {
+                    provider_id: acp_provider_id,
+                    runtime_id: Some(runtime_id),
+                    phase: u.phase.unwrap_or(AuthPhase::Unknown),
+                    state,
+                    account_label: u.account_label.clone(),
+                    email: u.email.clone(),
+                    plan: u.plan.clone(),
+                    error: u.error.clone(),
+                    needs_login,
+                    generation: 0,
+                    updated_at_ms: 0,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        // Keep top-level unscoped ACP phase Unknown when multiple ACP engines are live,
+        // while preserving per-engine status under `nativeExt.acpProviders`.
+        if multi_engine {
+            if let Some(entry) = acp_entry {
+                catalog.upsert_acp_provider(profile, entry);
+            }
             catalog.clear_ambiguous_acp(profile);
-        } else if let Some(update) = update {
-            catalog.apply_update(profile, update);
+        } else {
+            if let Some(update) = update {
+                catalog.apply_update(profile, update);
+            }
+            if let Some(entry) = acp_entry {
+                catalog.upsert_acp_provider(profile, entry);
+            }
         }
     }
 
     /// Projects an ACP `auth/status` result or `auth/status_update` notification into `AuthCatalog`.
     /// Follows ACP v1/v2 Authentication spec: `phase` derives strictly from `state`, never from `accounts`.
+    /// Records an `auth/status` query result only if no newer notification superseded `expected_gen`.
+    pub(crate) fn record_acp_auth_status_if_generation(
+        &self,
+        profile: &str,
+        execution_id: &str,
+        expected_gen: Option<u64>,
+        payload: &Value,
+        auth_methods: Option<&Value>,
+    ) {
+        if let Some(expected) = expected_gen {
+            if self.acp_auth_generation(profile, execution_id) != Some(expected) {
+                return;
+            }
+        }
+        self.record_acp_auth_status(profile, execution_id, payload, auth_methods);
+    }
+
     pub(crate) fn record_acp_auth_status(&self, profile: &str, execution_id: &str, payload: &Value, auth_methods: Option<&Value>) {
+        {
+            let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(owner) = channels.get(execution_id).filter(|ch| ch.profile == profile).and_then(|ch| ch.native.as_ref()) {
+                owner.bump_auth_generation();
+            }
+        }
         let raw_state = payload["state"].as_str().map(str::trim).filter(|s| !s.is_empty());
         let phase = raw_state.map(|state| match state {
             "authenticated" | "not_required" => AuthPhase::SignedIn,
@@ -96,6 +174,12 @@ impl Host {
     }
 
     pub(crate) fn record_acp_auth_required(&self, profile: &str, execution_id: &str, message: &str) {
+        {
+            let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(owner) = channels.get(execution_id).filter(|ch| ch.profile == profile).and_then(|ch| ch.native.as_ref()) {
+                owner.bump_auth_generation();
+            }
+        }
         self.publish_acp_auth_status(
             profile, execution_id,
             Some(AuthStatusUpdate {

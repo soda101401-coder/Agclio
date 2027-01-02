@@ -22,6 +22,13 @@ import kotlinx.serialization.json.put
 
 internal data class AcpNativeSignInMethod(val id: String, val name: String, val description: String?)
 
+internal data class AcpNativeTerminalMethod(
+    val id: String,
+    val name: String,
+    val description: String?,
+    val args: List<String>,
+)
+
 internal class AcpNativeAccountTarget(
     val profile: String,
     val providerId: String,
@@ -37,6 +44,7 @@ internal data class AcpNativeAccountReceipt(
     val executionId: String,
     val cwd: String,
     val methods: List<AcpNativeSignInMethod>,
+    val terminalMethods: List<AcpNativeTerminalMethod> = emptyList(),
     val state: String?,
     val accountLabel: String?,
     val accepted: Boolean,
@@ -167,6 +175,11 @@ private suspend fun AcpNativeAccountTarget.request(
         val id = it["id"].text() ?: return@mapNotNull null
         AcpNativeSignInMethod(id, it["name"].text() ?: id, it["description"].text())
     }
+    val terminalMethods = (raw["terminalMethods"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull {
+        val id = it["id"].text() ?: return@mapNotNull null
+        val args = (it["args"] as? JsonArray).orEmpty().mapNotNull { arg -> arg.text() }
+        AcpNativeTerminalMethod(id, it["name"].text() ?: id, it["description"].text(), args)
+    }
     var state = raw["state"].text()
     var accountLabel = raw["accountLabel"].text()
     val accepted = (raw["accepted"] as? JsonPrimitive)?.booleanOrNull == true
@@ -177,5 +190,5 @@ private suspend fun AcpNativeAccountTarget.request(
             if (accountLabel == null) accountLabel = fallback.accountLabel
         }
     }
-    return AcpNativeAccountReceipt(this, nativeId, nativeCwd, methods, state, accountLabel, accepted)
+    return AcpNativeAccountReceipt(this, nativeId, nativeCwd, methods, terminalMethods, state, accountLabel, accepted)
 }

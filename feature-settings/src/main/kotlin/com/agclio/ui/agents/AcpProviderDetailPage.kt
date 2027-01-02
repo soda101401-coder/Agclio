@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.agclio.data.local.LocalTerminalManager
 import com.agclio.data.local.RuntimeEnvironment
+import com.agclio.data.session.RustBridgeControlStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.agclio.navigation.AppRoute
 import com.agclio.navigation.LocalAppNavigator
 import com.agclio.ui.components.AcpAgentIcon
@@ -80,14 +82,20 @@ internal fun AcpProviderDetailPage(
     val configuredAuthKeys = remember(provider.id, provider.environment) {
         AcpLoginSpec.configuredAuthEnvKeys(provider)
     }
+    val authCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val catalogAuth = remember(authCatalog, provider.id) {
+        RustBridgeControlStore.currentAcpProviderAuth(authCatalog, provider.id)
+    }
     var authRefreshTick by remember(provider.id, currentRuntime.identity) { mutableIntStateOf(0) }
     var cliAuth by remember(provider.id, currentRuntime.identity) { mutableStateOf<AcpCliAuthProbe.CliAuthStatus?>(null) }
     LaunchedEffect(provider.id, currentRuntime.identity, authRefreshTick, authRefreshNonce) {
         cliAuth = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
     }
     OnAppResume { authRefreshTick++ }
-    val authSummary = when (cliAuth?.state) {
-        "authenticated" -> cliAuth?.accountLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
+    val effectiveAuthState = catalogAuth?.state ?: cliAuth?.state
+    val effectiveAuthLabel = catalogAuth?.accountLabel ?: cliAuth?.accountLabel
+    val authSummary = when (effectiveAuthState) {
+        "authenticated" -> effectiveAuthLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
         "unauthenticated" -> if (configuredAuthKeys.isNotEmpty()) {
             configuredAuthKeys.joinToString(", ")
         } else {
@@ -132,8 +140,8 @@ internal fun AcpProviderDetailPage(
             state = projectProviderAccountHero(
                 phase = when {
                     !installState?.error.isNullOrBlank() -> com.agclio.data.session.AuthPhase.ERROR
-                    cliAuth?.state == "authenticated" || configuredAuthKeys.isNotEmpty() -> com.agclio.data.session.AuthPhase.SIGNED_IN
-                    cliAuth?.state == "unauthenticated" -> com.agclio.data.session.AuthPhase.SIGNED_OUT
+                    effectiveAuthState == "authenticated" || configuredAuthKeys.isNotEmpty() -> com.agclio.data.session.AuthPhase.SIGNED_IN
+                    effectiveAuthState == "unauthenticated" -> com.agclio.data.session.AuthPhase.SIGNED_OUT
                     else -> null
                 },
                 pending = busy,

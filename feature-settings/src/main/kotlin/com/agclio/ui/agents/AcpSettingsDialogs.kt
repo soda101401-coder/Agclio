@@ -24,6 +24,7 @@ import com.agclio.data.local.LocalTerminalManager
 import com.agclio.data.local.RuntimeEnvironmentType
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.theme.DarkWorkspaceTheme
@@ -145,6 +146,10 @@ internal fun AcpAccountDialog(
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
+    val authCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val catalogAuth = remember(authCatalog, provider.id) {
+        RustBridgeControlStore.currentAcpProviderAuth(authCatalog, provider.id)
+    }
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
     var busy by remember(provider.id) { mutableStateOf(false) }
     var signingIn by remember(provider.id) { mutableStateOf(false) }
@@ -247,14 +252,14 @@ internal fun AcpAccountDialog(
         !AuthPreferences.currentRemoteMode &&
         runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
 
-    fun openTerminalLogin() {
+    fun openTerminalLogin(overrideArgs: List<String>? = null) {
         operation?.cancel()
         busy = true
         error = null
         operation = scope.launch {
             try {
                 val selected = RuntimeEnvironments.current(context)
-                val launch = backend.buildTerminalLoginLaunch(provider, selected)
+                val launch = backend.buildTerminalLoginLaunch(provider, selected, overrideArgs)
                 val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
                 val workdir = provider.directory.takeIf { it.startsWith("/") }
                     ?: selected.projectsPath.takeIf { it.startsWith("/") }
@@ -348,8 +353,8 @@ internal fun AcpAccountDialog(
                 AcpLoginSpec.configuredAuthEnvKeys(provider)
             }
             val native = nativeAccount?.takeIf { it.target.isCurrent() }
-            val effectiveState = native?.state ?: cliProbe?.state
-            val effectiveLabel = native?.accountLabel ?: cliProbe?.accountLabel
+            val effectiveState = catalogAuth?.state ?: native?.state ?: cliProbe?.state
+            val effectiveLabel = catalogAuth?.accountLabel ?: native?.accountLabel ?: cliProbe?.accountLabel
             val statusSummary = when (effectiveState) {
                 "authenticated" -> effectiveLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
                 "not_required" -> stringResource(R.string.agclio_acp_dialog_native_login_not_required)
@@ -390,12 +395,25 @@ internal fun AcpAccountDialog(
                     ))
                 }
                 if (!busy && canTerminal) {
+                    val protocolTerminals = native?.terminalMethods.orEmpty()
+                    if (protocolTerminals.isNotEmpty() && effectiveState !in setOf("authenticated", "not_required")) {
+                        for (tm in protocolTerminals) {
+                            add(
+                                AcpRowAction(
+                                    title = tm.name,
+                                    subtitle = tm.description ?: tm.args.takeIf { it.isNotEmpty() }?.joinToString(" "),
+                                    icon = DsRoundedIcons.Terminal,
+                                    onClick = { openTerminalLogin(tm.args.takeIf { it.isNotEmpty() }) },
+                                )
+                            )
+                        }
+                    }
                     add(
                         AcpRowAction(
                             title = context.getString(R.string.agclio_acp_dialog_terminal_manual),
                             subtitle = loginPlan.displayCommand.takeIf { it.isNotBlank() },
                             icon = DsRoundedIcons.Terminal,
-                            onClick = ::openTerminalLogin,
+                            onClick = { openTerminalLogin(null) },
                         )
                     )
                 }

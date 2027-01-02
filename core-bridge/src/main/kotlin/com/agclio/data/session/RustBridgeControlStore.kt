@@ -188,8 +188,61 @@ object RustBridgeControlStore {
         if (!ownsAuthProjection(RustPublicServices.sharedBridgeScope(), currentScopeKey())) publishAuthCatalog(ScopedRustAuthCatalog())
     }
 
+    data class AcpProviderAuthSnapshot(
+        val providerId: String,
+        val runtimeId: String?,
+        val phase: AuthPhase,
+        val state: String?,
+        val accountLabel: String?,
+        val email: String?,
+        val error: String?,
+        val needsLogin: Boolean,
+        val generation: Long,
+    )
+
     fun currentAuthRows(snapshot: ScopedRustAuthCatalog): Map<ProviderId, ProviderAuthStatus> =
         snapshot.rowsFor(RustPublicServices.sharedBridgeScope(), currentScopeKey())
+
+    /** Live per-engine ACP auth status projected from Rust's unified AuthCatalog (`nativeExt.acpProviders`). */
+    fun currentAcpProviderAuth(
+        snapshot: ScopedRustAuthCatalog,
+        acpProviderId: String,
+    ): AcpProviderAuthSnapshot? {
+        val acpRow = currentAuthRows(snapshot)[ProviderId.ACP] ?: return null
+        val providers = (acpRow.nativeExt as? kotlinx.serialization.json.JsonObject)
+            ?.get("acpProviders") as? kotlinx.serialization.json.JsonObject ?: return null
+        val entry = providers[acpProviderId] as? kotlinx.serialization.json.JsonObject ?: return null
+        fun str(key: String) = (entry[key] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+        val phase = when (str("phase")) {
+            "signedIn" -> AuthPhase.SIGNED_IN
+            "signedOut" -> AuthPhase.SIGNED_OUT
+            "signingIn" -> AuthPhase.SIGNING_IN
+            "expired" -> AuthPhase.EXPIRED
+            "error" -> AuthPhase.ERROR
+            else -> AuthPhase.UNKNOWN
+        }
+        val state = str("state") ?: when (phase) {
+            AuthPhase.SIGNED_IN -> "authenticated"
+            AuthPhase.SIGNED_OUT -> "unauthenticated"
+            else -> null
+        }
+        val needsLogin = (entry["needsLogin"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.content?.toBooleanStrictOrNull() ?: (phase == AuthPhase.SIGNED_OUT)
+        val generation = (entry["generation"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.content?.toLongOrNull() ?: 0L
+        return AcpProviderAuthSnapshot(
+            providerId = acpProviderId,
+            runtimeId = str("runtimeId"),
+            phase = phase,
+            state = state,
+            accountLabel = str("accountLabel"),
+            email = str("email"),
+            error = str("error"),
+            needsLogin = needsLogin,
+            generation = generation,
+        )
+    }
 
     /** The transport scope (including host generation) owns this projection. */
     fun authProjectionScope(): Pair<String, String> = captureScope()

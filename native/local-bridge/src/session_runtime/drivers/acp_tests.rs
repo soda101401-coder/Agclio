@@ -59,6 +59,89 @@ async fn acp_auth_recycle_stops_matching_provider_executions_only() {
 }
 
 #[tokio::test]
+async fn acp_multi_provider_auth_catalog_tracks_each_engine_independently() {
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let _w1 = host.attach_ready_native_fixture("exec-gemini", "work", "android:linux", "gemini", "/repo");
+    let _w2 = host.attach_ready_native_fixture("exec-qwen", "work", "android:linux", "qwen", "/repo");
+
+    host.record_acp_auth_status("work", "exec-gemini", &json!({
+        "state": "authenticated",
+        "accounts": [{ "label": "alice@gmail.com", "active": true }]
+    }), None);
+    host.record_acp_auth_status("work", "exec-qwen", &json!({
+        "state": "unauthenticated"
+    }), None);
+
+    let row = catalog.get("work", ProviderId::Acp).unwrap();
+    // Unscoped top-level ACP phase stays Unknown with multiple live engines...
+    assert_eq!(row.phase, crate::session_runtime::auth_catalog::AuthPhase::Unknown);
+    // ...while each engine keeps its own exact status in nativeExt.acpProviders.
+    let providers = row.native_ext.get("acpProviders").and_then(Value::as_object).unwrap();
+    assert_eq!(providers["gemini"]["phase"], "signedIn");
+    assert_eq!(providers["gemini"]["accountLabel"], "alice@gmail.com");
+    assert_eq!(providers["qwen"]["phase"], "signedOut");
+    assert_eq!(providers["qwen"]["needsLogin"], true);
+}
+
+#[tokio::test]
+async fn acp_auth_status_notification_supersedes_stale_query_generation() {
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let _w1 = host.attach_ready_native_fixture("exec-gemini", "work", "android:linux", "gemini", "/repo");
+
+    let stale_gen = host.acp_auth_generation("work", "exec-gemini");
+    // Unsolicited notification arrives first and bumps generation.
+    host.record_acp_auth_status("work", "exec-gemini", &json!({
+        "state": "authenticated",
+        "accounts": [{ "label": "fresh@gmail.com", "active": true }]
+    }), None);
+    // Stale in-flight auth/status query finishes later with older state — must be ignored.
+    host.record_acp_auth_status_if_generation("work", "exec-gemini", stale_gen, &json!({
+        "state": "unauthenticated"
+    }), None);
+
+    let row = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(row.phase, crate::session_runtime::auth_catalog::AuthPhase::SignedIn);
+    assert_eq!(row.native_ext["acpProviders"]["gemini"]["accountLabel"], "fresh@gmail.com");
+}
+
+#[tokio::test]
+async fn acp_auth_methods_exposes_terminal_methods_and_recycle_clears_needs_login() {
+    let store = SessionStore::new();
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let _wire = host.attach_ready_native_fixture("owner", "work", "android:linux", "gemini", "/repo");
+    host.seed_test_native_auth_negotiation("work", "owner", json!({"authMethods":[
+        {"id":"oauth-personal","name":"Google OAuth"},
+        {"id":"terminal-login","name":"Terminal sign-in","type":"terminal","args":["auth","login"]}
+    ]}));
+    host.record_acp_auth_required("work", "owner", "Login required");
+    assert_eq!(catalog.get("work", ProviderId::Acp).unwrap().native_ext["acpProviders"]["gemini"]["needsLogin"], true);
+
+    let driver = AcpDriver::with_host(host.clone(), store);
+    let ctx = DriverContext { profile: "work".into(), runtime_id: Some("android:linux".into()), ..Default::default() };
+    let directory = driver.auth_action(&ctx, "methods", json!({"providerId":"gemini","cwd":"/repo"})).await.unwrap();
+    assert_eq!(directory["methods"].as_array().unwrap().len(), 1);
+    assert_eq!(directory["methods"][0]["id"], "oauth-personal");
+    let terminal = directory["terminalMethods"].as_array().unwrap();
+    assert_eq!(terminal.len(), 1);
+    assert_eq!(terminal[0]["id"], "terminal-login");
+    assert_eq!(terminal[0]["args"], json!(["auth", "login"]));
+
+    driver.auth_action(&ctx, "recycle", json!({"providerId":"gemini"})).await.unwrap();
+    let after = catalog.get("work", ProviderId::Acp).unwrap();
+    assert_eq!(after.native_ext["acpProviders"]["gemini"]["needsLogin"], false);
+    assert!(after.native_ext["acpProviders"]["gemini"]["error"].is_null());
+}
+
+#[tokio::test]
 async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::with_home_dir(dir.path().to_path_buf());

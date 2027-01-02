@@ -233,32 +233,37 @@ class AcpSessionFacade private constructor(
     suspend fun buildTerminalLoginLaunch(
         provider: AcpProvider,
         runtime: RuntimeEnvironment,
+        overrideArgs: List<String>? = null,
     ): TerminalLoginLaunch = withContext(Dispatchers.IO) {
         val plan = AcpLoginSpec.resolveTerminalLoginPlan(provider)
+        val hasProtocolArgs = !overrideArgs.isNullOrEmpty()
+        val automatic = plan.automatic || hasProtocolArgs
+        val effectiveArgs = if (hasProtocolArgs) overrideArgs!! else plan.args
         val owner = RuntimeEnvironments.current(app).identity
         check(!AuthPreferences.isRemoteEndpoint() && runtime.isInstalled && runtime.identity == owner) { "CLI login environment changed" }
         val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
             else AgentPersistentStorage.activeProfile(app)
-        val environment = (if(plan.automatic)provider.environment else emptyMap()) +
+        val environment = (if(automatic)provider.environment else emptyMap()) +
             AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
-            if (plan.automatic && provider.id == "opencode") mapOf("OPENCODE_CONFIG" to
+            if (automatic && provider.id == "opencode") mapOf("OPENCODE_CONFIG" to
                 AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
-        val managed = plan.executable.takeIf { plan.automatic && '/' !in it }
+        val managed = plan.executable.takeIf { automatic && '/' !in it }
             ?.let { RuntimeEnvironments.resolveManagedCli(runtime, it) }
         // Resolution is not execution. Manual entry needs the installed CLI's
         // actual path too, even if no native login command was declared.
         val resolved = managed ?: runCatching {
             runtime.resolveExecutable(plan.executable, runtime.homePath, environment)
         }.getOrNull()
-        val ptyCommand = if (!plan.automatic) AcpLoginSpec.manualTerminalCommand(resolved) else if (!resolved.isNullOrBlank()) {
-            RuntimeEnvironments.nativeCliPtyCommand(runtime, resolved, plan.args)
+        val effectiveArgv = listOf(plan.executable) + effectiveArgs
+        val ptyCommand = if (!automatic) AcpLoginSpec.manualTerminalCommand(resolved) else if (!resolved.isNullOrBlank()) {
+            RuntimeEnvironments.nativeCliPtyCommand(runtime, resolved, effectiveArgs)
         } else {
-            AcpLoginSpec.shellQuoteCommand(plan.argv)
+            AcpLoginSpec.shellQuoteCommand(effectiveArgv)
         }
         check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).identity==owner && AgentPersistentStorage.activeProfile(app)==profile) {"CLI login environment changed"}
         TerminalLoginLaunch(
             command = ptyCommand,
-            displayCommand = plan.displayCommand,
+            displayCommand = if (hasProtocolArgs) effectiveArgv.joinToString(" ") else plan.displayCommand,
             environment = environment,
         )
     }

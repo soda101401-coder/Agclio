@@ -505,6 +505,7 @@ impl ProviderDriver for AcpDriver {
                 .ok_or_else(|| DriverError::bad_request("ACP authentication requires providerId"))?;
             if action == "recycle" {
                 let recycled = host.release_provider_executions(&ctx.profile, runtime, provider);
+                host.clear_acp_provider_auth_error(&ctx.profile, provider);
                 return Ok(json!({
                     "profile": ctx.profile,
                     "runtimeId": runtime,
@@ -544,16 +545,20 @@ impl ProviderDriver for AcpDriver {
                     .await.map_err(Self::map_io_err)?;
                 if actual != execution { return Err(DriverError::conflict("ACP authentication owner changed")); }
                 accepted = true;
+                if action == "authenticate" {
+                    host.clear_acp_provider_auth_error(&ctx.profile, provider);
+                }
             }
             // Independently read status only if advertised. Absence of status is
             // unknown, not an implicit sign-in or sign-out.
+            let auth_gen = host.acp_auth_generation(&ctx.profile, &execution);
             let status = if negotiated.supports_status {
                 host.rpc_request(&ctx.profile, None, Some(&execution), "auth/status", json!({}), Duration::from_secs(5)).await
                     .ok().filter(|(actual, _)| actual == &execution).map(|(_, payload)| payload)
             } else { None };
             verify()?;
             if let Some(status) = status.as_ref() {
-                host.record_acp_auth_status(&ctx.profile, &execution, status, None);
+                host.record_acp_auth_status_if_generation(&ctx.profile, &execution, auth_gen, status, None);
             }
             let state = status.as_ref().and_then(|p| p["state"].as_str()).filter(|state|
                 matches!(*state, "authenticated" | "unauthenticated" | "not_required" | "unknown"));
@@ -561,7 +566,8 @@ impl ProviderDriver for AcpDriver {
                 .and_then(|rows| rows.iter().find(|row| row["active"] == true).or_else(|| rows.first()))
                 .and_then(|row| row["label"].as_str().or_else(|| row["name"].as_str()));
             Ok(json!({"profile":ctx.profile,"runtimeId":runtime,"providerId":provider,"executionId":execution,
-                "cwd":cwd,"methods":negotiated.methods,"state":state,"accountLabel":account_label,"accepted":accepted}))
+                "cwd":cwd,"methods":negotiated.methods,"terminalMethods":negotiated.terminal_methods,
+                "state":state,"accountLabel":account_label,"accepted":accepted}))
         })
     }
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{self.require_host()?.probe_provider_auth(&ctx.profile,ctx.runtime_id.as_deref(),ctx.instance_id.as_deref()).await.map_err(Self::map_io_err)})}

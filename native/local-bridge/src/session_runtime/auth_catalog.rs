@@ -471,10 +471,36 @@ type AuthKey = (String, ProviderId, Option<String>);
 /// Hydrates durable snapshots from per-profile app.sqlite3 (legacy JSON imported once)
 /// on startup (zero CLI processes) and atomically persists non-transient updates without ever
 /// storing raw credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpProviderAuthEntry {
+    pub provider_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    pub phase: AuthPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub needs_login: bool,
+    #[serde(default)]
+    pub generation: u64,
+    #[serde(default)]
+    pub updated_at_ms: i64,
+}
+
 #[derive(Clone)]
 pub struct AuthCatalog {
     entries: Arc<RwLock<HashMap<AuthKey, ProviderAuthStatus>>>,
     signing_in_started: Arc<RwLock<HashMap<AuthKey, Instant>>>,
+    acp_providers: Arc<RwLock<HashMap<(String, String), AcpProviderAuthEntry>>>,
     home_dir: Option<PathBuf>,
     changes: tokio::sync::watch::Sender<u64>,
     quota_listeners: Arc<RwLock<Vec<Arc<dyn Fn(&ProviderAuthStatus) + Send + Sync>>>>,
@@ -485,6 +511,7 @@ impl Default for AuthCatalog {
         Self {
             entries: Default::default(),
             signing_in_started: Default::default(),
+            acp_providers: Default::default(),
             home_dir: None,
             changes: tokio::sync::watch::channel(0).0,
             quota_listeners: Default::default(),
@@ -557,6 +584,7 @@ impl AuthCatalog {
         Self {
             entries: Arc::new(RwLock::new(loaded)),
             signing_in_started: Arc::new(RwLock::new(HashMap::new())),
+            acp_providers: Default::default(),
             home_dir: Some(home_dir),
             changes: tokio::sync::watch::channel(0).0,
             quota_listeners: Default::default(),
@@ -650,11 +678,93 @@ impl AuthCatalog {
         let timers=self.signing_in_started.read().unwrap_or_else(|e|e.into_inner());
         entries.into_iter().any(|(key,status)|normalize_signing_in_timeout(status,timers.get(&key).copied()).phase==AuthPhase::SigningIn)
     }
+    pub(crate) fn acp_providers_map(&self, profile: &str) -> serde_json::Map<String, Value> {
+        let guard = self.acp_providers.read().unwrap_or_else(|e| e.into_inner());
+        let mut map = serde_json::Map::new();
+        for ((p, id), entry) in guard.iter() {
+            if p == profile {
+                if let Ok(val) = serde_json::to_value(entry) {
+                    map.insert(id.clone(), val);
+                }
+            }
+        }
+        map
+    }
+
+    pub(crate) fn upsert_acp_provider(&self, profile: &str, mut entry: AcpProviderAuthEntry) -> AcpProviderAuthEntry {
+        let key = (profile.to_owned(), entry.provider_id.clone());
+        let updated = {
+            let mut guard = self.acp_providers.write().unwrap_or_else(|e| e.into_inner());
+            let next_gen = guard.get(&key).map(|prev| prev.generation.saturating_add(1)).unwrap_or(1);
+            entry.generation = next_gen;
+            if entry.updated_at_ms <= 0 {
+                entry.updated_at_ms = now_ms();
+            }
+            guard.insert(key, entry.clone());
+            entry
+        };
+        let providers_map = self.acp_providers_map(profile);
+        let mut current = self.get(profile, ProviderId::Acp)
+            .unwrap_or_else(|| ProviderAuthStatus::unknown(profile, ProviderId::Acp));
+        if !current.native_ext.is_object() {
+            current.native_ext = Value::Object(serde_json::Map::new());
+        }
+        if let Some(obj) = current.native_ext.as_object_mut() {
+            obj.insert("acpProviders".to_owned(), Value::Object(providers_map));
+        }
+        let revision = self.inventory_revision(profile, ProviderId::Acp, None);
+        let _ = self.upsert_observed(current, revision);
+        updated
+    }
+
+    pub(crate) fn clear_acp_provider_error(&self, profile: &str, acp_provider_id: &str) {
+        let key = (profile.to_owned(), acp_provider_id.to_owned());
+        let changed = {
+            let mut guard = self.acp_providers.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = guard.get_mut(&key) {
+                let had = entry.error.is_some() || entry.needs_login;
+                entry.error = None;
+                entry.needs_login = false;
+                if entry.phase == AuthPhase::Error {
+                    entry.phase = AuthPhase::Unknown;
+                }
+                entry.generation = entry.generation.saturating_add(1);
+                entry.updated_at_ms = now_ms();
+                had
+            } else {
+                false
+            }
+        };
+        if changed {
+            let providers_map = self.acp_providers_map(profile);
+            let mut current = self.get(profile, ProviderId::Acp)
+                .unwrap_or_else(|| ProviderAuthStatus::unknown(profile, ProviderId::Acp));
+            if !current.native_ext.is_object() {
+                current.native_ext = Value::Object(serde_json::Map::new());
+            }
+            if let Some(obj) = current.native_ext.as_object_mut() {
+                obj.insert("acpProviders".to_owned(), Value::Object(providers_map));
+                obj.remove("needsLogin");
+                obj.remove("acpErrorCode");
+            }
+            if current.error.is_some() {
+                current.error = None;
+            }
+            let revision = self.inventory_revision(profile, ProviderId::Acp, None);
+            let _ = self.upsert_observed(current, revision);
+        }
+    }
+
     /// Multiple live ACP engines do not identify a single account. Clear only
-    /// the unscoped projection; its current inventory receipt still governs it.
+    /// the unscoped top-level projection while preserving per-engine `acpProviders`.
     pub(crate) fn clear_ambiguous_acp(&self, profile: &str) {
-        let revision=self.inventory_revision(profile, ProviderId::Acp, None);
-        let _=self.upsert_observed(ProviderAuthStatus::unknown(profile, ProviderId::Acp), revision);
+        let revision = self.inventory_revision(profile, ProviderId::Acp, None);
+        let mut status = ProviderAuthStatus::unknown(profile, ProviderId::Acp);
+        let providers_map = self.acp_providers_map(profile);
+        if !providers_map.is_empty() {
+            status.native_ext = json!({ "acpProviders": Value::Object(providers_map) });
+        }
+        let _ = self.upsert_observed(status, revision);
     }
 
     #[cfg(test)]
