@@ -4,6 +4,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import com.agclio.theme.GlassMaterialStyle
 import com.agclio.theme.ThemeManager
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,7 +21,11 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -29,6 +34,47 @@ import androidx.compose.ui.unit.dp
  * never clips against popup window bounds.
  */
 val DS_POPOVER_SHADOW_INSET: Dp = 24.dp
+
+/**
+ * Drop-in [graphicsLayer] for animated cards/popovers that draw exterior shadows
+ * ([dsSoftPopoverShadow] / [dsFloatingControlElevation]) while animating alpha below `1f`.
+ *
+ * When `0f < alpha < 1f`, HWUI allocates an offscreen layer clipped to the layer's layout bounds;
+ * without reserving [shadowInset] inside the layer, exterior shadows are clipped throughout the
+ * animation and abruptly pop in once `alpha` reaches `1f`. Expanding the layer by [shadowInset]
+ * on each side while reporting the child's original size keeps layout identical and lets shadows
+ * scale and fade in lockstep from frame 0.
+ */
+fun Modifier.dsShadowSafeGraphicsLayer(
+    shadowInset: Dp = DS_POPOVER_SHADOW_INSET,
+    block: GraphicsLayerScope.() -> Unit,
+): Modifier = this
+    .layout { measurable, constraints ->
+        val insetPx = shadowInset.roundToPx().coerceAtLeast(0)
+        val extra = insetPx * 2
+        val maxW = if (constraints.hasBoundedWidth) {
+            (constraints.maxWidth.toLong() + extra).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        } else {
+            Constraints.Infinity
+        }
+        val maxH = if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight.toLong() + extra).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        } else {
+            Constraints.Infinity
+        }
+        val minW = (constraints.minWidth.toLong() + extra).coerceAtMost(maxW.toLong()).toInt().coerceAtLeast(0)
+        val minH = (constraints.minHeight.toLong() + extra).coerceAtMost(maxH.toLong()).toInt().coerceAtLeast(0)
+        val placeable = measurable.measure(
+            constraints.copy(minWidth = minW, maxWidth = maxW, minHeight = minH, maxHeight = maxH)
+        )
+        val reportedW = (placeable.width - extra).coerceAtLeast(0)
+        val reportedH = (placeable.height - extra).coerceAtLeast(0)
+        layout(reportedW, reportedH) {
+            placeable.place(-insetPx, -insetPx)
+        }
+    }
+    .graphicsLayer(block)
+    .padding(shadowInset)
 
 /**
  * Two-tier omnidirectional exterior shadow specification:

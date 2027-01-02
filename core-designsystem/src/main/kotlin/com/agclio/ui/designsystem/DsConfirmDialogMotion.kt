@@ -188,7 +188,7 @@ internal fun DsConfirmDialogImpl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(min = 280.dp, max = 340.dp)
-                    .graphicsLayer {
+                    .dsShadowSafeGraphicsLayer {
                         val p = progress.value.coerceIn(0f, 1f)
                         alpha = p
                         // iOS 27 rule: scale 1.20 -> 1.0 on enter, pure fade-out (scale = 1.0) on exit.

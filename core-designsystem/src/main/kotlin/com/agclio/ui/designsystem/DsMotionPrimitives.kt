@@ -396,7 +396,7 @@ fun DsOverscrollActionContainer(
                 modifier = Modifier
                     .align(alignment)
                     .padding(vertical = AgclioDesign.spacing.md)
-                    .graphicsLayer {
+                    .dsShadowSafeGraphicsLayer {
                         val badgeScale = if (reducedMotion) 1f else {
                             (0.86f + 0.12f * progress + 0.08f * armedPopState.value).coerceIn(0.82f, 1.16f)
                         }
