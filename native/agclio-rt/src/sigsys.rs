@@ -438,6 +438,7 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_CONNECT as u32,
     SYS_GETSOCKNAME as u32,
     SYS_GETPEERNAME as u32,
+    SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
     SYS_MKNODAT as u32,
@@ -585,12 +586,11 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RT_SIGPROCMASK as u32 };
     i += 1;
 
-    // Special-case SYS_UTIMENSAT / SYS_ACCEPT: allow NULL args[1] (futimens / accept(fd,NULL,NULL)) on kernel fast path.
+    // Special-case SYS_UTIMENSAT: allow NULL args[1] (futimens) on kernel fast path.
+    // Note: legacy SYS_ACCEPT (202) must stay unconditionally trapped because Android
+    // Zygote's outer seccomp rejects it with ENOSYS (Bionic uses accept4 = 242).
     let utimensat_j_idx = i;
     prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_UTIMENSAT as u32 };
-    i += 1;
-    let accept_j_idx = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_ACCEPT as u32 };
     i += 1;
 
     // Special-case SYS_RT_SIGACTION: allow query-only calls (args[0] != SIGSYS && args[1] == NULL) on kernel fast path.
@@ -712,7 +712,6 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[prctl_j_idx].jt = (prctl_check_idx - prctl_j_idx - 1) as u8;
     prog[sigmask_j_idx].jt = (sigmask_check_idx - sigmask_j_idx - 1) as u8;
     prog[utimensat_j_idx].jt = (arg1_check_idx - utimensat_j_idx - 1) as u8;
-    prog[accept_j_idx].jt = (arg1_check_idx - accept_j_idx - 1) as u8;
     prog[sigaction_j_idx].jt = (sigaction_check_idx - sigaction_j_idx - 1) as u8;
     prog[clone_trap_j].jt = (trap_idx - clone_trap_j - 1) as u8;
     prog[arg4_lo_j].jf = (trap_idx - arg4_lo_j - 1) as u8;
@@ -3145,7 +3144,7 @@ fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
     match nr {
         SYS_CLONE => (x[0] as usize & CLONE_VFORK) != 0,
         SYS_SENDTO | SYS_RECVFROM => x[4] != 0,
-        SYS_UTIMENSAT | SYS_ACCEPT => x[1] != 0,
+        SYS_UTIMENSAT => x[1] != 0,
         SYS_RT_SIGACTION => (x[0] as usize) == SIGSYS || x[1] != 0,
         SYS_PRCTL => (x[0] as usize) == PR_GET_AUXV,
         SYS_RT_SIGPROCMASK => {
