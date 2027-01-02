@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +102,7 @@ internal fun AgentBrowserEmptyAddress(url: String, loading: Boolean, isolated: B
             modifier = Modifier
                 .fillMaxSize()
                 .background(scheme.surface)
-                .padding(horizontal = 28.dp),
+                .padding(start = 28.dp, end = 28.dp, bottom = 68.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -117,6 +118,7 @@ internal fun AgentBrowserEmptyAddress(url: String, loading: Boolean, isolated: B
                     else R.string.agent_browser_empty_shared_hint),
                 fontSize = 13.5.sp,
                 color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 16.dp),
             )
             Box(

@@ -5,7 +5,7 @@
     <string name="agent_browser_handoff_badge">等待接管</string>
     <string name="agent_browser_takeover_action">接管</string>
     <string name="agent_browser_resume_agent_action">交回</string>
-    <string name="agent_browser_handoff_complete_button">完成操作，交回智能体继续</string>
+    <string name="agent_browser_handoff_complete_button">完成</string>
     <string name="agent_browser_handoff_cancel_button">取消</string>
     <string name="agent_browser_back">后退</string>
     <string name="agent_browser_forward">前进</string>
@@ -24,7 +24,7 @@
     <string name="agent_browser_close_sheet">关闭</string>
     <string name="agent_browser_blank_tab">新标签页</string>
     <string name="agent_browser_address_placeholder">输入网址或搜索</string>
-    <string name="agent_browser_empty_hint">点击上方地址栏输入网址，登录态会自动保留给当前智能体</string>
+    <string name="agent_browser_empty_hint">输入网址开始浏览，登录态自动保留</string>
     <string name="agent_browser_navigation_failed">无法打开该地址。</string>
     <string name="agent_browser_empty_shared_hint">点击上方地址栏输入网址。当前 WebView 无法按智能体隔离登录态。</string>
 </resources>

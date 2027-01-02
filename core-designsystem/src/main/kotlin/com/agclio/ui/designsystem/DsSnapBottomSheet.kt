@@ -98,6 +98,7 @@ fun DsSnapBottomSheet(
     dismissible: Boolean = true,
     animateContentSize: Boolean = false,
     heightPolicy: DsSheetHeightPolicy = DsSheetHeightPolicy.STANDARD,
+    disableFloatScale: Boolean = false,
     onCloseStarted: (() -> Unit)? = null,
     content: @Composable ColumnScope.(dismissSheet: () -> Unit) -> Unit,
 ) {
@@ -621,11 +622,11 @@ fun DsSnapBottomSheet(
                             val currentH = if (initializedHeight) shownHeight() else minH
                             val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
                             val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
-                            val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
+                            val floatScale = if (disableFloatScale) 1f else DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
                             currentFloatScale = floatScale
                             val coverPresentation = nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
                             val coverReach = nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                            val cover = coverPresentation * coverReach * reach
+                            val cover = if (disableFloatScale) 0f else coverPresentation * coverReach * reach
                             val totalScale =
                                 (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
                             val sheetPx = max(currentH, minH) + imePx
@@ -678,18 +679,22 @@ fun DsSnapBottomSheet(
                                 // Discover natural height in the lookahead pass so each pass measures once.
                                 .layout { measurable, constraints ->
                                     val maxNaturalH = tallestPx.roundToInt().coerceAtLeast(1)
+                                    var horizontalInsetPx = 0
                                     val targetH = when {
                                         isLookingAhead -> null
                                         initializedHeight -> {
                                             val currentH = shownHeight()
                                             val reach = DsSnapSheetMath.reach(currentH, mediumPx, tallestPx)
                                             val floatFactor = DsSnapSheetMath.floatFactor(reach, imePx, keyboardUnfloatPx)
-                                            val floatScale = DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
+                                            if (disableFloatScale) {
+                                                horizontalInsetPx = (floatInsetPx * floatFactor).roundToInt().coerceAtLeast(0)
+                                            }
+                                            val floatScale = if (disableFloatScale) 1f else DsSnapSheetMath.scaleAt(floatFactor, effectiveW, floatInsetPx)
                                             val coverPresentation =
                                                 nextAbove?.presentation?.invoke()?.coerceIn(0f, 1f) ?: 0f
                                             val coverReach =
                                                 nextAbove?.reach?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                                            val cover = coverPresentation * coverReach * reach
+                                            val cover = if (disableFloatScale) 0f else coverPresentation * coverReach * reach
                                             val totalScale =
                                                 (1f - (1f - DsSnapSheetMath.STACKED_SCALE) * cover) * floatScale
                                             val sheetPx = max(currentH, minH) + imePx
@@ -712,18 +717,24 @@ fun DsSnapBottomSheet(
                                         measuredContentPx > 0f -> measuredContentPx.roundToInt().coerceIn(1, maxNaturalH)
                                         else -> null
                                     }
-                                    val placeable = measurable.measure(
+                                    val childMaxW = (constraints.maxWidth - horizontalInsetPx * 2).coerceAtLeast(1)
+                                    val childConstraints = if (horizontalInsetPx > 0) {
+                                        if (targetH == null) constraints.copy(minWidth = childMaxW, maxWidth = childMaxW, minHeight = 0, maxHeight = maxNaturalH)
+                                        else constraints.copy(minWidth = childMaxW, maxWidth = childMaxW, minHeight = targetH, maxHeight = targetH)
+                                    } else {
                                         if (targetH == null) constraints.copy(minHeight = 0, maxHeight = maxNaturalH)
-                                        else constraints.copy(minHeight = targetH, maxHeight = targetH),
-                                    )
+                                        else constraints.copy(minHeight = targetH, maxHeight = targetH)
+                                    }
+                                    val placeable = measurable.measure(childConstraints)
                                     if (isLookingAhead) {
                                         val nextH = placeable.height.toFloat()
                                         if (abs(nextH - measuredContentPx) > 0.5f) {
                                             measuredContentPx = nextH
                                         }
                                     }
-                                    layout(placeable.width, placeable.height) {
-                                        placeable.placeRelative(0, 0)
+                                    val layoutW = if (horizontalInsetPx > 0) constraints.maxWidth else placeable.width
+                                    layout(layoutW, placeable.height) {
+                                        placeable.placeRelative(horizontalInsetPx, 0)
                                     }
                                 },
                             shape = sheetShape,
