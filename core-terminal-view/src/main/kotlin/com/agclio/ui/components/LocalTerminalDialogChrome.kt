@@ -358,8 +358,14 @@ internal fun LocalTerminalFloatingTabPill(
                                 )
                             }
                             showTransientResult && commandState.phase == TerminalCommandPhase.FAILED -> {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Close,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(12.dp)
+                                )
                                 Text(
-                                    text = "✕ ${commandState.exitCode ?: 1}",
+                                    text = "${commandState.exitCode ?: 1}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.error,
