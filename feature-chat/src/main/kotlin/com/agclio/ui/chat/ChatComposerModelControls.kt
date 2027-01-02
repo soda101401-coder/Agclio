@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -61,12 +62,13 @@ internal fun ChatComposerQuickModelPopoverHost(
     quickModelOpen: Boolean,
     quickModels: List<AiModel>,
     activeQuickModelId: String,
-    quickAnchor: IntRect?,
+    quickAnchorState: State<IntRect?>,
     quickDrag: QuickModelDragState,
     onFinishQuickModel: (QuickModelEntry?) -> Unit,
     modelMenuTrigger: DsPopupTriggerState,
 ) {
-    if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isReadOnlyChat) return
+    if (!quickModelOpen || composerWidthPx <= 0 || state.isReadOnlyChat) return
+    val quickAnchor = quickAnchorState.value ?: return
     val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
     val quickEntries = remember(
         allModelsLabel,
@@ -147,7 +149,7 @@ internal fun ChatComposerModelControls(
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
     composerSpan: IntRange,
-    activeModelAnchor: IntRect?,
+    activeModelAnchorState: State<IntRect?>,
     modelMenuTrigger: DsPopupTriggerState,
     activeControls: AgentChatControls?,
     unifiedControls: AgentChatControls?,
@@ -158,7 +160,9 @@ internal fun ChatComposerModelControls(
     val backend = viewModel.backendRegistry.rustBackend(provider)
     // Keep the same owner-scoped presentation mounted before the first popup
     // and during draft-to-native promotion; its cached reads do not wake a CLI.
-    val panelOpen = state.isModelPopoverOpen && !state.isReadOnlyChat && !composerSpan.isEmpty() && activeModelAnchor != null
+    val panelRequested = state.isModelPopoverOpen && !state.isReadOnlyChat && !composerSpan.isEmpty()
+    val activeModelAnchor = if (panelRequested) activeModelAnchorState.value else null
+    val panelOpen = panelRequested && activeModelAnchor != null
     val panel = rememberComposerPanel(viewModel, state, backend) {
         if (state.isReadOnlyChat) null
         else readComposerPanel(viewModel, state, activeControls, unifiedControls, hasBackendControls, provider, panelOpen)

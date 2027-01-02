@@ -126,6 +126,7 @@ object AndroidAutomation {
         for (i in 0 until functions.length()) put(functions.getJSONObject(i).apply {
             put("description", "Main display mode only. " + getString("description"))
         })
+        put(AutomationTools.displayTool())
         for (i in 0 until length()) {
             val spec = getJSONObject(i)
             val name = spec.getString("name")
@@ -511,9 +512,9 @@ object AndroidAutomation {
         val allWindows = !compact && args.optBoolean("all_windows")
         val max = args.optInt("max_elements", if (compact) 120 else 300).coerceIn(10, 2000)
         val bounds = args.optBoolean("include_bounds")
+        val read = AndroidUiTreeRead(args.optString("tree_profile"), svc.mainDisplayChanges)
         val previous = previousSnapshot
         forgetElements()
-        val read = AndroidUiTreeRead()
         val roots = if (allWindows) AndroidUiTreeRead.withMainWindows(svc) { windows ->
             windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
         }
@@ -530,16 +531,16 @@ object AndroidAutomation {
             if (!node.isVisibleToUser) return
             val label = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
             val desc = if (node.isPassword) "" else node.contentDescription?.toString()?.trim().orEmpty()
-            val hint = if (!node.isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
-            val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
-            val actionable = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable || node.isCheckable
-            val matches = filter == null || listOf(label, desc, hint, resId).any { it.contains(filter, ignoreCase = true) }
-            val inspectChild = compact && filter == null && !bounds && canLabelFromChild(node)
+            val relevant = isUiRow(node, label, desc)
+            val hint = if (relevant && !node.isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+            val resId = if (relevant) node.viewIdResourceName?.substringAfter(":id/").orEmpty() else ""
+            val emit = relevant && matchesUiFilter(filter, label, desc, hint, resId)
+            if (emit && count >= max) { truncated = true; return }
+            val inspectChild = emit && compact && filter == null && !bounds && canLabelFromChild(node)
             val single = if (inspectChild) read.child(node, 0) else null
             val folded = if (inspectChild) buttonLabel(node, single) else null
             var childDepth = depth
-            if ((actionable || label.isNotEmpty() || desc.isNotEmpty()) && matches) {
-                if (count >= max) { truncated = true; return }
+            if (emit) {
                 count++
                 val id = "e${elementSequence.incrementAndGet()}"
                 elements[id] = node
@@ -581,7 +582,7 @@ object AndroidAutomation {
         }
 
         roots.forEach { (title, root) ->
-            out.append("Window: ").append(title).append('\n')
+            if (!compact) out.append("Window: ").append(title).append('\n')
             walk(root, 1)
         }
         read.walkFinished()
@@ -596,9 +597,9 @@ object AndroidAutomation {
             if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")
             out.toString()
         }
-        read.report(count, truncated)
+        val body = read.finish(result, count, truncated)
         val pkg = roots.firstOrNull()?.second?.packageName?.toString()
-        return PhoneAppMemory.withNotes(svc, pkg, "main:${svc.foregroundPackage.orEmpty()}", result)
+        return PhoneAppMemory.withNotes(svc, pkg, "main:${svc.foregroundPackage.orEmpty()}", body)
     }
 
     private fun windowType(type: Int) = when (type) {

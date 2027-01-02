@@ -241,8 +241,12 @@ internal fun nativeDeliveryId(provider: ProviderId, txn: String): String = when 
     else -> txn
 }
 
-internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: String?): JsonObject {
+internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: String?, rustOwnedClientTxnId: String? = null): JsonObject {
     if (echoId == null) return this
+    // The bundled Rust bridge binds these providers to the same transaction
+    // before native dispatch, so an early echo still matches the visual key.
+    // Direct/old bridge and non-reversible native IDs retain explicit mapping.
+    if (echoId == rustOwnedClientTxnId && provider in setOf(ProviderId.AGY, ProviderId.CODEX, ProviderId.DSH)) return this
     val key = when (provider) {
         ProviderId.AGY -> "clientMessageId"
         ProviderId.CLAUDE -> "uuid"

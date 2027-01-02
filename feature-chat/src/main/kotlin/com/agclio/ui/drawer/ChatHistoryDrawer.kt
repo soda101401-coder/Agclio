@@ -331,7 +331,7 @@ fun ChatHistoryDrawer(
     ) {
         MaterialTheme(colorScheme = colors) {
             DsMaterialHost(enabled = drawerVisible, sourceFill = canvas) {
-                Box(Modifier.fillMaxSize().imePadding()) {
+                Box(if (drawerVisible) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
                     val topBarHeight = AgclioDesign.sizes.topBarCircleButton + 26.dp
@@ -343,7 +343,7 @@ fun ChatHistoryDrawer(
                     )
                     val bottomFadeHeight = 82.dp
                     val navigationBottom = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                    val visibleNavigationHeight = navigationBottom.exclude(WindowInsets.ime)
+                    val visibleNavigationHeight = (if (drawerVisible) navigationBottom.exclude(WindowInsets.ime) else navigationBottom)
                         .asPaddingValues().calculateBottomPadding()
                     val bottomEdgeHeight = bottomFadeHeight + visibleNavigationHeight
                     val bottomControlInsets = Modifier.windowInsetsPadding(navigationBottom)

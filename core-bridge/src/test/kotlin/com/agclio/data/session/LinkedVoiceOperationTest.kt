@@ -55,7 +55,7 @@ class LinkedVoiceOperationTest {
             })
         }
         return SessionSnapshot(SessionKey(profile, ProviderId.CODEX, id), bridgeEpoch = 11,
-            canonicalMeta = SessionCanonicalMeta(runtimeId = "runtime"), nativeExt = ext)
+            canonicalMeta = SessionCanonicalMeta(runtimeId = "runtime", ownerGeneration = generation.toString()), nativeExt = ext)
     }
 
     private fun row(snapshot: SessionSnapshot, revision: Long = 1) =

@@ -136,6 +136,7 @@ pub struct AgyDriver {
     active_streams: Arc<Mutex<HashMap<SessionKey, watch::Sender<bool>>>>,
     session_configs: Arc<Mutex<HashMap<SessionKey, SessionCascadeConfig>>>,
     cached_annotations: Arc<Mutex<HashMap<SessionKey, Value>>>,
+    slash_catalog: Mutex<actions::SlashCatalogReceipt>,
     auth_catalog: Option<crate::session_runtime::auth_catalog::AuthCatalog>,
 }
 
@@ -151,6 +152,7 @@ impl AgyDriver {
             active_streams: Arc::new(Mutex::new(HashMap::new())),
             session_configs: Arc::new(Mutex::new(HashMap::new())),
             cached_annotations: Arc::new(Mutex::new(HashMap::new())),
+            slash_catalog: Mutex::new(actions::SlashCatalogReceipt::default()),
             auth_catalog: None,
         }
     }

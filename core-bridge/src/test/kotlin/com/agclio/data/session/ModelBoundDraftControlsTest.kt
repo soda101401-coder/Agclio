@@ -41,10 +41,17 @@ class ModelBoundDraftControlsTest {
         val models = Json.parseToJsonElement("""[
           {"id":"one","native":{"isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"}]}},
           {"id":"two","native":{"supportedReasoningEfforts":[{"reasoningEffort":"high"}]}}]""").jsonArray
-        val catalog = ProviderControlCatalog(ProviderId.CODEX, listOf(
-            ConfigOption("model", "model", "Model", JsonPrimitive("one"), models),
-            ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("low"), listOf(JsonPrimitive("low"))),
-        ), Json.parseToJsonElement("""{"serviceTiersByModel":{"one":[{"id":"fast"}],"two":[{"id":"default"}]}}""").jsonObject)
+        val catalog = ProviderControlCatalog(
+            provider = ProviderId.CODEX,
+            configOptions = listOf(
+                ConfigOption("model", "model", "Model", JsonPrimitive("one"), models),
+                ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("low"), listOf(JsonPrimitive("low"))),
+            ),
+            modelBoundControls = mapOf(
+                "one" to listOf(ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"fast"}""")))),
+                "two" to listOf(ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"default"}""")))),
+            ),
+        )
         val projected = projectModelBoundDraftControls(catalog, "two").associateBy { it.id }
         assertEquals(listOf(JsonPrimitive("high")), projected.getValue("effort").choices)
         assertEquals(JsonPrimitive("default"), projected.getValue("serviceTier").choices[0].jsonObject["id"])
@@ -76,5 +83,16 @@ class ModelBoundDraftControlsTest {
         assertNull(active.url.queryParameter("cacheOnly"))
         assertEquals("true", asleep.url.queryParameter("cacheOnly"))
         assertEquals("false", asleep.url.queryParameter("wake"))
+    }
+
+    @Test fun rustSessionOptionReceiptNeverCrossesControlBasisEpochOrFutureRevision() {
+        val observed = ProviderControlCatalogResponse(true, "work", ProviderControlCatalog(ProviderId.DSH), "native",
+            snapshotEpoch = 4, snapshotRevision = 12, sessionOptions = emptyList())
+        assertEquals(true, observed.canUseSessionOptions(4, 12, true))
+        assertEquals(true, observed.canUseSessionOptions(4, 99, true))
+        assertFalse(observed.canUseSessionOptions(4, 11, true))
+        assertFalse(observed.canUseSessionOptions(5, 99, true))
+        assertFalse(observed.canUseSessionOptions(4, 99, false))
+        assertFalse(observed.copy(sessionOptions = null).canUseSessionOptions(4, 99, true))
     }
 }

@@ -78,6 +78,7 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsFloatingSurfaceChrome
+import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import java.net.URI
 import kotlinx.coroutines.launch
@@ -94,14 +95,16 @@ internal fun AgentBrowserSecondaryMenu(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(AgclioDesign.radii.lg)
+    val menuFill = if (dsMaterialHasBackdrop()) Color.Transparent else scheme.surfaceContainerHigh
     Column(
         modifier = modifier
             .width(210.dp)
             .clip(shape)
+            .background(menuFill, shape)
             .dsFloatingSurfaceChrome(
                 shape = shape,
                 isDark = isDark,
-                backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                backdropBase = scheme.surfaceContainerHigh,
                 usePopoverShadow = true,
                 popoverCornerRadius = AgclioDesign.radii.lg,
             )

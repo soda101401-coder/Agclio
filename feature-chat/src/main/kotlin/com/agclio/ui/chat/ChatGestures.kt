@@ -609,7 +609,8 @@ internal fun MessageAnchorScrubber(
                     modifier = Modifier.width(previewWidth).onSizeChanged { previewHeightPx = it.height },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
                     cornerRadius = 22.dp,
-                    backdrop = true,
+                    backdrop = false,
+                    opaque = true,
                     animateSizeChanges = true,
                     elasticPress = false
                 ) {

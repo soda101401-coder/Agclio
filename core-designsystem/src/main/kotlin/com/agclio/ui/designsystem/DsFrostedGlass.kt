@@ -207,12 +207,12 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
         graphiteLiftAlpha = 0.14f,
         innerSheenTopAlpha = 0.035f,
         innerSheenBottomAlpha = 0.015f,
-        outerRingWidth = 0.90.dp,
-        outerRingStop0 = 0.30f,
-        outerRingStop1 = 0.10f,
-        outerRingStop2 = 0.035f,
-        outerRingStop3 = 0.09f,
-        outerRingStop4 = 0.21f,
+        outerRingWidth = 1.1.dp,
+        outerRingStop0 = 0.46f,
+        outerRingStop1 = 0.16f,
+        outerRingStop2 = 0.05f,
+        outerRingStop3 = 0.14f,
+        outerRingStop4 = 0.34f,
         innerGrooveOuterWidth = 0.dp,
         innerGrooveMidWidth = 0.dp,
         innerGrooveInnerWidth = 0.dp,
@@ -276,18 +276,18 @@ internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = i
         outerHairlineSideAlpha = 0f,
         outerHairlineCornerAlpha = 0f,
         outerHairlineFlatAlpha = 0f,
-        luminousTailWidth = 1.7.dp,
-        luminousTailPrimaryAlpha = 0.07f,
-        luminousTailSecondaryAlpha = 0.045f,
-        chromaticRimWidth = 0.95.dp,
-        chromaticPrimaryAlpha = 0.21f,
-        chromaticMidAlpha = 0.04f,
-        chromaticSecondaryAlpha = 0.13f,
-        specularRimWidth = 0.90.dp,
-        specularPrimaryAlpha = 0.39f,
-        specularShoulderAlpha = 0.11f,
-        specularMidAlpha = 0.035f,
-        specularSecondaryAlpha = 0.23f,
+        luminousTailWidth = 2.8.dp,
+        luminousTailPrimaryAlpha = 0.14f,
+        luminousTailSecondaryAlpha = 0.09f,
+        chromaticRimWidth = 1.25.dp,
+        chromaticPrimaryAlpha = 0.36f,
+        chromaticMidAlpha = 0.08f,
+        chromaticSecondaryAlpha = 0.24f,
+        specularRimWidth = 1.15.dp,
+        specularPrimaryAlpha = 0.64f,
+        specularShoulderAlpha = 0.18f,
+        specularMidAlpha = 0.05f,
+        specularSecondaryAlpha = 0.36f,
     )
 } else {
     DsLiquidOpticalRimSpec(
@@ -295,18 +295,18 @@ internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = i
         outerHairlineSideAlpha = 0f,
         outerHairlineCornerAlpha = 0f,
         outerHairlineFlatAlpha = 0f,
-        luminousTailWidth = 1.8.dp,
-        luminousTailPrimaryAlpha = 0.13f,
-        luminousTailSecondaryAlpha = 0.08f,
-        chromaticRimWidth = 1.0.dp,
-        chromaticPrimaryAlpha = 0.52f,
-        chromaticMidAlpha = 0.12f,
-        chromaticSecondaryAlpha = 0.38f,
-        specularRimWidth = 0.95.dp,
-        specularPrimaryAlpha = 0.86f,
-        specularShoulderAlpha = 0.24f,
-        specularMidAlpha = 0.06f,
-        specularSecondaryAlpha = 0.60f,
+        luminousTailWidth = 2.8.dp,
+        luminousTailPrimaryAlpha = 0.20f,
+        luminousTailSecondaryAlpha = 0.13f,
+        chromaticRimWidth = 1.25.dp,
+        chromaticPrimaryAlpha = 0.72f,
+        chromaticMidAlpha = 0.18f,
+        chromaticSecondaryAlpha = 0.56f,
+        specularRimWidth = 1.15.dp,
+        specularPrimaryAlpha = 0.92f,
+        specularShoulderAlpha = 0.28f,
+        specularMidAlpha = 0.08f,
+        specularSecondaryAlpha = 0.66f,
     )
 }
 
@@ -358,10 +358,11 @@ internal fun Modifier.dsFrostedSurface(
     val tintAlpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f)
     val blurRadius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
     if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        val expandedFloor = DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
         val liquidTint = base.copy(
-            alpha = (tintAlpha * if (isDark) 0.58f else 0.70f).coerceIn(
-                if (isDark) 0.28f else 0.40f,
-                if (isDark) 0.68f else 0.78f,
+            alpha = (tintAlpha * if (isDark) 0.76f else 0.86f).coerceIn(
+                expandedFloor,
+                0.96f,
             ),
         )
         val surface = dsDrawLiquidCardBackdrop(
@@ -412,7 +413,7 @@ fun Modifier.dsReadableFloatingBackground(
         blurRadius = blurRadius,
         tintColor = base.copy(alpha = tintAlpha),
         isDark = isDark,
-        fallback = Color.Transparent,
+        fallback = base.copy(alpha = 1f),
     )
     if (!rim) return surface
     return if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
@@ -437,7 +438,12 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     fallback: Color = Color.Transparent,
 ): Modifier {
     val spec = remember(isDark) { dsFrostedOpticalSpec(isDark) }
-    val veilAlpha = (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
+    val expandedFloor = DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
+    val veilAlpha = if (tintColor.alpha >= expandedFloor) {
+        tintColor.alpha.coerceIn(expandedFloor, 1f)
+    } else {
+        (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
+    }
     val veil = tintColor.copy(alpha = veilAlpha)
     val graphiteLift = remember(spec.graphiteLiftAlpha) {
         if (spec.graphiteLiftAlpha > 0f) Color(0xFF202227).copy(alpha = spec.graphiteLiftAlpha) else null

@@ -27,6 +27,7 @@ pub mod subagent_types;
 pub mod sync;
 pub(crate) mod native_history;
 pub(crate) mod native_projection;
+pub mod markdown_blocks;
 pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;
@@ -646,6 +647,8 @@ async fn get_provider_controls(
                 cold_session_controls::overlay_cached(&mut catalog,snapshot);
             }
             let snapshot_values = current.as_ref().map(cold_session_controls::values);
+            let session_options=current.as_ref().map(|s|cold_session_controls::session_options(&catalog,s,true));
+            let unsupported_controls=current.as_ref().map(|s|cold_session_controls::unsupported_session_controls(&catalog,s));
             return Json(json!({
                 "success": true,
                 "profile": ctx.profile,
@@ -656,16 +659,20 @@ async fn get_provider_controls(
                 "catalogError": serde_json::Value::Null,
                 "snapshotRevision": current.as_ref().map(|s| s.revision),
                 "snapshotEpoch": current.as_ref().map(|s| s.bridge_epoch),
-                "snapshotValues": snapshot_values
+                "snapshotValues": snapshot_values,
+                "sessionOptions":session_options,"unsupportedSessionControls":unsupported_controls
             })).into_response();
         }
     }
     if cache_only {
         if let Some(snapshot)=before.as_ref() {
             if let Some(catalog)=cold_session_controls::from_snapshot(snapshot) {
+                let session_options=cold_session_controls::session_options(&catalog,snapshot,true);
+                let unsupported_controls=cold_session_controls::unsupported_session_controls(&catalog,snapshot);
                 return Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,
                     "source":"sessionCached","freshness":"cached","snapshotRevision":snapshot.revision,
-                    "snapshotEpoch":snapshot.bridge_epoch,"snapshotValues":cold_session_controls::values(snapshot)})).into_response();
+                    "snapshotEpoch":snapshot.bridge_epoch,"snapshotValues":cold_session_controls::values(snapshot),
+                    "sessionOptions":session_options,"unsupportedSessionControls":unsupported_controls})).into_response();
             }
         }
         return Json(json!({
@@ -730,8 +737,11 @@ async fn get_provider_controls(
         }
     }
     let snapshot_values=current.as_ref().map(cold_session_controls::values);
+    let session_options=current.as_ref().map(|s|cold_session_controls::session_options(&catalog,s,source!="native"));
+    let unsupported_controls=current.as_ref().map(|s|cold_session_controls::unsupported_session_controls(&catalog,s));
     Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,
-        "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
+        "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values,
+        "sessionOptions":session_options,"unsupportedSessionControls":unsupported_controls})).into_response()
 }
 
 #[derive(Deserialize)]

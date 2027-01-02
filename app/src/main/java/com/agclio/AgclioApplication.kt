@@ -79,7 +79,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         // Configure build metadata, ports, runtime hooks, and inspector callbacks before hydration
         com.agclio.data.preferences.ComposerGlowPrefs.init(this)
         com.agclio.data.preferences.ChatDisplayPrefs.init(this)
-        com.agclio.theme.NotoEmojiFontManager.init(this)
         com.agclio.data.preferences.AppBuildConfig.configure(
             applicationId = BuildConfig.APPLICATION_ID,
             targetAbi = BuildConfig.TARGET_ABI,

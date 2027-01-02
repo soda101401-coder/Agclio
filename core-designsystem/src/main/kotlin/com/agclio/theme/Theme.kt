@@ -31,7 +31,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 
 val LocalIsDarkTheme = compositionLocalOf { false }
@@ -93,14 +92,13 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
         deriveSettingsGlyphPalette(scheme, isDark = true, style = ThemeManager.colorStyle)
     }
     val pressIndication = remember { DsPressIndication(neutralPressFill(dark = true)) }
-    val appTypography by NotoEmojiFontManager.typography.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
         LocalThemeColors provides darkColors,
         LocalSettingsGlyphPalette provides glyphPalette
     ) {
-        MaterialTheme(colorScheme = scheme, typography = appTypography) {
+        MaterialTheme(colorScheme = scheme) {
             CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
         }
     }
@@ -196,7 +194,7 @@ fun GeminiTheme(
             val barSurfaceArgb = barSurface.toArgb()
             val lastWindowBgArgb = remember(activity) { mutableIntStateOf(0) }
             val hasAppliedWindowBg = remember(activity) { androidx.compose.runtime.mutableStateOf(false) }
-            SideEffect {
+            DisposableEffect(activity.window, view, barSurface, navigationBarSurface) {
                 // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
                 applyEdgeToEdgeBars(activity.window, view, barSurface, navigationBarSurface)
                 if (!hasAppliedWindowBg.value || lastWindowBgArgb.intValue != barSurfaceArgb) {
@@ -206,6 +204,7 @@ fun GeminiTheme(
                         android.graphics.drawable.ColorDrawable(barSurfaceArgb)
                     )
                 }
+                onDispose {}
             }
         }
     }
@@ -243,10 +242,9 @@ fun GeminiTheme(
         LocalAppComponentSizes provides AppComponentSizes()
     ) {
         val pressIndication = remember(darkTheme) { DsPressIndication(neutralPressFill(darkTheme)) }
-        val appTypography by NotoEmojiFontManager.typography.collectAsStateWithLifecycle()
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = appTypography,
+            typography = Typography,
             shapes = radii.materialShapes,
             content = {
                 CompositionLocalProvider(LocalIndication provides pressIndication) {
@@ -315,14 +313,19 @@ fun ApplyDialogSystemBars(surface: Color) {
 fun ApplyDialogSystemBarContrast(surface: Color) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    val lightNavigationBars = surface.luminance() > 0.179f
+    DisposableEffect(window) {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.isStatusBarContrastEnforced = false
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
+        onDispose {}
+    }
+    DisposableEffect(window, view, lightNavigationBars) {
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
+        controller.isAppearanceLightNavigationBars = lightNavigationBars
+        onDispose {}
     }
 }

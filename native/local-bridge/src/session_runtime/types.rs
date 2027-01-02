@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use super::markdown_blocks::{CanonicalMarkdownBlock, MarkdownBlockPatch};
+pub use super::store::feed_projection::CanonicalTurnFeedSummary;
 pub use super::subagent_types::SessionSubagent;
 use std::fmt;
 
@@ -144,6 +146,8 @@ pub struct ToolRecord {
 pub enum MessageBlock {
     Text {
         text: String,
+        #[serde(default, rename = "markdownBlocks")]
+        markdown_blocks: Vec<CanonicalMarkdownBlock>,
     },
     Reasoning {
         text: String,
@@ -467,6 +471,32 @@ pub struct SessionProviderPresentation {
     pub session_notice_detail: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub session_notice_is_toast: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acp_options_preview: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acp_owns_session_controls: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_controls: Option<CanonicalDshControls>,
+}
+
+/// Strongly-typed DSH control observation promoted out of `native_ext`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalDshControls {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_preset_selectable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_kind: Option<String>,
 }
 
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`
@@ -626,6 +656,15 @@ pub struct SessionCanonicalMeta {
     pub owner_generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_id: Option<String>,
+    /// Per-turn execution step summary & merged file-diff projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_summaries: Option<Vec<CanonicalTurnFeedSummary>>,
+    /// This wire owns the native plans list, including authoritative emptiness.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_projection_complete: bool,
+    /// Native subagent rows and their lifecycle are authoritative on this wire.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subagent_projection_complete: bool,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -658,6 +697,9 @@ impl SessionCanonicalMeta {
             && self.terminal_receipt.is_none()
             && self.owner_generation.is_none()
             && self.execution_id.is_none()
+            && self.turn_summaries.is_none()
+            && !self.plan_projection_complete
+            && !self.subagent_projection_complete
     }
 }
 
@@ -680,9 +722,9 @@ pub struct SessionSnapshot {
     pub config_options: Vec<ConfigOption>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slash_commands: Vec<SlashCommand>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub plans: Vec<SessionPlan>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub subagents: Vec<SessionSubagent>,
     #[serde(default, skip_serializing_if = "SessionCanonicalMeta::is_empty")]
     pub canonical_meta: SessionCanonicalMeta,
@@ -707,7 +749,7 @@ impl SessionSnapshot {
             slash_commands: Vec::new(),
             plans: Vec::new(),
             subagents: Vec::new(),
-            canonical_meta: SessionCanonicalMeta::default(),
+            canonical_meta: SessionCanonicalMeta { plan_projection_complete: true, ..Default::default() },
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
         }
@@ -786,6 +828,28 @@ pub struct SessionEventEnvelope {
     // Projection changes share the same revision as the underlying event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canonical_meta: Option<SessionCanonicalMeta>,
+    /// Incremental Block Diff patch for streaming assistant Markdown text blocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown_block_patch: Option<MarkdownBlockPatch>,
+    /// Atomic plan replacement owned by an accepted native control event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_plans: Option<Vec<SessionPlan>>,
+    /// The SubagentUpdated payload is the final row after native identity/state merge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subagent_resolved: bool,
+    /// Bulk replacement only on owner invalidation or canonical child digest changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_subagents: Option<Vec<SessionSubagent>>,
+    /// Exact native child folding changes, never repeated full transcript rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded_children: Vec<FoldedChildReceipt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoldedChildReceipt {
+    pub message_id: String,
+    #[serde(default)] pub parent_tool_id: Option<String>,
 }
 
 /// Delivery semantics when submitting a user turn while a turn may already be active.

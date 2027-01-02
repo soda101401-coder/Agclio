@@ -1,5 +1,9 @@
 package com.agclio.data.session
 
+import com.agclio.domain.model.CanonicalMarkdownBlock
+import com.agclio.domain.model.CanonicalTurnFeedSummary
+import com.agclio.domain.model.MarkdownBlockPatch
+
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -84,7 +88,10 @@ data class ToolRecord(
 sealed interface MessageBlock {
     @Serializable
     @SerialName("text")
-    data class Text(val text: String) : MessageBlock
+    data class Text(
+        val text: String,
+        val markdownBlocks: List<CanonicalMarkdownBlock>? = null,
+    ) : MessageBlock
 
     @Serializable
     @SerialName("reasoning")
@@ -181,6 +188,9 @@ data class ProviderControlCatalogResponse(
     val snapshotRevision:Long?=null,
     val snapshotEpoch:Long?=null,
     val snapshotValues:Map<String,JsonElement>?=null,
+    /** Session-specific choices and values projected by Rust at snapshotEpoch/revision; absent on old bridges. */
+    val sessionOptions: List<ConfigOption>? = null,
+    val unsupportedSessionControls: List<String>? = null,
 )
 
 @Serializable
@@ -277,6 +287,20 @@ data class SessionProviderPresentation(
     val cloudAccount: String? = null,
     val acpProvider: String? = null,
     val acpProviderName: String? = null,
+    val acpOptionsPreview: Boolean = false,
+    val acpOwnsSessionControls: Boolean = false,
+    val dshControls: CanonicalDshControls? = null,
+)
+
+@Serializable
+data class CanonicalDshControls(
+    val selectedModel: String? = null,
+    val reasoningEffort: String? = null,
+    val permissionPreset: String? = null,
+    val planActive: Boolean? = null,
+    val agentPreset: String? = null,
+    val agentPresetSelectable: Boolean? = null,
+    val ownerKind: String? = null,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */
@@ -332,6 +356,9 @@ data class SessionCanonicalMeta(
     val terminalReceipt: CanonicalTerminalReceipt? = null,
     val ownerGeneration: String? = null,
     val executionId: String? = null,
+    val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
+    val planProjectionComplete: Boolean = false,
+    val subagentProjectionComplete: Boolean = false,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */
@@ -587,7 +614,15 @@ data class SessionEventEnvelope(
     val tsMs: Long,
     val delta: SessionDelta,
     val canonicalMeta: SessionCanonicalMeta? = null,
+    val markdownBlockPatch: MarkdownBlockPatch? = null,
+    val resolvedPlans: List<SessionPlan>? = null,
+    val subagentResolved: Boolean = false,
+    val resolvedSubagents: List<SessionSubagent>? = null,
+    val foldedChildren: List<FoldedChildReceipt> = emptyList(),
 )
+
+@Serializable
+data class FoldedChildReceipt(val messageId: String, val parentToolId: String? = null)
 
 @Serializable
 sealed class WsServerFrame {
@@ -687,6 +722,34 @@ private inline fun <T> List<T>.updateMatching(matches: (T) -> Boolean, update: (
  * Pure reducer that applies a single versioned [SessionEventEnvelope] onto [this] snapshot.
  * Drops foreign-key or stale/duplicate revision envelopes deterministically.
  */
+private fun applyMarkdownBlockPatch(
+    blocks: List<MessageBlock>,
+    patch: MarkdownBlockPatch?,
+    messageId: String,
+): List<MessageBlock> {
+    if (patch == null || patch.messageId != messageId) return blocks
+    var next: ArrayList<MessageBlock>? = null
+    fun applyOne(part: MarkdownBlockPatch) {
+        if (part.messageId != messageId) return
+        val idx = part.blockIndex
+        val source = next ?: blocks
+        val target = source.getOrNull(idx) as? MessageBlock.Text ?: return
+        val preceding = target.markdownBlocks.orEmpty()
+        val keep = part.keepPrefix.coerceIn(0, preceding.size)
+        val nextMd = ArrayList<CanonicalMarkdownBlock>(keep + part.tail.size).apply {
+            for (i in 0 until keep) add(preceding[i])
+            addAll(part.tail)
+        }
+        val changed = target.copy(markdownBlocks = nextMd)
+        if (changed == target) return
+        if (next == null) next = ArrayList(blocks)
+        next?.set(idx, changed)
+    }
+    for (part in patch.additionalPatches) applyOne(part)
+    applyOne(patch)
+    return next ?: blocks
+}
+
 fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapshot {
     if (envelope.key != key) return this
     val epochChanged = envelope.bridgeEpoch != 0L && bridgeEpoch != 0L && envelope.bridgeEpoch != bridgeEpoch
@@ -712,7 +775,13 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         val last = cur.blocks.last()
                         if (last is MessageBlock.Text) {
                             ArrayList(cur.blocks).apply {
-                                set(lastIndex, MessageBlock.Text(if (last.text === cur.text) nextText else last.text + delta.delta))
+                                set(
+                                    lastIndex,
+                                    last.copy(
+                                        text = if (last.text === cur.text) nextText else last.text + delta.delta,
+                                        markdownBlocks = if (envelope.markdownBlockPatch != null) last.markdownBlocks else null,
+                                    )
+                                )
                             }
                         } else cur.blocks + MessageBlock.Text(delta.delta)
                     }
@@ -724,17 +793,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                 }
                 cur.copy(
                     text = nextText,
-                    blocks = updatedBlocks,
+                    blocks = applyMarkdownBlockPatch(updatedBlocks, envelope.markdownBlockPatch, delta.messageId),
                     contentRev = if (delta.delta.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
                     streaming = true,
                     updatedAtMs = ts,
                 )
             } else {
+                val initialBlocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList()
                 SessionMessage(
                     id = delta.messageId,
                     role = delta.role,
                     text = delta.delta,
-                    blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList(),
+                    blocks = applyMarkdownBlockPatch(initialBlocks, envelope.markdownBlockPatch, delta.messageId),
                     contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
                     turnId = delta.turnId,
                     streaming = true,
@@ -751,15 +821,21 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     msg.blocks.isEmpty() -> if (finalText.isNotEmpty()) listOf(MessageBlock.Text(finalText)) else emptyList()
                     finalText == msg.text -> msg.blocks
                     msg.blocks.count { it is MessageBlock.Text } == 1 -> msg.blocks.map { block ->
-                        if (block is MessageBlock.Text) MessageBlock.Text(finalText) else block
+                        if (block is MessageBlock.Text) {
+                            block.copy(
+                                text = finalText,
+                                markdownBlocks = if (envelope.markdownBlockPatch != null) block.markdownBlocks else null,
+                            )
+                        } else block
                     }
                     msg.blocks.none { it is MessageBlock.Text } && finalText.isNotEmpty() ->
                         msg.blocks + MessageBlock.Text(finalText)
                     else -> msg.blocks
                 }
+                val patchedBlocks = applyMarkdownBlockPatch(updatedBlocks, envelope.markdownBlockPatch, delta.messageId)
                 msg.copy(
                     text = finalText ?: msg.text,
-                    blocks = updatedBlocks,
+                    blocks = patchedBlocks,
                     contentRev = if (updatedBlocks != msg.blocks || finalText != null) msg.contentRev + 1uL else msg.contentRev,
                     streaming = false,
                     updatedAtMs = ts,
@@ -917,7 +993,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, plans = next, updatedAtMs = ts)
         }
         is SessionDelta.PlanRemoved -> copy(revision = envelope.revision, plans = plans.filterNot { it.planId == delta.planId }, updatedAtMs = ts)
-        is SessionDelta.SubagentUpdated -> copy(revision = envelope.revision, subagents = subagents.upsertCanonicalSubagent(delta.subagent), updatedAtMs = ts)
+        is SessionDelta.SubagentUpdated -> copy(revision = envelope.revision, subagents = when {
+            envelope.subagentResolved -> subagents.replaceResolvedSubagent(delta.subagent)
+            canonicalMeta.subagentProjectionComplete || envelope.canonicalMeta?.subagentProjectionComplete == true -> subagents
+            else -> subagents.upsertLegacySubagent(delta.subagent)
+        }, updatedAtMs = ts)
         is SessionDelta.SubagentRemoved -> copy(revision = envelope.revision, subagents = subagents.filterNot { it.subagentId == delta.subagentId }, updatedAtMs = ts)
         is SessionDelta.CanonicalMetaUpdated -> copy(
             revision = envelope.revision,
@@ -931,8 +1011,9 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(
                 revision = envelope.revision,
                 nativeExt = merged,
-                subagents = if (key.provider == ProviderId.ACP && previousExecution != execution)
-                    subagents.invalidateAcpChildReceipts(execution) else subagents,
+                subagents = if (!canonicalMeta.subagentProjectionComplete && envelope.canonicalMeta?.subagentProjectionComplete != true &&
+                    key.provider == ProviderId.ACP && previousExecution != execution)
+                    subagents.invalidateLegacyAcpChildReceipts(execution) else subagents,
                 updatedAtMs = ts,
             )
         }
@@ -947,9 +1028,26 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             updatedAtMs = ts,
         )
     }
+    val resolvedMeta = envelope.canonicalMeta ?: updated.canonicalMeta
+    val resolvedExt = if (key.provider == ProviderId.DSH && resolvedMeta.planProjectionComplete &&
+        updated.nativeExt is JsonObject && "todos" in updated.nativeExt) JsonObject(updated.nativeExt - "todos") else updated.nativeExt
+    val resolvedMessages = if (envelope.foldedChildren.isEmpty()) updated.messages else {
+        val byId = envelope.foldedChildren.associateBy(FoldedChildReceipt::messageId)
+        updated.messages.map { message ->
+            val receipt = byId[message.id] ?: return@map message
+            val meta = message.meta as? JsonObject ?: JsonObject(emptyMap())
+            val changed = if (receipt.parentToolId == null) JsonObject(meta - "foldedIntoParentToolId")
+                else JsonObject(meta + ("foldedIntoParentToolId" to JsonPrimitive(receipt.parentToolId)))
+            if (changed == message.meta || receipt.parentToolId == null && "foldedIntoParentToolId" !in meta) message else message.copy(meta = changed)
+        }
+    }
     return updated.copy(
         bridgeEpoch = nextEpoch,
-        canonicalMeta = envelope.canonicalMeta ?: updated.canonicalMeta,
+        messages = resolvedMessages,
+        subagents = envelope.resolvedSubagents ?: updated.subagents,
+        canonicalMeta = resolvedMeta,
+        nativeExt = resolvedExt,
+        plans = envelope.resolvedPlans ?: updated.plans,
         observedReply = if (epochChanged && envelope.delta !is SessionDelta.RunStateChanged) null else updated.observedReply,
     )
 }

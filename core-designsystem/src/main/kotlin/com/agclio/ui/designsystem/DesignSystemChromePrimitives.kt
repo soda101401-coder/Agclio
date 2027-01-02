@@ -238,7 +238,13 @@ fun DsSolidFloatingSurface(
             isDark = isDark,
             rimEnabled = backdrop == null,
             elevationEnabled = !jellyOwnsShadow,
-        ).dsFrostedSurface(backdrop, shape, dsGroupedCardColor(), isDark)
+        ).dsFrostedSurface(
+            backdrop = backdrop,
+            shape = shape,
+            base = dsExpandedSurfaceColor(base = base, isDark = isDark),
+            isDark = isDark,
+            fallback = base,
+        )
     }
     Surface(
         modifier = surfaceModifier.dsBorder(if (bodyOnly) null else border, shape),
@@ -275,7 +281,7 @@ fun DsFloatingPopover(
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
     val frostedBackdrop = if (backdrop && !opaque && base.alpha > 0f) dsFrostedCardBackdrop() else null
-    val materialColor = if (fixedDark || opaque || !backdrop) {
+    val materialColor = if (fixedDark || opaque || !backdrop || frostedBackdrop == null) {
         base.copy(alpha = 1f)
     } else {
         dsExpandedSurfaceColor(base = base, isDark = isDark)
@@ -303,7 +309,13 @@ fun DsFloatingPopover(
             rimEnabled = frostedBackdrop == null && base.alpha > 0.01f,
             elevationEnabled = !jellyOwnsShadow,
         )
-        .dsFrostedSurface(frostedBackdrop, shape, containerColor ?: dsGroupedCardColor(), isDark || fixedDark)
+        .dsFrostedSurface(
+            backdrop = frostedBackdrop,
+            shape = shape,
+            base = materialColor,
+            isDark = isDark || fixedDark,
+            fallback = base.copy(alpha = 1f),
+        )
     Surface(
         modifier = surfaceModifier,
         shape = shape,

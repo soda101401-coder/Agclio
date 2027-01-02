@@ -50,6 +50,7 @@ data class AuthCanonicalMeta(
     val generation: String? = null,
     val codexQuotaDefaultLimitId: String? = null,
     val avatarUrl: String? = null,
+    val agyQuotaSummary: JsonElement? = null,
 )
 
 @Serializable

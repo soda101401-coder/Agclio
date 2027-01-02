@@ -1117,12 +1117,18 @@ fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
             },
             super::types::MessageBlock::Text {
                 text: "Step 1 done. ".to_owned(),
+                markdown_blocks: vec![super::types::CanonicalMarkdownBlock::Paragraph {
+                    text: "Step 1 done.".to_owned(),
+                }],
             },
             super::types::MessageBlock::ToolCall {
                 tool_id: "tool-2".to_owned(),
             },
             super::types::MessageBlock::Text {
                 text: "All finished.".to_owned(),
+                markdown_blocks: vec![super::types::CanonicalMarkdownBlock::Paragraph {
+                    text: "All finished.".to_owned(),
+                }],
             },
         ]
     );
@@ -1143,6 +1149,8 @@ fn canonical_meta_updated_delta_and_durable_turn_receipts() {
         queued_count: 2,
         queued_items: vec![],
         queue_details_complete: false,
+        plan_projection_complete: true,
+        subagent_projection_complete: true,
         ..Default::default()
     };
     rt.store().apply_delta(

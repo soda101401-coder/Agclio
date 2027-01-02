@@ -6,19 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgyAcpGroupQuotaTest {
-    private val auth = ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
-        email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,
-        nativeExt = buildJsonObject {
-            put("generation", 9)
-            put("agyQuotaSummary", buildJsonObject {
-                put("groups", buildJsonArray {
-                    add(buildJsonObject {
-                        put("groupId","gemini"); put("groupName","Gemini")
-                        put("fiveHour",buildJsonObject { put("remainingFraction",0.625);put("resetTime","2030-01-01T12:00:00Z") })
-                    })
-                })
+    private fun authWithSummary(summary: JsonElement, generation: String = "9") =
+        ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
+            email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,
+            canonicalMeta = AuthCanonicalMeta(generation = generation, agyQuotaSummary = summary))
+    private val auth = authWithSummary(buildJsonObject {
+        put("groups", buildJsonArray {
+            add(buildJsonObject {
+                put("groupId","gemini"); put("groupName","Gemini")
+                put("fiveHour",buildJsonObject { put("remainingFraction",0.625);put("resetTime","2030-01-01T12:00:00Z") })
             })
         })
+    })
     @Test fun modelGroupsUseExactProfileRuntimeAccountAndGeneration() {
         val quota = projectAgyAcpGroupQuota(auth,"work","linux-a","owner@example.invalid","9")!!
         val groups = quota.displayGroups(123_001L)
@@ -35,21 +34,21 @@ class AgyAcpGroupQuotaTest {
         assertNull(projectAgyAcpGroupQuota(auth.copy(provider=ProviderId.ACP),"work","linux-a","owner@example.invalid","9"))
     }
     @Test fun absentFractionIsNotInventedAsFullQuota() {
-        val ext = Json.parseToJsonElement("""{"generation":9,"agyQuotaSummary":{"groups":[{"groupId":"gemini","groupName":"Gemini","fiveHour":{"resetTime":"2030-01-01T12:00:00Z"}}]}}""")
-        assertNull(projectAgyAcpGroupQuota(auth.copy(nativeExt=ext),"work","linux-a","owner@example.invalid","9"))
+        val summary = Json.parseToJsonElement("""{"groups":[{"groupId":"gemini","groupName":"Gemini","fiveHour":{"resetTime":"2030-01-01T12:00:00Z"}}]}""")
+        assertNull(projectAgyAcpGroupQuota(authWithSummary(summary),"work","linux-a","owner@example.invalid","9"))
     }
     @Test fun observedZeroQuotaRemainsVisible() {
-        val ext = Json.parseToJsonElement("""{"generation":9,"agyQuotaSummary":{"groups":[{"groupId":"gemini","groupName":"Gemini","fiveHour":{"remainingFraction":0.0}}]}}""")
-        val quota = projectAgyAcpGroupQuota(auth.copy(nativeExt=ext),"work","linux-a","owner@example.invalid","9")!!
+        val summary = Json.parseToJsonElement("""{"groups":[{"groupId":"gemini","groupName":"Gemini","fiveHour":{"remainingFraction":0.0}}]}""")
+        val quota = projectAgyAcpGroupQuota(authWithSummary(summary),"work","linux-a","owner@example.invalid","9")!!
         assertEquals(0f, quota.displayGroups(123_001L).single().windows.single().remaining, 0f)
     }
     @Test fun quickPanelHidesClaudeGroupAndDoesNotFabricateMissingNativeWindow() {
-        val ext = Json.parseToJsonElement("""{"generation":9,"agyQuotaSummary":{"groups":[
+        val summary = Json.parseToJsonElement("""{"groups":[
             {"groupId":"claude_gpt","groupName":"Claude / GPT","fiveHour":{"remainingFraction":0.99}},
             {"groupId":"gemini","groupName":"Gemini","fiveHour":{"remainingFraction":0.0},"weekly":{"resetTime":"2030-01-01T12:00:00Z"}},
             {"groupId":"argon","groupName":"Argon","fiveHour":{"remainingFraction":0.25}}
-        ]}}""")
-        val row = auth.copy(nativeExt=ext)
+        ]}""")
+        val row = authWithSummary(summary)
         val quota = projectAgyAcpGroupQuota(row,"work","linux-a","owner@example.invalid","9")!!
         assertEquals(listOf("Gemini","Argon"),quota.displayGroups(123_001L).map { it.label })
         assertEquals(3,projectScopedAgyQuotaSummary(row,"9",null,null)?.groups?.size)

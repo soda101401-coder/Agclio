@@ -1,5 +1,6 @@
 package com.agclio.ui.team
 
+import com.agclio.ui.designsystem.dsShadowSafeGraphicsLayer
 import com.agclio.ui.designsystem.dsSoftPopoverShadow
 import com.agclio.ui.designsystem.dsBorder
 import com.agclio.core.resources.R
@@ -480,7 +481,7 @@ private fun TeamDotContextMenuLayer(
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = Modifier.graphicsLayer {
+        modifier = Modifier.dsShadowSafeGraphicsLayer {
             transformOrigin = pivot
             val raw = progressProvider()
             val p = raw.coerceIn(0f, 1f)

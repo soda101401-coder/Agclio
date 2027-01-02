@@ -101,17 +101,16 @@ internal fun DsFluidPopupWindowBody(
     val fixedDark = LocalDarkWorkspaceUi.current
     val isDark = isAppInDarkTheme() || fixedDark
     val surfaceBase = dsElevatedFloatingSurfaceColor()
+    val frostedBackdrop = LocalFluidOverlayBackdrop.current ?: dsFrostedCardBackdrop()
     val base = surfaceBase.let {
-        if (fixedDark) it.copy(alpha = 1f) else dsExpandedSurfaceColor(base = it, isDark = isDark)
+        if (fixedDark || frostedBackdrop == null) it.copy(alpha = 1f) else dsExpandedSurfaceColor(base = it, isDark = isDark)
     }
     val hairline = dsPrismHairlineAlphas(isDark, DsSurfaceRimTier.FLOATING)
     val bevelAlpha = dsFloatingBevelTopAlpha(isDark, DsSurfaceRimTier.FLOATING)
     var opening by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var settledOpen by remember { mutableStateOf(false) }
-    val frostedBackdrop = LocalFluidOverlayBackdrop.current ?: dsFrostedCardBackdrop()
     val frostedLayer = if (frostedBackdrop != null) rememberGraphicsLayer() else null
-    val frostedBase = dsGroupedCardColor()
     val maskPaint = remember { Paint() }
     var interrupted by remember { mutableStateOf(false) }
     var initial by remember { mutableStateOf<PopupFluidSample?>(null) }
@@ -248,7 +247,14 @@ internal fun DsFluidPopupWindowBody(
                     .drawWithContent {
                         frostedLayer.record { this@drawWithContent.drawContent() }
                     }
-                    .dsFrostedSurface(frostedBackdrop, RectangleShape, frostedBase, isDark, rim = false),
+                    .dsFrostedSurface(
+                        backdrop = frostedBackdrop,
+                        shape = RectangleShape,
+                        base = base,
+                        isDark = isDark,
+                        rim = false,
+                        fallback = surfaceBase.copy(alpha = 1f),
+                    ),
             )
         }
         // Layer 1 (single unified renderer): draws backdrop, shadow, optical rim, card content, and

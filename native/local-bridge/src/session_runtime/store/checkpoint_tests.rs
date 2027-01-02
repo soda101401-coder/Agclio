@@ -102,19 +102,27 @@ fn claude_fold_cross_row_digests_and_late_tags_survive_raw_sql_checkpoint(){
     let parent=serde_json::from_value(serde_json::json!({"id":"parent","role":"assistant","text":"","updatedAtMs":11,
         "toolCalls":[{"id":"agent-tool","kind":"subagent","name":"Agent","status":"running","meta":{"prompt":"Audit"}}]})).unwrap();
     // Late parent inserts a tag into an already durable child ordinal.
-    store.apply_delta(&key,SessionDelta::MessageUpsert{message:parent});
+    let folded=store.apply_delta(&key,SessionDelta::MessageUpsert{message:parent});
+    assert_eq!(folded.folded_children[0].message_id,"child");
+    assert_eq!(folded.folded_children[0].parent_tool_id.as_deref(),Some("agent-tool"));
+    assert_eq!(folded.resolved_subagents.as_ref().unwrap()[0].child_activity.as_ref().unwrap().last_text_snippet.as_deref(),Some("first"));
     let raw=snapshot_backend::read(&dir,&key).unwrap().unwrap();
     assert_eq!(raw.messages[0].meta["foldedIntoParentToolId"],"agent-tool");
-    assert_eq!(raw.messages[1].tool_calls[0].meta["childActivity"]["lastTextSnippet"],"first");
+    assert!(raw.messages[1].tool_calls[0].meta.get("childActivity").is_none());
+    assert_eq!(raw.subagents[0].child_activity.as_ref().unwrap().last_text_snippet.as_deref(),Some("first"));
     // Child stream checkpoint modifies a different previously durable parent.
     let event=store.apply_delta(&key,SessionDelta::MessageAppend{message_id:"child".into(),role:"assistant".into(),turn_id:None,delta:"x".repeat(STREAM_CHECKPOINT_BYTES)});
     let raw=snapshot_backend::read(&dir,&key).unwrap().unwrap();
     let live=store.snapshot(&key).unwrap();
     assert_eq!(raw.revision,event.revision);
     assert_eq!(raw.messages,live.messages,"raw SQL rows must match live before normalization can reconstruct missing fold");
-    assert_eq!(raw.messages[1].tool_calls[0].meta["childActivity"]["lastTextSnippet"],format!("first{}","x".repeat(115)));
+    assert!(event.folded_children.is_empty());
+    assert_eq!(raw.subagents,event.resolved_subagents.as_ref().unwrap().clone());
+    assert_eq!(raw.subagents[0].child_activity.as_ref().unwrap().last_text_snippet.as_deref(),Some(format!("first{}","x".repeat(115)).as_str()));
     let mut stable=raw.clone();
-    assert!(fold_claude_subagent_digests(&mut stable).is_empty(),"repeated equal fold must not mark rows");
+    let (rows,changed,folded)=fold_claude_subagent_digests(&mut stable);
+    assert!(rows.is_empty() && !changed && folded.is_empty(),"repeated equal fold must not mark rows");
     let restarted=SessionStore::with_home_dir(home.path().to_owned()).snapshot(&key).unwrap();
     assert_eq!(restarted.messages[1].tool_calls[0].meta,raw.messages[1].tool_calls[0].meta);
+    assert_eq!(restarted.subagents[0].child_activity,raw.subagents[0].child_activity);
 }

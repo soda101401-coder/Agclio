@@ -526,6 +526,7 @@ internal class GroupChatRouter(
         var attemptState = "unknown"
         var nativeSessionId: String? = null
         var nativeReceiptSettled = false
+        var finalReplyRequested = false
         val memoryDomain = store.threads.value.firstOrNull { it.id == roomId && it.mode == TeamDotMode.GROUP_CHAT }
             ?.memoryDomain(config.dotWorkProfile)
         val streamingBubble = TeamDotThreadItem.DotBubble(
@@ -585,10 +586,6 @@ internal class GroupChatRouter(
                 observedReply = true
                 publishPresenceAsync(reading = false, receipt = GroupReadStatus.SPEAKING)
             }
-        }
-        suspend fun settleReceipt(status: GroupReadStatus) {
-            receiptSettled = true
-            publishPresence(reading = false, receipt = status)
         }
         fun finish(
             status: GroupBubbleStatus,
@@ -730,7 +727,27 @@ internal class GroupChatRouter(
                 is DotGroupTurnResult.Aborted -> if (nativeSessionId == null) "cancelled" else "unknown"
                 is DotGroupTurnResult.Failed -> if (nativeSessionId == null) "failed" else "unknown"
             }
-            val confirmed = claim.settle(attempt, attemptState, nativeSessionId)
+            // Join the actual preceding streaming presence before Rust commits final receipt.
+            val finalConfirmation = (result as? DotGroupTurnResult.Completed)?.let { completed ->
+                val pending = synchronized(publicationLock) { presenceJob }
+                pending?.join()
+                val work = config.dotWorkProfile == DotWorkProfile.WORK
+                finalReplyRequested = true
+                claim.settleReply(attempt, nativeSessionId, org.json.JSONObject()
+                    .put("raw", stripSelfPrefix(completed.text, member.displayName))
+                    .put("protocol", policy == GroupRoutingPolicy.AUTONOMOUS || allowSilentPass)
+                    .put("allowSilentPass", allowSilentPass)
+                    .put("suppressFiller", !work && policy == GroupRoutingPolicy.AUTONOMOUS)
+                    .put("workHandoff", work)
+                    .put("publicDiscussion", publicDiscussion)
+                    .put("suppressRepeat", work && policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass)
+                    .put("publishedTexts", org.json.JSONArray(groupContext.publishedTexts.toList()))
+                    .put("hasTools", latestTools.isNotEmpty()))
+            }
+            if (finalConfirmation?.optJSONObject("finalReply") != null) receiptSettled = true
+            val confirmed = if (result is DotGroupTurnResult.Completed)
+                finalConfirmation?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" }
+            else claim.settle(attempt, attemptState, nativeSessionId)
             nativeReceiptSettled = confirmed != null
             if (peerFollowUp && policy == GroupRoutingPolicy.AUTONOMOUS && config.dotWorkProfile == DotWorkProfile.PURE_CHAT &&
                 confirmed == "cancelled") {
@@ -753,46 +770,29 @@ internal class GroupChatRouter(
                 is DotGroupTurnResult.Completed -> {
                     // Native terminal receipt also proves delivery, even if no visible text.
                     observedReply = true
-                    val cleaned = stripSelfPrefix(result.text, member.displayName)
-                    if (policy == GroupRoutingPolicy.AUTONOMOUS || allowSilentPass) {
-                        val parsed = TeamDotGroupProtocol.parseFinalReply(
-                            raw = cleaned,
-                            allowSilentPass = allowSilentPass,
-                            transcriptRefs = groupContext.transcriptRefs,
-                            suppressFiller = config.dotWorkProfile == DotWorkProfile.PURE_CHAT && policy == GroupRoutingPolicy.AUTONOMOUS,
-                            workHandoff = config.dotWorkProfile == DotWorkProfile.WORK,
-                        )
-                        // Identical short reactions from different chat participants are not duplicate native messages.
-                        val repeatsPublishedText = config.dotWorkProfile == DotWorkProfile.WORK && policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
-                            parsed.visibleText in groupContext.publishedTexts
-                        if ((parsed.silent || repeatsPublishedText) && latestTools.isEmpty()) {
-                            nativeMessages.discardFinal()
-                            if (bubbleInserted) {
-                                store.removeMessage(roomId, streamingBubble.id, persist = true)
-                            }
-                            settleReceipt(if (cleaned.isBlank()) GroupReadStatus.READ else GroupReadStatus.PASSED)
-                            return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
-                        }
-                        if (parsed.visibleText.isBlank() && latestTools.isEmpty()) {
-                            finish(GroupBubbleStatus.FAILED, reason = context.getString(R.string.team_dot_group_member_unavailable))
-                            return null
-                        }
-                        finish(
-                            status = GroupBubbleStatus.COMPLETED,
-                            text = parsed.visibleText,
-                            replyTo = parsed.replyTo,
-                        )
-                        settleReceipt(if (parsed.visibleText.isBlank()) GroupReadStatus.READ else GroupReadStatus.SPOKE)
-                        return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false, handoffTo = parsed.handoffTo)
+                    val parsed = finalConfirmation?.optJSONObject("finalReply")
+                    if (parsed == null) {
+                        finish(GroupBubbleStatus.FAILED, reason = context.getString(R.string.team_dot_group_dispatch_unknown))
+                        return null
                     }
-                    val stop = stopMarker.containsMatchIn(cleaned)
-                    val text = cleaned.replace(stopMarker, "").trim()
-                    if (text.isBlank() && !stop && latestTools.isEmpty()) {
-                        finish(GroupBubbleStatus.FAILED, reason = "Model returned an empty reply")
-                    } else {
-                        finish(GroupBubbleStatus.COMPLETED, text)
-                        settleReceipt(GroupReadStatus.SPOKE)
-                        return Reply(text, stop)
+                    // The native attempt already committed its receipt atomically with the outcome.
+                    receiptSettled = true
+                    val text = parsed.optString("text")
+                    val stop = parsed.optBoolean("stop")
+                    when (parsed.optString("disposition")) {
+                        "silent" -> {
+                            nativeMessages.discardFinal()
+                            if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                            return Reply("", stop = stop, silent = true)
+                        }
+                        "completed" -> {
+                            val quote = parsed.optString("quote").takeUnless { it.isBlank() || it == "null" }
+                            val replyTo = quote?.let { groupContext.transcriptRefs[it] ?: groupContext.transcriptRefs["#$it"] }
+                            finish(GroupBubbleStatus.COMPLETED, text, replyTo = replyTo)
+                            val handoff = parsed.optString("handoffTo").takeUnless { it.isBlank() || it == "null" }
+                            return Reply(text, stop, handoffTo = handoff)
+                        }
+                        else -> finish(GroupBubbleStatus.FAILED, reason = context.getString(R.string.team_dot_group_member_unavailable))
                     }
                 }
                 is DotGroupTurnResult.Aborted -> {
@@ -819,11 +819,13 @@ internal class GroupChatRouter(
         } finally {
             withContext(NonCancellable) {
                 if (!nativeReceiptSettled) {
-                    nativeReceiptSettled = claim.settle(attempt, attemptState, nativeSessionId) != null
+                    val recovered = claim.settleResult(attempt, attemptState, nativeSessionId)
+                    nativeReceiptSettled = recovered?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" } != null
+                    if (recovered?.optJSONObject("finalReply") != null) receiptSettled = true
                 }
                 val (pendingPresence, didSettleReceipt, didObserve) = synchronized(publicationLock) {
                     nativeMessages.preserveInterrupted()
-                    Triple(presenceJob, receiptSettled, observedReply)
+                    Triple(presenceJob, receiptSettled, observedReply && !finalReplyRequested)
                 }
                 pendingPresence?.join()
                 publishInterruptedGroupPresence(didSettleReceipt, nativeReceiptSettled, didObserve) { receipt ->
@@ -840,7 +842,6 @@ internal class GroupChatRouter(
         private val processDispatch = Mutex()
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
 
-        private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
 
         private val selfPrefixRegexLock = Any()
         private val selfPrefixRegexCache = object : LinkedHashMap<String, Regex>(32, 0.75f, true) {

@@ -93,7 +93,7 @@ internal object ExperimentalPhoneAutomation {
     fun unavailable(): JSONObject {
         val reason = (ExperimentalPhoneSession.state.value as? ExperimentalPhoneSession.State.Failed)?.message
         return error((reason ?: "Secondary display is not ready.") +
-            " Turn off Background phone control in Settings to return to the main screen. No action was dispatched.")
+            " No action was dispatched. Do not retry on the main display.")
     }
 
     suspend fun call(
@@ -209,7 +209,7 @@ internal object ExperimentalPhoneAutomation {
                     return@execute elements.batch(service, args) { selected() && validDisplay() }.execute()
                 }
                 if (name == "android_get_ui_tree") {
-                    val timing = AndroidUiTreeRead()
+                    val timing = AndroidUiTreeRead(args.optString("tree_profile"), service.secondaryDisplayChanges)
                     val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
                     val pkg = roots.firstOrNull()?.packageName?.toString()
                     val tree = elements.read(roots, args, timing)
@@ -283,7 +283,7 @@ internal object ExperimentalPhoneAutomation {
         service: AutomationAccessibilityService, elements: ExperimentalPhoneElements,
         result: JSONObject, since: String?,
     ) {
-        val timing = AndroidUiTreeRead()
+        val timing = AndroidUiTreeRead(changes = service.secondaryDisplayChanges)
         val value = try {
             ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing, since) }
         } catch (cancelled: CancellationException) {

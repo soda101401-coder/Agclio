@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -97,7 +98,7 @@ internal data class ChatComposerUiState(
     val activeContextState: com.agclio.domain.model.ContextWindowState = com.agclio.domain.model.ContextWindowState.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
     val isTeamMentionOpen: Boolean = false,
-    val attachmentAnchor: IntRect? = null,
+    val attachmentAnchorState: State<IntRect?>? = null,
     val attachmentMenuTrigger: DsPopupTriggerState? = null,
     val isModelPopoverOpen: Boolean = false,
     val isModelAnchorOwnerActive: Boolean = true,
@@ -160,7 +161,7 @@ internal fun ChatComposerArea(
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
-    workspaceCapsuleVisible: Boolean = true,
+    workspaceCapsuleVisibleState: State<Boolean>,
     latestPlan: StructuredBlock.PlanProgress?,
     activeSubagents: List<StructuredBlock.SubagentActivity>,
     teamParentNode: TeamControlNode? = null,
@@ -174,9 +175,9 @@ internal fun ChatComposerArea(
     val context = LocalContext.current
     var workspaceExpanded by remember { mutableStateOf(false) }
     var workspaceTab by remember { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
-    var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val workspaceAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
-    var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val modelAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { mutableStateOf(false) }
     val quickDrag = remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { QuickModelDragState() }
     val modelMenuTrigger = rememberDsPopupTriggerState()
@@ -426,12 +427,10 @@ internal fun ChatComposerArea(
             callbacks.onSetTeamMentionOpen(false)
         }
     }
-    val scrollCollapseAllowed = !hasBlockingComposerOverlay &&
-        !workspaceCapsuleVisible &&
+    val baseScrollCollapseAllowed = !hasBlockingComposerOverlay &&
         !workspaceExpanded &&
         !mentionExpanded &&
         selectedMentionTargets.isEmpty() &&
-        !WindowInsets.isImeVisible &&
         !state.isModelPopoverOpen &&
         !state.isAttachmentMenuOpen &&
         !petEnabled
@@ -455,11 +454,17 @@ internal fun ChatComposerArea(
     } == true
     // A typed native side question is independent of the ordinary queue/steer
     // capability. Keep the existing button and regular send gating unchanged.
-    val sideQuestionWhileRunning = currentConv?.let {
-        it.acpProvider == null && (it.agent == AgentKind.CODEX || it.agent == AgentKind.CLAUDE) &&
-            it.id.isNotBlank() && attachments.isEmpty() && !state.isReadOnlyChat &&
-            explicitSideQuestion(inputState.text.toString())?.isNotBlank() == true
-    } == true
+    val canCheckSideQuestion = currentConv != null &&
+        currentConv.acpProvider == null &&
+        (currentConv.agent == AgentKind.CODEX || currentConv.agent == AgentKind.CLAUDE) &&
+        currentConv.id.isNotBlank() &&
+        attachments.isEmpty() &&
+        !state.isReadOnlyChat
+    val sideQuestionWhileRunning by remember(inputState, canCheckSideQuestion) {
+        derivedStateOf {
+            canCheckSideQuestion && explicitSideQuestion(inputState.text.toString())?.isNotBlank() == true
+        }
+    }
     val effectiveDeliveryMode = when {
         !isActivelyRunning -> null
         liveComposerControls?.canSteer == true && liveComposerControls.canQueue -> state.busyDeliveryMode
@@ -491,10 +496,11 @@ internal fun ChatComposerArea(
             callbacks.onSetTeamMentionOpen(true)
         }
     }
-    ChatComposerLiveStrips(
+    ChatComposerLiveStripsImeAware(
         viewModel = viewModel,
         state = state,
-        collapseLightStrips = scrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
+        baseCollapseLightStrips = baseScrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
+        workspaceCapsuleVisibleState = workspaceCapsuleVisibleState,
         onSelectPromptSuggestion = { suggestion ->
             inputState.edit { replace(0, length, suggestion) }
         },
@@ -591,7 +597,7 @@ internal fun ChatComposerArea(
         }
     } else null
     if (canUseLocalTeamMention) ChatComposerMentionPopup(
-        anchor = state.attachmentAnchor,
+        anchorState = state.attachmentAnchorState,
         trigger = state.attachmentMenuTrigger,
         expanded = mentionExpanded,
         profiles = mentionProfiles,
@@ -608,7 +614,12 @@ internal fun ChatComposerArea(
         },
     )
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
-    if (!isReadOnlyChat) ChatInputBar(
+    if (!isReadOnlyChat) ChatComposerImeVisibilityScope(
+        workspaceCapsuleVisibleState = workspaceCapsuleVisibleState,
+        forceWorkspaceCapsuleVisible = workspaceExpanded || !availability.isOnline || !availability.isAuth,
+        baseScrollCollapseAllowed = baseScrollCollapseAllowed,
+    ) { effectiveWorkspaceCapsuleVisible, effectiveScrollCollapseAllowed ->
+    ChatInputBar(
         composerHeader = if (selectedMentionTargets.isNotEmpty()) {
             {
                 ChatComposerMentionChipsRow(
@@ -623,15 +634,16 @@ internal fun ChatComposerArea(
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
         onModelAnchorChanged = { bounds ->
-            modelAnchor = bounds.takeIf { it.width > 0 && it.height > 0 }
-            if (modelAnchor == null) {
+            val validBounds = bounds.takeIf { it.width > 0 && it.height > 0 }
+            modelAnchorState.value = validBounds
+            if (validBounds == null) {
                 callbacks.onSetModelPopoverOpen(false)
                 quickModelOpen = false
                 quickDrag.clear()
             }
         },
         onModelAnchorDetached = {
-            modelAnchor = null
+            modelAnchorState.value = null
             callbacks.onSetModelPopoverOpen(false)
             quickModelOpen = false
             quickDrag.clear()
@@ -683,8 +695,8 @@ internal fun ChatComposerArea(
         selectedModel = state.currentModel,
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
-        workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
-        scrollCollapseComposer = scrollCollapseAllowed,
+        workspaceCapsuleVisible = effectiveWorkspaceCapsuleVisible,
+        scrollCollapseComposer = effectiveScrollCollapseAllowed,
         collapsedStatusPhase = visibleRunSnapshot?.phase,
         collapsedStatusMeta = collapsedStatusMeta,
         onExpandComposer = onExpandComposer,
@@ -707,7 +719,7 @@ internal fun ChatComposerArea(
                 ChatComposerWorkspaceControl(
                     workspaceExpanded = workspaceExpanded,
                     workspaceTab = workspaceTab,
-                    workspaceAnchor = workspaceAnchor,
+                    workspaceAnchorState = workspaceAnchorState,
                     workspaceTransition = workspaceTransition,
                     showLocalRuntime = showLocalRuntime && state.currentConv?.isCloud != true,
                     workspaceRuntimeId = workspaceRuntimeId,
@@ -718,7 +730,7 @@ internal fun ChatComposerArea(
                     panelHeight = panelHeight,
                     onExpandedChange = { workspaceExpanded = it },
                     onTabChange = { workspaceTab = it },
-                    onAnchorChange = { workspaceAnchor = it },
+                    onAnchorChange = { workspaceAnchorState.value = it },
                     onOpenTerminal = callbacks.onOpenTerminal,
                     onSelectWorktree = { path, name ->
                         viewModel.selectChatGitWorktree(state.currentConv, activeLocalWsPath.orEmpty(), path, name)
@@ -934,6 +946,7 @@ internal fun ChatComposerArea(
         recording = callbacks.recording,
         onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.canSubmit }
     )
+    }
 
     ChatComposerModelControls(
         viewModel = viewModel,
@@ -941,7 +954,7 @@ internal fun ChatComposerArea(
         state = state,
         callbacks = callbacks,
         composerSpan = composerSpan,
-        activeModelAnchor = modelAnchor,
+        activeModelAnchorState = modelAnchorState,
         modelMenuTrigger = modelMenuTrigger,
         activeControls = activeControls,
         unifiedControls = unifiedControls,
@@ -958,10 +971,44 @@ internal fun ChatComposerArea(
         quickModelOpen = state.isModelAnchorOwnerActive && quickModelOpen,
         quickModels = quickModels,
         activeQuickModelId = activeQuickModelId,
-        quickAnchor = modelAnchor,
+        quickAnchorState = modelAnchorState,
         quickDrag = quickDrag,
         onFinishQuickModel = ::finishQuickModel,
         modelMenuTrigger = modelMenuTrigger,
     )
 }
 
+@Composable
+private fun ChatComposerLiveStripsImeAware(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+    baseCollapseLightStrips: Boolean,
+    workspaceCapsuleVisibleState: State<Boolean>,
+    onSelectPromptSuggestion: (String) -> Unit,
+    onSwitchModel: () -> Unit,
+) {
+    val collapseLightStrips = baseCollapseLightStrips &&
+        !workspaceCapsuleVisibleState.value &&
+        !WindowInsets.isImeVisible
+    ChatComposerLiveStrips(
+        viewModel = viewModel,
+        state = state,
+        collapseLightStrips = collapseLightStrips,
+        onSelectPromptSuggestion = onSelectPromptSuggestion,
+        onSwitchModel = onSwitchModel,
+    )
+}
+
+@Composable
+private fun ChatComposerImeVisibilityScope(
+    workspaceCapsuleVisibleState: State<Boolean>,
+    forceWorkspaceCapsuleVisible: Boolean,
+    baseScrollCollapseAllowed: Boolean,
+    content: @Composable (workspaceCapsuleVisible: Boolean, scrollCollapseComposer: Boolean) -> Unit,
+) {
+    val capsuleVisible = workspaceCapsuleVisibleState.value
+    val imeVisible = WindowInsets.isImeVisible
+    val effectiveCapsuleVisible = capsuleVisible || forceWorkspaceCapsuleVisible || imeVisible
+    val effectiveScrollCollapse = baseScrollCollapseAllowed && !capsuleVisible && !imeVisible
+    content(effectiveCapsuleVisible, effectiveScrollCollapse)
+}

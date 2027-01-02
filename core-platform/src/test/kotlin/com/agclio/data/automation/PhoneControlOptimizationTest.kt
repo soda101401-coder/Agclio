@@ -13,15 +13,41 @@ import org.junit.Test
 
 class PhoneControlOptimizationTest {
     @Test
-    fun siblingPrefetchIsBoundedAndOnlyRequestedAtTheFirstChild() {
+    fun ordinaryTreeAndHybridProfileUseOnlyDescendantPrefetch() {
+        val base = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or
+            AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
+        val ordinary = AndroidUiTreeRead()
+        val hybrid = AndroidUiTreeRead("hybrid")
+        for (count in listOf(1, 2, 10, AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES)) {
+            assertEquals(base, ordinary.childPrefetch(0, count))
+            assertEquals(base, hybrid.childPrefetch(0, count))
+        }
+        assertEquals("Snapshot id\n", ordinary.receipt("Snapshot id\n", "treeMs=10"))
+        assertEquals("Snapshot id\nTreeProfile hybrid treeMs=10\n", hybrid.receipt("Snapshot id\n", "treeMs=10"))
+        assertTrue(runCatching { AndroidUiTreeRead("unknown") }.isFailure)
+    }
+
+    @Test
+    fun siblingComparisonIsBoundedAndDoesNotAffectTheNextRead() {
         val limit = AccessibilityNodeInfo.MAX_NUMBER_OF_PREFETCHED_NODES
         val base = AndroidUiTreeRead.PREFETCH
         val grouped = base or AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
-        assertEquals(base, AndroidUiTreeRead.childPrefetch(0, 1))
-        assertEquals(grouped, AndroidUiTreeRead.childPrefetch(0, 2))
-        assertEquals(grouped, AndroidUiTreeRead.childPrefetch(0, limit - 1))
-        assertEquals(base, AndroidUiTreeRead.childPrefetch(1, limit - 1))
-        assertEquals(base, AndroidUiTreeRead.childPrefetch(0, limit))
+        val comparison = AndroidUiTreeRead("siblings")
+        assertEquals(base, comparison.childPrefetch(0, 1))
+        assertEquals(grouped, comparison.childPrefetch(0, 2))
+        assertEquals(grouped, comparison.childPrefetch(0, limit - 1))
+        assertEquals(base, comparison.childPrefetch(1, limit - 1))
+        assertEquals(base, comparison.childPrefetch(0, limit))
+        assertEquals(base, AndroidUiTreeRead().childPrefetch(0, 2))
+    }
+
+    @Test
+    fun compactFilterStillMatchesEveryFieldIgnoringCase() {
+        val fields = listOf("Label", "Description", "Hint", "Resource")
+        for (filter in fields + listOf(null)) {
+            assertTrue(matchesUiFilter(filter?.uppercase(), fields[0], fields[1], fields[2], fields[3]))
+        }
+        assertFalse(matchesUiFilter("missing", fields[0], fields[1], fields[2], fields[3]))
     }
 
     @Test

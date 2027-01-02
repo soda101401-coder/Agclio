@@ -88,6 +88,38 @@ pub(super) fn retain_reply_receipt(previous: &SessionMessage, incoming: &mut Ses
     // Token counters/costs form a native accounting receipt, not a set of
     // independently fillable fields. A current native receipt wins wholesale.
     if let Some(new_usage) = meta.get_mut("turnUsage").and_then(Value::as_object_mut) {
+        // Quota and timing annotations may arrive separately from accounting.
+        // They are not a fresh token/price partition. Keep the prior complete
+        // receipt as one unit only when every incoming field is an explicitly
+        // known annotation; any accounting or unknown field takes the normal
+        // native-receipt-wins path below.
+        if new_usage.keys().all(|field| matches!(field.as_str(),
+            "quotaDeltaLabel" | "durationMs" | "updatedAtMs" |
+            "firstTokenLatencyMs" | "firstTokenLatencySource" |
+            "tokensPerSecond" | "tokensPerSecondSource"))
+        {
+            if let Some(old_usage) = previous.meta["turnUsage"].as_object() {
+                let annotations = std::mem::take(new_usage);
+                *new_usage = old_usage.clone();
+                // A timing value and its provenance are inseparable. Do not
+                // pair a new unproved value with a previous receipt's source.
+                for (value, source) in [
+                    ("firstTokenLatencyMs", "firstTokenLatencySource"),
+                    ("tokensPerSecond", "tokensPerSecondSource"),
+                ] {
+                    if annotations.contains_key(value) || annotations.contains_key(source) {
+                        new_usage.remove(value);
+                        new_usage.remove(source);
+                    }
+                }
+                for (field, value) in annotations {
+                    if field != "updatedAtMs" || !new_usage.contains_key(&field) {
+                        new_usage.insert(field, value);
+                    }
+                }
+                return;
+            }
+        }
         for field in ["quotaDeltaLabel", "durationMs"] {
             copy_omitted(new_usage, field, &previous.meta["turnUsage"][field]);
         }
@@ -187,6 +219,19 @@ pub(super) fn retain_history_receipts(previous: &SessionSnapshot, incoming: &mut
         && history_signature(previous)
             .zip(history_signature(incoming))
             .is_some_and(|(old, new)| old == new);
+    // A partial native AGY replay cannot authoritatively replace an older
+    // aggregate. Retain it only for an exact owner and an unchanged complete
+    // transcript prefix; not a changed turn, fork, rewind or account.
+    let partial_native_append = incoming.key.provider==ProviderId::Agy
+        && incoming.native_ext["agyNativeUsageHistoryCoverage"]=="partial"
+        && previous.usage.total_tokens>0 && idle(previous) && idle(incoming)
+        && previous.native_ext["agyHub"].is_object()
+        && previous.native_ext["agyHub"]==incoming.native_ext["agyHub"]
+        && previous.native_ext["cloudAccount"]==incoming.native_ext["cloudAccount"]
+        && previous.canonical_meta.runtime_id==incoming.canonical_meta.runtime_id
+        && !previous.messages.is_empty()
+        && history_signature(previous).zip(history_signature(incoming))
+            .is_some_and(|(old,new)|new.starts_with(&old));
     let mut old = HashMap::new();
     let mut user = None;
     for row in &previous.messages {
@@ -206,7 +251,7 @@ pub(super) fn retain_history_receipts(previous: &SessionSnapshot, incoming: &mut
             }
         }
     }
-    if same_history {
+    if same_history || partial_native_append {
         // A completely omitted aggregate can be recovered for the identical
         // finalized transcript. A real native aggregate, including partial
         // partitions, is never overwritten by stale counters or pricing.
@@ -254,6 +299,52 @@ mod tests {
             ..Default::default()
         };
         history
+    }
+
+    #[test]
+    fn annotation_only_native_reply_does_not_erase_confirmed_accounting() {
+        for provider in [ProviderId::Agy, ProviderId::Codex, ProviderId::Claude,
+            ProviderId::Opencode, ProviderId::Dsh, ProviderId::Acp] {
+            let mut old = observed(history(provider)).messages.remove(1);
+            old.meta["turnUsage"]["costUsd"] = json!(0.012);
+            old.meta["turnUsage"]["costCurrency"] = json!("USD");
+            old.meta["turnUsage"]["updatedAtMs"] = json!(30);
+            old.meta["turnUsage"]["firstTokenLatencyMs"] = json!(45);
+            old.meta["turnUsage"]["firstTokenLatencySource"] = json!(super::super::first_visible_timing::SOURCE);
+            let mut annotation = old.clone();
+            annotation.meta["turnUsage"] = json!({"quotaDeltaLabel":"7d -0.2%","durationMs":400,
+                "firstTokenLatencyMs":60,"updatedAtMs":50});
+            retain_reply_receipt(&old, &mut annotation);
+            let usage = &annotation.meta["turnUsage"];
+            assert_eq!(usage["totalTokens"], 16);
+            assert_eq!(usage["inputTokens"], 12);
+            assert_eq!(usage["outputTokens"], 4);
+            assert_eq!(usage["costUsd"], 0.012);
+            assert_eq!(usage["model"], "real");
+            assert_eq!(usage["quotaDeltaLabel"], "7d -0.2%");
+            assert_eq!(usage["durationMs"], 400);
+            assert_eq!(usage["updatedAtMs"], 30);
+            assert!(usage.get("firstTokenLatencySource").is_none());
+
+            // Explicit zero and partial native counters are never treated as
+            // omitted annotations; no stale partition or estimated price.
+            for accounting in [json!({"totalTokens":0}), json!({"outputTokens":2}), json!({"unknownNativeField":1})] {
+                let mut current = old.clone();
+                current.meta["turnUsage"] = accounting;
+                retain_reply_receipt(&old, &mut current);
+                assert!(current.meta["turnUsage"].get("inputTokens").is_none());
+                assert!(current.meta["turnUsage"].get("costUsd").is_none());
+            }
+            let mut deleted = old.clone();
+            deleted.meta["turnUsage"] = Value::Null;
+            retain_reply_receipt(&old, &mut deleted);
+            assert!(deleted.meta["turnUsage"].is_null());
+            let mut changed = annotation.clone();
+            changed.text = "edited".into();
+            changed.meta["turnUsage"] = json!({"quotaDeltaLabel":"7d -0.2%"});
+            retain_reply_receipt(&old, &mut changed);
+            assert!(changed.meta["turnUsage"].get("totalTokens").is_none());
+        }
     }
 
     #[test]

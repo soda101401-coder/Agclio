@@ -84,6 +84,8 @@ pub struct AuthCanonicalMeta {
     pub codex_quota_default_limit_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_quota_summary: Option<Value>,
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -189,6 +191,7 @@ impl ProviderAuthStatus {
             generation,
             codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
             avatar_url,
+            agy_quota_summary: ext.get("agyQuotaSummary").filter(|v| !v.is_null()).cloned(),
         });
     }
 }
@@ -665,6 +668,7 @@ impl AuthCatalog {
             }
         }
         entry.updated_at_ms = now_ms();
+        entry.sync_canonical_meta();
         let result = entry.clone();
         let key = (profile.to_owned(), update.provider, runtime_id.map(str::to_owned));
         if inventory_changed { timers.remove(&key); }
@@ -733,12 +737,11 @@ fn normalize_dsh_balance(balance: &mut Value) {
     for key in ["recharge", "bonus"] {
         if let Some(wallets) = obj.get(key).and_then(Value::as_array) {
             for wallet in wallets {
-                let currency = wallet
+                let Some(currency) = wallet
                     .get("currency")
                     .and_then(Value::as_str)
                     .map(|s| s.trim().to_ascii_uppercase())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "CNY".to_owned());
+                    .filter(|s| !s.is_empty()) else { continue; };
                 let amount = wallet
                     .get("balance")
                     .and_then(|v| {
@@ -758,6 +761,7 @@ fn normalize_dsh_balance(balance: &mut Value) {
         .or_else(|| totals_by_currency.into_iter().next());
     if let Some((currency, total)) = primary {
         let rounded = (total * 100.0).round() / 100.0;
+        if !rounded.is_finite() { return; }
         obj.insert("currency".to_owned(), json!(currency));
         obj.insert("totalBalance".to_owned(), json!(rounded));
         obj.insert("lowThreshold".to_owned(), json!(DSH_LOW_BALANCE_THRESHOLD));
@@ -1148,6 +1152,17 @@ mod inventory_auth_tests {
     }
 
     #[test]
+    fn dsh_wallets_without_currency_never_fabricate_cny() {
+        let mut balance = json!({"recharge":[{"balance":"100"},{"currency":" ","balance":"50"},{"currency":"USD","balance":"4.20"}]});
+        normalize_dsh_balance(&mut balance);
+        assert_eq!(balance["currency"], "USD");
+        assert_eq!(balance["totalBalance"], 4.2);
+        let mut empty = json!({"recharge":[{"balance":"100"}]});
+        normalize_dsh_balance(&mut empty);
+        assert!(empty.get("totalBalance").is_none());
+    }
+
+    #[test]
     fn preserves_quotas_and_balance_on_empty_refresh_computes_deltas_and_normalizes_dsh_balance() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = AuthCatalog::with_home_dir(dir.path().to_path_buf());
@@ -1352,7 +1367,8 @@ mod inventory_auth_tests {
             "serverId": "srv-1",
             "generation": 42,
             "codexQuotaDefaultLimitId": "codex_primary",
-            "avatar_url": "https://example.com/a.png"
+            "avatar_url": "https://example.com/a.png",
+            "agyQuotaSummary": {"groups": [{"groupId": "gemini"}]}
         });
         status.canonical_meta = Some(AuthCanonicalMeta {
             retryable: Some(true),
@@ -1361,6 +1377,7 @@ mod inventory_auth_tests {
             generation: None,
             codex_quota_default_limit_id: Some("forged".into()),
             avatar_url: Some("https://evil.example/forged.png".into()),
+            agy_quota_summary: Some(json!({"groups": [{"groupId": "forged"}]})),
         });
         let saved = catalog.upsert(status);
         let meta = saved.canonical_meta.expect("canonical_meta projected");
@@ -1370,6 +1387,7 @@ mod inventory_auth_tests {
         assert_eq!(meta.generation.as_deref(), Some("42"));
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
         assert_eq!(meta.avatar_url.as_deref(), Some("https://example.com/a.png"));
+        assert_eq!(meta.agy_quota_summary, Some(json!({"groups": [{"groupId": "gemini"}]})));
     }
 
 }

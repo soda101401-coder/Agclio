@@ -14,6 +14,15 @@ fn discovery_schema() -> Value {
     },"required":["action"],"additionalProperties":false})
 }
 
+// Existing native threads persist the original discover/call contract in their rollout.
+pub(crate) fn phone_discovery_v1() -> Value {
+    json!({
+        "name": PHONE_DISCOVERY,
+        "description": "Discover and operate the Android phone through the currently authorized display. First use action=discover; specify a tool name to get its exact schema. Then use action=call with that tool and its arguments. If unavailable, report the limitation; never substitute shell input.",
+        "inputSchema":discovery_schema()
+    })
+}
+
 pub(crate) fn phone_discovery_spec() -> Value {
     let mut schema = discovery_schema();
     schema["properties"]["action"]["enum"] = json!(["discover","call","command"]);
@@ -122,7 +131,7 @@ pub(crate) fn browser_catalog_with_discovery(catalog: Option<Value>) -> Value {
 
 pub(crate) fn device_discovery_instructions(phone_ready: bool) -> String {
     let phone = if phone_ready { super::PHONE_MCP_INSTRUCTIONS } else {
-        "Phone control: use agclio_phone discovery/call when needed. The host selects the display; never substitute shell, ADB or Shizuku input when unavailable."
+        "Phone control: use agclio_phone discovery/call when needed. For background work use android_display(action=start) when advertised, stop your display when done. Never substitute shell, ADB or Shizuku input when unavailable."
     };
     format!("{phone}\nBrowser workflow: use agclio_browser_discover for the current browser tools, navigation, inspection and batched actions. Reuse returned snapshot refs; request handoff for login or verification. Never substitute phone control for the browser.")
 }

@@ -290,7 +290,7 @@ fn capture_loaded(snapshot: &SessionSnapshot) -> SearchSource {
             let text = if structured { String::new() } else { m.text.clone() };
             let blocks = if structured {
                 m.blocks.iter().map(|block| match block {
-                    MessageBlock::Text { text } => {
+                    MessageBlock::Text { text, .. } => {
                         read_bytes = read_bytes.saturating_add(text.len() as u64);
                         TextBlock::Text { text: text.clone() }
                     },

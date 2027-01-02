@@ -35,10 +35,11 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
 
     override fun instructions(context: Context?): String =
         "Built-in browser workflow:\n" +
-            "- Start: open URLs or localhost ports directly with web_preview_navigate (public web URLs default to desktop, localhost defaults to mobile; pass viewport or call web_preview_viewport to switch desktop/tablet/mobile); manage up to 6 tabs with web_preview_tabs.\n" +
+            "- Start: open URLs or localhost ports directly with web_preview_navigate (public web URLs default to desktop, localhost defaults to mobile; pass viewport or call web_preview_viewport to switch desktop/tablet/mobile; pass show_preview=false for silent background checks); manage up to 6 tabs with web_preview_tabs.\n" +
             "- Act: chain same-page steps in web_preview_act (click, type with optional submit, press_key, scroll, back, forward, reload, wait_text, wait_selector, wait_idle); reuse the returned +/- snapshot delta and @eN refs directly.\n" +
             "- Inspect: use web_preview_audit for zero-vision layout checks, web_preview_console / web_preview_network / web_preview_storage for runtime state, and web_preview_screenshot for inline visual inspection.\n" +
             "- Handoff: call web_preview_handoff for manual login, 2FA, CAPTCHA, or user confirmation.\n" +
+            "- Finish: call web_preview_close as soon as your browser task is done so the inline preview card does not stay open in chat.\n" +
             "- Refresh: call web_preview_snapshot(diff=true) when you need a fresh ref map after out-of-band page changes."
 
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
@@ -59,6 +60,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 })
                 put("include_snapshot", prop("boolean", "Attach the initial @eN DOM snapshot after load (default true)"))
                 put("max_elements", prop("integer", "Max interactive elements for auto-snapshot (default 80, max 250)"))
+                put("show_preview", prop("boolean", "Show the inline browser preview card in chat (default true). Set false for silent background browsing."))
             },
             required = listOf("url"),
         ))
@@ -194,6 +196,11 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             },
             required = listOf("reason"),
         ))
+        put(tool(
+            name = "web_preview_close",
+            description = "Close and hide the inline built-in browser preview card in chat once your browser task is finished (keeps tabs and cookies intact).",
+            properties = JSONObject(),
+        ))
     }
 
     /** Native discovery explicitly distinguishes browser sessions from the live owned Run renderer. */
@@ -204,7 +211,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 val spec = JSONObject(standard.getJSONObject(index).toString())
                 val name = spec.getString("name")
                 // The development renderer is a real single WebView, not a fake multi-tab host.
-                if (name == "web_preview_tabs") continue
+                if (name == "web_preview_tabs" || name == "web_preview_close") continue
                 val description = if (name == "web_preview_navigate")
                     "Navigate the live owned Run renderer within its verified dev-server origin. Open other origins with the independent browser tool."
                 else "Operate the live Run preview bound to this actual native session (not the independent browser). " + spec.getString("description")
@@ -220,7 +227,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
 
     suspend fun callDevelopmentTool(owner: BrowserSessionOwner, lease: BrowserDevLease, tool: String, args: JSONObject): JSONObject = coroutineScope {
         val operation = tool.removePrefix("dev_")
-        if (!tool.startsWith("dev_web_preview_") || operation == "web_preview_tabs") {
+        if (!tool.startsWith("dev_web_preview_") || operation == "web_preview_tabs" || operation == "web_preview_close") {
             return@coroutineScope unavailable("This tool is not available for the single Run preview renderer.")
         }
         val binding = LiveDevelopmentPreviewRegistry.resolve(owner, lease)
@@ -308,6 +315,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         toolName: String, args: JSONObject, session: WebPreviewSession = WebPreviewBridge,
     ): JSONObject = when (toolName) {
         "web_preview_status" -> session.statusJson()
+        "web_preview_close" -> session.closePreviewByAgent()
         "web_preview_handoff" -> session.requestHandoff(
             reason = args.optString("reason"),
             timeoutMs = args.optLong("timeout_ms", 300_000L).coerceIn(10_000L, 600_000L),
@@ -322,6 +330,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 includeSnapshot = args.optBoolean("include_snapshot", true),
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
                 viewport = args.optString("viewport").ifBlank { null },
+                showPreview = args.optBoolean("show_preview", true),
             )
             "web_preview_viewport" -> session.setViewport(args.optString("mode"))
             "web_preview_console" -> session.getConsole(

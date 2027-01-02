@@ -162,4 +162,21 @@ class NativeSendDeliveryTest {
         assertEquals("d390fb74-d69f-4de0-932c-8912cc3105d4", nativeDeliveryId(ProviderId.CLAUDE, txn))
         assertTrue(nativeDeliveryId(ProviderId.OPENCODE, txn).matches(Regex("msg_[a-f0-9]{26}")))
     }
+
+    @Test fun bundledRustOwnsExactTxnEchoAndLegacyOrNonReversibleIdsStayExplicit() {
+        val empty = JsonObject(emptyMap())
+        for ((provider, field) in listOf(
+            ProviderId.AGY to "clientMessageId", ProviderId.CODEX to "clientUserMessageId",
+            ProviderId.DSH to "requestId",
+        )) {
+            assertEquals(txn, nativeDeliveryId(provider, txn))
+            assertEquals(empty, empty.withNativeDeliveryId(provider, txn, rustOwnedClientTxnId = txn))
+            assertEquals(JsonPrimitive(txn), empty.withNativeDeliveryId(provider, txn)[field])
+            assertEquals(JsonPrimitive(txn), empty.withNativeDeliveryId(provider, txn, rustOwnedClientTxnId = "other")[field])
+        }
+        for ((provider, field) in listOf(ProviderId.CLAUDE to "uuid", ProviderId.OPENCODE to "id")) {
+            val native = nativeDeliveryId(provider, txn)
+            assertEquals(JsonPrimitive(native), empty.withNativeDeliveryId(provider, native, rustOwnedClientTxnId = txn)[field])
+        }
+    }
 }

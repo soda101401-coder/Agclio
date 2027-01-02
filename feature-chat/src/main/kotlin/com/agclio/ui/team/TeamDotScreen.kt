@@ -469,7 +469,7 @@ private fun TeamDotRoomConversation(
         // Same progressive fade as the regular chat toolbar, over Dot's own canvas.
         overlayHeaderSolidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
         overlayHeaderBackdrop = LocalMaterialPageActive.current ?: isBrowserSurfaceVisible,
-        overlayHeaderPreferCanvasFadeInLight = true,
+        overlayHeaderFadeFrostedBoundary = true,
         header = {
             val activeExec = rememberDotActiveExecution(controller, state.activeThreadId)
             val activeVideoLive = videoPreview.value
@@ -537,11 +537,6 @@ private fun TeamDotRoomConversation(
         },
         footer = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
-                    visible = isBrowserSurfaceVisible && activePage == TeamDotScreenPage.CHAT,
-                    ownerMatches = browser.owns,
-                    renderTakeoverSheet = false,
-                )
                 TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },
@@ -642,6 +637,8 @@ private fun TeamDotRoomConversation(
             onShareOutputFile = shareOutputFile,
             activeVideoProject = activeVideoProject,
             videoLive = videoPreview.value,
+            browserPreviewVisible = isBrowserSurfaceVisible && activePage == TeamDotScreenPage.CHAT,
+            browserOwnerMatches = browser.owns,
             onTakeOverVideoStudio = onOpenVideoStudio?.let { openStudio ->
                 { project, wasRunning ->
                     if (wasRunning) {

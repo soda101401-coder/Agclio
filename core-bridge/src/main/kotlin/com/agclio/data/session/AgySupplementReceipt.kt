@@ -15,6 +15,14 @@ private fun JsonObject.text(name: String): String? =
 
 internal fun SessionSnapshot.agySupplementOwner(): AgySupplementOwner? {
     if (key.provider != ProviderId.AGY) return null
+    canonicalMeta.chatChrome?.let { chrome ->
+        val hub = chrome.agyHubOwner ?: return null
+        return AgySupplementOwner(key, bridgeEpoch,
+            hub.runtimeId?.takeIf(String::isNotBlank) ?: return null,
+            hub.generation?.takeIf(String::isNotBlank) ?: return null)
+    }
+    // Compatibility with bridges predating CanonicalChatChrome. A present
+    // canonical projection (including absent values) is never overridden.
     val hub = (nativeExt as? JsonObject)?.get("agyHub") as? JsonObject ?: return null
     return AgySupplementOwner(key, bridgeEpoch, hub.text("runtimeId") ?: return null, hub.text("generation") ?: return null)
 }
@@ -29,6 +37,11 @@ internal fun SessionSnapshot.agySupplementDelivery(
     owner: AgySupplementOwner, exactId: String,
 ): SupplementDelivery {
     if (agySupplementOwner() != owner) return SupplementDelivery.UNCONFIRMED
+    canonicalMeta.chatChrome?.let { chrome ->
+        return if (chrome.agyQueuedClientIds?.contains(exactId) == true) SupplementDelivery.QUEUED
+        else SupplementDelivery.UNCONFIRMED
+    }
+    // Old bridge only. Rust now verifies the native queue slot, owner, and epoch.
     val ext = nativeExt as? JsonObject ?: return SupplementDelivery.UNCONFIRMED
     val queueObserved = (ext["agyQueueObservedEpoch"] as? JsonPrimitive)?.longOrNull == bridgeEpoch
     val rows = (ext["agyQueuedSlots"] as? JsonArray).orEmpty()

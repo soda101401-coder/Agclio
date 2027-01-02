@@ -4,6 +4,7 @@ import com.agclio.ui.components.isVisibleInChat
 import androidx.compose.runtime.Immutable
 import com.agclio.domain.model.ChatDisplayPolicy
 import com.agclio.data.session.exactTranscriptChangedIndex
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ExecutionState
 import com.agclio.domain.model.MessageRole
@@ -16,6 +17,7 @@ import com.agclio.ui.components.MarkdownBlock
 import com.agclio.ui.components.diagnosticText
 import com.agclio.ui.components.diagnosticOnlyFooterText
 import com.agclio.ui.components.parseMarkdownBlocks
+import com.agclio.ui.components.toUiMarkdownBlock
 
 private fun turnExecutionFeedKey(anchor: String) = "completed_tools_$anchor"
 
@@ -171,13 +173,37 @@ object ChatFeedCache {
             val policy: ChatDisplayPolicy,
             val expanded: Set<String>,
             val minimum: Int,
+            val turnSummaries: Map<String, CanonicalTurnFeedSummary?>,
             val items: List<ChatFeedItem>,
         )
+
+        private fun buildTurnSummaryIndex(): Map<String, CanonicalTurnFeedSummary?> {
+            val msgs = retainedMessages ?: return emptyMap()
+            var map: HashMap<String, CanonicalTurnFeedSummary?>? = null
+            for (msg in msgs) {
+                val summary = msg.turnFeedSummary
+                if (summary == null && !msg.nativeTurnFeedProjection) continue
+                val target = map ?: HashMap<String, CanonicalTurnFeedSummary?>().also { map = it }
+                if (msg.nativeTurnFeedProjection) {
+                    // Presence of a null value is a current-protocol receipt without
+                    // a turn summary, not permission to parse the tool JSON again.
+                    if (msg.id !in target) target[msg.id] = null
+                    if (msg.role == MessageRole.USER && "user_${msg.id}" !in target) target["user_${msg.id}"] = null
+                }
+                if (summary != null) {
+                    summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { target["user_$it"] = summary }
+                    if (summary.firstAssistantMessageId.isNotBlank()) target[summary.firstAssistantMessageId] = summary
+                    if (summary.lastAssistantMessageId.isNotBlank()) target[summary.lastAssistantMessageId] = summary
+                }
+            }
+            return map ?: emptyMap()
+        }
 
         internal fun applyDisplayPolicy(
             items: List<ChatFeedItem>, policy: ChatDisplayPolicy,
             expandedKeys: Set<String>, foldMinimum: Int
         ): List<ChatFeedItem> {
+            val turnSummaries = buildTurnSummaryIndex()
             val raw = prefix
             val split = raw?.feed?.size ?: 0
             // The next ordinary prompt or divider is always visible and breaks tool groups.
@@ -187,10 +213,11 @@ object ChatFeedCache {
                 (next !is ChatFeedItem.User && next !is ChatFeedItem.Divider) ||
                 !prefixFeedMatches(raw, items)) {
                 displayedPrefix = null
-                return applyDisplayPolicyAndFolding(items, policy, expandedKeys, foldMinimum)
+                return applyDisplayPolicyAndFolding(items, policy, expandedKeys, foldMinimum, turnSummaries)
             }
             val prev = displayedPrefix?.takeIf {
-                it.policy == policy && it.expanded == expandedKeys && it.minimum == foldMinimum
+                it.policy == policy && it.expanded == expandedKeys && it.minimum == foldMinimum &&
+                    it.turnSummaries == turnSummaries
             }
             val stable = when {
                 prev != null && (prev.raw === raw || prev.raw.version == raw.version) -> prev.items
@@ -199,18 +226,18 @@ object ChatFeedCache {
                     raw.feed[prev.raw.feed.size].let { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
                     prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] } -> {
                     val delta = applyDisplayPolicyAndFolding(
-                        raw.feed.subList(prev.raw.feed.size, raw.feed.size), policy, expandedKeys, foldMinimum
+                        raw.feed.subList(prev.raw.feed.size, raw.feed.size), policy, expandedKeys, foldMinimum, turnSummaries
                     )
                     (prev.items + delta).also {
-                        displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it)
+                        displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, turnSummaries, it)
                     }
                 }
                 else -> applyDisplayPolicyAndFolding(
-                    raw.feed, policy, expandedKeys, foldMinimum
-                ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it) }
+                    raw.feed, policy, expandedKeys, foldMinimum, turnSummaries
+                ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, turnSummaries, it) }
             }
             val tail = applyDisplayPolicyAndFolding(
-                items.subList(split, items.size), policy, expandedKeys, foldMinimum
+                items.subList(split, items.size), policy, expandedKeys, foldMinimum, turnSummaries
             )
             return stable + tail
         }
@@ -393,8 +420,10 @@ object ChatFeedCache {
                 }
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
-                    if (md.isNotBlank()) {
-                        val parsed = if (isStreaming && sb === lastBlock && sessionParser != null) {
+                    if (sb.markdownBlocks.isNotEmpty() || md.isNotBlank()) {
+                        val parsed = if (sb.canonicalMarkdownPresent || sb.markdownBlocks.isNotEmpty()) {
+                            sb.markdownBlocks.map { it.toUiMarkdownBlock() }
+                        } else if (isStreaming && sb === lastBlock && sessionParser != null) {
                             sessionParser.parseStreamingMarkdown(msg, sb.id, md)
                         } else {
                             parseProse(md, retain = !isStreaming || sb !== lastBlock)

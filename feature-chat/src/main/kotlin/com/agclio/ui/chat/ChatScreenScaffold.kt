@@ -136,18 +136,21 @@ internal fun ChatScreenScaffold(
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
     val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val focusedRustChrome = observedRustChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
+    val legacyTaskMessages = if (focusedRustChrome.hasCanonicalPlan && focusedRustChrome.hasCanonicalSubagents) emptyList() else messages
     val chromeDerived by produceState(
         initialValue = Pair<com.agclio.domain.model.StructuredBlock.PlanProgress?, List<com.agclio.domain.model.StructuredBlock.SubagentActivity>>(
             null,
             emptyList(),
         ),
         currentConv?.id,
-        messages,
+        legacyTaskMessages,
         conversations,
         liveRunSnapshot,
         focusedRustChrome.hasCanonicalPlan,
         focusedRustChrome.canonicalPlan,
         focusedRustChrome.canonicalSubagents,
+        focusedRustChrome.hasCanonicalSubagents,
+        focusedRustChrome.canonicalSubagentIds,
         isReadOnlyChat,
     ) {
         if (isReadOnlyChat) {
@@ -155,16 +158,24 @@ internal fun ChatScreenScaffold(
             return@produceState
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
+            val taskMessages = if (legacyTaskMessages.isEmpty()) emptyList() else chatChromeTaskMessages(currentConv?.id, legacyTaskMessages)
             val projectedPlan = if (focusedRustChrome.hasCanonicalPlan) focusedRustChrome.canonicalPlan
-                else activeSessionPlan(taskMessages)
+                else legacyActiveSessionPlan(taskMessages)
             val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
             // Token updates do not change which child conversations belong to this chat.
             val hubChildren = hubSubagentConversations(currentConv?.id, conversations)
-            val projectedSubagents = activeSessionSubagents(taskMessages)
-            val subagentsWithHubState = mergeHubSubagentConversations(projectedSubagents, hubChildren)
-            val subagentsWithCanonical = mergeCanonicalSubagents(subagentsWithHubState, focusedRustChrome.canonicalSubagents)
-            val subagents = mergeRunSnapshotSubagents(subagentsWithCanonical, liveRunSnapshot)
+            val subagents = if (focusedRustChrome.hasCanonicalSubagents) {
+                // Do not let host conversation records override the real native rows.
+                // Independently running Hub children are a separate host-owned source.
+                val canonical = focusedRustChrome.canonicalSubagents
+                val nativeIds = focusedRustChrome.canonicalSubagentIds
+                mergeHubSubagentConversations(canonical, hubChildren.filterNot { it.id in nativeIds })
+            } else {
+                val projected = legacyActiveSessionSubagents(taskMessages)
+                val withHub = mergeHubSubagentConversations(projected, hubChildren)
+                val withCanonical = mergeCanonicalSubagents(withHub, focusedRustChrome.canonicalSubagents)
+                mergeRunSnapshotSubagents(withCanonical, liveRunSnapshot)
+            }
             plan to subagents
         }
     }
@@ -299,7 +310,7 @@ internal fun ChatScreenScaffold(
                                             edge = DsEdge.Top,
                                             backdrop = materialVisible,
                                             solidFraction = DS_CHAT_TOP_EDGE_SOLID_FRACTION,
-                                            preferCanvasFadeInLight = true,
+                                            fadeFrostedBoundary = true,
                                         )
                                 )
                             }
@@ -424,6 +435,19 @@ internal fun ChatScreenScaffold(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
+                        val browserVisible = !isReadOnlyChat && isBrowserSurfaceVisible &&
+                            dialogs.settingsRequest == null && !drawerFullyOpen
+                        val browserKey = viewModel.chatSessionKeyFor(currentConv)
+                        val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
+                        val browserOwnerMatches = remember(browserKey, browserRuntime, viewModel) {
+                            { owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner ->
+                                browserKey != null && owner.profile == browserKey.profile && (
+                                    (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
+                                        owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
+                                        browserKey.provider.wire, browserKey.conversationId, owner)
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -454,6 +478,8 @@ internal fun ChatScreenScaffold(
                                     topOverlayPadding = paddingValues.calculateTopPadding(),
                                     previewRouteVisible = isVisible && materialVisible && !drawerFullyOpen &&
                                         dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer,
+                                    browserPreviewVisible = browserVisible,
+                                    browserOwnerMatches = browserOwnerMatches,
                                     onPullUpNewChat = {
                                         conversationBackStack.clear()
                                         viewModel.startNewChat()
@@ -569,23 +595,7 @@ internal fun ChatScreenScaffold(
                                         isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
                                     ChatBackgroundAction(viewModel, currentConv, composerUiState.activeRunState,
                                         isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
-                                    val browserVisible = isBrowserSurfaceVisible && dialogs.settingsRequest == null && !drawerFullyOpen
-                                    val browserKey = viewModel.chatSessionKeyFor(currentConv)
-                                    val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
-                                    val browserOwnerMatches = remember(browserKey, browserRuntime, viewModel) {
-                                        { owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner ->
-                                            browserKey != null && owner.profile == browserKey.profile && (
-                                                (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
-                                                    owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
-                                                    browserKey.provider.wire, browserKey.conversationId, owner)
-                                            )
-                                        }
-                                    }
-                                    com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
-                                        visible = browserVisible,
-                                        includeSharedPreview = true,
-                                        ownerMatches = browserOwnerMatches,
-                                    )
+
                                 }
                                 ChatComposerArea(
                                     viewModel = viewModel,
@@ -598,7 +608,7 @@ internal fun ChatScreenScaffold(
                                     onComposerWidthChanged = onComposerWidthChanged,
                                     onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
                                     onDockedQuestionChanged = onDockedQuestionChanged,
-                                    workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    workspaceCapsuleVisibleState = scrollState.showWorkspaceCapsuleState,
                                     latestPlan = latestPlan,
                                     activeSubagents = activeSubagents,
                                     teamParentNode = teamExecution.parent,
@@ -625,6 +635,18 @@ internal fun ChatScreenScaffold(
                     }
                 }
             }
+            com.agclio.ui.components.OwnedAgentBrowserTakeoverHost(
+                visible = !isReadOnlyChat && isBrowserSurfaceVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
+                ownerMatches = { owner ->
+                    val browserKey = viewModel.chatSessionKeyFor(currentConv)
+                    val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
+                    browserKey != null && owner.profile == browserKey.profile && (
+                        (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
+                            owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
+                            browserKey.provider.wire, browserKey.conversationId, owner)
+                    )
+                },
+            )
             TopBarMorphingContextHudOverlay(
                 state = contextHudState,
                 modifier = Modifier.zIndex(10f),

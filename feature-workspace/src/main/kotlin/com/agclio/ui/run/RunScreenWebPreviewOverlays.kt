@@ -202,7 +202,7 @@ internal fun AgentStatusPill(
         Row(
             modifier = Modifier
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(AgclioDesign.borders.hairline, accent.copy(alpha = 0.55f), shape)
                 .clickable(onClick = onTogglePause)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -262,7 +262,7 @@ internal fun HmrPulseChip(
         Row(
             modifier = Modifier
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(AgclioDesign.borders.hairline, tint.copy(alpha = 0.45f), shape)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +294,7 @@ internal fun DiagnosticHealthBadge(
     Row(
         modifier = modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(AgclioDesign.borders.hairline, tint.copy(alpha = 0.45f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -331,7 +331,7 @@ internal fun DomBreadcrumbBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(dsGroupedCardColor().copy(alpha = 0.85f))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -343,7 +343,7 @@ internal fun DomBreadcrumbBar(
             Box(
                 modifier = Modifier
                     .clip(chipShape)
-                    .background(if (selected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .background(if (selected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clickable { onSelectAncestor(anc.selector) }
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             ) {

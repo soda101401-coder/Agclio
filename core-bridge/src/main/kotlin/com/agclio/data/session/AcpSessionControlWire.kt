@@ -26,19 +26,11 @@ private fun JsonObject.text(key: String): String? = nonBlankStr(key)
 /** A modern, already-negotiated native session owns these options in its
  * stream snapshot. Draft previews and older/incomplete owner receipts still
  * use the existing catalog route. */
-internal fun SessionSnapshot.ownsAcpSessionControls(): Boolean {
-    if (key.provider != ProviderId.ACP || canonicalMeta.controlTransitions == null ||
-        canonicalMeta.chatChrome == null) return false
-    val ext = nativeExt as? JsonObject ?: return false
-    fun ownerId(name: String): String? = (ext[name] as? JsonPrimitive)?.takeIf { it.isString }
-        ?.contentOrNull?.takeIf { it.isNotBlank() }
-    fun present(name: String) = ext[name]?.let { it != JsonNull } == true
-    if (ownerId("acpProvider") == null || ownerId("executionId") == null ||
-        present("acpNativeDraftAlias") || present("acpOptionsPreview")) return false
-    if (canonicalMeta.runtimeId?.let { it != ownerId("runtimeId") } == true) return false
-    val draft = ext["acpDraftLifecycle"]
-    return draft == null || draft == JsonNull || (draft as? JsonObject)?.text("state") == "sent"
-}
+internal fun SessionSnapshot.ownsAcpSessionControls(): Boolean =
+    key.provider == ProviderId.ACP &&
+        canonicalMeta.controlTransitions != null &&
+        canonicalMeta.chatChrome != null &&
+        canonicalMeta.providerPresentation?.acpOwnsSessionControls == true
 
 /** These legacy negotiated fields are still native data, not provider defaults. */
 internal fun SessionSnapshot.sameAcpNegotiatedOptionInputs(other: SessionSnapshot): Boolean {

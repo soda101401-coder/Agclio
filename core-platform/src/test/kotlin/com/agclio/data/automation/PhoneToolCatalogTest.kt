@@ -11,11 +11,15 @@ class PhoneToolCatalogTest {
         val mcp = AndroidAutomation.tools()
         val native = AndroidAutomation.phoneTools()
         val extra = (mcp.length() until native.length()).map { native.getJSONObject(it).getString("name") }
-        assertEquals(listOf("app_functions_list", "app_functions_execute"), extra)
+        assertEquals(listOf("app_functions_list", "app_functions_execute", "android_display"), extra)
+        val display = native.getJSONObject(native.length() - 1).getJSONObject("inputSchema")
+        assertEquals("action", display.getJSONArray("required").getString(0))
+        val actions = display.getJSONObject("properties").getJSONObject("action").getJSONArray("enum")
+        assertEquals(listOf("status", "start", "stop"), (0 until actions.length()).map { actions.getString(it) })
         for (i in 0 until mcp.length()) {
             val spec = mcp.getJSONObject(i)
             val name = spec.getString("name")
-            assertFalse(name.startsWith("app_functions_"))
+            assertFalse(name.startsWith("app_functions_") || name == "android_display")
             val schema = spec.getJSONObject("inputSchema")
             assertEquals(name, native.getJSONObject(i).getString("name"))
             assertEquals(name, schema.toString(), native.getJSONObject(i).getJSONObject("inputSchema").toString())

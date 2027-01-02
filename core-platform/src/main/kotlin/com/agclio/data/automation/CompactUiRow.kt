@@ -18,8 +18,7 @@ internal fun compactRow(
     if (resourceId.isNotEmpty()) append(" id=").append(clean(resourceId, 120))
     append(" @").append(rect.centerX()).append(',').append(rect.centerY())
     if (includeBounds) append(" [").append(rect.flattenToString()).append(']')
-    val flags = collectFlags(node)
-    if (flags.isNotEmpty()) append(' ').append(flags.joinToString(","))
+    appendFlags(node)
 }
 
 private fun inferRole(node: AccessibilityNodeInfo, classShort: String): String {
@@ -42,19 +41,30 @@ private fun inferRole(node: AccessibilityNodeInfo, classShort: String): String {
     }
 }
 
-private fun collectFlags(node: AccessibilityNodeInfo): Set<String> {
-    val set = LinkedHashSet<String>()
-    if (node.isClickable) set.add("click")
-    if (node.isLongClickable) set.add("long")
-    if (node.isEditable) set.add("edit")
-    if (node.isScrollable) set.add("scroll")
-    if (node.isCheckable) set.add(if (node.isChecked) "checked" else "unchecked")
-    if (node.isSelected) set.add("sel")
-    if (node.isFocused) set.add("focus")
-    if (!node.isEnabled) set.add("disabled")
-    if (node.isPassword) set.add("pwd")
-    return set
+// Fixed order is part of the snapshot fingerprint. Each flag occurs at most once.
+private fun StringBuilder.appendFlags(node: AccessibilityNodeInfo) {
+    val start = length
+    fun flag(name: String) {
+        append(if (length == start) ' ' else ',').append(name)
+    }
+    if (node.isClickable) flag("click")
+    if (node.isLongClickable) flag("long")
+    if (node.isEditable) flag("edit")
+    if (node.isScrollable) flag("scroll")
+    if (node.isCheckable) flag(if (node.isChecked) "checked" else "unchecked")
+    if (node.isSelected) flag("sel")
+    if (node.isFocused) flag("focus")
+    if (!node.isEnabled) flag("disabled")
+    if (node.isPassword) flag("pwd")
 }
+
+internal fun isUiRow(node: AccessibilityNodeInfo, label: String, desc: String): Boolean =
+    label.isNotEmpty() || desc.isNotEmpty() || node.isClickable || node.isLongClickable ||
+        node.isEditable || node.isScrollable || node.isCheckable
+
+internal fun matchesUiFilter(filter: String?, label: String, desc: String, hint: String, id: String): Boolean =
+    filter == null || label.contains(filter, true) || desc.contains(filter, true) ||
+        hint.contains(filter, true) || id.contains(filter, true)
 
 /** Fold only an unambiguous, passive leaf into its clickable parent in compact snapshots. */
 internal fun canLabelFromChild(node: AccessibilityNodeInfo): Boolean =

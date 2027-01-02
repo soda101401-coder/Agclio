@@ -11,12 +11,13 @@ mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
 mod usage_projection;
+pub(crate) mod feed_projection;
 
 use super::{
     sync::{ProjectionDirty, SessionSync},
     types::{
         now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
-        SessionEventEnvelope, SessionKey, SessionMessage, ToolRecord, SessionSnapshot,
+        SessionEventEnvelope, SessionKey, SessionMessage, SessionPlan, ToolRecord, SessionSnapshot, FoldedChildReceipt,
     },
 };
 use serde_json::Value;
@@ -61,6 +62,7 @@ struct SessionSlot {
     unpersisted_stream_bytes: usize,
     last_persist_ms: i64,
     projection_dirty: ProjectionDirty,
+    markdown_streams: HashMap<(String, usize), super::markdown_blocks::IncrementalMarkdownState>,
 }
 
 impl SessionSlot {
@@ -68,6 +70,7 @@ impl SessionSlot {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let mut snapshot = SessionSnapshot::empty(key);
         snapshot.bridge_epoch = bridge_epoch;
+        snapshot.canonical_meta.subagent_projection_complete = true;
         let now = now_ms();
         Self {
             snapshot,
@@ -81,6 +84,7 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: now,
             projection_dirty: ProjectionDirty::ALL,
+            markdown_streams: HashMap::new(),
         }
     }
 
@@ -88,6 +92,9 @@ impl SessionSlot {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         snapshot.bridge_epoch = bridge_epoch;
         sync_canonical_meta(&mut snapshot);
+        for msg in &mut snapshot.messages {
+            project_message_markdown(msg);
+        }
         let last_touch_ms = snapshot.updated_at_ms.max(now_ms());
         let durable_revision = snapshot.revision;
         Self {
@@ -104,6 +111,7 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: last_touch_ms,
             projection_dirty: ProjectionDirty::ALL,
+            markdown_streams: HashMap::new(),
         }
     }
 
@@ -487,6 +495,7 @@ impl SessionStore {
             slot.storage_dirty.merge(sqlite_rows::Dirty::replacement(&slot.snapshot,&snapshot));
             slot.snapshot = snapshot.clone();
             slot.projection_dirty = ProjectionDirty::default();
+            slot.markdown_streams.clear();
             if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
@@ -500,6 +509,11 @@ impl SessionStore {
                     snapshot: Box::new(snapshot.clone()),
                 },
                 canonical_meta: None,
+                markdown_block_patch: None,
+                resolved_plans: None,
+                subagent_resolved: false,
+                resolved_subagents: None,
+                folded_children: Vec::new(),
             });
             slot.push_event(event);
             snapshot
@@ -598,6 +612,9 @@ impl SessionStore {
             let mut delta = prepare_wire_delta(&slot.snapshot, delta, &mut usage_inputs_changed);
             let mut usage_prices_complete = None;
             match &mut delta {
+                SessionDelta::MessageUpsert { message } => {
+                    project_message_markdown(message);
+                }
                 SessionDelta::ContextUpdated { context_state } => {
                     super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
                 }
@@ -606,6 +623,13 @@ impl SessionStore {
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
+                    recover_legacy_plan_owners(snapshot);
+                    recover_legacy_subagent_owners(snapshot);
+                    snapshot.canonical_meta.plan_projection_complete = true;
+                    snapshot.canonical_meta.subagent_projection_complete = true;
+                    for message in &mut snapshot.messages {
+                        project_message_markdown(message);
+                    }
                     super::memory_context_boundary::retain_on_replace(&slot.snapshot,snapshot);
                     super::telemetry_recovery::retain_history_receipts(&slot.snapshot, snapshot);
                     let mut ctx = snapshot.context_state.clone();
@@ -628,20 +652,73 @@ impl SessionStore {
             slot.snapshot.bridge_epoch = epoch;
             let meta_before = (usage_inputs_changed || usage_prices_complete.is_some() || matches!(&delta,
                 SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
-                SessionDelta::RunStateChanged { .. }))
+                SessionDelta::RunStateChanged { .. } | SessionDelta::ToolRecordUpsert { .. } |
+                SessionDelta::MessageUpsert { .. } | SessionDelta::MessageFinish { .. } |
+                SessionDelta::ThoughtAppend { .. }))
                 .then(|| slot.snapshot.canonical_meta.clone());
+            let previous_plans = matches!(&delta, SessionDelta::NativeExtPatched { patch }
+                if key.provider == ProviderId::Dsh && (patch.get("todos").is_some() ||
+                    patch.get("dshOwner").is_some_and(|owner| Some(owner) != slot.snapshot.native_ext.get("dshOwner"))))
+                .then(|| slot.snapshot.plans.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
+            let mut markdown_block_patch: Option<super::types::MarkdownBlockPatch> = None;
+            let mut subagent_rows_changed = false;
+            let mut folded_children = Vec::new();
             if matches!(&delta,SessionDelta::SnapshotReplaced{..}){
                 // Replacement reducer owns the whole new snapshot. Move (do not
                 // clone) the former vector and compare the normalized rows once.
+                slot.markdown_streams.clear();
                 let previous=std::mem::take(&mut slot.snapshot.messages);
                 apply_delta_to_snapshot(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.merge(sqlite_rows::Dirty::replacement_messages(&previous,&slot.snapshot.messages));
             }else{
                 slot.storage_dirty.mark_delta(&slot.snapshot,&delta);
-                let folded_rows=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
+                let (folded_rows, child_changed, receipts)=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.mark_rows(folded_rows);
+                subagent_rows_changed = child_changed;
+                folded_children = receipts;
+                match &delta {
+                    SessionDelta::MessageAppend { message_id, role, .. } if role == "assistant" => {
+                        if let Some(msg) = slot.snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
+                            if let Some((block_idx, MessageBlock::Text { text, markdown_blocks })) =
+                                msg.blocks.iter_mut().enumerate().rev().find(|(_, b)| matches!(b, MessageBlock::Text { .. }))
+                            {
+                                let state = slot.markdown_streams.entry((message_id.clone(), block_idx)).or_default();
+                                let (parsed, patch) = state.update(message_id, block_idx, text);
+                                *markdown_blocks = parsed;
+                                markdown_block_patch = Some(patch);
+                            }
+                        }
+                    }
+                    SessionDelta::MessageFinish { message_id, .. } => {
+                        if let Some(msg) = slot.snapshot.messages.iter_mut().find(|m| m.id == *message_id && m.role == "assistant") {
+                            for (block_idx, b) in msg.blocks.iter_mut().enumerate() {
+                                if let MessageBlock::Text { text, markdown_blocks } = b {
+                                    let state = slot.markdown_streams.entry((message_id.clone(), block_idx)).or_default();
+                                    let (parsed, patch) = state.update(message_id, block_idx, text);
+                                    *markdown_blocks = parsed;
+                                    markdown_block_patch = Some(patch.with_previous(markdown_block_patch.take()));
+                                }
+                            }
+                        }
+                        slot.markdown_streams.retain(|(mid, _), _| mid != message_id);
+                    }
+                    SessionDelta::MessageUpsert { message } => {
+                        slot.markdown_streams.retain(|(mid, _), _| mid != &message.id);
+                    }
+                    _ => {}
+                }
+                if matches!(
+                    &delta,
+                    SessionDelta::ToolRecordUpsert { .. }
+                        | SessionDelta::MessageUpsert { .. }
+                        | SessionDelta::MessageFinish { .. }
+                        | SessionDelta::ThoughtAppend { .. }
+                ) {
+                    let derived_turns = feed_projection::derive_turn_summaries(&slot.snapshot);
+                    slot.snapshot.canonical_meta.turn_summaries = Some(derived_turns);
+                }
             }
             if let Some(prices_complete) = usage_prices_complete {
                 slot.snapshot.bridge_epoch = epoch;
@@ -685,6 +762,30 @@ impl SessionStore {
             if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
+            let resolved_plans = previous_plans.filter(|before| *before != slot.snapshot.plans)
+                .map(|_| slot.snapshot.plans.clone());
+            if key.provider == ProviderId::Dsh {
+                // The provider's raw todo list is consumed by Rust. The peer sees
+                // only the resolved typed plans, in this same native revision.
+                if let SessionDelta::NativeExtPatched { patch: Value::Object(patch) } = &mut delta {
+                    patch.remove("todos");
+                }
+            }
+            if let SessionDelta::CanonicalMetaUpdated { canonical_meta } = &mut delta {
+                canonical_meta.plan_projection_complete = true;
+                canonical_meta.subagent_projection_complete = true;
+            }
+            let subagent_resolved = if let SessionDelta::SubagentUpdated { subagent } = &mut delta {
+                if let Some(index) = super::subagent_types::resolved_subagent_index(&slot.snapshot.subagents, subagent) {
+                    let row = &slot.snapshot.subagents[index];
+                    *subagent = row.clone();
+                    true
+                } else { false }
+            } else { false };
+            let resolved_subagents = subagent_rows_changed.then(|| slot.snapshot.subagents.clone());
+            if let SessionDelta::SnapshotReplaced { snapshot } = &mut delta {
+                snapshot.subagents = slot.snapshot.subagents.clone();
+            }
             let canonical_meta = meta_before.filter(|before| *before != slot.snapshot.canonical_meta)
                 .map(|_| slot.snapshot.canonical_meta.clone());
             slot.last_touch_ms = ts;
@@ -708,6 +809,11 @@ impl SessionStore {
                 ts_ms: ts,
                 delta,
                 canonical_meta,
+                markdown_block_patch,
+                resolved_plans,
+                subagent_resolved,
+                resolved_subagents,
+                folded_children,
             });
             slot.push_event(event.clone());
             let snap = delta_is_durable.then(|| slot.snapshot.clone());
@@ -974,8 +1080,14 @@ fn synthesize_default_blocks(msg: &SessionMessage) -> Vec<MessageBlock> {
         });
     }
     if !msg.text.is_empty() {
+        let markdown_blocks = if msg.role == "assistant" {
+            super::markdown_blocks::parse_markdown_blocks(&msg.text)
+        } else {
+            Vec::new()
+        };
         blocks.push(MessageBlock::Text {
             text: msg.text.clone(),
+            markdown_blocks,
         });
     }
     blocks
@@ -985,11 +1097,12 @@ fn append_text_block(blocks: &mut Vec<MessageBlock>, chunk: &str) {
     if chunk.is_empty() {
         return;
     }
-    if let Some(MessageBlock::Text { text }) = blocks.last_mut() {
+    if let Some(MessageBlock::Text { text, .. }) = blocks.last_mut() {
         text.push_str(chunk);
     } else {
         blocks.push(MessageBlock::Text {
             text: chunk.to_owned(),
+            markdown_blocks: Vec::new(),
         });
     }
 }
@@ -1018,10 +1131,22 @@ fn ensure_tool_block(blocks: &mut Vec<MessageBlock>, tool_id: &str) {
     }
 }
 
-fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
+fn project_message_markdown(msg: &mut SessionMessage) {
     if msg.blocks.is_empty() {
         msg.blocks = synthesize_default_blocks(msg);
+    } else if msg.role == "assistant" {
+        for block in &mut msg.blocks {
+            if let MessageBlock::Text { text, markdown_blocks } = block {
+                if markdown_blocks.is_empty() && !text.is_empty() {
+                    *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
+                }
+            }
+        }
     }
+}
+
+fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
+    project_message_markdown(msg);
     if msg.content_rev <= prev_rev {
         msg.content_rev = prev_rev.saturating_add(1);
     }
@@ -1029,9 +1154,7 @@ fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
 
 fn normalize_snapshot_messages(snapshot: &mut SessionSnapshot) {
     for msg in &mut snapshot.messages {
-        if msg.blocks.is_empty() {
-            msg.blocks = synthesize_default_blocks(msg);
-        }
+        project_message_markdown(msg);
         if msg.content_rev == 0 {
             msg.content_rev = 1;
         }
@@ -1154,10 +1277,12 @@ fn tool_is_claude_subagent_parent(tool: &ToolRecord) -> bool {
 /// Computes canonical Claude child-subagent activity digests on owning parent `ToolRecord`s
 /// (`meta["childActivity"]`) and tags folded child messages with `meta["foldedIntoParentToolId"]`.
 /// Orphaned child messages without a matching parent card remain untagged and visible.
-fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
+fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> (Vec<usize>, bool, Vec<FoldedChildReceipt>) {
     let mut changed = Vec::new();
+    let mut receipts = Vec::new();
+    let mut subagent_changed = false;
     if snapshot.key.provider != ProviderId::Claude || snapshot.messages.is_empty() {
-        return changed;
+        return (changed, subagent_changed, receipts);
     }
     let mut parent_tool_ids = std::collections::HashSet::<String>::new();
     for msg in &snapshot.messages {
@@ -1167,25 +1292,18 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             }
         }
     }
-    if parent_tool_ids.is_empty() {
-        return changed;
-    }
-
-    #[derive(Default)]
-    struct ChildDigest {
-        tool_count: u64,
-        last_tool_name: Option<String>,
-        last_text_snippet: Option<String>,
-        latest_timestamp_ms: i64,
-    }
-    let mut digests = std::collections::HashMap::<String, ChildDigest>::new();
+    use super::subagent_types::SubagentChildActivity;
+    let mut digests = std::collections::HashMap::<String, SubagentChildActivity>::new();
     for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let Some(parent_id) = claude_message_parent_tool_use_id(msg) else {
             continue;
         };
         if !parent_tool_ids.contains(&parent_id) {
             if let Value::Object(map) = &mut msg.meta {
-                if map.remove("foldedIntoParentToolId").is_some() { changed.push(ordinal); }
+                if map.remove("foldedIntoParentToolId").is_some() {
+                    changed.push(ordinal);
+                    receipts.push(FoldedChildReceipt { message_id: msg.id.clone(), parent_tool_id: None });
+                }
             }
             continue;
         }
@@ -1196,6 +1314,7 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             if map.get("foldedIntoParentToolId").and_then(Value::as_str) != Some(parent_id.as_str()) {
                 map.insert("foldedIntoParentToolId".to_owned(), Value::String(parent_id.clone()));
                 changed.push(ordinal);
+                receipts.push(FoldedChildReceipt { message_id: msg.id.clone(), parent_tool_id: Some(parent_id.clone()) });
             }
         }
         let entry = digests.entry(parent_id).or_default();
@@ -1221,39 +1340,33 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
         entry.latest_timestamp_ms = entry.latest_timestamp_ms.max(msg.updated_at_ms);
     }
 
-    if digests.is_empty() {
-        return changed;
-    }
-
     for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let mut touched = false;
         for tool in &mut msg.tool_calls {
-            let Some(digest) = digests.get(&tool.id) else {
-                continue;
-            };
-            let mut obj = serde_json::Map::new();
-            obj.insert("toolCount".to_owned(), serde_json::json!(digest.tool_count));
-            if let Some(name) = &digest.last_tool_name {
-                obj.insert("lastToolName".to_owned(), serde_json::json!(name));
-            }
-            if let Some(snippet) = &digest.last_text_snippet {
-                obj.insert("lastTextSnippet".to_owned(), serde_json::json!(snippet));
-            }
-            if digest.latest_timestamp_ms > 0 {
-                obj.insert(
-                    "latestTimestampMs".to_owned(),
-                    serde_json::json!(digest.latest_timestamp_ms),
-                );
-            }
-            let next_val = Value::Object(obj);
-            if tool.meta.get("childActivity") != Some(&next_val) {
-                if !tool.meta.is_object() {
-                    tool.meta = serde_json::json!({});
+            if !tool_is_claude_subagent_parent(tool) { continue; }
+            let activity = digests.get(&tool.id).cloned().or_else(|| {
+                tool.meta.get("childActivity").and_then(|raw| serde_json::from_value::<SubagentChildActivity>(raw.clone()).ok())
+            });
+            let Some(activity) = activity else { continue; };
+            let Some(mut incoming) = super::drivers::subagent_projection::build_tool_subagent(tool, msg.turn_id.as_deref()) else { continue; };
+            let row = super::subagent_types::resolved_subagent_index(&snapshot.subagents, &incoming)
+                .map(|index| &mut snapshot.subagents[index]);
+            if let Some(row) = row {
+                if row.child_activity.as_ref() != Some(&activity) &&
+                    row.child_activity.as_ref().is_none_or(|old| activity.latest_timestamp_ms >= old.latest_timestamp_ms) {
+                    row.child_activity = Some(activity);
+                    subagent_changed = true;
                 }
-                if let Value::Object(map) = &mut tool.meta {
-                    map.insert("childActivity".to_owned(), next_val);
-                }
-                touched = true;
+            } else {
+                incoming.updated_at_ms = msg.updated_at_ms;
+                incoming.child_activity = Some(activity);
+                super::subagent_types::upsert_subagent(&mut snapshot.subagents, incoming);
+                subagent_changed = true;
+            }
+            // Retire the old duplicated digest in ToolRecord.meta. New child
+            // stream updates now only change the canonical subagent header row.
+            if let Some(meta) = tool.meta.as_object_mut() {
+                if meta.remove("childActivity").is_some() { touched = true; }
             }
         }
         if touched {
@@ -1261,7 +1374,7 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             changed.push(ordinal);
         }
     }
-    changed
+    (changed, subagent_changed, receipts)
 }
 
 fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
@@ -1273,18 +1386,22 @@ fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
     }
 }
 
-fn invalidate_acp_child_receipts(snapshot: &mut SessionSnapshot, execution: Option<&str>) {
-    if snapshot.key.provider != super::types::ProviderId::Acp { return; }
+fn invalidate_acp_child_receipts(snapshot: &mut SessionSnapshot, execution: Option<&str>) -> bool {
+    if snapshot.key.provider != super::types::ProviderId::Acp { return false; }
+    let mut changed = false;
     for child in &mut snapshot.subagents {
         if execution.is_some() && child.acp_activity.as_ref().and_then(|a|a.execution_id.as_deref()) == execution {
             continue;
         }
         if super::subagent_types::subagent_status_active(&child.status) {
             child.status = "unknown".into();
+            changed = true;
         }
+        changed |= child.acp_activity.is_some() || child.can_cancel;
         child.acp_activity = None;
         child.can_cancel = false;
     }
+    changed
 }
 
 fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
@@ -1519,7 +1636,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
     delta: &SessionDelta,
     revision: u64,
     ts_ms: i64,
-) -> Vec<usize> {
+) -> (Vec<usize>, bool, Vec<FoldedChildReceipt>) {
+    let mut subagents_changed = false;
     snapshot.revision = revision;
     snapshot.updated_at_ms = ts_ms;
     match delta {
@@ -1550,7 +1668,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 let blocks = if chunk.is_empty() {
                     Vec::new()
                 } else {
-                    vec![MessageBlock::Text { text: chunk.clone() }]
+                    vec![MessageBlock::Text { text: chunk.clone(), markdown_blocks: Vec::new() }]
                 };
                 snapshot.messages.push(SessionMessage {
                     id: message_id.clone(),
@@ -1580,9 +1698,9 @@ fn apply_delta_to_snapshot_with_fold_rows(
                         .filter(|b| matches!(b, MessageBlock::Text { .. }))
                         .count();
                     if text_block_count == 0 && !text.is_empty() {
-                        existing.blocks.push(MessageBlock::Text { text: text.clone() });
+                        existing.blocks.push(MessageBlock::Text { text: text.clone(), markdown_blocks: Vec::new() });
                     } else if text_block_count == 1 {
-                        if let Some(MessageBlock::Text { text: slot }) = existing
+                        if let Some(MessageBlock::Text { text: slot, .. }) = existing
                             .blocks
                             .iter_mut()
                             .find(|b| matches!(b, MessageBlock::Text { .. }))
@@ -1772,10 +1890,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
         SessionDelta::SlashCommandsUpdated { slash_commands } => {
             snapshot.slash_commands = slash_commands.clone();
         }
-        SessionDelta::PlanUpdated { plan } => {
-            if let Some(existing) = snapshot.plans.iter_mut().find(|p| p.plan_id == plan.plan_id) { *existing = plan.clone(); } else { snapshot.plans.push(plan.clone()); }
-        }
-        SessionDelta::PlanRemoved { plan_id } => snapshot.plans.retain(|p| p.plan_id != *plan_id),
+        SessionDelta::PlanUpdated { plan } => replace_plan(&mut snapshot.plans, &plan.plan_id, Some(plan.clone())),
+        SessionDelta::PlanRemoved { plan_id } => replace_plan(&mut snapshot.plans, plan_id, None),
         SessionDelta::SubagentUpdated { subagent } => super::subagent_types::upsert_subagent(&mut snapshot.subagents, subagent.clone()),
         SessionDelta::SubagentRemoved { subagent_id } => snapshot.subagents.retain(|s| s.subagent_id != *subagent_id),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
@@ -1796,6 +1912,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let owner_generation =
                 canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
             let execution_id = canonical_execution_id(&snapshot.native_ext);
+            let derived_turns = feed_projection::derive_turn_summaries(snapshot);
+            let turn_summaries = Some(derived_turns);
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
@@ -1807,15 +1925,32 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.terminal_receipt = terminal_receipt;
             snapshot.canonical_meta.owner_generation = owner_generation;
             snapshot.canonical_meta.execution_id = execution_id;
+            snapshot.canonical_meta.turn_summaries = turn_summaries;
+            snapshot.canonical_meta.plan_projection_complete = true;
+            snapshot.canonical_meta.subagent_projection_complete = true;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
                 Some(snapshot.native_ext["executionId"].as_str().map(str::to_owned))
             } else { None };
+            if snapshot.key.provider == ProviderId::Dsh {
+                let owner_changed = patch.get("dshOwner").is_some_and(|owner| Some(owner) != snapshot.native_ext.get("dshOwner"));
+                if owner_changed {
+                    replace_plan(&mut snapshot.plans, super::drivers::subagent_projection::DSH_TODOS_PLAN_ID, None);
+                }
+                if let Some(todos) = patch.get("todos") {
+                    // Same lock/revision as the accepted control sequence; an old
+                    // projection cannot race a later typed Todo list.
+                    apply_dsh_todos(&mut snapshot.plans, todos);
+                }
+            }
             merge_json(&mut snapshot.native_ext, patch);
+            if snapshot.key.provider == ProviderId::Dsh {
+                if let Some(ext) = snapshot.native_ext.as_object_mut() { ext.remove("todos"); }
+            }
             if let Some(previous) = previous_acp_owner {
                 let current = snapshot.native_ext["executionId"].as_str().map(str::to_owned);
-                if previous != current { invalidate_acp_child_receipts(snapshot, current.as_deref()); }
+                if previous != current { subagents_changed = invalidate_acp_child_receipts(snapshot, current.as_deref()); }
             }
             sync_canonical_meta(snapshot);
         }
@@ -1830,9 +1965,10 @@ fn apply_delta_to_snapshot_with_fold_rows(
         }
     }
     if snapshot.key.provider == ProviderId::Claude && claude_delta_may_affect_subagent_fold(snapshot, delta) {
-        return fold_claude_subagent_digests(snapshot);
+        let (rows, changed, receipts) = fold_claude_subagent_digests(snapshot);
+        return (rows, subagents_changed || changed, receipts);
     }
-    Vec::new()
+    (Vec::new(), subagents_changed, Vec::new())
 }
 
 /// Fast-path gate on the streaming hot path so top-level assistant text appends
@@ -1942,7 +2078,80 @@ pub(crate) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<
     non_empty_trimmed(value)
 }
 
+fn replace_plan(plans: &mut Vec<SessionPlan>, id: &str, next: Option<SessionPlan>) {
+    match next {
+        Some(plan) => {
+            if let Some(existing) = plans.iter_mut().find(|p| p.plan_id == id) { *existing = plan; }
+            else { plans.push(plan); }
+        }
+        None => plans.retain(|p| p.plan_id != id),
+    }
+}
+
+fn apply_dsh_todos(plans: &mut Vec<SessionPlan>, todos: &Value) {
+    use super::drivers::subagent_projection::{dsh_todos_plan, DSH_TODOS_PLAN_ID};
+    if let Some(next) = dsh_todos_plan(todos) {
+        replace_plan(plans, DSH_TODOS_PLAN_ID, next);
+    }
+}
+
+fn recover_dsh_todo_owner(snapshot: &mut SessionSnapshot) {
+    if snapshot.key.provider != ProviderId::Dsh { return; }
+    let owner = &snapshot.native_ext["dshOwner"];
+    let owned = owner["generation"].as_str().is_some_and(|generation| !generation.is_empty()) &&
+        match owner["kind"].as_str() {
+            Some("hosted") => owner["runtimeId"].as_str().is_some_and(|value| !value.is_empty()),
+            Some("direct") => owner["baseUrl"].as_str().is_some_and(|value| !value.is_empty())
+                && owner["authority"].as_str().is_some_and(|value| !value.is_empty()),
+            _ => false,
+        };
+    let legacy = !snapshot.canonical_meta.plan_projection_complete &&
+        owned && snapshot.native_ext["dshControlSeq"].as_u64().is_some();
+    if let Some(todos) = snapshot.native_ext.as_object_mut().and_then(|ext| ext.remove("todos")) {
+        // Old builds dual-wrote the source list and the plan in two revisions.
+        // Only an observed same-session owner/sequence can repair that old row.
+        if legacy { apply_dsh_todos(&mut snapshot.plans, &todos); }
+    }
+}
+
+fn recover_legacy_plan_owners(snapshot: &mut SessionSnapshot) {
+    let legacy_plan = !snapshot.canonical_meta.plan_projection_complete;
+    recover_dsh_todo_owner(snapshot);
+    if legacy_plan && snapshot.plans.is_empty() {
+        match snapshot.key.provider {
+            ProviderId::Claude => super::drivers::claude_projection::recover_legacy_plans(snapshot),
+            ProviderId::Opencode => super::drivers::opencode_projection::recover_legacy_plans(snapshot),
+            // Codex historical plan items are prose, not checklist receipts;
+            // AGY/ACP refresh rebuilds from their native trajectory/session updates.
+            _ => {}
+        }
+    }
+}
+
+fn recover_legacy_subagent_owners(snapshot: &mut SessionSnapshot) {
+    if snapshot.canonical_meta.subagent_projection_complete || !snapshot.subagents.is_empty() { return; }
+    for message in &snapshot.messages {
+        if message.role != "assistant" { continue; }
+        for tool in &message.tool_calls {
+            let Some(mut row) = super::drivers::subagent_projection::build_tool_subagent(tool, message.turn_id.as_deref()) else { continue; };
+            // A management tool without the actual child ID is not evidence of
+            // a newly launched child in a restored transcript.
+            if row.child_session_id.is_none() && !matches!(tool.name.trim().to_ascii_lowercase().as_str(),
+                "spawn_agent" | "agent" | "task" | "subagent" | "invoke_subagent") { continue; }
+            row.updated_at_ms = message.updated_at_ms;
+            if super::subagent_types::subagent_status_active(&row.status) &&
+                !matches!(snapshot.run_state.phase, RunPhase::Running | RunPhase::WaitingApproval) {
+                row.status = "unknown".to_owned();
+                row.can_cancel = false;
+            }
+            super::subagent_types::upsert_subagent(&mut snapshot.subagents, row);
+        }
+    }
+}
+
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
+    recover_legacy_plan_owners(snapshot);
+    recover_legacy_subagent_owners(snapshot);
     run_projection::hydrate_slash_commands(snapshot);
     let ext = &snapshot.native_ext;
     let title = non_empty_trimmed(ext.get("title"))
@@ -1987,6 +2196,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let terminal_receipt = run_projection::derive_terminal_receipt(snapshot.key.provider, ext);
     let owner_generation = canonical_owner_generation(snapshot.key.provider, ext);
     let execution_id = canonical_execution_id(ext);
+    let derived_turns = feed_projection::derive_turn_summaries(snapshot);
+    let turn_summaries = Some(derived_turns);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id,
@@ -2009,6 +2220,9 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         terminal_receipt,
         owner_generation,
         execution_id,
+        turn_summaries,
+        plan_projection_complete: true,
+        subagent_projection_complete: true,
     };
 }
 
@@ -2035,6 +2249,91 @@ mod checkpoint_tests;
 mod p0_projection_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn old_subagent_recovery_accepts_only_native_identity_and_current_empty_never_rehydrates() {
+        let key=SessionKey::validated("default",ProviderId::Codex,"legacy-subagent").unwrap();
+        let mut snapshot=SessionSnapshot::empty(key);
+        snapshot.canonical_meta.subagent_projection_complete=false;
+        snapshot.messages.push(SessionMessage {id:"m".into(),role:"assistant".into(),text:String::new(),thought:None,
+            tool_calls:vec![
+                ToolRecord{id:"launch".into(),kind:"subagent".into(),name:"spawn_agent".into(),status:"running".into(),
+                    command:Some("Review".into()),output:String::new(),exit_code:None,meta:json!({"childThreadId":"actual-child"})},
+                ToolRecord{id:"unknown-wait".into(),kind:"subagent".into(),name:"wait_agent".into(),status:"running".into(),
+                    command:None,output:String::new(),exit_code:None,meta:Value::Null}
+            ],blocks:vec![],content_rev:1,turn_id:Some("turn".into()),streaming:false,meta:Value::Null,updated_at_ms:100});
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.subagents.len(),1);
+        assert_eq!(snapshot.subagents[0].subagent_id,"actual-child");
+        assert_eq!(snapshot.subagents[0].status,"unknown");
+        assert!(!snapshot.subagents[0].can_cancel);
+        snapshot.subagents.clear();
+        sync_canonical_meta(&mut snapshot);
+        assert!(snapshot.subagents.is_empty());
+    }
+
+    #[test]
+    fn native_subagent_events_publish_resolved_id_and_never_replay_partial_stale_status() {
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Codex,"typed-subagent").unwrap();
+        let terminal=serde_json::from_value(json!({"subagentId":"original","childSessionId":"child","status":"completed",
+            "role":"reviewer","updatedAtMs":200,"canCancel":false})).unwrap();
+        store.apply_delta(&key,SessionDelta::SubagentUpdated {subagent:terminal});
+        let stale=serde_json::from_value(json!({"subagentId":"alternate","childSessionId":"child","status":"running",
+            "updatedAtMs":100,"canCancel":true})).unwrap();
+        let event=store.apply_delta(&key,SessionDelta::SubagentUpdated{subagent:stale});
+        assert!(event.subagent_resolved);
+        let SessionDelta::SubagentUpdated {subagent}=&event.delta else{panic!("final row")};
+        assert_eq!(subagent.subagent_id,"original");
+        assert_eq!(subagent.status,"completed");
+        assert_eq!(subagent.role.as_deref(),Some("reviewer"));
+        assert!(!subagent.can_cancel);
+        assert_eq!(store.snapshot(&key).unwrap().subagents,vec![subagent.clone()]);
+        store.apply_delta(&key,SessionDelta::SubagentRemoved{subagent_id:"original".into()});
+        assert!(store.snapshot(&key).unwrap().subagents.is_empty());
+    }
+
+    #[test]
+    fn dsh_legacy_todo_recovery_uses_owned_seq_once_and_never_replaces_current_projection() {
+        let key = SessionKey::validated("default", ProviderId::Dsh, "migrate-todos").unwrap();
+        let mut snapshot = SessionSnapshot::empty(key);
+        snapshot.canonical_meta.plan_projection_complete = false;
+        snapshot.native_ext = json!({"dshOwner":{"kind":"hosted","runtimeId":"linux","generation":"g"},"dshControlSeq":42,
+            "todos":[{"content":"newer native todo","status":"completed"}]});
+        apply_dsh_todos(&mut snapshot.plans, &json!([{"content":"stale plan","status":"pending"}]));
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.plans[0].entries[0].content,"newer native todo");
+        assert!(snapshot.native_ext.get("todos").is_none());
+        snapshot.native_ext["todos"] = json!([{"content":"stale shadow","status":"pending"}]);
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.plans[0].entries[0].content,"newer native todo");
+        assert!(snapshot.native_ext.get("todos").is_none());
+    }
+
+
+    #[test]
+    fn old_claude_and_opencode_todos_use_existing_native_parsers_once() {
+        for (provider, name, plan_id) in [
+            (ProviderId::Claude, "TodoWrite", "claude-todos"),
+            (ProviderId::Opencode, "todowrite", "opencode-todos"),
+        ] {
+            let key=SessionKey::validated("default", provider, "old-todo").unwrap();
+            let mut snapshot=SessionSnapshot::empty(key);
+            snapshot.canonical_meta.plan_projection_complete=false;
+            snapshot.messages.push(SessionMessage {
+                id:"m".into(),role:"assistant".into(),text:String::new(),thought:None,streaming:false,
+                tool_calls:vec![ToolRecord{id:"t".into(),kind:"tool".into(),name:name.into(),status:"SUCCESS".into(),
+                    command:None,output:String::new(),exit_code:None,meta:json!({"todos":[{"content":"native item","status":"in_progress"}]})}],
+                blocks:vec![],content_rev:1,turn_id:Some("turn".into()),meta:Value::Null,updated_at_ms:1,
+            });
+            sync_canonical_meta(&mut snapshot);
+            assert_eq!(snapshot.plans[0].plan_id,plan_id);
+            assert_eq!(snapshot.plans[0].entries[0].content,"native item");
+            snapshot.plans.clear();
+            sync_canonical_meta(&mut snapshot);
+            assert!(snapshot.plans.is_empty(), "current explicit removal must not resurrect historical todo input");
+        }
+    }
 
     #[test]
     fn normalize_legacy_codex_marks_single_final_reply_per_finished_turn() {
@@ -2198,10 +2497,12 @@ mod p0_projection_tests {
 
         let snap = store.snapshot(&key).unwrap();
         let parent_tool = &snap.messages[0].tool_calls[0];
-        assert_eq!(parent_tool.meta["childActivity"]["toolCount"], json!(1));
-        assert_eq!(parent_tool.meta["childActivity"]["lastToolName"], json!("Grep"));
-        assert_eq!(parent_tool.meta["childActivity"]["lastTextSnippet"], json!("Scanning runtime"));
-        assert_eq!(parent_tool.meta["childActivity"]["latestTimestampMs"], json!(1500));
+        assert!(parent_tool.meta.get("childActivity").is_none());
+        let activity = snap.subagents.iter().find(|row| row.subagent_id == "agent-tu-1").unwrap().child_activity.as_ref().unwrap();
+        assert_eq!(activity.tool_count,1);
+        assert_eq!(activity.last_tool_name.as_deref(),Some("Grep"));
+        assert_eq!(activity.last_text_snippet.as_deref(),Some("Scanning runtime"));
+        assert_eq!(activity.latest_timestamp_ms,1500);
 
         assert_eq!(snap.messages[1].meta["foldedIntoParentToolId"], json!("agent-tu-1"));
         assert!(snap.messages[2].meta.get("foldedIntoParentToolId").is_none());

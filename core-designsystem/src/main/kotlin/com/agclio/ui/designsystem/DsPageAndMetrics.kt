@@ -52,7 +52,7 @@ fun DsPageFrame(
     overlayHeader: Boolean = false,
     overlayHeaderSolidFraction: Float = 0.56f,
     overlayHeaderBackdrop: Boolean = true,
-    overlayHeaderPreferCanvasFadeInLight: Boolean = false,
+    overlayHeaderFadeFrostedBoundary: Boolean = false,
     focusOverlayMotion: DsFocusOverlayState? = null,
     focusOverlayBodyEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
@@ -97,7 +97,7 @@ fun DsPageFrame(
                                         edge = DsEdge.Top,
                                         backdrop = overlayHeaderBackdrop,
                                         solidFraction = overlayHeaderSolidFraction,
-                                        preferCanvasFadeInLight = overlayHeaderPreferCanvasFadeInLight,
+                                        fadeFrostedBoundary = overlayHeaderFadeFrostedBoundary,
                                     )
                                     .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                             ) {

@@ -106,9 +106,23 @@ internal fun hasExplicitInteractivePreviewFence(message: ChatMessage): Boolean {
 
 internal fun extractModifiedPaths(message: ChatMessage): List<String> {
     val paths = mutableListOf<String>()
+    val nativeChanges = message.nativeToolFileChanges
+    if (nativeChanges != null) {
+        for (change in nativeChanges) {
+            if (change.status.uppercase() in failedLegacyStatuses) continue
+            when (ExecutionState.fromLegacyStatus(change.status)) {
+                ExecutionState.FAILED, ExecutionState.REJECTED, ExecutionState.CANCELED, ExecutionState.TERMINATED -> continue
+                else -> Unit
+            }
+            for (entry in change.entries) {
+                if (!entry.changeType.equals("delete", ignoreCase = true) && entry.path.isNotBlank()) paths.add(entry.path)
+            }
+        }
+    }
     for (block in message.structuredBlocks) {
         when (block) {
             is StructuredBlock.FileDiff -> {
+                if (nativeChanges != null) continue
                 if (block.status == ExecutionState.FAILED ||
                     block.status == ExecutionState.REJECTED ||
                     block.status == ExecutionState.CANCELED
@@ -128,6 +142,7 @@ internal fun extractModifiedPaths(message: ChatMessage): List<String> {
                 if (block.uri.isNotBlank()) paths.add(block.uri)
             }
             is StructuredBlock.ToolExecution -> {
+                if (nativeChanges != null) continue
                 val isFileEdit = block.category == ToolSemanticCategory.EDIT_FILE ||
                     block.toolCall.toolType == ToolType.EDIT_FILE
                 if (!isFileEdit) continue
@@ -148,6 +163,7 @@ internal fun extractModifiedPaths(message: ChatMessage): List<String> {
             else -> Unit
         }
     }
+    if (nativeChanges != null) return paths
     for (toolCall in message.toolCalls) {
         if (toolCall.toolType != ToolType.EDIT_FILE) continue
         if (toolCall.status.uppercase() in failedLegacyStatuses) continue
@@ -248,7 +264,7 @@ internal fun rememberFooterPreview(footer: ChatFeedItem.AssistantFooter, workspa
 }
 
 internal fun modifiedPreviewPaths(message: ChatMessage): List<String> {
-    if (message.structuredBlocks.isEmpty() && message.toolCalls.isEmpty()) return emptyList()
+    if (message.structuredBlocks.isEmpty() && message.toolCalls.isEmpty() && message.nativeToolFileChanges.isNullOrEmpty()) return emptyList()
     val paths = extractModifiedPaths(message)
     val hasWebEdit = paths.any { raw ->
         val extension = raw.trim().substringAfterLast('.', "").lowercase()

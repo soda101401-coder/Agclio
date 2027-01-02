@@ -165,6 +165,11 @@ data class ChatMessage(
     @kotlinx.serialization.Transient val renderClientId: String? = null,
     /** A native text item that does not own the turn's reply actions or elapsed time. */
     @kotlinx.serialization.Transient val isReplyFragment: Boolean = false,
+    /** Rust-projected per-turn execution summary & merged file diffs attached to the turn anchor/first assistant message. */
+    @kotlinx.serialization.Transient val turnFeedSummary: CanonicalTurnFeedSummary? = null,
+    /** Presence of the current Rust feed receipt, including a turn with no execution records. */
+    @kotlinx.serialization.Transient val nativeTurnFeedProjection: Boolean = false,
+    @kotlinx.serialization.Transient val nativeToolFileChanges: List<CanonicalToolFileChange>? = null,
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

@@ -47,6 +47,16 @@ internal object AutomationTools {
         })
     }
 
+    // Only AndroidPhoneHost has a verified native owner and display-turn binding.
+    fun displayTool() = tool("android_display",
+        "Manage the independent secondary display. For background work call start yourself, then launch an app. " +
+            "Reuse the display across steps and stop it when finished unless asked to keep it. " +
+            "A user-opened display stays under user control. Never fall back to main on failure.",
+        listOf("action"),
+        "action" to prop("string", "status checks the mode, start opens or reuses, stop releases your display and selects main.",
+            listOf("status", "start", "stop")),
+    )
+
     private val elementId = "element_id" to prop("string", "Element id from the latest tree or action readback, e.g. e12 or bg1e12")
 
     private fun batchStep(): JSONObject {

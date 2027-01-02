@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -56,12 +58,17 @@ private fun TeamDotImeBottomFollower(
     shouldFollow: () -> Boolean,
 ) {
     val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    LaunchedEffect(imeBottomPx) {
-        val total = listState.layoutInfo.totalItemsCount
-        if (imeBottomPx > 0 && total > 0 && shouldFollow()) {
-            listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
-        }
+    val ime = WindowInsets.ime
+    val latestShouldFollow = rememberUpdatedState(shouldFollow)
+    LaunchedEffect(listState, density, ime) {
+        snapshotFlow { ime.getBottom(density) }
+            .distinctUntilChanged()
+            .collect { imeBottomPx ->
+                val total = listState.layoutInfo.totalItemsCount
+                if (imeBottomPx > 0 && total > 0 && latestShouldFollow.value()) {
+                    listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+                }
+            }
     }
 }
 
@@ -172,6 +179,8 @@ internal fun TeamDotTimelineHost(
     activeVideoProject: DotVideoProjectRef? = null,
     videoLive: com.agclio.core.video.VideoLivePreviewState? = null,
     onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
+    browserPreviewVisible: Boolean = false,
+    browserOwnerMatches: ((com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner) -> Boolean)? = null,
     reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
     onToggleReaction: ((String, String) -> Unit)? = null,
     hiddenMessage: TeamDotMessageMenuTarget? = null,
@@ -204,12 +213,71 @@ internal fun TeamDotTimelineHost(
     }
     // An old attachment alone is not a live preview. Only the matching host receipt
     // can announce a running edit, a confirmed frame or a real capture error.
-    val latestUserTime = timeline.getOrNull(lastUserBubbleIndex)?.timestampMs ?: 0L
-    val visibleVideoProject = activeVideoProject?.takeIf { videoLive != null &&
-        (videoLive.running || videoLive.version > 0 && videoLive.updatedAtMs >= latestUserTime) }
+    // Anchor the video preview card to the turn's Dot reply bubble so finished previews
+    // remain available for acceptance while scrolling naturally with the conversation.
+    val visibleVideoProject = activeVideoProject?.takeIf {
+        videoLive != null && onTakeOverVideoStudio != null && (videoLive.running || videoLive.version > 0)
+    }
+    var anchoredVideoBubbleKey by rememberSaveable(activeThreadId, visibleVideoProject?.planId) {
+        mutableStateOf<String?>(null)
+    }
+    val resolvedVideoAnchorKey = remember(
+        timeline,
+        lastUserBubbleIndex,
+        visibleVideoProject?.planId,
+        videoLive?.running,
+        videoLive?.version,
+        videoLive?.updatedAtMs,
+        anchoredVideoBubbleKey,
+    ) {
+        if (visibleVideoProject == null || videoLive == null) {
+            null
+        } else if (videoLive.running) {
+            val runningCandidates = if (lastUserBubbleIndex >= 0) {
+                timeline.drop(lastUserBubbleIndex + 1)
+            } else {
+                timeline
+            }
+            runningCandidates.lastOrNull { it is TeamDotThreadItem.DotBubble }
+                ?.let { (it as TeamDotThreadItem.DotBubble).stableKey }
+        } else {
+            val existing = anchoredVideoBubbleKey?.takeIf { key ->
+                timeline.any { it is TeamDotThreadItem.DotBubble && it.stableKey == key }
+            }
+            if (existing != null) {
+                existing
+            } else {
+                val firstUserAfterUpdate = timeline.indexOfFirst {
+                    it is TeamDotThreadItem.UserBubble && it.timestampMs > videoLive.updatedAtMs
+                }
+                val candidates = if (firstUserAfterUpdate >= 0) {
+                    timeline.subList(0, firstUserAfterUpdate)
+                } else {
+                    timeline
+                }
+                candidates.lastOrNull { it is TeamDotThreadItem.DotBubble }
+                    ?.let { (it as TeamDotThreadItem.DotBubble).stableKey }
+            }
+        }
+    }
+    LaunchedEffect(activeThreadId, visibleVideoProject?.planId, resolvedVideoAnchorKey, videoLive?.running) {
+        if (visibleVideoProject == null || videoLive == null) {
+            anchoredVideoBubbleKey = null
+        } else if (resolvedVideoAnchorKey != null) {
+            anchoredVideoBubbleKey = resolvedVideoAnchorKey
+        } else if (videoLive.running) {
+            anchoredVideoBubbleKey = null
+        }
+    }
+    val showTrailingVideoBubble = visibleVideoProject != null &&
+        videoLive != null &&
+        onTakeOverVideoStudio != null &&
+        videoLive.running &&
+        resolvedVideoAnchorKey == null
     val visibleItemCount = timeline.size +
         (if (hasPendingNativeRequests) 1 else 0) +
-        (if (visibleVideoProject != null) 1 else 0)
+        (if (showTrailingVideoBubble) 1 else 0) +
+        (if (browserPreviewVisible && browserOwnerMatches != null) 1 else 0)
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
@@ -382,29 +450,29 @@ internal fun TeamDotTimelineHost(
                             isFirstInCluster = !sameSenderAsPrev,
                             isLastInCluster = !sameSenderAsNext,
                         )
-                        TeamDotSwipeReply(
-                            text = item.text,
-                            enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
-                                item.groupStatus != GroupBubbleStatus.STREAMING &&
-                                item.groupStatus != GroupBubbleStatus.QUEUED &&
-                                !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
-                            onReply = { onSelectReply(target(it), true) },
-                        ) {
-                            val isTypingIndicator = item.text.isBlank() &&
-                                (item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED)
-                            val publication = groupExecutions[item.id]?.takeIf { it.roomId == activeThreadId }
-                            val nativeTools = if (isTypingIndicator) publication?.state?.tools ?: item.executionTools else emptyList()
-                            val activeTool = remember(isTypingIndicator, nativeTools) {
-                                if (isTypingIndicator) visibleDotExecutionTools(nativeTools)
-                                    .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
-                                else null
-                            }
-                            val activeToolIcon = remember(activeTool) { activeTool?.let(::resolveDotToolIcon) }
-                            val hasRequest = publication?.state?.requests?.isNotEmpty() == true
-                            val activeToolNotoCodepoint = remember(isTypingIndicator, hasRequest, activeTool) {
-                                if (isTypingIndicator) resolveDotTypingNotoCodepoint(hasRequest, activeTool) else null
-                            }
-                            Column {
+                        Column(modifier = itemModifier) {
+                            TeamDotSwipeReply(
+                                text = item.text,
+                                enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
+                                    item.groupStatus != GroupBubbleStatus.STREAMING &&
+                                    item.groupStatus != GroupBubbleStatus.QUEUED &&
+                                    !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
+                                onReply = { onSelectReply(target(it), true) },
+                            ) {
+                                val isTypingIndicator = item.text.isBlank() &&
+                                    (item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED)
+                                val publication = groupExecutions[item.id]?.takeIf { it.roomId == activeThreadId }
+                                val nativeTools = if (isTypingIndicator) publication?.state?.tools ?: item.executionTools else emptyList()
+                                val activeTool = remember(isTypingIndicator, nativeTools) {
+                                    if (isTypingIndicator) visibleDotExecutionTools(nativeTools)
+                                        .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
+                                    else null
+                                }
+                                val activeToolIcon = remember(activeTool) { activeTool?.let(::resolveDotToolIcon) }
+                                val hasRequest = publication?.state?.requests?.isNotEmpty() == true
+                                val activeToolNotoCodepoint = remember(isTypingIndicator, hasRequest, activeTool) {
+                                    if (isTypingIndicator) resolveDotTypingNotoCodepoint(hasRequest, activeTool) else null
+                                }
                                 TeamDotLeftBubble(
                                     item = item,
                                     bubbleStyle = bubbleStyle,
@@ -442,7 +510,16 @@ internal fun TeamDotTimelineHost(
                                     inGroup = inGroup,
                                     reactionCoordinator = reactionCoordinator,
                                     onToggleReaction = onToggleReaction?.let { toggle -> { emoji -> toggle(item.id, emoji) } },
-                                    modifier = itemModifier,
+                                    modifier = Modifier,
+                                )
+                            }
+                            if (visibleVideoProject != null && videoLive != null && onTakeOverVideoStudio != null &&
+                                resolvedVideoAnchorKey == item.stableKey) {
+                                TeamDotVideoLiveBubbleHost(
+                                    project = visibleVideoProject,
+                                    liveState = videoLive,
+                                    onTakeOver = onTakeOverVideoStudio,
+                                    modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
                         }
@@ -465,12 +542,23 @@ internal fun TeamDotTimelineHost(
                     )
                 }
             }
-            if (visibleVideoProject != null && videoLive != null && onTakeOverVideoStudio != null) {
+            if (showTrailingVideoBubble && visibleVideoProject != null && videoLive != null && onTakeOverVideoStudio != null) {
                 item(key = "dot_video_live_preview_${visibleVideoProject.planId}") {
                     TeamDotVideoLiveBubbleHost(
                         project = visibleVideoProject,
                         liveState = videoLive,
                         onTakeOver = onTakeOverVideoStudio,
+                        modifier = dsObjectItemMotion().padding(top = 10.dp),
+                    )
+                }
+            }
+            if (browserPreviewVisible && browserOwnerMatches != null) {
+                item(key = "dot_agent_browser_inline_preview") {
+                    com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                        visible = true,
+                        ownerMatches = browserOwnerMatches,
+                        renderTakeoverSheet = false,
+                        cardPadding = PaddingValues(vertical = 4.dp),
                         modifier = dsObjectItemMotion().padding(top = 10.dp),
                     )
                 }

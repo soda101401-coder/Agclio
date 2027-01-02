@@ -9,6 +9,7 @@ import com.agclio.data.automation.background.ExperimentalPhoneAutomation
 import com.agclio.data.automation.background.ExperimentalPhoneOwner
 import com.agclio.data.automation.background.ExperimentalPhoneSession
 import com.agclio.data.automation.background.PhoneDisplayTurnBinding
+import com.agclio.data.automation.background.controlAgentDisplay
 import com.agclio.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.SystemClock
@@ -106,6 +107,7 @@ private suspend fun connectPhone(context: Context, session: RustLocalBridge.Sess
             Log.w(TAG, "Phone channel interrupted (${failure.javaClass.simpleName})")
         } finally {
             disconnected.complete(Unit)
+            ExperimentalPhoneSession.disconnectAgent(displayTurns)
         }
     }
     try {
@@ -147,6 +149,10 @@ private suspend fun executePhone(
         unavailable = ExperimentalPhoneAutomation::unavailable,
         readEpoch = { AutomationControl.automaticUiReadGeneration(context) },
         bindDisplay = { displayTurns.bind(displayOwner, mode) },
+        displayAccess = { ExperimentalPhoneSession.agentLease?.belongsTo(displayTurns, displayOwner) != false },
+        displayCommand = {
+            controlAgentDisplay(context, intent.getJSONObject("args"), displayTurns, displayOwner, mode, live)
+        },
         secondary = { display ->
             ExperimentalPhoneAutomation.call(context, tool, intent.getJSONObject("args"), displayOwner, display, ::admitted) { jpeg = it }
         },
@@ -193,6 +199,8 @@ internal suspend fun executePhoneTool(
     readEpoch: () -> Long?, bindDisplay: () -> Boolean,
     secondary: suspend (ExperimentalPhoneSession.Scope) -> JSONObject,
     foreground: suspend ((() -> Boolean)?) -> JSONObject,
+    displayAccess: () -> Boolean = { true },
+    displayCommand: (suspend () -> JSONObject)? = null,
 ): JSONObject {
     fun failed(message: String) = JSONObject().put("isError", true).put("content",
         JSONArray().put(JSONObject().put("type", "text").put("text", message)))
@@ -202,6 +210,15 @@ internal suspend fun executePhoneTool(
         if (!requestMatches()) return failed("Phone request scope is invalid. No action was dispatched.")
         if (!ownerAdmitted()) return failed("Phone control owner is no longer active. No action was dispatched.")
         if (!admitted()) return failed("Phone display mode changed. No action was dispatched.")
+        if (!displayAccess()) return failed("Independent display in use by another session. No action was dispatched.")
+        // Selection must work with no display yet. A successful transition changes the old
+        // mode guard by design, so the command verifies its own new generation under the lock.
+        if (tool == "android_display") {
+            if (displayCommand == null) return failed("Display management unavailable. No action was dispatched.")
+            dispatched = true
+            val result = displayCommand()
+            return if (ownerAdmitted()) result else failed(unknown)
+        }
         if (experimental && (tool.startsWith("app_functions_") || tool == "android_annotate")) {
             return failed("This tool requires main display mode. No action was dispatched.")
         }

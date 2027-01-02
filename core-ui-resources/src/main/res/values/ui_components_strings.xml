@@ -171,6 +171,8 @@
     <string name="interactive_ui_view_downloaded">"%1$s saved to Downloads"</string>
     <string name="interactive_ui_view_download_failed">"Failed to save HTML"</string>
     <string name="interactive_ui_view_more_actions">"More actions"</string>
+    <string name="interactive_ui_view_tab_preview">"Preview"</string>
+    <string name="interactive_ui_view_tab_source">"Source"</string>
     <string name="interactive_ui_view_view_source">"View source"</string>
     <string name="interactive_ui_view_back_to_preview">"Back to preview"</string>
     <string name="interactive_ui_view_copy_code">"Copy HTML"</string>

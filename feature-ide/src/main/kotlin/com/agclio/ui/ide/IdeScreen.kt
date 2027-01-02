@@ -399,7 +399,7 @@ fun IdeScreen(
             },
             containerColor = AppColors.current.editorBg,
             // Navigation bars + IME, so the dark editor extends behind the gesture pill and the soft keyboard doesn't cover it
-            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.displayCutout).union(WindowInsets.ime)
+            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.displayCutout).let { base -> if (isVisible) base.union(WindowInsets.ime) else base }
         ) { paddingValues ->
             Box(
                 modifier = Modifier

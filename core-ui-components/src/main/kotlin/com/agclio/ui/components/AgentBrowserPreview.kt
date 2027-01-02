@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,6 +82,7 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsFloatingSurfaceChrome
+import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import java.net.URI
 import kotlinx.coroutines.launch
@@ -129,6 +131,7 @@ fun AgentBrowserHostBridge() {
 fun AgentBrowserInlinePreviewHost(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    cardPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
 ) {
     val state = WebPreviewBridge.browserPresentation(visible = visible)
     val host = BackgroundWebPreviewHostRegistry.current
@@ -153,7 +156,7 @@ fun AgentBrowserInlinePreviewHost(
                 onOpenTakeover = { WebPreviewBridge.openTakeoverSheet(host, state.activeTabId) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(cardPadding),
             )
         }
     }
@@ -167,6 +170,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
     modifier: Modifier = Modifier,
     renderTakeoverSheet: Boolean = true,
     includeSharedPreview: Boolean = false,
+    cardPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
 ) {
     val selected = if (!visible) null else {
         val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
@@ -179,7 +183,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
                 { it.second.agentDriving }, { it.second.lastAgentActivityTs }))
     }
     val presenting = selected?.second?.let { it.agentDriving || it.handoff != null || it.takeoverSheetOpen } == true
-    if (includeSharedPreview) AgentBrowserInlinePreviewHost(visible = visible && !presenting)
+    if (includeSharedPreview) AgentBrowserInlinePreviewHost(visible = visible && !presenting, cardPadding = cardPadding)
     val (entry, state) = selected ?: return
     val reduced = AgclioDesign.reducedMotion
     key(entry.owner) {
@@ -200,7 +204,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
                     state = state,
                     host = entry.host,
                     onOpenTakeover = { entry.session.openTakeoverSheet(entry.host, state.activeTabId) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(cardPadding),
                 )
             }
         }
@@ -366,12 +370,12 @@ private fun AgentBrowserTakeoverSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
+        containerColor = scheme.surface,
         heightPolicy = DsSheetHeightPolicy.STANDARD,
+        disableFloatScale = true,
     ) { dismissSheet ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(scheme.surface),
+            modifier = Modifier.fillMaxSize(),
         ) {
             // Minimal single topbar (solid surface, zero glass).
             val hostLabel = remember(state.url, state.title) {
@@ -444,33 +448,36 @@ private fun AgentBrowserTakeoverSheet(
                 )
             }
 
-            // Compact handoff reason banner when waiting for user action.
+            // Quiet single-line handoff hint when waiting for user action.
             state.handoff?.let { handoff ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(scheme.primaryContainer)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(scheme.primary),
                     )
                     Text(
                         text = handoff.reason,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onPrimaryContainer,
-                        maxLines = 2,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = scheme.outlineVariant.copy(alpha = 0.6f),
+            )
 
             // Main content: live interactive WebView or 2-column tab switcher grid.
             Box(
@@ -540,38 +547,43 @@ private fun AgentBrowserTakeoverSheet(
                     )
                 }
 
-                // True floating bottom capsule over scrolling WebView content.
+                // True floating bottom capsule over scrolling WebView content (hidden while typing URL).
                 val handoff = state.handoff
-                if (handoff != null) {
+                val bottomCapsuleFill = if (dsMaterialHasBackdrop()) Color.Transparent else scheme.surfaceContainerHigh
+                if (!editingAddress && handoff != null) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(bottom = 14.dp)
+                            .background(bottomCapsuleFill, CircleShape)
+                            .dsFloatingSurfaceChrome(
+                                shape = CircleShape,
+                                isDark = isDark,
+                                backdropBase = scheme.surfaceContainerHigh,
+                            )
+                            .clip(CircleShape)
+                            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
+                        Text(
+                            text = stringResource(R.string.agent_browser_handoff_cancel_button),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
                             modifier = Modifier
-                                .dsFloatingSurfaceChrome(
-                                    shape = CircleShape,
-                                    isDark = isDark,
-                                    backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                                )
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button) {
                                     session.completeHandoff(resume = false, expectedId = handoff.id, expectedHost = host)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.agent_browser_handoff_cancel_button),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                            )
-                        }
-
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(14.dp)
+                                .background(scheme.outlineVariant.copy(alpha = 0.7f)),
+                        )
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -579,34 +591,36 @@ private fun AgentBrowserTakeoverSheet(
                                 .clickable(role = Role.Button) {
                                     if (session.completeHandoff(resume = true, expectedId = handoff.id, expectedHost = host)) dismissSheet()
                                 }
-                                .padding(horizontal = 20.dp, vertical = 11.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Check,
                                 contentDescription = null,
                                 tint = scheme.onPrimary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = stringResource(R.string.agent_browser_handoff_complete_button),
-                                fontSize = 13.5.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onPrimary,
                                 maxLines = 1,
                             )
                         }
                     }
-                } else {
+                } else if (!editingAddress) {
+                    val hasLoadedUrl = state.url.isNotBlank() && state.url != "about:blank"
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
+                            .background(bottomCapsuleFill, CircleShape)
                             .dsFloatingSurfaceChrome(
                                 shape = CircleShape,
                                 isDark = isDark,
-                                backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                backdropBase = scheme.surfaceContainerHigh,
                             )
                             .clip(CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -630,7 +644,7 @@ private fun AgentBrowserTakeoverSheet(
                         DsIconButton(
                             icon = DsRoundedIcons.Refresh,
                             label = stringResource(R.string.agent_browser_refresh),
-                            enabled = !showTabGrid,
+                            enabled = !showTabGrid && hasLoadedUrl,
                             onClick = { scope.launch { if (session.isActiveHost(host)) host.reload() } },
                             iconSize = 18.dp,
                         )

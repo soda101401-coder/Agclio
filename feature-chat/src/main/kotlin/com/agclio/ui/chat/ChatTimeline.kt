@@ -84,6 +84,8 @@ internal fun ChatTimeline(
     bottomOverlayPadding: PaddingValues = PaddingValues(0.dp),
     topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
     previewRouteVisible: Boolean = true,
+    browserPreviewVisible: Boolean = false,
+    browserOwnerMatches: ((com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner) -> Boolean)? = null,
     onPullUpNewChat: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -272,8 +274,10 @@ internal fun ChatTimeline(
                             (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         val currentDensity = LocalDensity.current
-                        val following = state.shouldAutoScroll && !state.isUserDragging
+                        val shouldAutoScroll = state.shouldAutoScroll
+                        val isUserDraggingState = state.isUserDraggingState
                         SideEffect {
+                            val following = shouldAutoScroll && !isUserDraggingState.value
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, chatFontScale,
                                     following && !listState.isScrollInProgress,
@@ -285,8 +289,14 @@ internal fun ChatTimeline(
                         val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
                             bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
                         }
-                        val tailResize = remember(listState, timelinePadding, bottomIndex, following) {
-                            chatTailResize(listState, timelinePadding, bottomIndex, following)
+                        val tailResize = remember(listState, timelinePadding, bottomIndex, shouldAutoScroll, isUserDraggingState) {
+                            chatTailResize(
+                                list = listState,
+                                padding = timelinePadding,
+                                bottomIndex = bottomIndex,
+                                following = shouldAutoScroll,
+                                shouldFollow = { shouldAutoScroll && !isUserDraggingState.value },
+                            )
                         }
                         val customDensity = remember(currentDensity, chatFontScale) {
                             androidx.compose.ui.unit.Density(
@@ -737,6 +747,18 @@ internal fun ChatTimeline(
                                         item(key = "linked-operation:${operation.worker.conversationId}:${operation.transactionId}",
                                             contentType = "linked-operation") {
                                             ChatLinkedOperationCard(viewModel, operation, Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+
+                                    if (browserPreviewVisible && browserOwnerMatches != null) {
+                                        item(key = "agent_browser_inline_preview", contentType = "agent_browser_inline_preview") {
+                                            com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                                                visible = true,
+                                                includeSharedPreview = true,
+                                                ownerMatches = browserOwnerMatches,
+                                                renderTakeoverSheet = false,
+                                                cardPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                            )
                                         }
                                     }
 

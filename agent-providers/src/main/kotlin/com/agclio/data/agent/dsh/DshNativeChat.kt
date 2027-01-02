@@ -20,7 +20,7 @@ import com.agclio.protocol.dsh.DshRemoteException
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.data.session.SessionKey
-import com.agclio.data.session.toChatMessage
+import com.agclio.data.session.projectChatMessages
 import com.agclio.domain.model.AiModel
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ModelFamily
@@ -677,7 +677,7 @@ class DshNativeChat(
             it.key.profile == scopeProfile && profile() == scopeProfile &&
                 (remoteRoute?.configured() != true || (it.canonicalMeta.chatChrome?.let { c -> c.dshOwnerGeneration } ?: it.nativeExt.obj("dshOwner").str("generation")) == remoteRoute?.instance())
         }
-            ?.messages?.map { it.toChatMessage(id) }.orEmpty()
+            ?.projectChatMessages().orEmpty()
     }
 }
 

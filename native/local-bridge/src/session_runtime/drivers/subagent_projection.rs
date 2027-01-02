@@ -164,6 +164,8 @@ pub(crate) fn project_acp_subagent_owned(store: &SessionStore, key: &SessionKey,
                 turn_id,
                 updated_at_ms,
                 can_cancel,
+                duration_ms: None,
+                child_activity: None,
                 acp_activity,
             },
         };
@@ -211,12 +213,14 @@ pub(crate) fn build_claude_task_subagent(ev: &Value) -> Option<SessionSubagent> 
         turn_id: None,
         updated_at_ms: now_ms(),
         can_cancel,
+        duration_ms: None,
+        child_activity: None,
         acp_activity: None,
     })
 }
 
 fn is_subagent_tool(tool: &ToolRecord) -> bool {
-    if tool.kind.eq_ignore_ascii_case("subagent") {
+    if matches!(tool.kind.trim().to_ascii_lowercase().as_str(), "subagent" | "collab_agent_tool_call" | "collab_agent") {
         return true;
     }
     matches!(
@@ -231,6 +235,8 @@ fn is_subagent_tool(tool: &ToolRecord) -> bool {
             | "agent"
             | "task"
             | "subagent"
+            | "collab_agent_tool_call"
+            | "invoke_subagent"
     )
 }
 
@@ -247,6 +253,7 @@ pub(crate) fn build_tool_subagent(
         meta,
         &[
             "childThreadId",
+            "childConversationId",
             "childSessionId",
             "sessionId",
             "subagentSessionId",
@@ -275,6 +282,7 @@ pub(crate) fn build_tool_subagent(
         &[
             "role",
             "agentRole",
+            "subagentRole",
             "subagent_type",
             "subagentType",
             "description",
@@ -289,12 +297,12 @@ pub(crate) fn build_tool_subagent(
     });
     let agent_type = non_empty_str(
         meta,
-        &["agentType", "subagent_type", "subagentType", "agent_type"],
+        &["agentType", "subagent_type", "subagentType", "agent_type", "provider"],
     )
     .map(str::to_owned);
     let task_prompt = non_empty_str(
         meta,
-        &["prompt", "task", "message", "description", "input"],
+        &["taskPrompt", "prompt", "task", "message", "description", "input"],
     )
     .map(str::to_owned)
     .or_else(|| {
@@ -304,14 +312,14 @@ pub(crate) fn build_tool_subagent(
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
     });
-    let result_summary = {
+    let result_summary = non_empty_str(meta, &["resultSummary"]).map(str::to_owned).or_else(|| {
         let trimmed = tool.output.trim();
         if trimmed.is_empty() {
             None
         } else {
-            Some(trimmed.chars().take(240).collect())
+            Some(trimmed.chars().take(280).collect())
         }
-    };
+    });
     let status = {
         let norm = normalize_subagent_status(Some(&tool.status));
         if norm == "unknown" { "running".to_owned() } else { norm }
@@ -328,6 +336,8 @@ pub(crate) fn build_tool_subagent(
         turn_id: turn_id.map(str::to_owned),
         updated_at_ms: now_ms(),
         can_cancel,
+        duration_ms: meta.get("durationMs").and_then(Value::as_i64).filter(|value| *value >= 0),
+        child_activity: meta.get("childActivity").and_then(|value| serde_json::from_value(value.clone()).ok()),
         acp_activity: None,
     })
 }
@@ -343,59 +353,25 @@ pub(crate) fn project_tool_subagent(
     }
 }
 
-/// Project DSH `projections.values.todos` directly into canonical `SessionPlan`.
-pub(crate) fn project_dsh_todos(store: &SessionStore, key: &SessionKey, todos: &Value) {
-    if todos.is_null() {
-        store.apply_delta(key, SessionDelta::PlanRemoved { plan_id: "dsh-todos".to_owned() });
-        return;
-    }
-    let Some(items) = todos.as_array() else { return; };
-    let entries: Vec<PlanEntry> = items
-        .iter()
-        .filter_map(|item| {
-            let content = non_empty_str(item, &["content", "title", "subject", "step", "text"])?;
-            let status = if let Some(raw) = non_empty_str(item, &["status", "state"]) {
-                raw.to_owned()
-            } else if item
-                .get("completed")
-                .or_else(|| item.get("done"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                "completed".to_owned()
-            } else {
-                "pending".to_owned()
-            };
-            let priority = non_empty_str(item, &["priority"]).map(str::to_owned);
-            Some(PlanEntry {
-                content: content.to_owned(),
-                status,
-                priority,
-            })
-        })
-        .collect();
-    if entries.is_empty() {
-        store.apply_delta(
-            key,
-            SessionDelta::PlanRemoved {
-                plan_id: "dsh-todos".to_owned(),
-            },
-        );
-    } else {
-        store.apply_delta(
-            key,
-            SessionDelta::PlanUpdated {
-                plan: SessionPlan {
-                    plan_id: "dsh-todos".to_owned(),
-                    kind: "items".to_owned(),
-                    path: None,
-                    explanation: None,
-                    markdown: None,
-                    entries,
-                },
-            },
-        );
-    }
+/// The native DSH todos projection is a whole-list replacement. Missing or
+/// malformed data is not a removal; only the explicit null/empty projection is.
+pub(crate) const DSH_TODOS_PLAN_ID: &str = "dsh-todos";
+pub(crate) fn dsh_todos_plan(todos: &Value) -> Option<Option<SessionPlan>> {
+    if todos.is_null() { return Some(None); }
+    let items = todos.as_array()?;
+    if items.is_empty() { return Some(None); }
+    let entries: Option<Vec<PlanEntry>> = items.iter().map(|item| {
+        let content = item.get("content")?.as_str()?.trim();
+        if content.is_empty() { return None; }
+        let status = item.get("status")?.as_str()?;
+        if !matches!(status, "pending" | "in_progress" | "completed") { return None; }
+        Some(PlanEntry { content: content.to_owned(), status: status.to_owned(), priority: None })
+    }).collect();
+    Some(Some(SessionPlan {
+        plan_id: DSH_TODOS_PLAN_ID.to_owned(),
+        kind: "items".to_owned(), path: None, explanation: None, markdown: None,
+        entries: entries?,
+    }))
 }
 
 #[cfg(test)]
@@ -538,14 +514,13 @@ mod tests {
 
         let store = SessionStore::new();
         let key = SessionKey::validated("default", ProviderId::Dsh, "dsh-1").unwrap();
-        project_dsh_todos(
-            &store,
-            &key,
-            &json!([
-                { "title": "Inspect bridge", "completed": true },
-                { "title": "Wire Android", "status": "in_progress" }
-            ]),
-        );
+        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+            "todos": [
+                { "content": "Inspect bridge", "status": "completed" },
+                { "content": "Wire Android", "status": "in_progress" }
+            ],
+            "dshControlSeq": 9
+        }) });
         let snap = store.snapshot(&key).expect("snapshot");
         assert_eq!(snap.plans[0].plan_id, "dsh-todos");
         assert_eq!(snap.plans[0].entries.len(), 2);

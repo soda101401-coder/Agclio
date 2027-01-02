@@ -46,6 +46,7 @@ internal fun chatTailResize(
     padding: PaddingValues,
     bottomIndex: Int,
     following: Boolean,
+    shouldFollow: () -> Boolean = { following },
 ): Modifier {
     if (!following) return Modifier
     return Modifier.layout { measurable, constraints ->
@@ -56,7 +57,7 @@ internal fun chatTailResize(
         Snapshot.withoutReadObservation {
             val previous = list.layoutInfo
             val previousEnd = previous.viewportEndOffset - previous.afterContentPadding
-            if (!list.isScrollInProgress && nextEnd < previousEnd &&
+            if (shouldFollow() && !list.isScrollInProgress && nextEnd < previousEnd &&
                 previous.totalItemsCount == bottomIndex + 1 && list.firstVisibleItemIndex != bottomIndex
             ) {
                 val tail = previous.visibleItemsInfo.lastOrNull()

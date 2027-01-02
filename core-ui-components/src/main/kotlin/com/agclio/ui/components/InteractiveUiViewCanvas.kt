@@ -4,16 +4,18 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.theme.AppMotion
-import com.agclio.ui.designsystem.DsActionItem
-import com.agclio.ui.designsystem.DsAnchoredPopup
+import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsGroupedCard
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsLoadingRow
+import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsFullScreenDialog
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsTopBar
-import com.agclio.ui.designsystem.DsTopBarActionCapsule
-import com.agclio.ui.designsystem.DsTopBarCapsuleAction
+import com.agclio.ui.designsystem.DsTopBarIconButton
+import com.agclio.ui.designsystem.DsTopBarSelector
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -230,6 +233,10 @@ internal fun InteractiveUiFullscreenDialog(
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val scope = rememberCoroutineScope()
         var capturingScreenshot by remember { mutableStateOf(false) }
+        val modeOptions = listOf(
+            DsSegmentOption(0, stringResource(R.string.interactive_ui_view_tab_preview)),
+            DsSegmentOption(1, stringResource(R.string.interactive_ui_view_tab_source)),
+        )
         // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
         DsPageFrame(
             containerColor = scheme.background,
@@ -237,128 +244,24 @@ internal fun InteractiveUiFullscreenDialog(
             header = {
                 DsTopBar(
                     title = title,
-                    navigationIcon = DsRoundedIcons.FullscreenExit,
+                    navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.interactive_ui_view_exit_fullscreen),
                     onNavigateBack = onDismiss,
+                    centerContent = {
+                        DsTopBarSelector(
+                            options = modeOptions,
+                            selected = if (showCode) 1 else 0,
+                            onSelect = { if (hasDocument || it == 0) showCode = it == 1 },
+                        )
+                    },
                     containerColor = scheme.background,
                     actions = {
-                        val downloadDesc = stringResource(R.string.interactive_ui_view_download)
-                        val restartDesc = stringResource(R.string.interactive_ui_view_restart_app)
-                        val moreDesc = stringResource(R.string.interactive_ui_view_more_actions)
-                        Box {
-                            DsTopBarActionCapsule(
-                                actions = listOf(
-                                    DsTopBarCapsuleAction(
-                                        icon = DsRoundedIcons.Download,
-                                        contentDescription = downloadDesc,
-                                        onClick = onDownloadHtml,
-                                        enabled = hasDocument
-                                    ),
-                                    DsTopBarCapsuleAction(
-                                        icon = DsRoundedIcons.Refresh,
-                                        contentDescription = restartDesc,
-                                        onClick = onRestartApp
-                                    ),
-                                    DsTopBarCapsuleAction(
-                                        icon = DsRoundedIcons.MoreHorizontal,
-                                        contentDescription = moreDesc,
-                                        onClick = { menuExpanded = true }
-                                    )
-                                )
-                            )
-                            DsAnchoredPopup(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                fitContent = true,
-                                preferAbove = false
-                            ) {
-                                DsActionItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (showCode) R.string.interactive_ui_view_back_to_preview
-                                                else R.string.interactive_ui_view_view_source
-                                            )
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Code,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    enabled = hasDocument,
-                                    onClick = {
-                                        menuExpanded = false
-                                        showCode = !showCode
-                                    }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.interactive_ui_view_copy_code)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Copy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    enabled = hasDocument,
-                                    onClick = {
-                                        menuExpanded = false
-                                        onCopyCode()
-                                    }
-                                )
-                                if (hasDocument && !showCode && prepareScreenshotAttachment != null && !capturingScreenshot) {
-                                    DsActionItem(
-                                        text = { Text(stringResource(R.string.interactive_ui_view_attach_screenshot)) },
-                                        leadingIcon = {
-                                            Icon(DsRoundedIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            val attach = prepareScreenshotAttachment()
-                                            capturingScreenshot = true
-                                            scope.launch {
-                                                try {
-                                                    val file = session.visiblePage()?.let { stagePreviewScreenshot(context, it, window) }
-                                                    val uri = file?.let {
-                                                        runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }.getOrNull()
-                                                    }
-                                                    if (uri != null && attach(uri)) onDismiss()
-                                                    else {
-                                                        file?.delete()
-                                                        AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_capture_failed))
-                                                    }
-                                                } finally {
-                                                    capturingScreenshot = false
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                                if (extraMenuActions.isNotEmpty()) {
-                                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    extraMenuActions.forEach { action ->
-                                        DsActionItem(
-                                            text = { Text(action.label) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = action.icon,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            onClick = {
-                                                menuExpanded = false
-                                                action.onClick()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.MoreHorizontal,
+                            contentDescription = stringResource(R.string.interactive_ui_view_more_actions),
+                            onClick = { menuExpanded = true },
+                        )
+                    },
                 )
             }
         ) {
@@ -406,6 +309,94 @@ internal fun InteractiveUiFullscreenDialog(
                 runtimeError?.let { error ->
                     Box(Modifier.align(Alignment.TopCenter).padding(horizontal = AgclioDesign.spacing.md)) {
                         InteractiveUiRuntimeErrorBanner(error = error)
+                    }
+                }
+            }
+        }
+
+        if (menuExpanded) {
+            DsBottomSheet(
+                onDismiss = { menuExpanded = false },
+                title = title,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.md)
+                        .padding(bottom = AgclioDesign.spacing.lg),
+                ) {
+                    DsGroupedCard {
+                        if (hasDocument) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.interactive_ui_view_download),
+                                icon = DsRoundedIcons.Download,
+                                onClick = {
+                                    menuExpanded = false
+                                    onDownloadHtml()
+                                },
+                            )
+                            DsHairlineDivider()
+                            DsSettingsRow(
+                                title = stringResource(R.string.interactive_ui_view_copy_code),
+                                icon = DsRoundedIcons.Copy,
+                                onClick = {
+                                    menuExpanded = false
+                                    onCopyCode()
+                                },
+                            )
+                            if (!showCode && prepareScreenshotAttachment != null && !capturingScreenshot) {
+                                DsHairlineDivider()
+                                DsSettingsRow(
+                                    title = stringResource(R.string.interactive_ui_view_attach_screenshot),
+                                    icon = DsRoundedIcons.Image,
+                                    onClick = {
+                                        menuExpanded = false
+                                        val attach = prepareScreenshotAttachment()
+                                        capturingScreenshot = true
+                                        scope.launch {
+                                            try {
+                                                val file = session.visiblePage()?.let { stagePreviewScreenshot(context, it, window) }
+                                                val uri = file?.let {
+                                                    runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }.getOrNull()
+                                                }
+                                                if (uri != null && attach(uri)) onDismiss()
+                                                else {
+                                                    file?.delete()
+                                                    AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_capture_failed))
+                                                }
+                                            } finally {
+                                                capturingScreenshot = false
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            DsHairlineDivider()
+                        }
+                        DsSettingsRow(
+                            title = stringResource(R.string.interactive_ui_view_restart_app),
+                            icon = DsRoundedIcons.Refresh,
+                            onClick = {
+                                menuExpanded = false
+                                onRestartApp()
+                            },
+                        )
+                    }
+                    if (extraMenuActions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+                        DsGroupedCard {
+                            extraMenuActions.forEachIndexed { idx, action ->
+                                if (idx > 0) DsHairlineDivider()
+                                DsSettingsRow(
+                                    title = action.label,
+                                    icon = action.icon,
+                                    onClick = {
+                                        menuExpanded = false
+                                        action.onClick()
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -11,6 +11,40 @@ mod cloud_actions;
 #[path = "agy_terminals.rs"]
 mod terminals;
 
+
+// This is the former APP 30-second directory receipt, now owned by the
+// native driver. Keep only one observation, just as the prior UI projection.
+#[derive(Clone, PartialEq)]
+struct SlashCatalogOwner {
+    key: SessionKey,
+    runtime: String,
+    generation: u64,
+    base_url: String,
+    account: String,
+    auth_observed: i64,
+    request: Value,
+}
+
+#[derive(Default)]
+pub(super) struct SlashCatalogReceipt {
+    revision: u64,
+    receipt: Option<(SlashCatalogOwner, std::time::Instant, Value)>,
+}
+impl SlashCatalogReceipt {
+    fn read(&self, owner: &SlashCatalogOwner, now: std::time::Instant) -> Option<Value> {
+        self.receipt.as_ref().filter(|(key, at, _)| key == owner &&
+            now.saturating_duration_since(*at) < Duration::from_secs(30)).map(|(_, _, value)| value.clone())
+    }
+    fn begin(&mut self) -> u64 {
+        self.revision = self.revision.wrapping_add(1);
+        self.receipt = None;
+        self.revision
+    }
+    fn publish(&mut self, revision: u64, owner: SlashCatalogOwner, now: std::time::Instant, result: Value) {
+        if self.revision == revision { self.receipt = Some((owner, now, result)); }
+    }
+}
+
 impl AgyDriver {
     async fn read_receipt(
         &self, target: &AgyHubTarget, method: &str, body: &Value, timeout: Duration,
@@ -19,7 +53,7 @@ impl AgyDriver {
             &target.csrf, method, body, timeout).await.map_err(map_rpc_error)
     }
 
-    pub(super) async fn read_slash_definitions(&self, target: &AgyHubTarget, cascade: &str, params: &Value) -> Result<Value, DriverError> {
+    fn slash_request(cascade: &str, params: &Value) -> Value {
         let mut request = json!({"cascadeId":cascade,"enablePersonal":params["enablePersonal"].as_bool().unwrap_or(true)});
         if let Some(project) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
             request["projectId"] = json!(project);
@@ -28,8 +62,28 @@ impl AgyDriver {
         } else if let Some(uri) = params["workspaceUri"].as_str().and_then(super::interactions::normalize_workspace_uri) {
             request["workspaceUris"] = json!([uri]);
         }
-        self.rpc(target, "GetSlashCommands", &request, DEFAULT_RPC_TIMEOUT).await
+        request
     }
+
+    pub(super) async fn read_slash_definitions(&self, target: &AgyHubTarget, cascade: &str, params: &Value) -> Result<Value, DriverError> {
+        // Execution continues to verify the live native command contract;
+        // a displayed catalog is not authorization to execute a stale command.
+        self.rpc(target, "GetSlashCommands", &Self::slash_request(cascade, params), DEFAULT_RPC_TIMEOUT).await
+    }
+    fn slash_owner(&self, key: &SessionKey, target: &AgyHubTarget, request: &Value) -> Option<SlashCatalogOwner> {
+        let (runtime, generation) = target.runtime_binding.as_ref()?;
+        let mut status = self.auth_catalog.as_ref()?.get_for_runtime(&key.profile, ProviderId::Agy, Some(runtime))?;
+        if status.phase != crate::session_runtime::auth_catalog::AuthPhase::SignedIn { return None; }
+        status.sync_canonical_meta();
+        let meta = status.canonical_meta.as_ref()?;
+        if meta.generation.as_deref()? != generation.to_string().as_str() { return None; }
+        let account = meta.account_id.as_ref().or(status.email.as_ref())?.trim();
+        if account.is_empty() { return None; }
+        Some(SlashCatalogOwner { key: key.clone(), runtime: runtime.clone(), generation: *generation,
+            base_url: target.base_url.clone(), account: account.to_owned(), auth_observed: status.updated_at_ms,
+            request: request.clone() })
+    }
+
     async fn confirm_read_owner(&self, ctx: &DriverContext, original: &AgyHubTarget) -> Result<(), DriverError> {
         let (runtime, generation) = original.runtime_binding.as_ref()
             .ok_or_else(|| DriverError::unavailable("AGY read has no runtime owner"))?;
@@ -131,11 +185,35 @@ impl AgyDriver {
                         self.resolve_target(&scoped, &params).await?
                     } else if draft { self.resolve_catalog_target(&scoped, key, &params).await? }
                     else { self.resolve_session_target(&scoped, key, &params, false).await? };
-                    let mut result = self.read_slash_definitions(&target,
-                        if draft { "" } else { &key.conversation_id }, &params).await?;
+                    let request = Self::slash_request(if draft { "" } else { &key.conversation_id }, &params);
+                    // A remote/anonymous native owner is deliberately never cached.
+                    let owner = self.slash_owner(key, &target, &request);
+                    let (revision, cached) = {
+                        let mut cache = self.slash_catalog.lock().unwrap_or_else(|e| e.into_inner());
+                        let cached = if params["forceRefresh"] == true { None } else {
+                            owner.as_ref().and_then(|scope| cache.read(scope, std::time::Instant::now()))
+                        };
+                        let revision = if cached.is_none() { cache.begin() } else { cache.revision };
+                        (revision, cached)
+                    };
+                    if let Some(result) = cached {
+                        self.confirm_read_owner(&scoped, &target).await?;
+                        if self.slash_owner(key, &target, &request) != owner {
+                            return Err(DriverError::conflict("AGY account changed during slash catalog read"));
+                        }
+                        return Ok(result);
+                    }
+                    let mut result = self.rpc(&target, "GetSlashCommands", &request, DEFAULT_RPC_TIMEOUT).await?;
                     if !result.is_object() { return Err(DriverError::unavailable("Invalid AGY slash catalog")); }
                     if target.runtime_binding.is_some() { self.confirm_read_owner(&scoped, &target).await?; }
+                    if self.slash_owner(key, &target, &request) != owner {
+                        return Err(DriverError::conflict("AGY account changed during slash catalog read"));
+                    }
                     result["catalog"] = json!(super::interactions::project_slash_catalog(&result));
+                    if let Some(owner) = owner {
+                        self.slash_catalog.lock().unwrap_or_else(|e| e.into_inner()).publish(
+                            revision, owner, std::time::Instant::now(), result.clone());
+                    }
                     Ok(result)
                 }
                 "GetTrajectoryFileDiffs" | "get_trajectory_file_diffs" => {
@@ -458,4 +536,39 @@ fn project_remote_control(raw: Value) -> Result<Value, DriverError> {
         Some(value) => value.as_bool().ok_or_else(|| DriverError::unavailable("Invalid AGY Remote Control state"))?,
     };
     Ok(json!({"enabled":enabled,"hasInstance":!text(&raw["instanceId"]).trim().is_empty()}))
+}
+
+
+#[cfg(test)]
+mod slash_catalog_receipt_tests {
+    use super::*;
+    #[test]
+    fn freshness_and_scope_do_not_reuse_another_account_or_workspace() {
+        let owner = SlashCatalogOwner {
+            key: SessionKey { profile: "work".into(), provider: ProviderId::Agy, conversation_id: "room".into() },
+            runtime: "native".into(), generation: 1, base_url: "http://fixture".into(),
+            account: "one".into(), auth_observed: 10, request: json!({"workspaceUris":["file:///a"]}),
+        };
+        let now = std::time::Instant::now();
+        let mut receipt = SlashCatalogReceipt::default();
+        let revision = receipt.begin();
+        receipt.publish(revision, owner.clone(), now, json!({"catalog":[]}));
+        assert_eq!(receipt.read(&owner, now + Duration::from_secs(29)), Some(json!({"catalog":[]})));
+        assert_eq!(receipt.read(&owner, now + Duration::from_secs(30)), None);
+        let mut foreign = owner.clone();
+        foreign.account = "two".into();
+        assert!(receipt.read(&foreign, now).is_none());
+        foreign = owner.clone(); foreign.generation += 1;
+        assert!(receipt.read(&foreign, now).is_none());
+        foreign = owner.clone(); foreign.request = json!({"workspaceUris":["file:///b"]});
+        assert!(receipt.read(&foreign, now).is_none());
+        foreign = owner.clone(); foreign.auth_observed += 1;
+        assert!(receipt.read(&foreign, now).is_none());
+        let refresh_revision = receipt.begin();
+        assert!(receipt.read(&owner, now).is_none());
+        receipt.publish(revision, owner.clone(), now, json!({"catalog":["stale"]}));
+        assert!(receipt.read(&owner, now).is_none());
+        receipt.publish(refresh_revision, owner.clone(), now, json!({"catalog":["fresh"]}));
+        assert_eq!(receipt.read(&owner, now), Some(json!({"catalog":["fresh"]})));
+    }
 }

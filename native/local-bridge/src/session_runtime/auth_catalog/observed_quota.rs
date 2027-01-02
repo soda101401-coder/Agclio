@@ -42,6 +42,7 @@ impl AuthCatalog {
             if let Some(summary) = agy_summary {
                 if !current.native_ext.is_object() { current.native_ext = json!({}); }
                 current.native_ext["agyQuotaSummary"] = summary;
+                current.sync_canonical_meta();
             }
         }
         current.updated_at_ms=now_ms();
@@ -78,6 +79,7 @@ mod tests {
         let summary=json!({"groups":[{"groupId":"old","weekly":{"remainingFraction":0.75}}]});
         let saved=catalog.update_observed_quotas_with_summary(&before,vec![q.clone()],Some(summary.clone())).unwrap();
         assert_eq!(saved.native_ext["agyQuotaSummary"],summary);
+        assert_eq!(saved.canonical_meta.as_ref().and_then(|m| m.agy_quota_summary.as_ref()), Some(&summary));
         assert_eq!(saved.quotas[0].used_percent,Some(25.0));
         a.email=Some("two@example.invalid".into());catalog.upsert(a);
         assert!(catalog.update_observed_quotas_with_summary(&saved,vec![q],Some(summary)).is_none());

@@ -11,7 +11,7 @@ class DshSessionControlWireTest {
 
     @Test
     fun hostedModelMutationKeepsTheOriginalRuntimeAndGeneration() {
-        val owner = objectFrom("""{"kind":"hosted","runtimeId":"debian","generation":"original"}""")
+        val owner = DshControlOwner(kind = "hosted", runtimeId = "debian", generation = "original")
         assertEquals(
             objectFrom("""{"model":"deepseek:model:variant","runtimeId":"debian","generation":"original"}"""),
             dshModelMutation("deepseek:model:variant", owner),
@@ -20,17 +20,17 @@ class DshSessionControlWireTest {
 
     @Test
     fun directModelMutationLetsTheAuthenticatedEndpointCarryItsGeneration() {
-        val owner = objectFrom("""{"kind":"direct","generation":"dsh-remote-original"}""")
+        val owner = DshControlOwner(kind = "direct", runtimeId = null, generation = "dsh-remote-original")
         assertEquals(objectFrom("""{"model":"deepseek:model"}"""), dshModelMutation("deepseek:model", owner))
     }
 
     @Test
     fun unobservedNativeOwnersCannotCreateALiveMutation() {
         assertNull(dshModelMutation("p:m", null))
-        assertNull(dshModelMutation("p:m", objectFrom("""{"kind":"hosted","runtimeId":"debian"}""")))
-        assertNull(dshModelMutation("p:m", objectFrom("""{"kind":"hosted","generation":"original"}""")))
-        assertNull(dshModelMutation("p:m", objectFrom("""{"kind":"direct"}""")))
-        assertNull(dshModelMutation("p:m", objectFrom("""{"kind":"legacy","generation":"original"}""")))
-        assertNull(dshModelMutation(" ", objectFrom("""{"kind":"direct","generation":"original"}""")))
+        assertNull(dshModelMutation("p:m", DshControlOwner(kind = "hosted", runtimeId = "debian", generation = "")))
+        assertNull(dshModelMutation("p:m", DshControlOwner(kind = "hosted", runtimeId = null, generation = "original")))
+        assertNull(dshModelMutation("p:m", DshControlOwner(kind = "direct", runtimeId = null, generation = "")))
+        assertNull(dshModelMutation("p:m", DshControlOwner(kind = "legacy", runtimeId = null, generation = "original")))
+        assertNull(dshModelMutation(" ", DshControlOwner(kind = "direct", runtimeId = null, generation = "original")))
     }
 }

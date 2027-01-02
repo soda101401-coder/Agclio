@@ -1,5 +1,7 @@
 package com.agclio.ui.chat
 
+import com.agclio.domain.model.CanonicalFileDiffEntry
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.ChatDisplayMode
 import com.agclio.domain.model.ChatDisplayPolicy
 import com.agclio.domain.model.ChatMessage
@@ -28,6 +30,29 @@ class ChatDisplayPolicyTest {
     private fun display(items: List<ChatFeedItem>, mode: ChatDisplayMode,
                         expanded: Set<String> = emptySet(), policy: ChatDisplayPolicy = ChatDisplayPolicy.forMode(mode)) =
         applyDisplayPolicyAndFolding(items, policy, expanded)
+
+    @Test
+    fun currentRustDiffProjectionNeverReparsesEvenWhenEmptyOrMissing() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "chat", role = MessageRole.USER, content = "go"))
+        val item = tool(0, type = ToolType.EDIT_FILE)
+        val raw = item.block as MarkdownBlock.AgentTool
+        val edit = item.copy(block = raw.copy(toolCall = raw.toolCall.copy(filePaths = listOf("old-raw.kt"))))
+        val stale = ChatFeedItem.Structured("reply", StructuredBlock.FileDiff(
+            id = "old-diff", entries = listOf(com.agclio.domain.model.FileDiffEntry("old-raw.kt"))
+        ))
+        val items = listOf(prompt, edit, stale)
+        fun paths(rows: List<ChatFeedItem>) = rows.filterIsInstance<ChatFeedItem.Structured>()
+            .mapNotNull { it.block as? StructuredBlock.FileDiff }.flatMap { it.entries }.map { it.path }
+        val complete = CanonicalTurnFeedSummary("prompt", "reply", "reply", diffProjectionComplete = true)
+        assertTrue(paths(mergeTurnFileDiffsInFeed(items, turnSummaries = mapOf(prompt.key to complete))).isEmpty())
+        assertTrue(paths(mergeTurnFileDiffsInFeed(items, turnSummaries = mapOf(prompt.key to null))).isEmpty())
+        val canonical = complete.copy(mergedFileDiffs = listOf(CanonicalFileDiffEntry("native.kt", "modify")),
+            diffStatus = "SUCCESS")
+        assertEquals(listOf("native.kt"), paths(mergeTurnFileDiffsInFeed(items, turnSummaries = mapOf(prompt.key to canonical))))
+        // Explicitly old remote receipts have no completeness proof; legacy input remains readable.
+        assertEquals(listOf("old-raw.kt"), paths(mergeTurnFileDiffsInFeed(items,
+            turnSummaries = mapOf(prompt.key to complete.copy(diffProjectionComplete = false)))))
+    }
 
     @Test
     fun nativeToolRowsKeepTheirKeysAcrossProgressAndParallelResults() {

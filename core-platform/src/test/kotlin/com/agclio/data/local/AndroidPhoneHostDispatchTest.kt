@@ -14,6 +14,32 @@ class AndroidPhoneHostDispatchTest {
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     private fun message(result: JSONObject) = result.getJSONArray("content").getJSONObject(0).getString("text")
 
+    @Test fun displayControlChecksOwnerBeforeRoutingAndAcceptsItsOwnModeChange() = runBlocking {
+        var oldMode = true
+        var owns = true
+        var calls = 0
+        suspend fun call(allowed: Boolean, loseOwner: Boolean = false) = executePhoneTool(
+            requestMatches = { true }, tool = "android_display", experimental = false,
+            ownerAdmitted = { owns }, admitted = { oldMode },
+            currentDisplay = { error("no display required") }, unavailable = { error("no fallback") },
+            readEpoch = { error("no UI read") }, bindDisplay = { error("command owns transition") },
+            secondary = { error("no secondary dispatch") }, foreground = { error("no main dispatch") },
+            displayAccess = { allowed }, displayCommand = {
+                calls++
+                oldMode = false
+                if (loseOwner) owns = false
+                result("started")
+            },
+        )
+        assertTrue(call(false).getBoolean("isError"))
+        assertEquals(0, calls)
+        assertEquals("started", message(call(true)))
+        assertEquals(1, calls)
+        oldMode = true
+        assertTrue(message(call(true, loseOwner = true)).contains("outcome unknown"))
+        assertEquals(2, calls)
+    }
+
     @Test fun mainOnlyToolsNeverBindOrDispatchOnSecondary() = runBlocking {
         for (name in listOf("app_functions_list", "app_functions_execute", "android_annotate")) {
             val reply = executePhoneTool(

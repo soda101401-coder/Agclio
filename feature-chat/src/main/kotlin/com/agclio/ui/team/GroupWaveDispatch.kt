@@ -170,9 +170,15 @@ internal class GroupDispatchClaim(
     fun nativeDispatch(attemptId: String, memberId: String) =
         com.agclio.data.session.GroupNativeDispatch(roomId, messageId, worker, claimId, attemptId, memberId)
 
-    suspend fun settle(attemptId: String, state: String, sessionId: String?): String? =
+    suspend fun settleResult(attemptId: String, state: String, sessionId: String?): JSONObject? =
         op("settle", JSONObject().put("attempt_id", attemptId).put("state", state).put("session_id", sessionId.orEmpty()))
-            ?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" }
+
+    suspend fun settle(attemptId: String, state: String, sessionId: String?): String? =
+        settleResult(attemptId, state, sessionId)?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" }
+
+    suspend fun settleReply(attemptId: String, sessionId: String?, input: JSONObject): JSONObject? =
+        op("settle", JSONObject().put("attempt_id", attemptId).put("state", "completed")
+            .put("session_id", sessionId.orEmpty()).put("final_reply", input))
 
     suspend fun updatePresence(
         memberId: String,

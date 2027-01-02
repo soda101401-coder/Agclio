@@ -2,6 +2,7 @@ package com.agclio.data.session
 
 import com.agclio.data.agent.ChatSessionStore
 import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.StructuredBlock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,177 @@ class SessionTranscriptProjectionTest {
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
 
+    @Test fun currentSubagentReceiptOnlyReplacesNativeRowAndFoldedChildrenAreNotRenderedTwice() {
+        val initial = SessionSubagent("native-id", childSessionId = "child", role = "reviewer", status = "completed",
+            updatedAtMs = 200)
+        val parentTool = ToolRecord("parent-tool", "subagent", "Agent", "SUCCESS", meta = buildJsonObject {
+            put("childConversationId", "stale-child")
+            put("childActivity", buildJsonObject { put("toolCount", 99) })
+        })
+        val parent = SessionMessage("parent", "assistant", "", toolCalls = listOf(parentTool),
+            blocks = listOf(MessageBlock.ToolCall(parentTool.id)))
+        val child = SessionMessage("child-msg", "assistant", "child content")
+        val old = snapshot(ProviderId.CLAUDE, listOf(parent, child)).copy(subagents = listOf(initial))
+        val current = old.copy(canonicalMeta = old.canonicalMeta.copy(subagentProjectionComplete = true))
+        val rawPartial = SessionSubagent("another-id", childSessionId = "child", status = "running", updatedAtMs = 100)
+        val ignored = current.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 2, 100,
+            SessionDelta.SubagentUpdated(rawPartial)))
+        assertEquals(listOf(initial), ignored.subagents)
+        val final = initial.copy(childActivity = SubagentChildActivity(2, "Search", "checked", 300), durationMs = 40)
+        val received = ignored.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 3, 101,
+            SessionDelta.SubagentUpdated(final), subagentResolved = true,
+            foldedChildren = listOf(FoldedChildReceipt("child-msg", "parent-tool"))))
+        assertEquals(listOf(final), received.subagents)
+        assertEquals(listOf("parent"), received.projectChatMessages().map { it.id })
+        assertTrue(received.projectChatMessages().single().structuredBlocks.none { it is StructuredBlock.SubagentActivity })
+        val displayed = final.copy(status = "running").toSubagentActivity()
+        assertEquals("2 次子工具 · 最近: Search · checked", displayed.resultSummary)
+        assertEquals(300L, displayed.timestampMs)
+        assertEquals(40L, displayed.durationMs)
+        val cleared = received.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 4, 102,
+            SessionDelta.NativeExtPatched(JsonObject(emptyMap())), resolvedSubagents = emptyList(),
+            foldedChildren = listOf(FoldedChildReceipt("child-msg"))))
+        assertTrue(cleared.subagents.isEmpty())
+        assertEquals(listOf("parent", "child-msg"), cleared.projectChatMessages().map { it.id })
+        // Genuine old wire with no receipt still supports old partial updates/tool companion cards.
+        assertTrue(old.projectChatMessages().first().structuredBlocks.any { it is StructuredBlock.SubagentActivity })
+        val legacy = old.applyEnvelope(SessionEventEnvelope(old.key, old.bridgeEpoch, 2, 100, SessionDelta.SubagentUpdated(rawPartial)))
+        assertEquals("completed", legacy.subagents.single().status)
+    }
+
+    @Test fun currentPlanProjectionReplacesOnlyTypedNativePlansAndNeverParsesToolSteps() {
+        val tool = ToolRecord("legacy-plan", "plan", "update_plan", "SUCCESS", meta = buildJsonObject {
+            put("steps", JsonArray(listOf(buildJsonObject { put("content", "stale raw text"); put("status", "pending") })))
+        })
+        val msg = SessionMessage("m", "assistant", "", toolCalls = listOf(tool), blocks = listOf(MessageBlock.ToolCall(tool.id)))
+        val old = snapshot(ProviderId.DSH, listOf(msg))
+        val projector = SessionTranscriptProjection()
+        assertTrue(projector.project(old).single().structuredBlocks.any { it is StructuredBlock.PlanProgress })
+        val typed = SessionPlan("dsh-todos", entries = listOf(PlanEntry("actual native plan", "in_progress")))
+        val authoritative = old.copy(canonicalMeta = old.canonicalMeta.copy(planProjectionComplete = true),
+            plans = listOf(typed), nativeExt = buildJsonObject { put("todos", JsonArray(emptyList())) })
+        assertTrue(projector.project(authoritative).single().structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        val cleared = authoritative.applyEnvelope(SessionEventEnvelope(authoritative.key, authoritative.bridgeEpoch,
+            authoritative.revision + 1, 100, SessionDelta.NativeExtPatched(buildJsonObject { put("dshControlSeq", 9) }),
+            resolvedPlans = emptyList()))
+        assertTrue(cleared.plans.isEmpty())
+        assertTrue(cleared.canonicalMeta.planProjectionComplete)
+        assertFalse((cleared.nativeExt as JsonObject).containsKey("todos"))
+        assertTrue(projector.project(cleared).single().structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        val other = cleared.applyEnvelope(SessionEventEnvelope(cleared.key, cleared.bridgeEpoch, cleared.revision + 1, 101,
+            SessionDelta.PlanUpdated(typed)))
+        assertEquals(listOf(typed), other.plans)
+        assertTrue(other.applyEnvelope(SessionEventEnvelope(other.key, other.bridgeEpoch, other.revision + 1, 102,
+            SessionDelta.PlanRemoved(typed.planId))).plans.isEmpty())
+    }
+
+    @Test fun currentPerToolReceiptIsTheOnlyCompanionDiffSourceAndLegacyRemainsReadable() {
+        val tool = ToolRecord("tool-x", "edit_file", "edit", "SUCCESS", meta = buildJsonObject {
+            put("diffs", JsonArray(listOf(buildJsonObject { put("path", "stale.kt"); put("diff", "+stale") })))
+        })
+        val user = SessionMessage("u", "user", "go")
+        val raw = SessionMessage("a", "assistant", "", toolCalls = listOf(tool), blocks = listOf(MessageBlock.ToolCall(tool.id)))
+        val typed = com.agclio.domain.model.CanonicalToolFileChange("a", tool.id, "SUCCESS",
+            listOf(com.agclio.domain.model.CanonicalToolFilePath("canonical.kt", "modify")))
+        val receipt = CanonicalTurnFeedSummary("u", "a", "a", diffProjectionComplete = true, toolFileChanges = listOf(typed))
+        val before = snapshot(ProviderId.CODEX, listOf(user, raw))
+        val current = before.copy(canonicalMeta = before.canonicalMeta.copy(turnSummaries = listOf(receipt)))
+        val projector = SessionTranscriptProjection()
+        val first = projector.project(current)
+        assertEquals(current.projectChatMessages(), first)
+        val linked = current.copy(messages = listOf(user, raw.copy(turnId = "wanted"), raw.copy(id = "other", turnId = "different")))
+        assertEquals(listOf("a"), linked.projectChatMessagesForTurn("wanted").map { it.id })
+        val row = first.last()
+        assertEquals(listOf(typed), row.nativeToolFileChanges)
+        val persisted = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(ChatMessage.serializer(), row)
+        assertFalse(persisted.contains("nativeToolFileChanges"))
+        assertEquals(listOf("canonical.kt"), row.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().flatMap { it.entries }.map { it.path })
+        assertTrue(row.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single().diffPreview.isEmpty())
+        val empty = current.copy(canonicalMeta = current.canonicalMeta.copy(turnSummaries = listOf(receipt.copy(toolFileChanges = emptyList()))))
+        val cleared = projector.project(empty)
+        assertTrue(cleared.last().structuredBlocks.none { it is StructuredBlock.FileDiff })
+        assertEquals(empty.projectChatMessages(), cleared)
+        val legacy = current.copy(canonicalMeta = current.canonicalMeta.copy(turnSummaries = listOf(receipt.copy(toolFileChanges = null))))
+        val oldRow = projector.project(legacy).last()
+        assertNull(oldRow.nativeToolFileChanges)
+        assertEquals("stale.kt", oldRow.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single().path)
+    }
+
+    @Test fun multiBlockMarkdownFinalizationConsumesEveryNativePatchAndPreservesLegacyAbsence() {
+        val first = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("first")
+        val second = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("second")
+        val message = SessionMessage("m", "assistant", "firstsecond", streaming = true,
+            blocks = listOf(MessageBlock.Text("first"), MessageBlock.Reasoning("reason"), MessageBlock.Text("second")))
+        val before = snapshot(ProviderId.CODEX, listOf(message))
+        val receipt = com.agclio.domain.model.MarkdownBlockPatch("m", 2, 0, listOf(second),
+            additionalPatches = listOf(com.agclio.domain.model.MarkdownBlockPatch("m", 0, 0, listOf(first))))
+        val next = before.applyEnvelope(SessionEventEnvelope(before.key, before.bridgeEpoch, before.revision + 1, 100,
+            SessionDelta.MessageFinish("m"), markdownBlockPatch = receipt))
+        val blocks = next.messages.single().blocks
+        assertEquals(listOf(first), (blocks[0] as MessageBlock.Text).markdownBlocks)
+        assertEquals(listOf(second), (blocks[2] as MessageBlock.Text).markdownBlocks)
+        val mapped = next.projectChatMessages().single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
+        assertTrue(mapped.all { it.canonicalMarkdownPresent })
+        val explicitEmpty = before.applyEnvelope(SessionEventEnvelope(before.key, before.bridgeEpoch, before.revision + 1, 100,
+            SessionDelta.MessageFinish("m"), markdownBlockPatch =
+            com.agclio.domain.model.MarkdownBlockPatch("m", 0, 0)))
+        val partial = explicitEmpty.projectChatMessages().single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
+        assertTrue(partial.first().canonicalMarkdownPresent)
+        assertTrue(partial.first().markdownBlocks.isEmpty())
+        assertFalse(partial.last().canonicalMarkdownPresent)
+        val user = SessionMessage("user", "user", "plain user content", blocks = listOf(MessageBlock.Text("plain user content", emptyList())))
+        val userRow = snapshot(ProviderId.CODEX, listOf(user)).projectChatMessages().single()
+        assertEquals("plain user content", userRow.content)
+        assertFalse(userRow.structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().canonicalMarkdownPresent)
+    }
+
+    @Test fun canonicalTurnReceiptsReachTheIncrementalTranscriptAndInvalidateOnlyAnchors() {
+        val user = SessionMessage("prompt", "user", "go")
+        val first = toolMessage(1)
+        val tail = SessionMessage("tail", "assistant", "", turnId = "active", streaming = true)
+        val original = CanonicalTurnFeedSummary("prompt", first.id, tail.id, completedStepCount = 1,
+            diffProjectionComplete = true)
+        var snap = snapshot(ProviderId.CODEX, listOf(user, first, toolMessage(2), tail)).let {
+            it.copy(canonicalMeta = it.canonicalMeta.copy(turnSummaries = listOf(original)))
+        }
+        var mapped = 0
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
+            mapped++
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
+        }
+        val initial = projector.project(snap)
+        assertEquals(snap.projectChatMessages(), initial)
+        assertEquals(original, initial[0].turnFeedSummary)
+        assertEquals(original, initial[1].turnFeedSummary)
+        assertNull(initial[2].turnFeedSummary)
+        assertTrue(initial[2].nativeTurnFeedProjection)
+        assertEquals(original, initial[3].turnFeedSummary)
+        mapped = 0
+        snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 21,
+            SessionDelta.MessageAppend("tail", "assistant", "active", "one")))
+        val streamed = projector.project(snap)
+        assertEquals(1, mapped)
+        assertSame(initial[0], streamed[0])
+        assertSame(initial[1], streamed[1])
+        assertSame(initial[2], streamed[2])
+        assertEquals(snap.projectChatMessages(), streamed)
+        mapped = 0
+        val next = original.copy(completedStepCount = 2)
+        snap = snap.copy(canonicalMeta = snap.canonicalMeta.copy(turnSummaries = listOf(next)))
+        val revised = projector.project(snap)
+        assertEquals(0, mapped)
+        assertEquals(next, revised[0].turnFeedSummary)
+        assertEquals(next, revised[1].turnFeedSummary)
+        assertSame(streamed[2], revised[2])
+        assertEquals(next, revised[3].turnFeedSummary)
+        assertEquals(snap.projectChatMessages(), revised)
+        val cleared = snap.copy(canonicalMeta = snap.canonicalMeta.copy(turnSummaries = emptyList()))
+        val clearedRows = projector.project(cleared)
+        assertTrue(clearedRows.all { it.nativeTurnFeedProjection && it.turnFeedSummary == null })
+        val oldRemote = cleared.copy(canonicalMeta = cleared.canonicalMeta.copy(turnSummaries = null))
+        assertTrue(projector.project(oldRemote).all { !it.nativeTurnFeedProjection && it.turnFeedSummary == null })
+    }
+
     @Test fun realReducerSingleRowUpdatesMapOnlyChangedHistoryAndRemainEquivalent() {
         val history = List(1200, ::toolMessage).toMutableList()
         history += SessionMessage("tail", "assistant", "", turnId = "active", streaming = true)
@@ -53,9 +225,9 @@ class SessionTranscriptProjectionTest {
         frames.drop(1).forEach { baseline = it.projectChatMessages() }
         val baselineNanos = System.nanoTime() - oldStarted
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(frames.first())
         assertEquals(history.size, maps)
@@ -209,9 +381,9 @@ class SessionTranscriptProjectionTest {
         val rows = listOf(toolMessage(0), toolMessage(1))
         val base = snapshot(ProviderId.AGY, rows)
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         val awaiting = base.copy(revision = 2, pendingApprovals = listOf(ApprovalItem("tool-1", "permission", "allow-one")))
@@ -286,9 +458,9 @@ class SessionTranscriptProjectionTest {
             meta = buildJsonObject { put("foldedIntoParentToolId", "agent-tu") }, updatedAtMs = 150)
         val base = snapshot(ProviderId.CLAUDE, listOf(parentWithSnippet("Started", 150), child))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         assertEquals(1, first.size)
@@ -303,9 +475,9 @@ class SessionTranscriptProjectionTest {
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {
         val base = snapshot(ProviderId.OPENCODE, listOf(toolMessage(0)))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         val equal = projector.project(base.copy(revision = 2, messages = base.messages.map { it.copy() }))

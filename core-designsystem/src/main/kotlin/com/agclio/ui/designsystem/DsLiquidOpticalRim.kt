@@ -155,7 +155,7 @@ internal fun Modifier.dsLiquidOpticalRim(
                         size = size,
                         radii = radii,
                         alpha = spec.luminousTailPrimaryAlpha * gain,
-                        falloff = 2.0f,
+                        falloff = 1.25f,
                     )
                 } else {
                     null
@@ -165,7 +165,7 @@ internal fun Modifier.dsLiquidOpticalRim(
                         size = size,
                         radii = radii,
                         alpha = spec.chromaticPrimaryAlpha * gain,
-                        falloff = 1.65f,
+                        falloff = 1.0f,
                     )
                 } else {
                     null
@@ -175,7 +175,7 @@ internal fun Modifier.dsLiquidOpticalRim(
                         size = size,
                         radii = radii,
                         alpha = spec.specularPrimaryAlpha * gain,
-                        falloff = 1.65f,
+                        falloff = 1.0f,
                     )
                 } else {
                     null

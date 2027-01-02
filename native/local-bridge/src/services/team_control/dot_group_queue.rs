@@ -9,6 +9,85 @@ use sha2::{Digest,Sha256};
 
 const MAX_RECEIPT_MESSAGES: usize = 40;
 
+// Final reply interpretation is committed once on the native terminal attempt.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FinalReplyInput {
+    raw: String,
+    protocol: bool,
+    allow_silent_pass: bool,
+    suppress_filler: bool,
+    work_handoff: bool,
+    public_discussion: bool,
+    suppress_repeat: bool,
+    #[serde(default)]
+    published_texts: Vec<String>,
+    has_tools: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FinalReplyOutcome {
+    text: String,
+    disposition: String,
+    stop: bool,
+    silent: bool,
+    quote: Option<String>,
+    handoff_to: Option<String>,
+    receipt: GroupReceiptStatus,
+}
+static LEADING_REPLY_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\s*\[\[?\s*reply(?:_to)?\s*[:#]\s*#?([A-Za-z0-9_-]{1,24})\s*\]?\]\s*").expect("constant reply pattern"));
+static LEADING_SILENT_ONLY_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\s*(?:\[\[?\s*(?:PASS|SKIP|NO_REPLY|HEARTBEAT_OK)\s*\]?\]|NO_REPLY|HEARTBEAT_OK)(?:[\s.!。！]*(?:\[\[?\s*(?:PASS|SKIP|NO_REPLY|HEARTBEAT_OK)\s*\]?\]|NO_REPLY|HEARTBEAT_OK))*[\s.!。！]*$").expect("constant reply pattern"));
+static TRAILING_STOP_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\s*\[\s*(PASS|DONE|SKIP|STOP)\s*\][.。!！]*\s*$").expect("constant reply pattern"));
+static PARTIAL_TRAILING_CONTROL_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\s*\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?|S(?:(?:K(?:I(?:P)?)?)|(?:T(?:O(?:P)?)?))?)$").expect("constant reply pattern"));
+static HANDOFF_MARKER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\[handoff:@([^\]\r\n]{1,160})\]").expect("constant reply pattern"));
+static PARTIAL_HANDOFF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\s*\[(?:h|ha|han|hand|hando|handof|handoff(?::@?[^\]\r\n]*)?)?$").expect("constant reply pattern"));
+static LOW_VALUE_FILLER_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(?:i\s+(?:have|don'?t have)\s+(?:nothing|anything)\s+(?:to add|new)|nothing to add|no further comments?|passing(?: on this)?|i'?ll pass|我?没(?:什么)?(?:好|要)?补充(?:的)?|先不插嘴了?|同意[，,]?\s*没补充)[.!。！~]*$").expect("constant reply pattern"));
+static LEGACY_STOP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\s*\[(PASS|DONE)\][.。!！]*\s*$").unwrap());
+
+fn final_reply(input: &FinalReplyInput) -> FinalReplyOutcome {
+    let raw = input.raw.trim();
+    if !input.protocol {
+        let stop = LEGACY_STOP.is_match(raw);
+        let text = LEGACY_STOP.replace(raw, "").trim().to_owned();
+        let failed = text.is_empty() && !stop && !input.has_tools;
+        return FinalReplyOutcome { text, disposition: if failed {"failed"} else {"completed"}.into(),
+            stop, silent:false, quote:None, handoff_to:None, receipt:if failed {GroupReceiptStatus::Read} else {GroupReceiptStatus::Spoke} };
+    }
+    let mut handoff_to = None;
+    let trimmed = if input.work_handoff {
+        let mut markers = HANDOFF_MARKER.captures_iter(raw);
+        let first = markers.next();
+        if markers.next().is_none() {
+            handoff_to = first.filter(|m|m.get(0).is_some_and(|m|m.end()==raw.len()))
+                .and_then(|m|m.get(1)).map(|m|m.as_str().trim().to_owned()).filter(|x|!x.is_empty());
+        }
+        PARTIAL_HANDOFF.replace(&HANDOFF_MARKER.replace_all(raw,""),"").trim().to_owned()
+    } else { raw.to_owned() };
+    let (mut text, quote, mut stop, silent) = if trimmed.is_empty() || LEADING_SILENT_ONLY_REGEX.is_match(&trimmed) {
+        (String::new(), None, false, input.allow_silent_pass)
+    } else {
+        let quote = LEADING_REPLY_REGEX.captures(&trimmed).and_then(|m|m.get(1)).map(|m|m.as_str().to_ascii_lowercase());
+        let working = LEADING_REPLY_REGEX.replace(&trimmed,"");
+        let marker = TRAILING_STOP_REGEX.captures(&working).and_then(|m|m.get(1)).map(|m|m.as_str().to_ascii_uppercase());
+        let stripped = TRAILING_STOP_REGEX.replace(&working,"");
+        let text = PARTIAL_TRAILING_CONTROL_REGEX.replace(&stripped,"").trim().to_owned();
+        let silent = input.allow_silent_pass && (text.is_empty() || LEADING_SILENT_ONLY_REGEX.is_match(&text)
+             || (input.suppress_filler && text.encode_utf16().count()<=48 && LOW_VALUE_FILLER_REGEX.is_match(&text)));
+        let stop = matches!(marker.as_deref(),Some("STOP"|"DONE")) || (marker.is_some()&&!text.is_empty()&&!silent);
+        (if silent {String::new()} else {text}, quote, stop, silent)
+    };
+    if text.is_empty() || silent { handoff_to=None; }
+    let repeat = input.suppress_repeat && input.published_texts.iter().any(|x|x==&text);
+    let dropped = (silent || repeat) && !input.has_tools;
+    let failed = text.is_empty() && !input.has_tools && !dropped;
+    let receipt = if dropped && !raw.is_empty() {GroupReceiptStatus::Passed}
+        else if dropped || failed || text.is_empty() {GroupReceiptStatus::Read} else {GroupReceiptStatus::Spoke};
+    if dropped { text.clear(); stop &= input.public_discussion; handoff_to=None; }
+    FinalReplyOutcome { text, disposition:if dropped {"silent"} else if failed {"failed"} else {"completed"}.into(),
+        stop, silent:dropped, quote, handoff_to, receipt }
+}
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(super) enum GroupReceiptStatus {
@@ -67,6 +146,8 @@ struct Attempt {
     peer: Option<PeerOrigin>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     work_evidence: Vec<WorkEvidence>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    final_reply: Option<FinalReplyOutcome>,
 }
 impl Attempt {
     fn contains_work_evidence(&self, source:&str, text_digest:&str)->bool {
@@ -132,7 +213,7 @@ pub(super) enum Command {
     BeginWave { worker: String, claim_id: String, request: Request, pace: Pace },
     AdvanceWave { worker: String, claim_id: String, step: u32, replies: Vec<WaveReply> },
     Observe { worker: String, claim_id: String, attempt_id: String, session_id: String },
-    Settle { worker: String, claim_id: String, attempt_id: String, state: AttemptState, #[serde(default)] session_id: String },
+    Settle { worker: String, claim_id: String, attempt_id: String, state: AttemptState, #[serde(default)] session_id: String, #[serde(default)] final_reply: Option<FinalReplyInput> },
     UpdatePresence {
         worker: String,
         claim_id: String,
@@ -383,11 +464,20 @@ impl GroupQueue {
                         if progress.step==step&&progress.may_continue&&progress.current_members.iter().all(|member|
                             wave.attempts.get(&progress.attempt_id(member)).is_some_and(|a|
                                 matches!(a.state,AttemptState::Delivered|AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled|AttemptState::Unknown))){
-                            let verified:Vec<_>=replies.iter().filter(|r|progress.can_contribute(&r.member_id)&&
+                            let authoritative = progress.current_members.iter().filter_map(|member| {
+                                let attempt_id=progress.attempt_id(member);
+                                let attempt=wave.attempts.get(&attempt_id)?;
+                                let outcome=attempt.final_reply.as_ref()?;
+                                if attempt.state!=AttemptState::Completed || outcome.disposition=="failed" {return None;}
+                                Some(WaveReply {member_id:member.clone(),attempt_id,text:outcome.text.clone(),
+                                    stop:outcome.stop,silent:outcome.silent,handoff_to:outcome.handoff_to.clone()})
+                            });
+                            let legacy=replies.iter().filter(|r|progress.can_contribute(&r.member_id)&&
                                 r.attempt_id==progress.attempt_id(&r.member_id)&&wave.attempts.get(&r.attempt_id)
-                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed))
-                                .map(|r| {
-                                    let mut reply=r.clone();
+                                    .is_some_and(|a|a.member_id==r.member_id&&a.state==AttemptState::Completed&&a.final_reply.is_none())).cloned();
+                            let verified:Vec<_>=authoritative.chain(legacy)
+                                .filter(|r|progress.can_contribute(&r.member_id))
+                                .map(|mut reply| {
                                     if reply.handoff_to.is_some() && (!progress.peer_work_handoff(&reply.member_id)
                                         || !wave.attempts.get(&reply.attempt_id).and_then(|a|a.native.as_ref()).is_some_and(&handoff_ready)) {
                                         // The ordinary public correction is still eligible; it cannot transfer work.
@@ -417,7 +507,7 @@ impl GroupQueue {
                 if let Some(wave) = self.claim_mut(&worker, &claim_id).filter(|w|w.progress.is_none()) {
                     // An ambiguous reservation response is never authorization to deliver twice.
                     if !wave.attempts.contains_key(&attempt_id) {
-                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None, peer: None, work_evidence:Vec::new() });
+                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None, peer: None, work_evidence:Vec::new(), final_reply:None });
                         reserved = true;
                         changed = true;
                     }
@@ -451,7 +541,7 @@ impl GroupQueue {
                                                  (matches!(a.state,AttemptState::Reserved|AttemptState::Dispatched|AttemptState::Accepted) &&
                                                     a.contains_work_evidence(sender,&text_digest)))) {continue}
                                             wave.attempts.insert(attempt_id.clone(),Attempt{member_id:target.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,
-                                                peer:Some(PeerOrigin{source_member:sender.to_owned(),message_id:id.to_owned(),text_digest}),work_evidence:Vec::new()});
+                                                peer:Some(PeerOrigin{source_member:sender.to_owned(),message_id:id.to_owned(),text_digest}),work_evidence:Vec::new(),final_reply:None});
                                             targets.insert(target,attempt_id);
                                             changed=true;
                                         }
@@ -465,8 +555,10 @@ impl GroupQueue {
             }
             // Older clients may send this based on visible text. It is never native evidence.
             Command::Observe { .. } => json!({}),
-            Command::Settle { worker, claim_id, attempt_id, state, session_id: _ } => {
+            Command::Settle { worker, claim_id, attempt_id, state, session_id: _, final_reply: input } => {
                 let mut settled = None;
+                let mut outcome = None;
+                let mut receipt_update = None;
                 if let Some(index)=self.waves.iter().position(|w|w.worker==worker && w.claim_id==claim_id) {
                     let (through_current,later)=self.waves.split_at_mut(index+1);
                     let wave=&mut through_current[index];
@@ -488,6 +580,17 @@ impl GroupQueue {
                             }
                         }
                         settled=Some(attempt.state);
+                        if attempt.state==AttemptState::Completed && wave.state==WaveState::Claimed {
+                            if attempt.final_reply.is_none() {
+                                if let Some(input)=input.as_ref() {
+                                    let parsed=final_reply(input);
+                                    receipt_update=Some((wave.message_id.clone(),attempt.member_id.clone(),parsed.receipt));
+                                    attempt.final_reply=Some(parsed);
+                                    changed=true;
+                                }
+                            }
+                        }
+                        outcome=attempt.final_reply.clone();
                         if matches!(attempt.state, AttemptState::Completed | AttemptState::Failed | AttemptState::Cancelled | AttemptState::Delivered | AttemptState::Unknown) {
                             let member_id = attempt.member_id.clone();
                             if wave.reading_members.remove(&member_id) {
@@ -496,7 +599,10 @@ impl GroupQueue {
                         }
                     }
                 }
-                json!({"attemptState":settled})
+                if let Some((message,member,receipt))=receipt_update {
+                    changed |= self.set_receipt(&message,&member,Some(receipt));
+                }
+                json!({"attemptState":settled,"finalReply":outcome})
             }
             Command::UpdatePresence { worker, claim_id, member_id, reading, receipt, clear_receipt } => {
                 let mut updated = false;
@@ -577,7 +683,7 @@ impl Wave {
     }
     fn reserve_batch(&mut self,progress:&WaveProgress){
         for member in &progress.current_members{
-            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,peer:None,work_evidence:progress.ordinary_work_evidence(member)});
+            self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None,peer:None,work_evidence:progress.ordinary_work_evidence(member),final_reply:None});
         }
     }
     fn settle_unfinished(&mut self) {
@@ -1104,6 +1210,68 @@ mod tests {
         let mut reloaded:GroupQueue=serde_json::from_slice(&raw).unwrap();
         assert_eq!(claim(&mut reloaded,"new-worker","new-claim")["messageId"],"next");
         assert!(reloaded.waves[0].state==WaveState::Unknown);
+    }
+
+
+    #[test]
+    fn native_final_reply_protocol_preserves_silence_quotes_and_handoffs() {
+        let parse = |raw:&str,work:bool,suppress:bool| final_reply(&FinalReplyInput {
+            raw:raw.into(),protocol:true,allow_silent_pass:true,suppress_filler:suppress,
+            work_handoff:work,public_discussion:true,suppress_repeat:false,published_texts:Vec::new(),has_tools:false,
+        });
+        let pass=parse("[PASS]",false,false);
+        assert!(pass.silent && !pass.stop && pass.text.is_empty());
+        assert_eq!(pass.receipt,GroupReceiptStatus::Passed);
+        assert!(parse("",false,false).silent);
+        assert_eq!(parse("",false,false).receipt,GroupReceiptStatus::Read);
+        assert_eq!(parse("同意，没补充",false,false).text,"同意，没补充");
+        assert!(parse("同意，没补充",false,true).silent);
+        let quote=parse("[reply:#m1] Reply [DONE]",false,false);
+        assert_eq!(quote.quote.as_deref(),Some("m1"));
+        assert!(quote.stop && !quote.silent);
+        assert_eq!(quote.text,"Reply");
+        assert!(parse("[STOP]",false,false).stop);
+        assert_eq!(parse("Remaining work [handoff:@审阅]",true,false).handoff_to.as_deref(),Some("审阅"));
+        for raw in ["[handoff:@审阅]","Remaining [handoff:@审阅] [handoff:@审阅]","Remaining [handoff:@审阅] extra","@审阅 differing opinion"] {
+            assert!(parse(raw,true,false).handoff_to.is_none());
+        }
+        assert!(parse("Remaining [handoff:@审阅]",false,false).handoff_to.is_none());
+    }
+
+    #[test]
+    fn final_reply_is_committed_once_only_on_native_completion() {
+        let mut q=GroupQueue::default();q.enqueue("first".into());claim(&mut q,"worker","claim");
+        assert_eq!(reserve(&mut q,"worker","claim","a","m")["reserved"],true);
+        let request=|text:&str|json!({"operation":"settle","worker":"worker","claim_id":"claim","attempt_id":"a","state":"completed",
+            "final_reply":{"raw":text,"protocol":true,"allowSilentPass":true,"suppressFiller":false,
+                "workHandoff":true,"publicDiscussion":true,"suppressRepeat":false,"hasTools":false}});
+        let reference=reference("first","a","m");
+        let native=binding("native");
+        assert!(q.bind_native(&reference,native.clone()));
+        assert!(command(&mut q,request("not completed"))["finalReply"].is_null());
+        assert!(q.record_native(&reference,&native,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("native-turn".into())}));
+        let first=command(&mut q,request("Actual reply [handoff:@review]"));
+        assert_eq!(first["attemptState"],"completed");
+        assert_eq!(first["finalReply"]["text"],"Actual reply");
+        assert_eq!(first["finalReply"]["handoffTo"],"review");
+        assert_eq!(first["groupPresence"]["receipts"]["first"]["m"],"SPOKE");
+        let duplicate=command(&mut q,request("[PASS]"));
+        assert_eq!(duplicate["finalReply"],first["finalReply"]);
+        assert_eq!(duplicate["queueRevision"],first["queueRevision"]);
+    }
+    #[test]
+    fn advance_cannot_rewrite_native_final_reply_with_client_supplied_text() {
+        let mut q=GroupQueue::default();q.enqueue("first".into());claim(&mut q,"worker","claim");
+        let first=begin_for(&mut q,"worker","claim","AUTO_RELAY")["batch"].clone();
+        finish_batch(&mut q,&first,"first");
+        let settled=command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"claim",
+            "attempt_id":first["attempts"]["a"],"state":"completed","final_reply":{
+                "raw":"[PASS]","protocol":true,"allowSilentPass":true,"suppressFiller":false,"workHandoff":false,
+                "publicDiscussion":false,"suppressRepeat":false,"hasTools":false}}));
+        assert_eq!(settled["finalReply"]["silent"],true);
+        let forged=command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+            "replies":[{"memberId":"a","attemptId":first["attempts"]["a"],"text":"@b continue","stop":false,"silent":false}]}));
+        assert!(forged["batch"].is_null());
     }
 
     #[test]

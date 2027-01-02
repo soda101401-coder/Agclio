@@ -17,6 +17,16 @@ data class SessionSubagent(
     val updatedAtMs: Long = 0L,
     val canCancel: Boolean = false,
     val acpActivity: AcpSubagentActivity? = null,
+    val durationMs: Long? = null,
+    val childActivity: SubagentChildActivity? = null,
+)
+
+@Serializable
+data class SubagentChildActivity(
+    val toolCount: Long = 0,
+    val lastToolName: String? = null,
+    val lastTextSnippet: String? = null,
+    val latestTimestampMs: Long = 0,
 )
 
 @Serializable
@@ -37,7 +47,8 @@ private fun isTerminalSubagentStatus(status: String): Boolean = subagentStatusRa
 
 private fun String?.nonBlankOrNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 
-internal fun List<SessionSubagent>.upsertCanonicalSubagent(incoming: SessionSubagent): List<SessionSubagent> {
+/** Partial updates exist only on older remote wires. */
+internal fun List<SessionSubagent>.upsertLegacySubagent(incoming: SessionSubagent): List<SessionSubagent> {
     val incomingId = incoming.subagentId.trim()
     if (incomingId.isEmpty()) return this
     val incomingChild = incoming.childSessionId.nonBlankOrNull()
@@ -94,7 +105,7 @@ internal fun List<SessionSubagent>.upsertCanonicalSubagent(incoming: SessionSuba
     return next
 }
 
-internal fun List<SessionSubagent>.invalidateAcpChildReceipts(execution: String?): List<SessionSubagent> = map { child ->
+internal fun List<SessionSubagent>.invalidateLegacyAcpChildReceipts(execution: String?): List<SessionSubagent> = map { child ->
     if (execution != null && child.acpActivity?.executionId == execution) child
     else child.copy(status = if (subagentStatusRank(child.status) in 1..2) "unknown" else child.status,
         canCancel = false, acpActivity = null)
@@ -110,17 +121,40 @@ fun SessionSubagent.toExecutionState(): ExecutionState = when (status.trim().low
     else -> ExecutionState.UNKNOWN
 }
 
-fun SessionSubagent.toSubagentActivity(sequence: Int = 0): StructuredBlock.SubagentActivity =
-    StructuredBlock.SubagentActivity(
+/** The native reducer has already resolved identity/status/owner. No merging. */
+internal fun List<SessionSubagent>.replaceResolvedSubagent(row: SessionSubagent): List<SessionSubagent> {
+    if (row.subagentId.isBlank()) return this
+    val idx = indexOfFirst { it.subagentId == row.subagentId }
+    if (idx < 0) return this + row
+    if (this[idx] == row) return this
+    return toMutableList().apply { set(idx, row) }
+}
+
+fun SessionSubagent.toSubagentActivity(sequence: Int = 0): StructuredBlock.SubagentActivity {
+    val state = toExecutionState()
+    val summary = childActivity?.let { activity ->
+        buildList {
+            if (activity.toolCount > 0) {
+                val name = activity.lastToolName.nonBlankOrNull()
+                add(if (name == null) "${activity.toolCount} 次子工具" else "${activity.toolCount} 次子工具 · 最近: $name")
+            }
+            activity.lastTextSnippet.nonBlankOrNull()?.let(::add)
+        }.joinToString(" · ")
+    }.orEmpty()
+    val result = if (summary.isNotBlank() && (resultSummary.isNullOrBlank() || state == ExecutionState.RUNNING))
+        summary else resultSummary.orEmpty()
+    return StructuredBlock.SubagentActivity(
         id = "rust-subagent:$subagentId",
         sequence = sequence,
-        timestampMs = updatedAtMs,
-        status = toExecutionState(),
+        timestampMs = maxOf(updatedAtMs, childActivity?.latestTimestampMs ?: 0),
+        status = state,
         nativeEventId = subagentId,
         childConversationId = childSessionId.nonBlankOrNull() ?: subagentId,
         role = role.orEmpty().ifBlank { agentType.orEmpty() },
         agentType = agentType.orEmpty(),
         taskPrompt = taskPrompt.orEmpty(),
-        resultSummary = resultSummary.orEmpty(),
+        resultSummary = result,
+        durationMs = durationMs,
         canCancel = canCancel,
     )
+}

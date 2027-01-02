@@ -88,10 +88,8 @@ pub(super) fn project_tool_result_plan(
     commit_tracked_tasks(store, key, tasks);
 }
 
-fn project_todo_write(store: &ClaudeEventStore<'_>, key: &SessionKey, input: &Value) {
-    let Some(items) = input.get("todos").and_then(Value::as_array) else {
-        return;
-    };
+fn parse_todo_write_entries(input: &Value) -> Option<Vec<PlanEntry>> {
+    let items = input.get("todos").and_then(Value::as_array)?;
     let entries: Vec<PlanEntry> = items
         .iter()
         .filter_map(|item| {
@@ -129,6 +127,11 @@ fn project_todo_write(store: &ClaudeEventStore<'_>, key: &SessionKey, input: &Va
             })
         })
         .collect();
+    Some(entries)
+}
+
+fn project_todo_write(store: &ClaudeEventStore<'_>, key: &SessionKey, input: &Value) {
+    let Some(entries) = parse_todo_write_entries(input) else { return; };
     if entries.is_empty() {
         store.apply_delta(
             key,
@@ -279,13 +282,7 @@ fn read_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey) -> Vec<Val
         .unwrap_or_default()
 }
 
-fn commit_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey, tasks: Vec<Value>) {
-    store.apply_delta(
-        key,
-        SessionDelta::NativeExtPatched {
-            patch: json!({ "claudeTasks": tasks }),
-        },
-    );
+fn tracked_task_entries(tasks: &[Value]) -> Vec<PlanEntry> {
     let entries: Vec<PlanEntry> = tasks
         .iter()
         .filter_map(|t| {
@@ -312,6 +309,39 @@ fn commit_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey, tasks: V
             })
         })
         .collect();
+    entries
+}
+
+/// Recover only actual persisted native TodoWrite input or the native task-ID
+/// ledger of an old snapshot. Do not guess a task list from unrelated tools.
+pub(crate) fn recover_legacy_plans(snapshot: &mut crate::session_runtime::types::SessionSnapshot) {
+    if !snapshot.plans.is_empty() { return; }
+    if let Some(tool) = snapshot.messages.iter().rev().flat_map(|message| message.tool_calls.iter().rev())
+        .find(|tool| tool.name == "TodoWrite" && !matches!(tool.status.to_ascii_uppercase().as_str(), "FAILED" | "ERROR" | "REJECTED" | "CANCELED" | "CANCELLED" | "ABORTED")) {
+        let input = tool.meta.get("input").unwrap_or(&tool.meta);
+        let raw_input = tool.meta.get("inputRaw").and_then(Value::as_str).and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+        if let Some(entries) = parse_todo_write_entries(input).or_else(|| raw_input.as_ref().and_then(parse_todo_write_entries)).filter(|entries| !entries.is_empty()) {
+            snapshot.plans.push(SessionPlan { plan_id: TODO_PLAN_ID.into(), kind: "items".into(),
+                explanation: None, entries, markdown: None, path: None });
+        }
+    }
+    if let Some(tasks) = snapshot.native_ext.get("claudeTasks").and_then(Value::as_array) {
+        let entries = tracked_task_entries(tasks);
+        if !entries.is_empty() {
+            snapshot.plans.push(SessionPlan { plan_id: TASK_PLAN_ID.into(), kind: "items".into(),
+                explanation: None, entries, markdown: None, path: None });
+        }
+    }
+}
+
+fn commit_tracked_tasks(store: &ClaudeEventStore<'_>, key: &SessionKey, tasks: Vec<Value>) {
+    store.apply_delta(
+        key,
+        SessionDelta::NativeExtPatched {
+            patch: json!({ "claudeTasks": tasks }),
+        },
+    );
+    let entries = tracked_task_entries(&tasks);
     if entries.is_empty() {
         store.apply_delta(
             key,

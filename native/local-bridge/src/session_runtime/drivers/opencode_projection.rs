@@ -44,6 +44,18 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
     snap
 }
 
+/// A legacy persisted snapshot can precede native todo-list storage; reuse
+/// the same official todowrite extractor as full history hydration once.
+pub(crate) fn recover_legacy_plans(snapshot: &mut SessionSnapshot) {
+    if !snapshot.plans.is_empty() { return; }
+    let latest = snapshot.messages.iter().rev()
+        .find_map(|message| extract_latest_todowrite_from_tools(&message.tool_calls));
+    if let Some(entries) = latest.filter(|entries| !entries.is_empty()) {
+        snapshot.plans.push(SessionPlan { plan_id: "opencode-todos".into(), kind: "items".into(),
+            explanation: None, entries, markdown: None, path: None });
+    }
+}
+
 fn parse_v1_message(item: &Value) -> SessionMessage {
     let info = &item["info"];
     let id = info["id"]

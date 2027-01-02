@@ -28,14 +28,36 @@ uniform float uInvHeight;
 uniform float uPadding;
 uniform float uMaxRadius;
 uniform float uEdgeTop;
+uniform float uFadeOpenBoundary;
 
 half4 main(float2 coord) {
     float normY = clamp((coord.y - uPadding) * uInvHeight, 0.0, 1.0);
     float edgeT = uEdgeTop > 0.5 ? (1.0 - normY) : normY;
     float curve = edgeT * edgeT * (3.0 - 2.0 * edgeT);
     float radius = uMaxRadius * curve;
-    if (radius < 0.25) {
-        return content.eval(coord);
+    // Fade only the final, already near-zero-blur tail of the light chat top
+    // backdrop. AGSL colors are premultiplied, so scale all channels together.
+    half coverage = half(uFadeOpenBoundary > 0.5
+        ? smoothstep(0.0, 0.12, edgeT)
+        : 1.0);
+    if (radius < 0.35) {
+        return content.eval(coord) * coverage;
+    }
+    if (radius < 4.0) {
+        float2 stepVec = uAxis * (radius * 0.5);
+        half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.49911642;
+        acc += (content.eval(clamp(coord + stepVec, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec, uMinBound, uMaxBound))) * 0.22851215;
+        acc += (content.eval(clamp(coord + stepVec * 2.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 2.0, uMinBound, uMaxBound))) * 0.02192964;
+        return acc * coverage;
+    }
+    if (radius < 12.0) {
+        float2 stepVec = uAxis * (radius * 0.25);
+        half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.25040447;
+        acc += (content.eval(clamp(coord + stepVec * 1.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 1.0, uMinBound, uMaxBound))) * 0.20597710;
+        acc += (content.eval(clamp(coord + stepVec * 2.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 2.0, uMinBound, uMaxBound))) * 0.11464352;
+        acc += (content.eval(clamp(coord + stepVec * 3.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 3.0, uMinBound, uMaxBound))) * 0.04317515;
+        acc += (content.eval(clamp(coord + stepVec * 4.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 4.0, uMinBound, uMaxBound))) * 0.01100200;
+        return acc * coverage;
     }
     float2 stepVec = uAxis * (radius * 0.125);
     half4 acc = content.eval(clamp(coord, uMinBound, uMaxBound)) * 0.12563068;
@@ -47,7 +69,7 @@ half4 main(float2 coord) {
     acc += (content.eval(clamp(coord + stepVec * 6.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 6.0, uMinBound, uMaxBound))) * 0.02166145;
     acc += (content.eval(clamp(coord + stepVec * 7.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 7.0, uMinBound, uMaxBound))) * 0.01148186;
     acc += (content.eval(clamp(coord + stepVec * 8.0, uMinBound, uMaxBound)) + content.eval(clamp(coord - stepVec * 8.0, uMinBound, uMaxBound))) * 0.00551983;
-    return acc;
+    return acc * coverage;
 }
 """
 
@@ -87,6 +109,7 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
     edge: DsEdge,
     isDark: Boolean,
     fallbackFade: Brush,
+    fadeOpenBoundary: Boolean = false,
 ): Modifier {
     val maxBlurDp: Dp = (ThemeManager.glassBlurRadius.coerceIn(6, 28) * 0.95f).dp
     val veilBrush = remember(base, edge, isDark) {
@@ -97,7 +120,7 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
     if (!useRenderEffect) return background(fallbackFade)
     val isTop = edge == DsEdge.Top
 
-    val effectsLambda = remember(maxBlurDp, isTop, isDark, useShader, useRenderEffect) {
+    val effectsLambda = remember(maxBlurDp, isTop, isDark, useShader, useRenderEffect, fadeOpenBoundary) {
         val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
             if (size.width >= 1f && size.height >= 1f && useRenderEffect) {
                 if (useShader) {
@@ -123,6 +146,7 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
                         setFloatUniform("uPadding", activePad)
                         setFloatUniform("uMaxRadius", maxRadiusPx)
                         setFloatUniform("uEdgeTop", edgeFlag)
+                        setFloatUniform("uFadeOpenBoundary", 0f)
                     }
                     runtimeShaderEffect(
                         key = "FrostedProgressiveEdgeV",
@@ -136,6 +160,7 @@ internal fun Modifier.dsDrawFrostedProgressiveEdge(
                         setFloatUniform("uPadding", activePad)
                         setFloatUniform("uMaxRadius", maxRadiusPx)
                         setFloatUniform("uEdgeTop", edgeFlag)
+                        setFloatUniform("uFadeOpenBoundary", if (fadeOpenBoundary) 1f else 0f)
                     }
                 } else {
                     colorControls(

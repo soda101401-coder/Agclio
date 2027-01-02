@@ -22,6 +22,36 @@ class PhoneDisplayTurnBindingTest {
         assertFalse(turns.bind(owner("same", "one"), 2))
     }
 
+    @Test fun onlyTheRequestingTurnCanFollowItsConfirmedTransitions() {
+        val turns = PhoneDisplayTurnBinding()
+        val caller = owner("a")
+        val other = owner("b")
+        assertFalse(turns.switched(caller, 0, 1))
+        assertTrue(turns.bind(caller, 0))
+        assertTrue(turns.bind(other, 0))
+        assertFalse(turns.switched(caller, 0, 2))
+        assertTrue(turns.switched(caller, 0, 1))
+        assertFalse(turns.bind(other, 1))
+        assertFalse(turns.switched(other, 1, 2))
+        assertTrue(turns.bind(caller, 1))
+        assertTrue(turns.switched(caller, 1, 2))
+        assertTrue(turns.bind(caller, 2))
+        assertFalse(turns.bind(caller, 3))
+    }
+
+    @Test fun agentLeaseSurvivesFollowUpsButNeverMovesToAnotherSession() {
+        val socket = PhoneDisplayTurnBinding()
+        val first = owner("a")
+        val lease = AgentDisplayLease(socket, first)
+        assertTrue(lease.belongsTo(socket, owner("next")))
+        assertFalse(lease.belongsTo(PhoneDisplayTurnBinding(), first))
+        for (other in listOf(first.copy(profile = "different"), first.copy(provider = "different"),
+            first.copy(conversationId = "different"), first.copy(runtimeId = "different"),
+            first.copy(nativeGeneration = "different"))) {
+            assertFalse(lease.belongsTo(socket, other))
+        }
+    }
+
     @Test fun displayDiffUsesFreshIdsAndOnlyTheSameCompactScope() {
         val scope = ExperimentalPhoneSession.Scope(9, 3L, 480, 800, "owner", "app", true)
         val elements = ExperimentalPhoneElements(owner("a"), scope, 1L)
