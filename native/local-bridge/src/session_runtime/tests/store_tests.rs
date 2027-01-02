@@ -495,6 +495,29 @@ fn evicted_owner_is_not_available_for_rebinding() {
 }
 
 #[test]
+fn markdown_upsert_has_identical_wire_live_and_replay_blocks() {
+    use super::super::types::{MessageBlock,SessionMessage};
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Codex,"markdown-upsert").unwrap();
+    let (mut rx,_)=store.subscribe(&key,None);
+    let mut revision=None;
+    for text in ["# Heading\n\n- first", "# Heading\n\n- first\n- second"] {
+        let message:SessionMessage=serde_json::from_value(json!({"id":"msg","role":"assistant","text":text})).unwrap();
+        let event=store.apply_delta(&key,SessionDelta::MessageUpsert{message});
+        let snapshot=store.snapshot(&key).unwrap();
+        assert!(matches!(&snapshot.messages[0].blocks[..],[MessageBlock::Text{text:actual,markdown_blocks}] if actual==text && !markdown_blocks.is_empty()));
+        assert_eq!(serde_json::to_value(&*event).unwrap()["delta"]["message"],serde_json::to_value(&snapshot.messages[0]).unwrap());
+        assert_eq!(serde_json::to_value(&*rx.try_recv().unwrap()).unwrap(),serde_json::to_value(&*event).unwrap());
+        if let Some(previous)=revision {
+            let (_,replay)=store.subscribe_with_epoch(&key,Some(previous),Some(event.bridge_epoch));
+            let ReplayResult::Events(events)=replay else {panic!("expected replay")};
+            assert_eq!(events.len(),1);assert_eq!(serde_json::to_value(&*events[0]).unwrap(),serde_json::to_value(&*event).unwrap());
+        }
+        revision=Some(event.revision);
+    }
+}
+
+#[test]
 fn message_upsert_replay_and_live_events_match_canonical_snapshot() {
     use crate::session_runtime::types::SessionMessage;
 

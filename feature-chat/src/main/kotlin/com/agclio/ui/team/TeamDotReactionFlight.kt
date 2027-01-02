@@ -25,7 +25,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.agclio.ui.chat.gestureScreenBounds
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin

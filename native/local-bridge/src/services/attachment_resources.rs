@@ -194,6 +194,9 @@ pub(crate) async fn stage_native_media(home:Option<&PathBuf>,key:&SessionKey,sna
 }
 /// Both normal and Team native sends use the same attachment admission and optional media reference.
 pub(crate) async fn stage_native_input(home:Option<&PathBuf>, workspace:Option<&Path>,key:&SessionKey,snapshot:Option<&SessionSnapshot>,attachments:&[SessionAttachment],params:&mut Value,input:&Value)->io::Result<(Option<Value>,Option<NativeTxn>)>{
+    if let Some(ws) = workspace {
+        super::upload_janitor::claim_from_text_and_attachments(ws, attachments, input);
+    }
     let mut media_input=None;
     let media_refs=if attachments.iter().any(|att|att.mime_type.as_deref().is_some_and(|m|m.starts_with("audio/")||m.starts_with("video/"))) && media::is_local_owner(key,snapshot){
         match (home,workspace){

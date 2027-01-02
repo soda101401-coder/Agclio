@@ -10,6 +10,8 @@ import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.GuiBatchStop
 import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.UiSnapshot
+import com.agclio.data.automation.canShortCircuitTreeRead
+import kotlinx.coroutines.flow.StateFlow
 import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.buttonLabel
 import com.agclio.data.automation.canLabelFromChild
@@ -25,6 +27,9 @@ internal class ExperimentalPhoneElements(
     private var elements = linkedMapOf<String, AccessibilityNodeInfo>()
     private var previous: UiSnapshot? = null
     private var previousCompact: Boolean = false
+    private var cachedWindowGen: Long = -1L
+    private var cachedDisplayChanges: Long = -1L
+    private var cachedEntries: List<Pair<AccessibilityNodeInfo, String>> = emptyList()
     private companion object {
         val sequence = java.util.concurrent.atomic.AtomicLong()
     }
@@ -36,6 +41,9 @@ internal class ExperimentalPhoneElements(
         elements.clear()
         previous = null
         previousCompact = false
+        cachedWindowGen = -1L
+        cachedDisplayChanges = -1L
+        cachedEntries = emptyList()
     }
 
     fun setText(
@@ -70,18 +78,70 @@ internal class ExperimentalPhoneElements(
         !node.isPassword && !AutomationEditor.isSensitiveInputType(node.inputType) &&
             ExperimentalPhoneWindows.owns(node, scope.displayId)
 
-    fun readback(root: AccessibilityNodeInfo, timing: AndroidUiTreeRead, since: String? = null): String =
-        read(listOf(root), JSONObject().put("compact", true).put("since_snapshot", since ?: previous?.token.orEmpty()), timing)
+    fun readback(
+        root: AccessibilityNodeInfo, timing: AndroidUiTreeRead, since: String? = null,
+        windowGeneration: Long = -1L, displayChanges: StateFlow<Long>? = null,
+    ): String = read(
+        listOf(root), JSONObject().put("compact", true).put("since_snapshot", since ?: previous?.token.orEmpty()),
+        timing, windowGeneration, displayChanges,
+    )
 
-    fun read(roots: List<AccessibilityNodeInfo>, args: JSONObject, timing: AndroidUiTreeRead): String {
+    fun read(
+        roots: List<AccessibilityNodeInfo>,
+        args: JSONObject,
+        timing: AndroidUiTreeRead,
+        windowGeneration: Long = -1L,
+        displayChanges: StateFlow<Long>? = null,
+    ): String {
         timing.rootsReady()
         require(roots.isNotEmpty()) { "No readable independent-display window." }
         val old = previous
-        clear()
+        val prevWindowGen = cachedWindowGen
+        val prevChanges = cachedDisplayChanges
+        val prevEntries = cachedEntries
+        val beforeChanges = displayChanges?.value ?: -1L
         val filter = args.optString("filter").ifBlank { null }
-        val compact = args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank()
+        val since = args.optString("since_snapshot")
+        val profile = args.optString("tree_profile")
+        val allWindows = args.optBoolean("all_windows")
+        val compact = args.optBoolean("compact") || since.isNotBlank()
         val bounds = args.optBoolean("include_bounds")
         val max = args.optInt("max_elements", if (compact) 120 else 300).coerceIn(10, 2000)
+        val rootScopes = roots.joinToString(":") { UiSnapshot.scope(it.windowId, it.packageName?.toString().orEmpty(), filter, max, bounds) }
+        val expectedScope = snapshotScope(rootScopes, compact, allWindows)
+        if (canShortCircuitTreeRead(
+                since = since, treeProfile = profile, compact = compact, allWindows = allWindows,
+                previous = old, expectedScope = expectedScope,
+                cachedWindowGeneration = prevWindowGen, currentWindowGeneration = windowGeneration,
+                cachedDisplayChanges = prevChanges, currentDisplayChanges = beforeChanges,
+                cachedElementCount = prevEntries.size,
+            ) && displayChanges?.value == beforeChanges
+        ) {
+            check(roots.all { ExperimentalPhoneWindows.owns(it, scope.displayId) }) { "Target window moved. Read again." }
+            val next = linkedMapOf<String, AccessibilityNodeInfo>()
+            val rows = linkedMapOf<String, String>()
+            for ((node, row) in prevEntries) {
+                val id = "bg${scope.generation}e${sequence.incrementAndGet()}"
+                next[id] = node
+                rows[id] = row
+            }
+            val snapshot = UiSnapshot.capture(
+                expectedScope, rows, truncated = false,
+                includeBounds = bounds || !compact,
+                foldLabels = compact && filter == null && !bounds,
+            )
+            elements = next
+            previous = snapshot
+            previousCompact = compact
+            cachedWindowGen = windowGeneration
+            cachedDisplayChanges = beforeChanges
+            cachedEntries = prevEntries
+            timing.walkFinished()
+            val body = "Secondary display #${scope.displayId}: ${roots.first().packageName}\n" +
+                snapshot.render(rows, old, since)
+            return timing.finish(body, rows.size, false, scope.displayId, cacheHit = true)
+        }
+        clear()
         val next = linkedMapOf<String, AccessibilityNodeInfo>()
         val rows = linkedMapOf<String, String>()
         var truncated = false
@@ -118,9 +178,8 @@ internal class ExperimentalPhoneElements(
         roots.forEach { walk(it, it.windowId, 0) }
         timing.walkFinished()
         val root = roots.first()
-        val rootScopes = roots.joinToString(":") { UiSnapshot.scope(it.windowId, it.packageName?.toString().orEmpty(), filter, max, bounds) }
         val snapshot = UiSnapshot.capture(
-            snapshotScope(rootScopes, compact, args.optBoolean("all_windows")),
+            expectedScope,
             rows, truncated,
             includeBounds = bounds || !compact,
             foldLabels = compact && filter == null && !bounds,
@@ -129,8 +188,13 @@ internal class ExperimentalPhoneElements(
         elements = next
         previous = snapshot
         previousCompact = compact
+        if (compact && !truncated && !allWindows && windowGeneration >= 0L && beforeChanges >= 0L && displayChanges?.value == beforeChanges) {
+            cachedWindowGen = windowGeneration
+            cachedDisplayChanges = beforeChanges
+            cachedEntries = rows.entries.mapNotNull { (id, row) -> next[id]?.let { it to row } }
+        }
         val body = "Secondary display #${scope.displayId}: ${root.packageName}\n" +
-            snapshot.render(rows, old, args.optString("since_snapshot"))
+            snapshot.render(rows, old, since)
         return timing.finish(body, rows.size, truncated, scope.displayId)
     }
 

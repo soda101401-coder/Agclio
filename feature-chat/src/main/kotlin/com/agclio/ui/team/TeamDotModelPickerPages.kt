@@ -1,11 +1,9 @@
 package com.agclio.ui.team
 
 import com.agclio.core.resources.R
-import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.ModelBrandLogo
 import com.agclio.ui.components.ProviderBrandLogo
-import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
@@ -16,7 +14,6 @@ import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.dsGroupedCardColor
-import com.agclio.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll

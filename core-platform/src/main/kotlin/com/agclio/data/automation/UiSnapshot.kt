@@ -94,3 +94,32 @@ internal class UiSnapshot private constructor(
         return result()
     }
 }
+
+/**
+ * Only short-circuit a full AccessibilityNodeInfo DFS walk when the caller requested an incremental
+ * diff against the exact previous non-truncated compact snapshot, no benchmark profile is active,
+ * and neither the display event counter nor the window generation changed since that walk.
+ */
+internal fun canShortCircuitTreeRead(
+    since: String,
+    treeProfile: String,
+    compact: Boolean,
+    allWindows: Boolean,
+    previous: UiSnapshot?,
+    expectedScope: String,
+    cachedWindowGeneration: Long,
+    currentWindowGeneration: Long,
+    cachedDisplayChanges: Long,
+    currentDisplayChanges: Long,
+    cachedElementCount: Int,
+): Boolean = since.isNotBlank() &&
+    treeProfile.isBlank() &&
+    compact &&
+    !allWindows &&
+    previous != null &&
+    previous.accepts(since, expectedScope) &&
+    cachedWindowGeneration >= 0L &&
+    cachedWindowGeneration == currentWindowGeneration &&
+    cachedDisplayChanges >= 0L &&
+    cachedDisplayChanges == currentDisplayChanges &&
+    cachedElementCount > 0

@@ -4,26 +4,65 @@ import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.PhoneJpeg
 import com.agclio.data.automation.capturePhoneJpeg
+import com.agclio.data.automation.encodeScreenshot
 import com.agclio.data.automation.sensitiveScreenshotResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Respect the actual display screenshot policy; never substitute a preview of a protected window. */
 internal object ExperimentalPhoneCapture {
+    private fun verifyUnprotectedEditor(service: AutomationAccessibilityService, displayId: Int) {
+        val focused = ExperimentalPhoneWindows.root(service, displayId, prefetch = 0)
+            ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && (focused.isPassword || AutomationEditor.isSensitiveInputType(focused.inputType))) {
+            throw ProtectedEditor()
+        }
+    }
+
+    /**
+     * Fast path via the non-secure VirtualDisplay's live ImageReader.
+     * SurfaceFlinger blacks out FLAG_SECURE surfaces on non-secure displays, so any uniform/black
+     * frame (or window-generation change) falls back to AccessibilityService.takeScreenshot to
+     * surface the authoritative ERROR_TAKE_SCREENSHOT_SECURE_WINDOW signal.
+     */
+    private suspend fun tryDirectFrameJpeg(
+        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope,
+        args: JSONObject, generation: Long, checkActive: () -> Unit,
+    ): PhoneJpeg? {
+        checkActive()
+        verifyUnprotectedEditor(service, scope.displayId)
+        val bitmap = ExperimentalPhoneSession.captureFrameBitmap(scope, generation) ?: return null
+        return withContext(Dispatchers.Default) {
+            val start = System.nanoTime()
+            if (generation != service.currentSecondaryWindowGeneration() ||
+                !BackgroundPhoneFrameReader.hasPresentationContent(bitmap)) {
+                bitmap.recycle()
+                return@withContext null
+            }
+            try {
+                checkActive()
+            } catch (t: Throwable) {
+                bitmap.recycle()
+                throw t
+            }
+            encodeScreenshot(bitmap, args, scope.displayId, start)
+        }
+    }
+
     suspend fun screenshot(
         service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope,
         args: JSONObject, binary: ((ByteArray) -> Unit)?, checkActive: () -> Unit,
     ): JSONObject {
         var generation = service.currentSecondaryWindowGeneration()
-        val image = try {
+        val direct = tryDirectFrameJpeg(service, scope, args, generation, checkActive)
+        val image = direct ?: try {
             capturePhoneJpeg(service, scope.displayId, args) {
                 checkActive()
                 // Focus can change while waiting for the connection's screenshot slot.
-                val focused = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
-                    ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                if (focused != null && (focused.isPassword || AutomationEditor.isSensitiveInputType(focused.inputType))) {
-                    throw ProtectedEditor()
-                }
+                verifyUnprotectedEditor(service, scope.displayId)
                 generation = service.currentSecondaryWindowGeneration()
             }
         } catch (failure: AutomationAccessibilityService.ScreenshotError) {

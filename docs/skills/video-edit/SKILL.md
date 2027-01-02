@@ -11,7 +11,9 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 ## 核心原则
 
 1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（8 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
-2. **先确定叙事来源与素材用途**。用户文案直接拆语义和画面需求。原片口播或独立配音先读时码稿，参考片先拆结构和节奏，纯视觉创作先看动作再组织叙事。语气、疑词、环境声按需局部试听。
+2. **先按任务范围分流（局部直改 vs 粗剪重排）**：
+   - **快路径（局部直改，跳过抽帧审片）**：美颜/专业调色滑块、字幕文案/颜色/样式/字体、BGM/音效/音量/闪避、单段变速/转场/特效、或直接导出成片时，**不要调用 `surveyMissing=true`**；直接 1 轮调用 `video_plan`（改字幕文案/编号先读 `video_transcript(captionSheet=true)`），导出直接调 `video_export(..., waitSeconds=45)`。预览端对美颜/专业调色与字幕支持零重建热更新。
+   - **完整路径（多素材粗剪 / B-roll 混剪 / 分镜重排）**：先确定叙事来源与素材用途。用户文案直接拆语义和画面需求，原片口播或独立配音先读时码稿，参考片先拆结构和节奏，纯视觉创作先看动作再组织叙事。语气、疑词、环境声按需局部试听。
    - 用 `video_storyboard(action="get_edit_brief", surveyMissing=true)` 批量审片。通过 `scriptSource` 指定 auto、user_text、original、voiceover、reference 或 visual。按 ID 传 `assetRoles`，例如 `{"primary":"reference","A":"visual","B":"visual"}`。用户文案配静音画面时把所有画面源含主片标为 visual。
    - 简报自动注入跨工程素材记忆（`assetMemory`）并启用**选择性发图**（`skipReviewedAssets` 默认开启）：当前工程 `shotCards` 或跨工程 `assetMemory` 已有语义理解的素材会自动省略图片，直接返回 `source="session_shots"|"asset_memory"`、`imageOmitted=true` 与结构化摘要/时码；仅在显式指定 `surveyAssetIds` 或 `skipReviewedAssets=false` 时强制重发原图。新审拼图会自动落盘缓存，按 `survey[].imageIndex` 对应图片（从 0 开始），按 `remainingAssetIds` 续审下一批。
    - 显式标为 speech、reference、voiceover 的有声素材需要补稿时传 `transcribeMissing=true`。简报仅临时识别，检查 `transcriptionAttempts`。需写入工程字幕或基于词 ID 剪辑时直接用 `video_session(action="transcribe_media", updateSession=true)`。已有工程稿优先复用。
@@ -67,12 +69,12 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
      - `set_clip_crop`：自由区域裁切（`cropRect: {left, top, right, bottom}` 归一化 `0..1`，如只要画面中间 `top: 0.25, bottom: 0.75`；`cropFitMode: "fill" | "blur_bg" | "pad_black"`）。
      - `set_clip_keyframes`：统一变换关键帧（`keyframes: [{timeMs, scale, translateX, translateY, rotationDegrees, opacity, easing: "linear"|"ease_in"|"ease_out"|"ease_in_out"}]`）。
      - `set_clip_mask`：GPU 蒙版（`mask: {kind: "circle"|"rounded_rect"|"linear_gradient"|"split_screen", centerX, centerY, width, height, cornerRadius, feather, angleDegrees, splitRatio, invert}`）。
-     - `set_clip_effects`：短视频动效与滤镜（`effects: [{kind: "zoom_punch"|"shake"|"vignette"|"blur_bg", intensity, durationMs}]`）。
-     - `set_clip_transition`：转场（`fade_black` 黑场淡入淡出 / `flash_white` 白闪强转场）。
+     - `set_clip_effects`：16 种短视频动效与 GPU 滤镜（`effects: [{kind, intensity(0..1), durationMs}]`，`kind` 支持 `zoom_punch`/`shake`/`heartbeat`/`micro_shake`/`vignette`/`blur_bg`/`glitch`/`chromatic`/`film_grain`/`bloom`/`vhs`/`radial_blur`/`flash_black`/`pixelate`/`neon_edge`/`retro_warm`）。
+     - `set_clip_transition`：13 种转场（`transitionIn`/`transitionOut: {kind, durationMs}`，`kind` 支持 `none`/`fade_black`/`flash_white`/`zoom_in`/`zoom_out`/`slide_left`/`slide_right`/`slide_up`/`wipe_left`/`circle_iris`/`blur_dissolve`/`glitch_cut`/`spin_blur`）。
      - 局部变速先读取 `video_inspect` 的版本和片段，带上 `expectedVersion`。在 `addClipOps` 里用 `{"op":"set_speed_range","startMs":2000,"endMs":6000,"speed":2}` 将当前成片第 2 至 6 秒加速到 2 倍。加上 `segmentIndex` 时起止时间从该片段开头算。操作按顺序执行，后续坐标使用变速后的时间轴。
      - 曲线示例 `{"op":"set_speed_curve","segmentIndex":3,"preset":"hero_time","focusMs":1800,"intensity":0.8}`。可选片段内 `startMs/endMs`，默认整段。预设有蒙太奇 montage、英雄时刻 hero_time、子弹时间 bullet、跳切 jump_cut、闪进 flash_in、闪出 flash_out。动作点 `focusMs` 从选区开头算，强度 0–1，默认 1。
      - 自定义曲线用 `nodes` 替换预设和动作点。例 4 秒选区用 `[{"offsetMs":0,"speed":1},{"offsetMs":1800,"speed":0.5},{"offsetMs":4000,"speed":2}]`。节点从 0 递增到选区时长，速度为绝对倍率 0.25–4。检查警告和新时长，按新时间抽帧复核。整段重新设恒速会清除该段曲线。
-     - `set_clip_speed`（`0.25x–4.0x`）/ `set_clip_audio`（任意片段静音或调音量，配合 `addAudioTracks` 实现 A 的音频配 B 的画面）/ `set_clip_color`（`warm`/`cool`/`cinematic`/`vivid`/`bw`）/ `set_clip_transform`。
+     - `set_clip_speed`（`0.25x–4.0x`）/ `set_clip_audio`（任意片段静音或调音量，配合 `addAudioTracks` 实现 A 的音频配 B 的画面）/ `set_clip_color`（支持 10 种预设 `warm`/`cool`/`cinematic`/`vivid`/`bw`/`film_kodak`/`fuji_clean`/`cyber_neon`/`matte_fade`/`golden_hour`、基础 `brightness`/`contrast`/`saturation`、3D LUT `lutPath`/`lutIntensity`，以及 7 项实时热更新专业调色与人像美颜 `temperature`(-1..1)/`highlights`(-1..1)/`shadows`(-1..1)/`sharpen`(0..1)/`skinSmooth`(0..1)/`skinWhiten`(0..1)/`skinRosy`(0..1)）/ `set_clip_transform`。
    - **2 路画中画（`addPipTracks` / `removePipTrackIds`）**：`{pipId, assetId, srcStartMs, srcEndMs, outStartMs, outEndMs, x, y, scale, rotationDegrees, opacity, muted, cropRect, mask, keyframes}`。静态图片画中画自动走零硬解叠加层；视频画中画在移动端限制最多 1 路并发以防解码器 OOM。
    - **独立音轨、内置 CC0 音效与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。内置 18 个免版权 CC0 短视频高频音效（可调 `video_session(action="list_sfx")` 查看，直接用 `assetId` 如 `sfx_whoosh_soft`、`sfx_swipe_ui`、`sfx_pop_bubble`、`sfx_pop_tiny`、`sfx_click_wood`、`sfx_shutter_dslr`、`sfx_chime_notify`、`sfx_chime_success`、`sfx_riser_synth`、`sfx_braam_hit`、`sfx_impact_punch`、`sfx_scratch_stop`、`sfx_sting_dramatic`、`sfx_keyboard_type` 配合 `role="sfx"` 与 `wordAnchor` 直接挂轨，无需先 `add_asset`）。
    - **花字与动态贴纸/贴图（`addOverlays` / `removeOverlayIds`）**：支持 `title` / `callout` / `lower_third` / `watermark` 以及本地 PNG 贴纸/图片（`kind: "sticker" | "image"`, `assetId`, `x`, `y`, `scale`, `rotationDegrees`, `opacity`, `entranceAnim: "none"|"pop"|"slide_up"|"fade"`, `mask`, `keyframes`）。

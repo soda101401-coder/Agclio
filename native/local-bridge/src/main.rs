@@ -619,6 +619,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 host.attach_phone_host(broker.clone(), session_builder.store());
             }
         }
+        services::upload_janitor::spawn_background_sweeper(projects_dir.clone(), shutdown.clone());
         let (service_routes, video_state) = services.routes(managed_profiles, session_builder.store());
         protected = protected.merge(service_routes);
         capabilities.push("video-studio-v1");

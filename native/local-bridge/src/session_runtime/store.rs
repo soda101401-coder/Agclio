@@ -637,9 +637,6 @@ impl SessionStore {
             let mut delta = prepare_wire_delta(&slot.snapshot, delta, &mut usage_inputs_changed);
             let mut usage_prices_complete = None;
             match &mut delta {
-                SessionDelta::MessageUpsert { message } => {
-                    project_message_markdown(message);
-                }
                 SessionDelta::ContextUpdated { context_state } => {
                     super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
                 }

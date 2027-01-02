@@ -175,4 +175,21 @@ class CacheJanitorAndAttachmentsTest {
             base.deleteRecursively()
         }
     }
+
+    @Test fun dotPartUserFileIsStoredAsBinAndNotMistakenForAbandonedPartial() {
+        val root = Files.createTempDirectory("agclio-dot-part-protection").toFile()
+        try {
+            val now = System.currentTimeMillis()
+            val oldTime = now - AttachedFiles.ORPHAN_GRACE_PERIOD_MS - 60_000L
+            val blobs = File(root, AttachedFiles.BLOBS_SUBDIR).apply { mkdirs() }
+            val saved = AttachedFiles.saveBlobToDir(blobs, ByteArrayInputStream("user-part-payload".toByteArray()), "archive.part")
+            saved.setLastModified(oldTime)
+            assertTrue(saved.name.endsWith(".bin"))
+            val referenced = setOf(AttachedFiles.BLOB_PREFIX + saved.name)
+            val report = AttachedFiles.scanOrphansInDirectory(root, referenced, nowMs = now)
+            assertEquals(0, report.fileCount)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

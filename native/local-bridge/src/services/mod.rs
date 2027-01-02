@@ -12,6 +12,7 @@ pub(crate) mod app_db;
 pub(crate) mod conversation_catalog;
 mod fs_stream;
 mod fs_actions;
+pub(crate) mod upload_janitor;
 pub(crate) mod runtime_storage_lease;
 pub(crate) use fs_actions::rename_entry;
 pub(crate) mod fs_archive;
@@ -144,6 +145,8 @@ impl PublicServices {
             .route("/api/fs/raw", get(fs_stream::download))
             .route("/api/claude/attachments/raw", get(fs_stream::download_claude_attachment))
             .route("/api/fs/upload", post(fs_stream::upload))
+            .route("/api/fs/uploads/claim", post(upload_janitor::claim_endpoint))
+            .route("/api/fs/uploads/sweep", post(upload_janitor::sweep_endpoint))
             .route("/attachments/{*path}", get(fs::serve_attachment))
             .route("/artifacts/{*path}", get(fs::serve_artifact))
             .with_state(fs_state);

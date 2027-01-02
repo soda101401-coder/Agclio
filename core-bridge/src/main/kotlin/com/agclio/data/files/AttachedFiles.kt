@@ -88,6 +88,7 @@ object AttachedFiles {
 
     internal fun safeExtension(name: String): String {
         val raw = safeName(name).substringAfterLast('.', "").lowercase()
+        if (raw == "part") return "bin"
         return if (EXT_SAFE.matches(raw)) raw else ""
     }
 
@@ -317,8 +318,12 @@ object AttachedFiles {
      */
     @Synchronized
     fun scanOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
-        check(!File(rootDir(context), "gc-blocked").exists()) { "Unconfirmed attachment ownership; retaining physical files" }
-        val referenced = resourceCommand(context, org.json.JSONObject().put("op", "references")) + activeDraftKeys()
+        val referenced = runCatching {
+            resourceCommand(context, org.json.JSONObject().put("op", "references"))
+        }.getOrElse {
+            return OrphanReport(0, 0L, emptyList())
+        } + activeDraftKeys()
+        File(rootDir(context), "gc-blocked").takeIf { it.exists() }?.delete()
         return scanOrphansInDirectory(rootDir(context), referenced, System.currentTimeMillis(), gracePeriodMs)
     }
 
@@ -607,8 +612,7 @@ object AttachedFiles {
             // No fabricated remote account owner. Existing Rust migration namespace safely retains these until reconciliation.
             val legacy=org.json.JSONObject().put("remote-physical:${digest(physical.sorted().joinToString("\n"))}",org.json.JSONArray(physical))
             runCatching{resourceCommand(context,org.json.JSONObject().put("op","references").put("legacy",legacy))}.onFailure{
-                val marker=File(rootDir(context),"gc-blocked");marker.parentFile?.mkdirs();runCatching{marker.writeText("Unconfirmed remote resource ownership")}
-                android.util.Log.e("AgclioResources","Retaining physical remote attachments; ownership receipt unavailable",it)
+                android.util.Log.w("AgclioResources","Remote resource ownership receipt unavailable; skipping GC for this cycle",it)
             }
             return emptyList()
         }

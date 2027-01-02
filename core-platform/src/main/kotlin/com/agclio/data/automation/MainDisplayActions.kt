@@ -26,11 +26,12 @@ internal object MainDisplayActions {
         return gestureFailure(outcome, "Tap")
     }
 
-    suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+    suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject, settle: Boolean = true): JSONObject {
         val mode = tapMode(args)
         val long = mode == TapMode.LONG
         val doubleTap = mode == TapMode.DOUBLE
         val (id, node) = element(svc, args)
+        val before = svc.mainDisplayChanges.value
         val what: String
         if (id != null) {
             node ?: return staleElement(id)
@@ -62,11 +63,11 @@ internal object MainDisplayActions {
             tapAt(svc, pt.x, pt.y, mode)?.let { return it }
             what = "${pt.x.toInt()},${pt.y.toInt()}"
         }
-        svc.awaitIdle()
+        if (settle) svc.awaitMotionIdle(before)
         return text("${if (long) "Long-pressed" else if (doubleTap) "Double-tapped" else "Tapped"} $what. ${foreground(svc)}")
     }
 
-    suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+    suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject, settle: Boolean = true): JSONObject {
         val (id, node) = element(svc, args)
         if (id != null) {
             node ?: return staleElement(id)
@@ -79,6 +80,7 @@ internal object MainDisplayActions {
         if (node != null && (node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType))) {
             return error("Refusing to type into a password field.")
         }
+        val before = svc.mainDisplayChanges.value
         val ok = AutomationEditor.commitText(
             svc = svc,
             text = input,
@@ -91,7 +93,7 @@ internal object MainDisplayActions {
             return error("No editable text field accepted text (password fields are blocked). Tap an input field first, or pass element_id.")
         }
         val note = if (submit) " Submitted." else ""
-        svc.awaitIdle()
+        if (settle) svc.awaitMotionIdle(before)
         return text("Typed.$note ${foreground(svc)}")
     }
 

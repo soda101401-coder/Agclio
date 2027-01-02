@@ -1,11 +1,5 @@
 package com.agclio.ui.team
 
-import com.agclio.core.voice.CascadedCallSummarySnapshot
-import com.agclio.data.agent.AgentChatOptionsBackend
-import com.agclio.data.agent.team.DotGroupTurnResult
-import com.agclio.data.agent.team.dotVisibleReply
-import com.agclio.data.memory.AgentMemory
-import com.agclio.data.memory.MemoryBridgeClient
 import com.agclio.data.local.TeamControlEvent
 import com.agclio.data.local.TeamControlMailboxStatus
 import com.agclio.data.local.TeamControlNode
@@ -13,40 +7,13 @@ import com.agclio.data.local.TeamControlRecoveryStats
 import com.agclio.data.local.TeamControlNodeStatus
 import com.agclio.data.local.TeamControlSnapshot
 import com.agclio.domain.model.AgentKind
-import com.agclio.domain.model.ChatMessage
-import com.agclio.domain.model.MessageRole
-import com.agclio.ui.chat.ChatViewModel
-import android.content.Context
-import com.agclio.data.files.AttachedFiles
-import com.agclio.data.files.FileExplorerApi
-import com.agclio.data.files.ImageShrinker
-import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.localTeamHosts
-import com.agclio.data.preferences.AuthPreferences
-import com.agclio.domain.model.ChatAttachment
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.util.Base64
-import android.webkit.MimeTypeMap
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -54,10 +21,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import com.agclio.ui.chat.SendMessageResult
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 
 internal fun TeamDotController.cancelNode(node: TeamControlNode) {

@@ -829,3 +829,61 @@ async fn inband_mcp_dispatch_uses_the_same_catalog_and_live_video_record_as_http
     let invalid=mcp::acp_mcp_message(&state,"tools/call",json!({"name":"not-existing"})).await.unwrap();
     assert_eq!(invalid["isError"],true);
 }
+
+
+#[test]
+fn builtin_video_skill_mirrors_to_standard_cli_roots_and_preserves_user_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    // Simulate only .claude existing (not .codex)
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    // Simulate user-customized .agents/skills/video-edit/SKILL.md (without managed marker)
+    let custom_agents = home.join(".agents/skills/video-edit");
+    std::fs::create_dir_all(&custom_agents).unwrap();
+    std::fs::write(custom_agents.join("SKILL.md"), "# custom user copy").unwrap();
+
+    let primary = ensure_builtin_video_skill(home).unwrap();
+    assert!(primary.is_file());
+    assert!(home.join(".agclio/skills/video-edit/SKILL.md").is_file());
+    assert!(home.join(".agclio/skills/video-trend/SKILL.md").is_file());
+    assert!(home.join(".agents/skills/video-trend/SKILL.md").is_file());
+    assert!(home.join(".claude/skills/video-edit/SKILL.md").is_file());
+    assert!(!home.join(".codex").exists());
+    // User-customized copy without marker must remain untouched
+    assert_eq!(
+        std::fs::read_to_string(custom_agents.join("SKILL.md")).unwrap(),
+        "# custom user copy"
+    );
+}
+
+#[test]
+fn mcp_schema_includes_fast_path_guidance_and_structured_compound_schemas() {
+    let instr = mcp_schema::VIDEO_MCP_INSTRUCTIONS;
+    assert!(instr.contains("FAST PATH"));
+    assert!(instr.contains("visualReviewNeeded=false"));
+    assert!(instr.contains("diagnostics.loopWarning"));
+
+    let tools = mcp_schema::tool_definitions();
+    let video_plan = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "video_plan")
+        .expect("video_plan tool missing");
+    let props = &video_plan["inputSchema"]["properties"];
+
+    let clip_ops = &props["addClipOps"]["items"]["properties"];
+    assert!(clip_ops["op"]["enum"].as_array().unwrap().iter().any(|v| v == "set_clip_color"));
+    assert!(clip_ops["colorGrade"]["properties"]["skinSmooth"].is_object());
+    assert!(clip_ops["effects"]["items"]["properties"]["kind"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "retro_warm"));
+
+    let audio_props = &props["addAudioTracks"]["items"]["properties"];
+    assert!(audio_props["role"]["enum"].as_array().unwrap().iter().any(|v| v == "dubbing"));
+
+    let overlay_props = &props["addOverlays"]["items"]["properties"];
+    assert!(overlay_props["entranceAnim"]["enum"].as_array().unwrap().iter().any(|v| v == "pop"));
+}

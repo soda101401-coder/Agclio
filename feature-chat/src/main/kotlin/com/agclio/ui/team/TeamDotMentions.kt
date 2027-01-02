@@ -26,12 +26,6 @@ internal fun applyMentionSelection(draft: String, handle: String): String {
     return "$draft$sep@$clean "
 }
 
-internal fun appendAtTrigger(draft: String): String {
-    if (activeMentionAt(draft) != null) return draft
-    val sep = if (draft.isNotEmpty() && !draft.last().isWhitespace()) " " else ""
-    return "$draft$sep@"
-}
-
 internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
     if (handle.isBlank()) return false
     return draft.indices.any { at ->

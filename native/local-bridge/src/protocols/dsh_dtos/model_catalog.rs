@@ -68,6 +68,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn model_directory_supports_nested_levels_and_input_modalities() {
+        let catalog = normalize_model_catalog(&json!({"providers": [{"id": "p", "models": [{
+            "id": "m",
+            "reasoning": {"levels": [{"id": "low"}, {"level": "high"}]},
+            "modalities": {"input": ["text", "image"]}
+        }]}]}));
+        let model = &catalog["providers"][0]["models"][0];
+        assert_eq!(model["reasoningEfforts"], json!(["low", "high"]));
+        assert_eq!(model["supportsImages"], true);
+    }
+
+    #[test]
     fn model_directory_preserves_disabled_groups_and_unknown_native_fields() {
         let catalog=normalize_model_catalog(&json!({"default":{"provider":"p","model":"m","reasoningEffort":"mid"},
             "groups":[{"id":"p","name":"Provider","models":[{"id":"m","reasoning":{"efforts":[{"id":"low","label":"Low"},"high"],"defaultEffort":"mid"},

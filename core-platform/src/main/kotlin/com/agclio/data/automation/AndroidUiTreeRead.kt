@@ -58,14 +58,17 @@ internal class AndroidUiTreeRead(
         walkEnd = System.nanoTime()
     }
 
-    fun finish(body: String, rows: Int, truncated: Boolean, displayId: Int = Display.DEFAULT_DISPLAY): String {
+    fun finish(
+        body: String, rows: Int, truncated: Boolean, displayId: Int = Display.DEFAULT_DISPLAY, cacheHit: Boolean = false,
+    ): String {
         val end = System.nanoTime()
         val events = if (initialEvent == null || changes == null) "" else " events=${changes.value - initialEvent}"
+        val cached = if (cacheHit) " cacheHit=true" else ""
         val stats = "treeMs=${(end - start) / 1_000_000} rootsMs=${(rootsEnd - start) / 1_000_000} " +
             "childrenMs=${childNs / 1_000_000} walkOtherMs=${(walkEnd - rootsEnd - childNs) / 1_000_000} " +
             "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls childGe1ms=$slowChildren " +
             "maxChildUs=${maxChildNs / 1_000} siblingHints=$siblingHints siblingMs=${siblingNs / 1_000_000} " +
-            "rows=$rows truncated=$truncated display=$displayId$events"
+            "rows=$rows truncated=$truncated display=$displayId$events$cached"
         Log.d("AndroidPhoneHost", stats)
         return receipt(body, stats)
     }

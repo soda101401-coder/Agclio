@@ -81,7 +81,7 @@ internal suspend fun capturePhoneJpeg(
     }
 }
 
-private fun encodeScreenshot(bitmap: Bitmap, args: JSONObject, displayId: Int, start: Long): PhoneJpeg {
+internal fun encodeScreenshot(bitmap: Bitmap, args: JSONObject, displayId: Int, start: Long): PhoneJpeg {
     try {
         val area = ScreenshotRegion.parse(args, bitmap.width, bitmap.height)
         val width = args.optInt("max_width", DEFAULT_SCREENSHOT_MAX_WIDTH).coerceIn(200, 4000)

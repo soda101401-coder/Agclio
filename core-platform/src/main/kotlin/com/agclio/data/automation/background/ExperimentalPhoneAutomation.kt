@@ -211,7 +211,7 @@ internal object ExperimentalPhoneAutomation {
                     val (pkg, tree) = withTreeProfile(service, args) {
                         val timing = AndroidUiTreeRead(args.optString("tree_profile"), service.secondaryDisplayChanges)
                         val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
-                        roots.firstOrNull()?.packageName?.toString() to elements.read(roots, args, timing)
+                        roots.firstOrNull()?.packageName?.toString() to elements.read(roots, args, timing, service.currentSecondaryWindowGeneration(), service.secondaryDisplayChanges)
                     }
                     checkActive()
                     return@execute text(PhoneAppMemory.withNotes(context, pkg, owner.toString(), tree))
@@ -285,7 +285,7 @@ internal object ExperimentalPhoneAutomation {
     ) {
         val timing = AndroidUiTreeRead(changes = service.secondaryDisplayChanges)
         val value = try {
-            ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing, since) }
+            ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing, since, service.currentSecondaryWindowGeneration(), service.secondaryDisplayChanges) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: IllegalStateException) {
@@ -354,6 +354,14 @@ internal object ExperimentalPhoneAutomation {
             pt.x to pt.y
         }
         checkActive()
+        when (ExperimentalPhoneSession.injectTap(scope, x, y, longPress = long, doubleTap = doubleTap)) {
+            ExperimentalPhoneSession.DirectTouchOutcome.COMPLETED ->
+                return text("${if (doubleTap) "Double-tapped" else "Tapped"} independent display at ${x.toInt()},${y.toInt()}.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FAILED ->
+                return error("Touch outcome unconfirmed. Inspect the display. Do not replay.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FALLBACK -> Unit
+        }
+        checkActive()
         val outcome = gestureEngineFor(service, scope).tapAwait(x, y, longPress = long, doubleTap = doubleTap)
         if (doubleTap && outcome == GestureOutcome.REJECTED) return error("Double tap unconfirmed. Inspect the display. Do not replay.")
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Tap")
@@ -378,6 +386,14 @@ internal object ExperimentalPhoneAutomation {
         val s = start as CoordResolution.Valid
         val e = end as CoordResolution.Valid
         val duration = args.optLong("duration_ms", 300)
+        checkActive()
+        when (ExperimentalPhoneSession.injectSwipe(scope, s.x, s.y, e.x, e.y, duration)) {
+            ExperimentalPhoneSession.DirectTouchOutcome.COMPLETED ->
+                return text("Swiped independent display.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FAILED ->
+                return error("Swipe outcome unconfirmed. Inspect the display. Do not replay.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FALLBACK -> Unit
+        }
         checkActive()
         val outcome = gestureEngineFor(service, scope).swipeAwait(s.x, s.y, e.x, e.y, duration)
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Swipe")
@@ -422,6 +438,14 @@ internal object ExperimentalPhoneAutomation {
         val originY = (scope.height / 2f) - dy / 2f
         val swipePts = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, scope.width, scope.height)
             ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
+        checkActive()
+        when (ExperimentalPhoneSession.injectSwipe(scope, swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, 350L)) {
+            ExperimentalPhoneSession.DirectTouchOutcome.COMPLETED ->
+                return text("Scrolled independent display $direction.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FAILED ->
+                return error("Scroll outcome unconfirmed. Inspect the display. Do not replay.")
+            ExperimentalPhoneSession.DirectTouchOutcome.FALLBACK -> Unit
+        }
         checkActive()
         val outcome = gestureEngineFor(service, scope).swipeAwait(swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, 350L)
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")

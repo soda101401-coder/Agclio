@@ -275,4 +275,27 @@ class PhoneControlOptimizationTest {
         val allowed = (0 until stepEnum.length()).map { stepEnum.getString(it) }
         assertTrue("android_press_key" in allowed)
     }
+
+    @Test
+    fun shortCircuitTreeReadRequiresUnchangedEventsAndMatchingNonTruncatedSnapshot() {
+        val scope = UiSnapshot.scope(7, "com.example.app", null, 120, false)
+        val snap = UiSnapshot.capture(scope, mapOf("e1" to "Button"), truncated = false)
+        assertTrue(canShortCircuitTreeRead(snap.token, "", true, false, snap, scope, 3L, 3L, 10L, 10L, 1))
+        assertFalse(canShortCircuitTreeRead(snap.token, "hybrid", true, false, snap, scope, 3L, 3L, 10L, 10L, 1))
+        assertFalse(canShortCircuitTreeRead(snap.token, "", true, false, snap, scope, 3L, 4L, 10L, 10L, 1))
+        assertFalse(canShortCircuitTreeRead(snap.token, "", true, false, snap, scope, 3L, 3L, 10L, 11L, 1))
+        assertFalse(canShortCircuitTreeRead(snap.token, "", true, false, snap, "other", 3L, 3L, 10L, 10L, 1))
+        assertFalse(canShortCircuitTreeRead("", "", true, false, snap, scope, 3L, 3L, 10L, 10L, 1))
+        assertFalse(canShortCircuitTreeRead(snap.token, "", true, false, snap, scope, 3L, 3L, 10L, 10L, 0))
+        val truncated = UiSnapshot.capture(scope, mapOf("e2" to "Button"), truncated = true)
+        assertFalse(canShortCircuitTreeRead(truncated.token, "", true, false, truncated, scope, 3L, 3L, 10L, 10L, 1))
+    }
+
+    @Test
+    fun touchDispatchReceiptDistinguishesFallbackFromInvalidReceipt() {
+        assertFalse(com.agclio.data.adb.touchDispatchReceipt(0))
+        assertTrue(com.agclio.data.adb.touchDispatchReceipt(1))
+        assertTrue(runCatching { com.agclio.data.adb.touchDispatchReceipt(null) }.isFailure)
+        assertTrue(runCatching { com.agclio.data.adb.touchDispatchReceipt(2) }.isFailure)
+    }
 }

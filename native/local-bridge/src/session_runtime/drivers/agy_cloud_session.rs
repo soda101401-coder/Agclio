@@ -117,21 +117,7 @@ impl AgyDriver {
                 if cfg.cloud && (cloud_account.is_none() || cfg.cloud_account.as_deref() != cloud_account.as_deref()) {
                     continue;
                 }
-                let raw_title = snap
-                    .canonical_meta
-                    .title
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| {
-                        snap.messages.iter().find_map(|m| {
-                            if m.role == "user" && !m.text.trim().is_empty() {
-                                Some(m.text.as_str())
-                            } else {
-                                None
-                            }
-                        })
-                    })
-                    .unwrap_or("Antigravity");
+                let raw_title = crate::session_runtime::native_history::summary_title_source(&snap, "Antigravity");
                 let cleaned = if snap.canonical_meta.title.as_deref().is_some_and(|title| !title.trim().is_empty()) {
                     crate::session_runtime::sync::clean_history_title(raw_title)
                 } else { crate::session_runtime::sync::automatic_title_seed(&crate::session_runtime::sync::clean_history_title(raw_title)) };
