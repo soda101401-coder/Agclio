@@ -703,7 +703,6 @@ private fun wireConfig(owner: JsonObject?, options: JsonObject) = buildJsonObjec
 }
 
 private fun JsonElement?.objOrNull(): JsonObject? = this as? JsonObject
-private fun JsonElement?.obj(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
 private fun JsonObject?.orEmptyObject(): JsonObject = this ?: JsonObject(emptyMap())
 private fun JsonObject?.array(key: String): List<JsonElement> = (this?.get(key) as? JsonArray).orEmpty()
 private fun JsonObject?.bool(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull

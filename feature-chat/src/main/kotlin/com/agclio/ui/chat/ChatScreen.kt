@@ -107,8 +107,6 @@ fun ChatScreen(
     val activeContextState = com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveContextState)
     val rawActiveSessionUsage by viewModel.activeSessionUsage.collectAsStateWithLifecycle()
     val activeSessionUsage = com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveSessionUsage)
-    val rawActiveReportedUsage by viewModel.activeReportedUsage.collectAsStateWithLifecycle()
-    val activeReportedUsage = com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveReportedUsage)
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsStateWithLifecycle()
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsStateWithLifecycle()
     val cloudProjects by com.agclio.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
@@ -734,7 +732,6 @@ fun ChatScreen(
                     capsuleLongPress = capsuleLongPress,
                     activeContextState = activeContextState,
                     activeSessionUsage = activeSessionUsage,
-                    activeReportedUsage = activeReportedUsage,
                     newChatAgent = newChatAgent,
                     onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                     onOpenNativeTerminals = openAgyBackgroundTerminals,

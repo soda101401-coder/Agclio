@@ -35,7 +35,6 @@ import androidx.lifecycle.viewModelScope
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ContextWindowState
-import com.agclio.domain.model.ReportedTokenUsage
 import com.agclio.domain.model.SessionUsageSummary
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ChatAttachment
@@ -378,10 +377,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), null)
 
 
-    // Structured SessionUsageSummary is authoritative on Rust SessionRuntime; only fall back
-    // to opaque ReportedTokenUsage if a snapshot has raw counts without a structured summary.
-    val activeReportedUsage: StateFlow<ReportedTokenUsage?> = MutableStateFlow(null)
-
+    // Structured SessionUsageSummary is authoritative on Rust SessionRuntime.
     val activeSessionUsage: StateFlow<SessionUsageSummary> = combine(
         focusedRustSnapshots,
         store.currentConversation,
@@ -1079,7 +1075,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal val agyIsBridgeOnline get() = agyBackend.isBridgeOnline
     internal val agyHubAuthInfo get() = agyBackend.agyAuthInfo
     internal val agyEnabledModels get() = agyBackend.enabledModels
-    internal val agyAvailableModels get() = agyBackend.availableModels
     internal fun forkAgyConversation(hubConversationId: String, targetStepIndex: Int) =
         agyBackend.forkConversation(hubConversationId, targetStepIndex)
     internal fun setNewAgyChatCloudProject(

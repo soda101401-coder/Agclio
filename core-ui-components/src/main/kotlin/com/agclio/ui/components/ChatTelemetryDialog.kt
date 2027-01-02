@@ -80,7 +80,6 @@ fun ChatTelemetryContent(
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     activeTurnUsage: TurnUsageStats? = null,
-    reportedUsage: com.agclio.domain.model.ReportedTokenUsage? = null,
     nativeContextActions: (@Composable () -> Unit)? = null,
     headerActions: (@Composable () -> Unit)? = null,
     focusMessage: ChatMessage? = null,
@@ -140,7 +139,7 @@ fun ChatTelemetryContent(
     } else null
 
     val hasTurnData = turnNativeCounters != null || turnUsageForBody != null || (turnDurationMs != null && turnDurationMs > 0L)
-    val hasSessionData = reportedUsage != null || useSummary || turnsWithUsage.isNotEmpty() || messages.isNotEmpty()
+    val hasSessionData = useSummary || turnsWithUsage.isNotEmpty() || messages.isNotEmpty()
 
     val userMessagesCount = remember(messages) { messages.count { it.role == MessageRole.USER } }
     val assistantMessagesCount = remember(messages) { messages.count { it.role == MessageRole.ASSISTANT } }
@@ -251,10 +250,9 @@ fun ChatTelemetryContent(
                 TurnUsageTotals(turnUsageForBody, turnNativeCounters)
             } else {
                 UsageTokenPair(
-                    input = if (reportedUsage != null) reportedUsage.inputTokens else totalPromptTokens.takeIf { it > 0L },
-                    output = if (reportedUsage != null) reportedUsage.outputTokens else totalOutputTokens.takeIf { it > 0L },
+                    input = totalPromptTokens.takeIf { it > 0L },
+                    output = totalOutputTokens.takeIf { it > 0L },
                     cumulative = true,
-                    normalized = reportedUsage == null,
                 )
             }
         }
@@ -286,13 +284,11 @@ fun ChatTelemetryContent(
                             ?: conversation?.modelId),
                         durationMs = totalDurationMs.takeIf { it > 0L },
                         requests = totalRequests.takeIf { it > 0 },
-                        total = if (reportedUsage != null) null else
-                            sessionUsage.reportedTotalTokens?.takeIf { it >= 0L } ?: totalCombinedTokens.takeIf { it > 0L },
-                        cacheRead = if (reportedUsage != null) reportedUsage.cacheReadTokens else totalCachedTokens.takeIf { it > 0L },
-                        cacheWrite = totalCreationTokens.takeIf { reportedUsage == null && it > 0L },
-                        reasoning = totalReasoningTokens.takeIf { reportedUsage == null && it > 0L },
-                        cacheHit = cacheEfficiencyFraction.takeIf { reportedUsage == null },
-                        nativeCounting = reportedUsage != null,
+                        total = sessionUsage.reportedTotalTokens?.takeIf { it >= 0L } ?: totalCombinedTokens.takeIf { it > 0L },
+                        cacheRead = totalCachedTokens.takeIf { it > 0L },
+                        cacheWrite = totalCreationTokens.takeIf { it > 0L },
+                        reasoning = totalReasoningTokens.takeIf { it > 0L },
+                        cacheHit = cacheEfficiencyFraction,
                         actualCost = totalCostUsd.takeUnless { useSummary && sessionUsage.source == MetricSource.ESTIMATED },
                         currency = totalCostCurrency,
                         equivalentCny = sessionUsage.equivalentApiCny,

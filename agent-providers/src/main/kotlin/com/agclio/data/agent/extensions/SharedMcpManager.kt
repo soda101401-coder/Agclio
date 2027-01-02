@@ -147,7 +147,6 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
     private fun agyOtherAcpSelected()=AcpPreferences.get(app).provider(AgentKind.AGY)?.let{it.id!="agy"}==true
     private fun profileScope(scope:String)=com.agclio.data.local.AgentPersistentStorage.activeProfile(app).let{if(it=="default")scope else "profile:$it@$scope"}
     private fun nativeOnlyInScope(def:SharedMcpDefinition,scope:String)=def.assignments.isNotEmpty()&&def.assignments.all{it.startsWith("${profileScope(scope)}|AGY|native|")}
-    internal fun assignedAgents(def:SharedMcpDefinition):Set<AgentKind> = AgentKind.entries.filter{agent->def.assignments.any{it.split('|').getOrNull(1)==agent.name}}.toSet()
     /** Existing phone-only preset never writes shared registry/native config here; detect a true native provision. */
     internal suspend fun hasOtherPhoneBinding(agent:AgentKind,def:SharedMcpDefinition):Boolean=withContext(Dispatchers.IO){mutex.withLock{
         try{

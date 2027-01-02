@@ -53,7 +53,6 @@ object HubMediaResolver {
         (128L + 2L * key.length + 2L * text.length + bytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     // Bound the lock count while letting unrelated media resolve concurrently.
     private val mediaDownloadLocks = Array(16) { Mutex() }
-    private val imageDownloadLocks = Array(16) { Mutex() }
     private fun lockFor(locks: Array<Mutex>, key: String): Mutex =
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size]
 
