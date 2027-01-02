@@ -114,16 +114,33 @@ internal suspend fun ChatViewModel.wakeActiveProviderForIntent(
     if (hasChosenAgents.value && agent !in enabledAgents.value) return
     val runtimeId = conv?.let(::workspaceRuntimeId) ?: RuntimeEnvironments.current(app).id
     val wire = ProviderFocusLeaseStore.providerWireId(agent)
+    val profile = rustSessionHub.chatStorageProfile()
+    val conversationId = conv?.id
+    // A queued/retried UI wake belongs only to the visible local conversation.
+    // The provider-wide single-flight still permits real work in its original owner.
+    fun stillFocused(): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || !Signal.isFocused(agent, runtimeId)) return false
+        val current = store.currentConversation.value
+        return current?.id == conversationId && (current?.agent ?: newChatAgent.value) == agent &&
+            (current?.let(::workspaceRuntimeId) ?: RuntimeEnvironments.current(app).id) == runtimeId &&
+            rustSessionHub.chatStorageProfile() == profile &&
+            Signal.focus.value?.let { it.profile == profile && it.conversation == conversationId } == true &&
+            current?.readOnly != true && current?.isCloud != true && current?.acpProvider == null &&
+            (agent != AgentKind.DSH || dshRemoteBaseUrl.value.isBlank()) &&
+            (!hasChosenAgents.value || agent in enabledAgents.value)
+    }
+    if (!stillFocused()) return
     ProviderFocusLeaseStore.acquire(CHAT_FOCUS_LEASE_TOKEN, wire, runtimeId, reason)
     if (onlyIfSleeping && RustBridgeControlStore.runtimeSlots.value[wire]?.isWarm == true) return
     runCatching {
         LocalProviderWakeCoordinator.ensureReady(
             context = app,
             provider = wire,
-            profile = rustSessionHub.chatStorageProfile(),
+            profile = profile,
             runtimeId = runtimeId,
             cwd = conv?.let { it.workingDirectory ?: it.workspaceUri?.removePrefix("file://") }
                 ?.takeIf(String::isNotBlank),
+            stillValid = ::stillFocused,
         )
     }
 }

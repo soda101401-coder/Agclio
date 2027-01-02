@@ -147,28 +147,41 @@ internal fun LinuxEnvironmentManager.resolveGuestExecutables(
     try {
         process.outputStream.close()
         val completed = process.waitFor(15, TimeUnit.SECONDS)
-        if (!completed) return emptyMap()
-        val raw = process.inputStream.readNBytes(64 * 1024).decodeToString()
-        val validSet = valid.toSet()
-        return buildMap {
-            raw.lineSequence().forEach { line ->
-                val sep = line.indexOf('\t')
-                if (sep <= 0) return@forEach
-                val name = line.substring(0, sep)
-                val path = line.substring(sep + 1).trim()
-                if (name !in validSet || path.isEmpty()) return@forEach
-                when {
-                    path.startsWith("/") -> put(name, path)
-                    '/' in path -> put(name, "$cwd/$path")
-                }
-            }
-        }
+        if (!completed) throw IOException("Guest executable batch lookup timed out")
+        if (process.exitValue() != 0) throw IOException("Guest executable batch lookup failed (exit=${process.exitValue()})")
+        val bytes = process.inputStream.readNBytes(64 * 1024 + 1)
+        return decodeGuestExecutableBatch(bytes, valid.toSet(), cwd)
     } finally {
         try {
             if (process.isAlive) handle.terminateTree()
         } finally {
             process.inputStream.close()
             process.errorStream.close()
+        }
+    }
+}
+
+/** Successful batch output only; a truncated batch is not an absent tool. */
+internal fun decodeGuestExecutableBatch(bytes: ByteArray, names: Set<String>, cwd: String): Map<String, String> {
+    if (bytes.size > 64 * 1024 || bytes.isNotEmpty() && bytes.last() != '\n'.code.toByte()) {
+        throw IOException("Guest executable batch lookup output incomplete")
+    }
+    return buildMap {
+        bytes.decodeToString().lineSequence().forEach { line ->
+            if (line.isEmpty()) return@forEach
+            val sep = line.indexOf('\t')
+            if (sep <= 0) throw IOException("Malformed guest executable batch output")
+            val name = line.substring(0, sep)
+            val path = line.substring(sep + 1).trim()
+            if (name !in names || path.isEmpty() || containsKey(name)) {
+                throw IOException("Malformed guest executable batch output")
+            }
+            when {
+                path.startsWith("/") -> put(name, path)
+                '/' in path -> put(name, "$cwd/$path")
+                // The single resolver also cannot launch shell-only names.
+                else -> Unit
+            }
         }
     }
 }
