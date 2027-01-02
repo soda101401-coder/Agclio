@@ -35,7 +35,12 @@ pub(crate) fn open_write(dir: &Path) -> io::Result<Connection> {
     if !journal.eq_ignore_ascii_case("wal") {
         let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).map_err(io_error)?;
     }
-    // Durable changes were fsync'ed in the legacy store; do not weaken that.
+    // On Android (battery-backed mobile flash, matching AOSP/Room WAL default),
+    // NORMAL avoids per-commit fsync overhead while preserving crash safety.
+    // Desktop retains FULL for strict power-loss durability.
+    #[cfg(target_os = "android")]
+    conn.pragma_update(None, "synchronous", "NORMAL").map_err(io_error)?;
+    #[cfg(not(target_os = "android"))]
     conn.pragma_update(None, "synchronous", "FULL").map_err(io_error)?;
     Ok(conn)
 }
