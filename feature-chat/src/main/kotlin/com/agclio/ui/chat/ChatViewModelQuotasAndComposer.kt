@@ -156,7 +156,6 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
             else -> "${(left / 60_000L).coerceAtLeast(1L)}m"
         }
     }
-    if (provider in setOf(ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO, ProviderId.CLAUDE)) return@combine emptyList()
     val canonicalWindows = auth.canonicalMeta?.displayQuotaWindows ?: return@combine emptyList()
     val primary = canonicalWindows.singleOrNull { it.slot == "primary" }
     val secondary = canonicalWindows.singleOrNull { it.slot == "secondary" }
@@ -196,42 +195,20 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
 
-/** Account observations, never a receipt for a message or session. */
+/** Account observations, never a receipt for a message or session. Projected exclusively from Rust canonicalMeta. */
 internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWindowUi> {
     if (status?.phase != AuthPhase.SIGNED_IN) return emptyList()
-    status.canonicalMeta?.displayQuotaWindows?.let { canonical ->
-        return canonical.map { w ->
-            val resetIso = w.resetsAtMs?.takeIf { it > 0L }?.let { ms ->
-                runCatching { java.time.Instant.ofEpochMilli(ms).toString() }.getOrNull()
-            }
-            QuotaWindowUi(
-                label = w.label,
-                remaining = w.remainingFraction.toFloat(),
-                resetIso = resetIso,
-                oneDecimal = true,
-                observedAtMs = w.observedAtMs ?: 0L,
-                accountDeltaUsedPercent = w.deltaUsedPercent,
-            )
-        }
-    }
-    val raw = if (status.provider == ProviderId.CODEX) codexDefaultQuotaWindows(status) else status.quotas
-    if (raw.isEmpty()) return emptyList()
-    return raw.mapNotNull { w ->
-        val remaining = w.remainingQuotaFraction() ?: return@mapNotNull null
-        val label = w.label?.takeIf { it.isNotBlank() && status?.provider != ProviderId.CODEX } ?: when {
-            w.id == "five_hour" || w.id.endsWith(":primary") || w.windowDurationMins == 300L -> "5h"
-            w.id == "seven_day" || w.id.endsWith(":secondary") || w.windowDurationMins == 10080L -> "7d"
-            else -> w.id
-        }
+    return status.canonicalMeta?.displayQuotaWindows.orEmpty().map { w ->
         val resetIso = w.resetsAtMs?.takeIf { it > 0L }?.let { ms ->
             runCatching { java.time.Instant.ofEpochMilli(ms).toString() }.getOrNull()
         }
         QuotaWindowUi(
-            label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true,
+            label = w.label,
+            remaining = w.remainingFraction.toFloat(),
+            resetIso = resetIso,
+            oneDecimal = true,
             observedAtMs = w.observedAtMs ?: 0L,
-            accountDeltaUsedPercent = w.deltaUsedPercent?.takeIf {
-                status?.phase == AuthPhase.SIGNED_IN && it.isFinite() && kotlin.math.abs(it) in 0.01..100.0
-            },
+            accountDeltaUsedPercent = w.deltaUsedPercent,
         )
     }
 }

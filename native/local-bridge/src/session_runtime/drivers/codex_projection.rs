@@ -580,11 +580,17 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
         .or_else(|| obj.get("sandboxMode"))
         .filter(|v| !v.is_null())
     {
-        let val = sandbox
+        let raw_type = sandbox
             .get("type")
             .and_then(Value::as_str)
-            .map(|t| json!(t))
-            .unwrap_or_else(|| sandbox.clone());
+            .or_else(|| sandbox.as_str());
+        let val = match raw_type {
+            Some("readOnly" | "read-only") => json!("read-only"),
+            Some("workspaceWrite" | "workspace-write") => json!("workspace-write"),
+            Some("dangerFullAccess" | "danger-full-access") => json!("danger-full-access"),
+            Some(other) => json!(other),
+            None => sandbox.clone(),
+        };
         out.push(ConfigOption {
             id: "sandboxMode".to_owned(),
             category: "permission".to_owned(),

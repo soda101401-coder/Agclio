@@ -187,7 +187,7 @@ class RustSessionControlProjectionTest {
             configOptions = listOf(
                 ConfigOption(id = "model", category = "model", label = "Model", value = JsonPrimitive("old"), choices = listOf(JsonPrimitive("old"), JsonPrimitive("new"))),
                 ConfigOption(id = "effort", category = "thought_level", label = "Effort", value = JsonPrimitive("medium"), choices = listOf(JsonPrimitive("medium"), JsonPrimitive("high"))),
-                ConfigOption(id = "sandboxMode", category = "permission", label = "Sandbox", value = JsonPrimitive("workspaceWrite"), choices = listOf(JsonPrimitive("read-only"), JsonPrimitive("workspace-write"), JsonPrimitive("danger-full-access"))),
+                ConfigOption(id = "sandboxMode", category = "permission", label = "Sandbox", value = JsonPrimitive("workspace-write"), choices = listOf(JsonPrimitive("read-only"), JsonPrimitive("workspace-write"), JsonPrimitive("danger-full-access"))),
             ),
         )
         val controls = codexSnap.projectChatControls(AgentConnection.READY, emptyList(), "old").options

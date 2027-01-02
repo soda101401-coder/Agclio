@@ -796,7 +796,31 @@ fn thread_resume_merges_top_level_mode_and_permission_with_thread_model_and_effo
     assert_eq!(val("effort"), Some(json!("high")));
     assert_eq!(val("collaborationMode"), Some(json!("default")));
     assert_eq!(val("permissionProfile"), Some(json!(":workspace")));
-    assert_eq!(val("sandboxMode"), Some(json!("workspaceWrite")));
+    assert_eq!(val("sandboxMode"), Some(json!("workspace-write")));
     assert_eq!(val("approvalPolicy"), Some(json!("on-request")));
     assert_eq!(val("serviceTier"), Some(json!("default")));
+}
+
+#[test]
+fn sandbox_mode_normalizes_camel_case_and_kebab_case_to_canonical_kebab() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "sandbox-norm").unwrap();
+    for (raw, expected) in [
+        (json!({"type": "readOnly"}), "read-only"),
+        (json!({"type": "workspaceWrite"}), "workspace-write"),
+        (json!({"type": "dangerFullAccess"}), "danger-full-access"),
+        (json!("readOnly"), "read-only"),
+        (json!("danger-full-access"), "danger-full-access"),
+    ] {
+        let result = json!({
+            "thread": { "id": "sandbox-norm", "turns": [] },
+            "sandboxPolicy": raw
+        });
+        let snap = build_codex_snapshot_with_store(None, &key, &result);
+        let val = snap
+            .config_options
+            .iter()
+            .find(|o| o.id == "sandboxMode")
+            .map(|o| o.value.clone());
+        assert_eq!(val, Some(json!(expected)));
+    }
 }

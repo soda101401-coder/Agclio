@@ -76,17 +76,6 @@ internal fun SessionSnapshot.pendingCodexModel(): String? {
         ?.targetChoiceId
 }
 
-/** Native requirements use kebab-case; the observed sandbox policy type uses camelCase. */
-private fun codexSandboxMode(value: JsonElement?): String? {
-    val raw = ((value as? JsonObject)?.get("type") ?: value) as? JsonPrimitive
-    return when (raw?.contentOrNull) {
-        "readOnly", "read-only" -> "read-only"
-        "workspaceWrite", "workspace-write" -> "workspace-write"
-        "dangerFullAccess", "danger-full-access" -> "danger-full-access"
-        else -> raw?.contentOrNull
-    }
-}
-
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
@@ -108,16 +97,6 @@ internal fun SessionSnapshot.projectChatControls(
     val transitionsById = canonicalMeta.controlTransitions.orEmpty().associateBy(CanonicalControlTransition::controlId)
     val baseOptions = when (provider) {
         ProviderId.ACP -> acpSessionOptions().map { it.control }
-        ProviderId.CODEX -> configOptions.map { opt ->
-            val control = opt.toAgentControl()
-            if (opt.id == "sandboxMode") {
-                val normalized = control.choices.firstOrNull { row ->
-                    val native = opt.nativeComposerChoiceValue(row.id)
-                    native == opt.value || codexSandboxMode(opt.value)?.let { it == codexSandboxMode(native) } == true
-                }?.id
-                control.copy(selectedId = normalized ?: control.selectedId)
-            } else control
-        }
         else -> configOptions.map { it.toAgentControl() }
     }
     val options = baseOptions.map { control ->

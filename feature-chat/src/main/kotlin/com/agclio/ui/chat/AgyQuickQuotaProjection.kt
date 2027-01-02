@@ -30,12 +30,8 @@ internal fun agyQuickModelWindows(
     // Resolve against all actual groups before filtering. Never reinterpret a
     // hidden Claude bucket as another model's allowance.
     val matching = AgyQuotaGroups.groupOf(model, all, overrides) ?: return emptyList()
-    val rustConfirmed = status?.canonicalMeta?.confirmedAgyQuotaSummary
-    val hiddenClaudeBucket = if (rustConfirmed != null) {
-        rustConfirmed.groups.firstOrNull { it.groupId == matching.id }?.isClaudeSharedBucket == true
-    } else {
-        agyQuickQuotaGroups(exact).none { it == matching }
-    }
+    val rustConfirmed = status?.canonicalMeta?.confirmedAgyQuotaSummary ?: return emptyList()
+    val hiddenClaudeBucket = rustConfirmed.groups.firstOrNull { it.groupId == matching.id }?.isClaudeSharedBucket == true
     if (hiddenClaudeBucket) return emptyList()
     return matching.headerWindows.map { it.copy(observedAtMs = status?.quotaObservedAtMs ?: 0L) }
 }
