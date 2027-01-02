@@ -772,3 +772,31 @@ fn live_realtime_handoff_provenance_is_exact_and_supplement_matches_replay() {
     assert_eq!(projected.meta["codexRealtimePresentation"]["displayText"],"你好");
     assert_eq!(projected.meta["isSupplement"],true);
 }
+
+
+#[test]
+fn thread_resume_merges_top_level_mode_and_permission_with_thread_model_and_effort() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "resumed-settings").unwrap();
+    let result = json!({
+        "thread": {
+            "id": "resumed-settings",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "turns": []
+        },
+        "collaborationMode": { "mode": "default" },
+        "activePermissionProfile": { "id": ":workspace" },
+        "sandbox": { "type": "workspaceWrite" },
+        "approvalPolicy": "on-request",
+        "serviceTier": "default"
+    });
+    let snap = build_codex_snapshot_with_store(None, &key, &result);
+    let val = |id: &str| snap.config_options.iter().find(|o| o.id == id).map(|o| o.value.clone());
+    assert_eq!(val("model"), Some(json!("gpt-6.3-astra")));
+    assert_eq!(val("effort"), Some(json!("high")));
+    assert_eq!(val("collaborationMode"), Some(json!("default")));
+    assert_eq!(val("permissionProfile"), Some(json!(":workspace")));
+    assert_eq!(val("sandboxMode"), Some(json!("workspaceWrite")));
+    assert_eq!(val("approvalPolicy"), Some(json!("on-request")));
+    assert_eq!(val("serviceTier"), Some(json!("default")));
+}

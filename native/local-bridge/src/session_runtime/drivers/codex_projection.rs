@@ -106,15 +106,21 @@ pub(crate) fn build_codex_snapshot_with_store(
             }
         }
     }
-    let settings_src = if result["thread"].is_object() {
-        &result["thread"]
+    let cfg = if result["thread"].is_object() {
+        let mut merged = extract_config_options(&result["thread"]);
+        for option in extract_config_options(result) {
+            if let Some(existing) = merged.iter_mut().find(|o| o.id == option.id) {
+                if existing.value.is_null() && !option.value.is_null() {
+                    existing.value = option.value;
+                }
+            } else {
+                merged.push(option);
+            }
+        }
+        merged
     } else {
-        result
+        extract_config_options(result)
     };
-    let mut cfg = extract_config_options(settings_src);
-    if cfg.is_empty() {
-        cfg = extract_config_options(result);
-    }
     snapshot.config_options = cfg;
     let mut thread=result["thread"].as_object().cloned().unwrap_or_default();thread.remove("turns");
     snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result),"createdAtMs":thread_created,"updatedAtMs":thread_updated});

@@ -267,16 +267,19 @@ impl ProviderDriver for CodexDriver {
             let observed=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
             let current_model=observed("model");
             let selected=current_model.as_str().or_else(||models.iter().find(|m|m["isDefault"]==true).and_then(codex_model_slug));
+            let model_value=if current_model.is_null() && key.is_none() { selected.map(|s|json!(s)).unwrap_or(Value::Null) } else { current_model.clone() };
             let mut opts=Vec::new();
             let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices};
-            opts.push(option("model","model","Model",current_model.clone(),models.iter().filter_map(|m|{let slug=codex_model_slug(m)?;Some(json!({"id":slug,"label":m["displayName"].as_str().unwrap_or(slug),"native":m}))}).collect()));
+            opts.push(option("model","model","Model",model_value,models.iter().filter_map(|m|{let slug=codex_model_slug(m)?;Some(json!({"id":slug,"label":m["displayName"].as_str().unwrap_or(slug),"native":m}))}).collect()));
             if let Some(model)=models.iter().find(|m|codex_model_slug(m)==selected) {
                 let efforts=model["supportedReasoningEfforts"].as_array().map(|rows|rows.iter().filter_map(|r|{let id=r["reasoningEffort"].as_str()?;Some(json!({"id":id,"label":id,"native":r}))}).collect::<Vec<_>>()).unwrap_or_default();
-                if !efforts.is_empty(){opts.push(option("effort","thought_level","Reasoning Effort",observed("effort"),efforts));}
+                let effort_value=observed("effort");
+                let effort_value=if effort_value.is_null() && key.is_none() { model["defaultReasoningEffort"].as_str().filter(|s|!s.is_empty()).map(|s|json!(s)).unwrap_or(Value::Null) } else { effort_value };
+                if !efforts.is_empty(){opts.push(option("effort","thought_level","Reasoning Effort",effort_value,efforts));}
             }
             let mut errors=Vec::new();let mut modes=Vec::new();
             match self.rpc(&scoped,"collaborationMode/list",json!({}),Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {
-                Ok(body)=>{modes=body["data"].as_array().cloned().unwrap_or_default();let choices=modes.iter().filter_map(|m|{let id=m["mode"].as_str()?;Some(json!({"id":id,"label":m["name"].as_str().unwrap_or(id),"native":m}))}).collect::<Vec<_>>();if !choices.is_empty(){opts.push(option("collaborationMode","mode","Mode",observed("collaborationMode"),choices));}}
+                Ok(body)=>{modes=body["data"].as_array().cloned().unwrap_or_default();let choices=modes.iter().filter_map(|m|{let id=m["mode"].as_str()?;Some(json!({"id":id,"label":m["name"].as_str().unwrap_or(id),"native":m}))}).collect::<Vec<_>>();let mode_value=observed("collaborationMode");let mode_value=if mode_value.is_null() && key.is_none() && choices.iter().any(|c|c["id"]=="default") { json!("default") } else { mode_value };if !choices.is_empty(){opts.push(option("collaborationMode","mode","Mode",mode_value,choices));}}
                 Err(e)=>errors.push(json!({"control":"mode","message":e.message})),
             }
             let policy_response=match self.rpc(&scoped,"configRequirements/read",json!({}),Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {Ok(b)=>Some(b),Err(e)=>{errors.push(json!({"control":"permissions","message":e.message}));None}};

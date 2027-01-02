@@ -1068,7 +1068,7 @@ fn merge_quota_deltas(previous: &[QuotaWindow], mut next: Vec<QuotaWindow>) -> V
         }
         if let Some(old_used) = prev.used_percent.filter(|v| v.is_finite()) {
             let delta = ((new_used - old_used) * 100.0).round() / 100.0;
-            if delta.abs() >= 0.01 {
+            if delta >= 0.01 {
                 window.delta_used_percent = Some(delta);
             }
         }

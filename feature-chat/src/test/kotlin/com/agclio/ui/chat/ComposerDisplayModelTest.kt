@@ -52,4 +52,22 @@ class ComposerDisplayModelTest {
         assertEquals("MODEL_A", resolveComposerDisplayModel(AgentKind.AGY, "MODEL_A", null, agy, "Default").id)
         assertEquals("tier-a", resolveComposerDisplayModel(AgentKind.AGY, "MODEL_A", null, agy.take(1), "Default").id)
     }
+
+    @Test fun agyPlaceholderIdsResolveWhenDirectoryOrKnownNameProvidesReadableLabel() {
+        val neon = AiModel("MODEL_PLACEHOLDER_M37", "Gemini Neon (XHigh)", key = "gemini-4-neon-xhigh")
+        val fromDir = resolveComposerDisplayModel(AgentKind.AGY, "MODEL_PLACEHOLDER_M37", null, listOf(neon), "默认模型")
+        assertEquals("MODEL_PLACEHOLDER_M37", fromDir.id)
+        assertEquals("Gemini Neon (XHigh)", fromDir.displayName)
+
+        val fromKnown = resolveComposerDisplayModel(
+            AgentKind.AGY, "", "MODEL_PLACEHOLDER_M37", emptyList(), "默认模型",
+            mapOf("MODEL_PLACEHOLDER_M37" to "Gemini Neon"),
+        )
+        assertEquals("MODEL_PLACEHOLDER_M37", fromKnown.id)
+        assertEquals("Gemini Neon", fromKnown.displayName)
+
+        val unlabeled = resolveComposerDisplayModel(AgentKind.AGY, "MODEL_PLACEHOLDER_M37", null, emptyList(), "默认模型")
+        assertEquals("", unlabeled.id)
+        assertEquals("默认模型", unlabeled.displayName)
+    }
 }

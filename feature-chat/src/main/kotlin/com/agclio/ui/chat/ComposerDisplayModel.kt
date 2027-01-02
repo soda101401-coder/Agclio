@@ -17,9 +17,24 @@ internal fun resolveComposerDisplayModel(
     knownModelNames: Map<String, String> = emptyMap(),
 ): AiModel {
     fun exact(id: String): AiModel? = models.firstOrNull { it.id == id }
+    fun aliasOf(id: String): AiModel? = when (agent) {
+        AgentKind.DSH -> if (':' !in id) models.singleOrNull {
+            it.id.substringAfter(':').equals(id, ignoreCase = true)
+        } else null
+        AgentKind.AGY -> models.singleOrNull { it.key.isNotBlank() && it.key.equals(id, ignoreCase = true) }
+        else -> null
+    }
+    fun hasReadableLabel(id: String): Boolean {
+        val matched = exact(id) ?: aliasOf(id)
+        if (matched != null) {
+            return matched.displayName.isNotBlank() && !isInternalPlaceholderModelId(matched.displayName)
+        }
+        val known = knownModelNames[id]
+        return !known.isNullOrBlank() && !isInternalPlaceholderModelId(known)
+    }
     fun knownId(id: String?): String? = id?.takeIf {
-        it.isNotBlank() && !it.startsWith("MODEL_PLACEHOLDER_", ignoreCase = true) &&
-            !it.startsWith("PLACEHOLDER_", ignoreCase = true) &&
+        it.isNotBlank() &&
+            (!isInternalPlaceholderModelId(it) || hasReadableLabel(it)) &&
             (it != "default" || exact(it) != null)
     }
     val id = knownId(selectedModelId) ?: knownId(savedModelId)
@@ -28,14 +43,7 @@ internal fun resolveComposerDisplayModel(
             ?: AiModel("", defaultLabel, family = ModelFamily.OTHER, supportsThinking = false)
     }
     exact(id)?.let { return it }
-    val alias = when (agent) {
-        AgentKind.DSH -> if (':' !in id) models.singleOrNull {
-            it.id.substringAfter(':').equals(id, ignoreCase = true)
-        } else null
-        AgentKind.AGY -> models.singleOrNull { it.key.isNotBlank() && it.key.equals(id, ignoreCase = true) }
-        else -> null
-    }
-    alias?.let { return it }
+    aliasOf(id)?.let { return it }
 
     // An observed historical model remains identifiable if its directory is
     // momentarily unavailable. Do not replace it with another model or a spinner.
