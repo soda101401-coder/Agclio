@@ -40,8 +40,8 @@ class ModelBoundDraftControlsTest {
 
     @Test fun modelSwitchReprojectsOnlyItsAdvertisedEffortAndSpeed() {
         val models = Json.parseToJsonElement("""[
-          {"id":"one","native":{"isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"}]}},
-          {"id":"two","native":{"supportedReasoningEfforts":[{"reasoningEffort":"high"}]}}]""").jsonArray
+          {"id":"one","native":{"isDefault":true}},
+          {"id":"two","native":{}}]""").jsonArray
         val catalog = ProviderControlCatalog(
             provider = ProviderId.CODEX,
             configOptions = listOf(
@@ -49,8 +49,14 @@ class ModelBoundDraftControlsTest {
                 ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("low"), listOf(JsonPrimitive("low"))),
             ),
             modelBoundControls = mapOf(
-                "one" to listOf(ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"fast"}""")))),
-                "two" to listOf(ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"default"}""")))),
+                "one" to listOf(
+                    ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("low"), listOf(JsonPrimitive("low"))),
+                    ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"fast"}"""))),
+                ),
+                "two" to listOf(
+                    ConfigOption("effort", "thought_level", "Reasoning Effort", JsonPrimitive("high"), listOf(JsonPrimitive("high"))),
+                    ConfigOption("serviceTier", "speed", "Speed", JsonNull, listOf(Json.parseToJsonElement("""{"id":"default"}"""))),
+                ),
             ),
         )
         val projected = projectModelBoundDraftControls(catalog, "two").associateBy { it.id }
@@ -58,10 +64,8 @@ class ModelBoundDraftControlsTest {
         assertEquals(JsonPrimitive("default"), projected.getValue("serviceTier").choices[0].jsonObject["id"])
         assertFalse(projectModelBoundDraftControls(catalog, "missing").any { it.id == "effort" })
     }
-    @Test fun modelSwitchFallsBackToNativeDefaultWhenStructuredValueIsJsonNull() {
-        val models = Json.parseToJsonElement("""[
-          {"id":"one","native":{"isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}},
-          {"id":"two","native":{"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"},{"reasoningEffort":"high"}]}}]""").jsonArray
+    @Test fun modelSwitchFallsBackToMetaDefaultWhenStructuredValueIsJsonNull() {
+        val models = Json.parseToJsonElement("""[{"id":"one"},{"id":"two"}]""").jsonArray
         val catalog = ProviderControlCatalog(
             provider = ProviderId.CODEX,
             configOptions = listOf(
@@ -71,6 +75,9 @@ class ModelBoundDraftControlsTest {
             modelBoundControls = mapOf(
                 "two" to listOf(ConfigOption("effort", "thought_level", "Reasoning Effort", JsonNull,
                     listOf(JsonPrimitive("low"), JsonPrimitive("medium"), JsonPrimitive("high")))),
+            ),
+            modelControlMeta = mapOf(
+                "two" to ModelControlMeta(effortsKnown = true, defaultEffort = "medium"),
             ),
         )
         val projected = projectModelBoundDraftControls(catalog, "two").associateBy { it.id }

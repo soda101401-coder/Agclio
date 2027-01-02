@@ -372,6 +372,28 @@ impl ProviderDefaultsStore {
     }
     pub(crate) fn apply_to_catalog_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,catalog:&mut ProviderControlCatalog,scope:Option<&str>){
 
+        if provider == ProviderId::Agy {
+            catalog.config_options.retain(|o| o.id != "thinking");
+            for rows in catalog.model_bound_controls.values_mut() {
+                rows.retain(|o| o.id != "thinking");
+            }
+        }
+        // Ensure every model's precomputed bound controls carry its native default when no value is set.
+        for (model, rows) in &mut catalog.model_bound_controls {
+            let default_effort = catalog.model_control_meta.get(model).and_then(|m| m.default_effort.as_deref());
+            if let Some(default_effort) = default_effort {
+                let candidate = json!(default_effort);
+                for option in rows {
+                    if option.value.is_null()
+                        && matches!(option.id.as_str(), "effort" | "reasoningEffort" | "variant")
+                        && !option.choices.is_empty()
+                        && option_allows_value(option, &candidate)
+                    {
+                        option.value = candidate.clone();
+                    }
+                }
+            }
+        }
         let entry = self.get_scoped(profile, provider, runtime_id,scope);
         let observed_model = selected_catalog_model(catalog);
         if let Some(entry) = entry.as_ref() {
@@ -764,5 +786,40 @@ mod tests {
         store.merge_into_draft_controls_observed("default", ProviderId::Codex, None, &mut params, None, Some(&catalog));
         assert!(params["agclioDraftControls"].get("approvalPolicy").is_none());
         assert_eq!(params["agclioDraftControls"]["effort"], json!("high"));
+    }
+
+    #[test]
+    fn apply_to_catalog_backfills_model_default_effort_and_strips_agy_thinking() {
+        let store = ProviderDefaultsStore::new();
+        let mut codex = sample_catalog(ProviderId::Codex);
+        codex.model_bound_controls.insert("gpt-5.4".into(), vec![ConfigOption {
+            id: "effort".into(),
+            category: "thought_level".into(),
+            label: "Reasoning".into(),
+            description: None,
+            control_type: Some("select".into()),
+            value: Value::Null,
+            choices: vec![json!("low"), json!("medium"), json!("high")],
+        }]);
+        codex.model_control_meta.insert("gpt-5.4".into(), crate::session_runtime::types::ModelControlMeta {
+            efforts_known: Some(true),
+            thinking_known: None,
+            default_effort: Some("medium".into()),
+        });
+        store.apply_to_catalog("default", ProviderId::Codex, None, &mut codex);
+        assert_eq!(codex.model_bound_controls["gpt-5.4"][0].value, json!("medium"));
+
+        let mut agy = sample_catalog(ProviderId::Agy);
+        agy.config_options.push(ConfigOption {
+            id: "thinking".into(),
+            category: "thought_level".into(),
+            label: "Thinking".into(),
+            description: None,
+            control_type: Some("boolean".into()),
+            value: json!(true),
+            choices: vec![json!(true), json!(false)],
+        });
+        store.apply_to_catalog("default", ProviderId::Agy, None, &mut agy);
+        assert!(agy.config_options.iter().all(|o| o.id != "thinking"));
     }
 }
