@@ -602,7 +602,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
     val executor = when (mode) {
         LinuxExecutorMode.AGCLIO_RT_NORMAL -> LinuxExecutor.AGCLIO_RT
         LinuxExecutorMode.ROOT_NORMAL -> LinuxExecutor.ROOT
-        else -> error(context.getString(com.agclio.core.resources.R.string.linux_executor_retired_legacy))
+        else -> error(context.getString(com.agclio.core.platform.R.string.linux_executor_retired_legacy))
     }
     // Native Linux networking requires no launch-time Binder or DNS preparation.
     // Only encrypted/untranslatable DNS or explicit compatibility requests a live proxy.

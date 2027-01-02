@@ -175,5 +175,4 @@
     <string name="linux_root_mode_cap_auto_with_root">随 Root 自动开放</string>
     <string name="linux_root_mode_cap_a11y_subtitle">可选：通过 Root 直接开启无障碍服务，无需连接 ADB</string>
     <string name="linux_root_mode_enable_a11y_action">一键开启</string>
-    <string name="linux_executor_retired_legacy">旧 Linux 执行器已退役，已有文件未被修改。</string>
 </resources>
