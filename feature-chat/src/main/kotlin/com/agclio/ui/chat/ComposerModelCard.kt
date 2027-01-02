@@ -122,7 +122,7 @@ internal fun ComposerModelCardPopover(
     // Read IME bottom in snapshotFlow so keyboard animations never recompose the model card.
     LaunchedEffect(imeInsets, density, scroll, availableHeight, maxCardHeight, viewportHeight, exit) {
         if (exit != null || requestedImeHide || viewportHeight <= 0) return@LaunchedEffect
-        snapshotFlow { imeInsets.getBottom(density) > 0 to scroll.maxValue }
+        snapshotFlow { (imeInsets.getBottom(density) > 0) to scroll.maxValue }
             .distinctUntilChanged()
             .collect { (imeOpen, overflow) ->
                 if (!requestedImeHide && imeOpen &&

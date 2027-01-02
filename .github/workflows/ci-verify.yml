@@ -216,7 +216,7 @@ jobs:
 
   rust-check:
     needs: kotlin-check
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","consolidated-dead-code"]'), inputs.profile || 'normal') && (inputs.profile != 'consolidated-dead-code' || needs.kotlin-check.result == 'success') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","consolidated-dead-code"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
