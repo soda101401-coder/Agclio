@@ -157,8 +157,7 @@ internal fun ChatLinkedOperationCard(viewModel: ChatViewModel, operation: Linked
             val turn = operation.workerTurnId
             if (snapshot != null && turn != null && operation.owns(snapshot)) {
                 val records = remember(snapshot, turn) {
-                    snapshot.messages.filter { it.turnId == turn }
-                        .map { it.toChatMessage(snapshot.key.conversationId, provider = ProviderId.CODEX) }
+                    snapshot.projectChatMessagesForTurn(turn)
                 }
                 // Use public records read-only. A main-chat link handler would resolve the
                 // wrong runtime/workspace; detailed file actions belong to the actual worker view.

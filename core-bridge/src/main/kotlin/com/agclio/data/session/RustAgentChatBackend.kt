@@ -1979,7 +1979,7 @@ class RustAgentChatBackend(
         if (!isCurrentRoute(route)) return emptyList()
         return client.snapshot(key, extraHeaders = headers).getOrNull()
             ?.takeIf { it.key == key && isCurrentRoute(route) }
-            ?.messages?.map { it.toChatMessage(conversationId, provider = provider) }.orEmpty()
+            ?.projectChatMessages().orEmpty()
     }
 
     suspend fun providerAction(action: String, params: JsonElement = JsonObject(emptyMap()), runtimeId: String? = null, headers: Map<String, String> = emptyMap(), mayDispatch: () -> Boolean = { true }): Result<JsonElement> {

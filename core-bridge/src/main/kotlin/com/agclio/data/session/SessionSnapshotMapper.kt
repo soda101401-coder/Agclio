@@ -15,6 +15,7 @@ import com.agclio.domain.model.AiModel
 import com.agclio.domain.model.AgentRunPhase
 import com.agclio.domain.model.AgentRunSnapshot
 import com.agclio.domain.model.CanonicalTurnFeedSummary
+import com.agclio.domain.model.CanonicalToolFileChange
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ChoiceOption
@@ -208,6 +209,7 @@ fun SessionMessage.toChatMessage(
     agyApprovals: Map<String, ApprovalItem>? = null,
     provider: ProviderId? = null,
     agyCloudPresentation: Boolean = false,
+    nativeToolFileChanges: List<CanonicalToolFileChange>? = null,
 ): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
@@ -218,7 +220,7 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectPresentedDeliverables(provider, agyCloudPresentation)
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls, nativeToolFileChanges) + projectPresentedDeliverables(provider, agyCloudPresentation)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -269,6 +271,7 @@ fun SessionMessage.toChatMessage(
         endStepIndex = metaObj?.int("endStepIndex"),
         attachments = if (mappedRole == MessageRole.USER || mappedRole == MessageRole.ASSISTANT) projectAttachmentDescriptors() else emptyList(),
         renderClientId = clientId,
+        nativeToolFileChanges = nativeToolFileChanges,
         isSupplement = mappedRole == MessageRole.USER && (metaObj?.bool("isSupplement") == true || "agclio:steer" in userTags),
     )
 }
@@ -297,7 +300,9 @@ private fun SessionMessage.projectPresentedDeliverables(
     }.orEmpty()
 }
 
-private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
+private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>,
+    nativeToolFileChanges: List<CanonicalToolFileChange>?,
+): List<StructuredBlock> {
     val phase = meta.objOrNull()?.str("phase")
     val commentary = phase == "commentary"
     val partialAnswer = phase == "partial_answer"
@@ -307,6 +312,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
     if (source.isEmpty()) return emptyList()
     val toolsById = mappedToolCalls.associateBy(ToolCall::id)
     val recordsById = toolCalls.associateBy(ToolRecord::id)
+    val nativeChangesByToolId = nativeToolFileChanges?.associateBy(CanonicalToolFileChange::toolId)
     val seenToolIds = LinkedHashSet<String>()
     val lastIndex = source.lastIndex
     val result = ArrayList<StructuredBlock>(source.size)
@@ -332,6 +338,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                     record = record,
                     tool = tool,
                     nextSeq = { seq++ },
+                    canonicalFileChanges = nativeChangesByToolId?.let { it[tool.id]?.entries.orEmpty() },
                 )
             )
         }
@@ -668,17 +675,24 @@ fun SessionSnapshot.toContextWindowState(
 fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): SessionUsageSummary =
     projectSessionUsageSummary(fallbackModelId)
 
-internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
+fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
     val agyCloudPresentation = hasAgyCloudPresentation()
     val turnSummariesByMsgId = canonicalMeta.turnSummaries.indexTurnFeedSummaries()
     val turnFeedAuthority = canonicalMeta.turnSummaries.hasCompleteTurnFeedProjection()
+    val nativeFileChangesByMessage = canonicalMeta.turnSummaries.indexNativeToolFileChanges()
     val projected = messages.map { msg ->
-        msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation)
+        msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation,
+            nativeFileChangesByMessage?.let { it[msg.id].orEmpty() })
             .withTurnFeedSummary(turnSummariesByMsgId[msg.id], turnFeedAuthority)
     }
     return finalizeChatMessageRows(projected)
 }
+
+/** Linked worker UI only asks for one exact native turn. Keep its canonical
+ * receipts, but never project the unrelated transcript. */
+fun SessionSnapshot.projectChatMessagesForTurn(turnId: String): List<ChatMessage> =
+    copy(messages = messages.filter { it.turnId == turnId }).projectChatMessages()
 
 /** The same native receipt binding is used by full history and the incremental transcript. */
 internal fun List<CanonicalTurnFeedSummary>?.indexTurnFeedSummaries(): Map<String, CanonicalTurnFeedSummary> {
@@ -690,6 +704,17 @@ internal fun List<CanonicalTurnFeedSummary>?.indexTurnFeedSummaries(): Map<Strin
             if (summary.lastAssistantMessageId.isNotBlank()) put(summary.lastAssistantMessageId, summary)
         }
     }
+}
+
+/** Null denotes an older remote protocol; an empty map is current explicit emptiness. */
+internal fun List<CanonicalTurnFeedSummary>?.indexNativeToolFileChanges(): Map<String, List<CanonicalToolFileChange>>? {
+    if (this == null || any { it.toolFileChanges == null }) return null
+    if (isEmpty()) return emptyMap()
+    val byMessage = HashMap<String, MutableList<CanonicalToolFileChange>>()
+    for (summary in this) for (change in summary.toolFileChanges.orEmpty()) {
+        byMessage.getOrPut(change.messageId) { mutableListOf() }.add(change)
+    }
+    return byMessage
 }
 
 internal fun List<CanonicalTurnFeedSummary>?.hasCompleteTurnFeedProjection(): Boolean =

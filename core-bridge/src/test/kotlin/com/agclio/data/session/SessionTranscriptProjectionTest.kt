@@ -38,6 +38,38 @@ class SessionTranscriptProjectionTest {
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
 
+    @Test fun currentPerToolReceiptIsTheOnlyCompanionDiffSourceAndLegacyRemainsReadable() {
+        val tool = ToolRecord("tool-x", "edit_file", "edit", "SUCCESS", meta = buildJsonObject {
+            put("diffs", JsonArray(listOf(buildJsonObject { put("path", "stale.kt"); put("diff", "+stale") })))
+        })
+        val user = SessionMessage("u", "user", "go")
+        val raw = SessionMessage("a", "assistant", "", toolCalls = listOf(tool), blocks = listOf(MessageBlock.ToolCall(tool.id)))
+        val typed = com.agclio.domain.model.CanonicalToolFileChange("a", tool.id, "SUCCESS",
+            listOf(com.agclio.domain.model.CanonicalToolFilePath("canonical.kt", "modify")))
+        val receipt = CanonicalTurnFeedSummary("u", "a", "a", diffProjectionComplete = true, toolFileChanges = listOf(typed))
+        val before = snapshot(ProviderId.CODEX, listOf(user, raw))
+        val current = before.copy(canonicalMeta = before.canonicalMeta.copy(turnSummaries = listOf(receipt)))
+        val projector = SessionTranscriptProjection()
+        val first = projector.project(current)
+        assertEquals(current.projectChatMessages(), first)
+        val linked = current.copy(messages = listOf(user, raw.copy(turnId = "wanted"), raw.copy(id = "other", turnId = "different")))
+        assertEquals(listOf("a"), linked.projectChatMessagesForTurn("wanted").map { it.id })
+        val row = first.last()
+        assertEquals(listOf(typed), row.nativeToolFileChanges)
+        val persisted = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(ChatMessage.serializer(), row)
+        assertFalse(persisted.contains("nativeToolFileChanges"))
+        assertEquals(listOf("canonical.kt"), row.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().flatMap { it.entries }.map { it.path })
+        assertTrue(row.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single().diffPreview.isEmpty())
+        val empty = current.copy(canonicalMeta = current.canonicalMeta.copy(turnSummaries = listOf(receipt.copy(toolFileChanges = emptyList()))))
+        val cleared = projector.project(empty)
+        assertTrue(cleared.last().structuredBlocks.none { it is StructuredBlock.FileDiff })
+        assertEquals(empty.projectChatMessages(), cleared)
+        val legacy = current.copy(canonicalMeta = current.canonicalMeta.copy(turnSummaries = listOf(receipt.copy(toolFileChanges = null))))
+        val oldRow = projector.project(legacy).last()
+        assertNull(oldRow.nativeToolFileChanges)
+        assertEquals("stale.kt", oldRow.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single().path)
+    }
+
     @Test fun multiBlockMarkdownFinalizationConsumesEveryNativePatchAndPreservesLegacyAbsence() {
         val first = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("first")
         val second = com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph("second")
@@ -76,9 +108,9 @@ class SessionTranscriptProjectionTest {
             it.copy(canonicalMeta = it.canonicalMeta.copy(turnSummaries = listOf(original)))
         }
         var mapped = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
             mapped++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes)
         }
         val initial = projector.project(snap)
         assertEquals(snap.projectChatMessages(), initial)
@@ -129,9 +161,9 @@ class SessionTranscriptProjectionTest {
         frames.drop(1).forEach { baseline = it.projectChatMessages() }
         val baselineNanos = System.nanoTime() - oldStarted
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes)
         }
         val first = projector.project(frames.first())
         assertEquals(history.size, maps)
@@ -285,9 +317,9 @@ class SessionTranscriptProjectionTest {
         val rows = listOf(toolMessage(0), toolMessage(1))
         val base = snapshot(ProviderId.AGY, rows)
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes)
         }
         val first = projector.project(base)
         val awaiting = base.copy(revision = 2, pendingApprovals = listOf(ApprovalItem("tool-1", "permission", "allow-one")))
@@ -362,9 +394,9 @@ class SessionTranscriptProjectionTest {
             meta = buildJsonObject { put("foldedIntoParentToolId", "agent-tu") }, updatedAtMs = 150)
         val base = snapshot(ProviderId.CLAUDE, listOf(parentWithSnippet("Started", 150), child))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes)
         }
         val first = projector.project(base)
         assertEquals(1, first.size)
@@ -379,9 +411,9 @@ class SessionTranscriptProjectionTest {
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {
         val base = snapshot(ProviderId.OPENCODE, listOf(toolMessage(0)))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud)
+            row.toChatMessage(id, approvals, provider, cloud, changes)
         }
         val first = projector.project(base)
         val equal = projector.project(base.copy(revision = 2, messages = base.messages.map { it.copy() }))

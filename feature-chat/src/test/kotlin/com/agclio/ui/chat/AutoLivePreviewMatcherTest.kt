@@ -25,6 +25,21 @@ class AutoLivePreviewMatcherTest {
         resolveAutoLivePreview(ChatFeedItem.AssistantFooter(message).previewPaths, workspace)
 
     @Test
+    fun typedCurrentPreviewPathsNeverReuseRawStaleDeletedOrFailedToolPaths() {
+        fun change(id: String, path: String, status: String = "SUCCESS", kind: String = "modify") =
+            com.agclio.domain.model.CanonicalToolFileChange("m", id, status,
+                listOf(com.agclio.domain.model.CanonicalToolFilePath(path, kind)))
+        val msg = ChatMessage(id = "m", conversationId = "chat", role = MessageRole.ASSISTANT, content = "done",
+            structuredBlocks = listOf(StructuredBlock.FileDiff("old", entries = listOf(FileDiffEntry("old.html")))),
+            nativeToolFileChanges = listOf(change("1", "first.html"), change("2", "gone.html", kind = "delete"),
+                change("3", "failed.html", status = "FAILED"), change("4", "last.js")))
+        assertEquals(listOf("first.html", "last.js"), modifiedPreviewPaths(msg))
+        assertEquals(emptyList<String>(), modifiedPreviewPaths(msg.copy(nativeToolFileChanges = emptyList())))
+        assertEquals(listOf("old.html"), modifiedPreviewPaths(msg.copy(nativeToolFileChanges = null)))
+        assertEquals(listOf("first.html", "last.js"), modifiedPreviewPaths(msg.copy(structuredBlocks = emptyList())))
+    }
+
+    @Test
     fun footerHoldsOnlyEligiblePreviewCandidatesWithoutReadingFiles() {
         val message = ChatMessage(
             id = "footer", conversationId = "chat", role = MessageRole.ASSISTANT, content = "done",

@@ -169,6 +169,7 @@ data class ChatMessage(
     @kotlinx.serialization.Transient val turnFeedSummary: CanonicalTurnFeedSummary? = null,
     /** Presence of the current Rust feed receipt, including a turn with no execution records. */
     @kotlinx.serialization.Transient val nativeTurnFeedProjection: Boolean = false,
+    @kotlinx.serialization.Transient val nativeToolFileChanges: List<CanonicalToolFileChange>? = null,
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

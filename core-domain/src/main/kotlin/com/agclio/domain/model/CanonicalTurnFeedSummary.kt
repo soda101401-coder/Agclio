@@ -40,6 +40,18 @@ data class CanonicalFileDiffEntry(
     )
 }
 
+/** Per-tool path and status only; the actual Diff remains in the turn summary. */
+@Serializable
+data class CanonicalToolFilePath(val path: String, val changeType: String)
+
+@Serializable
+data class CanonicalToolFileChange(
+    val messageId: String,
+    val toolId: String,
+    val status: String,
+    val entries: List<CanonicalToolFilePath>,
+)
+
 /**
  * Rust-projected per-turn feed execution summary & merged file diffs.
  * Matches `CanonicalTurnFeedSummary` in `native/local-bridge/src/session_runtime/store/feed_projection.rs`.
@@ -59,4 +71,5 @@ data class CanonicalTurnFeedSummary(
     val diffStatus: String? = null,
     /** Old remote implementations omitted this; current Rust empty results are authoritative. */
     val diffProjectionComplete: Boolean = false,
+    val toolFileChanges: List<CanonicalToolFileChange>? = null,
 )

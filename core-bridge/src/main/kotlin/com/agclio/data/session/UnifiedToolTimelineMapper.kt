@@ -4,6 +4,7 @@ import com.agclio.data.json.int
 import com.agclio.data.json.long
 import com.agclio.data.json.str as jsonStr
 import com.agclio.domain.model.ExecutionState
+import com.agclio.domain.model.CanonicalToolFilePath
 import com.agclio.domain.model.FileDiffEntry
 import com.agclio.domain.model.PlanStepItem
 import com.agclio.domain.model.StructuredBlock
@@ -86,20 +87,34 @@ object UnifiedToolTimelineMapper {
         updatedAtMs: Long,
         record: ToolRecord,
         tool: ToolCall,
+        canonicalFileChanges: List<CanonicalToolFilePath>? = null,
         nextSeq: () -> Int,
     ): List<StructuredBlock> {
-        val meta = record.meta as? JsonObject ?: return emptyList()
+        val meta = record.meta as? JsonObject
         val state = ExecutionState.fromLegacyStatus(tool.status)
         val result = ArrayList<StructuredBlock>(2)
 
-        extractFileDiffBlock(updatedAtMs, tool, state, meta, nextSeq)?.let(result::add)
-        extractSubagentBlock(messageId, updatedAtMs, record, tool, state, meta, nextSeq)?.let(result::add)
-        extractPlanBlock(messageId, updatedAtMs, record, state, meta, nextSeq)?.let(result::add)
+        if (canonicalFileChanges == null) {
+            // Genuine old remote snapshots only: current Rust owns normalization.
+            if (meta != null) extractLegacyFileDiffBlock(updatedAtMs, tool, state, meta, nextSeq)?.let(result::add)
+        } else if (canonicalFileChanges.isNotEmpty()) {
+            // This is a light per-tool anchor and preview path receipt. The merged
+            // turn block carries the single authoritative full diff.
+            result.add(StructuredBlock.FileDiff(
+                id = "tool_diff_${tool.id}", sequence = nextSeq(), timestampMs = updatedAtMs,
+                status = state, entries = canonicalFileChanges.map { FileDiffEntry(it.path, it.changeType) },
+                summary = tool.actionTitle.orEmpty(),
+            ))
+        }
+        if (meta != null) {
+            extractSubagentBlock(messageId, updatedAtMs, record, tool, state, meta, nextSeq)?.let(result::add)
+            extractPlanBlock(messageId, updatedAtMs, record, state, meta, nextSeq)?.let(result::add)
+        }
 
         return result
     }
 
-    private fun extractFileDiffBlock(
+    private fun extractLegacyFileDiffBlock(
         updatedAtMs: Long,
         tool: ToolCall,
         state: ExecutionState,

@@ -2,6 +2,7 @@ package com.agclio.data.session
 
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.CanonicalTurnFeedSummary
+import com.agclio.domain.model.CanonicalToolFileChange
 
 /**
  * Incremental, view-local projection of the immutable native transcript. The Rust
@@ -13,8 +14,8 @@ import com.agclio.domain.model.CanonicalTurnFeedSummary
 internal class SessionTranscriptProjection(
     private val finalizeRows: (SessionSnapshot, List<ChatMessage>) -> List<ChatMessage> =
         { snapshot, projected -> snapshot.finalizeChatMessageRows(projected) },
-    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean) -> ChatMessage =
-        { message, id, approvals, provider, cloud -> message.toChatMessage(id, approvals, provider, cloud) },
+    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean, List<CanonicalToolFileChange>?) -> ChatMessage =
+        { message, id, approvals, provider, cloud, fileChanges -> message.toChatMessage(id, approvals, provider, cloud, fileChanges) },
 ) {
     private data class Row(val raw: SessionMessage, val mapped: ChatMessage)
 
@@ -68,8 +69,12 @@ internal class SessionTranscriptProjection(
                 val summary = if (prior != null && prior.raw.id == raw.id) prior.mapped.turnFeedSummary else
                     nextTurnSummaries?.firstOrNull { it.turnAnchorMessageId == raw.id ||
                         it.firstAssistantMessageId == raw.id || it.lastAssistantMessageId == raw.id }
+                val nativeToolChanges = if (prior != null && prior.raw.id == raw.id) prior.mapped.nativeToolFileChanges else
+                    if (nextTurnSummaries?.all { it.toolFileChanges != null } == true) {
+                        if (raw.toolCalls.isEmpty()) emptyList() else nextTurnSummaries.indexNativeToolFileChanges()?.get(raw.id).orEmpty()
+                    } else null
                 val mapped = if (prior != null && prior.raw == raw) prior.mapped else
-                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation)
+                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation, nativeToolChanges)
                         .withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 // Exact reducer evidence already identified the only row. Reuse
                 // the immutable backing list across consecutive changes instead
@@ -87,14 +92,16 @@ internal class SessionTranscriptProjection(
             }
         }
         val summariesByMessageId = nextTurnSummaries.indexTurnFeedSummaries()
+        val nativeToolChangesByMessage = nextTurnSummaries.indexNativeToolFileChanges()
         val nextRows = snapshot.messages.mapIndexed { index, raw ->
             val prior = priorRows.getOrNull(index)
             val summary = summariesByMessageId[raw.id]
-            if (prior?.raw == raw && (changedApprovals.isEmpty() ||
+            val nativeToolChanges = nativeToolChangesByMessage?.let { it[raw.id].orEmpty() }
+            if (prior?.raw == raw && prior.mapped.nativeToolFileChanges == nativeToolChanges && (changedApprovals.isEmpty() ||
                     raw.toolCalls.none { it.id in changedApprovals })) {
                 val mapped = prior.mapped.withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 if (mapped === prior.mapped) prior else Row(raw, mapped)
-            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation)
+            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation, nativeToolChanges)
                 .withTurnFeedSummary(summary, nextTurnFeedAuthority))
         }
         val nextRendered = finalizeRows(snapshot, nextRows.map { it.mapped })

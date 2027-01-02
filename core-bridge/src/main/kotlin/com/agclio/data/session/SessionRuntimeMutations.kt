@@ -250,7 +250,7 @@ internal suspend fun RustAgentChatBackend.readNativeOpenCodeHistory(id: String):
     check(isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
     val snapshot = client.resumeSession(key, extraHeaders = headers).getOrThrow()
     check(snapshot.key == key && isCurrentRoute(route)) { "OpenCode 运行环境已切换。" }
-    snapshot.messages.map { it.toChatMessage(id) }
+    snapshot.projectChatMessages()
 }.onFailure { if (it is CancellationException) throw it }
 
 internal suspend fun RustAgentChatBackend.readNativeClaudeHistory(conversationId: String): List<ChatMessage> {
@@ -262,7 +262,7 @@ internal suspend fun RustAgentChatBackend.readNativeClaudeHistory(conversationId
         extraHeaders = headersForSession(key))
     result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
     val snap = result.getOrNull()?.takeIf { it.key == key && isCurrentRoute(route) } ?: return emptyList()
-    return snap.messages.map { it.toChatMessage(conversationId) }
+    return snap.projectChatMessages()
 }
 
 internal fun RustAgentChatBackend.dispatchFocusedAgyNativeAction(id: String, action: String, params: JsonElement, onResult: (JsonElement) -> Unit): Boolean {

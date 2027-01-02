@@ -33,6 +33,24 @@ pub struct CanonicalFileDiffEntry {
     pub old_path: Option<String>,
 }
 
+/// Lightweight tool ownership for previews/anchors. Full file contents and
+/// line counts remain in the single merged turn projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalToolFileChange {
+    pub message_id: String,
+    pub tool_id: String,
+    pub status: String,
+    pub entries: Vec<CanonicalToolFilePath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalToolFilePath {
+    pub path: String,
+    pub change_type: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanonicalTurnFeedSummary {
@@ -54,6 +72,9 @@ pub struct CanonicalTurnFeedSummary {
     /// True for the current wire contract. Older persisted/remote receipts default false.
     #[serde(default)]
     pub diff_projection_complete: bool,
+    /// None is an older wire; Some(empty) is a complete current projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_file_changes: Option<Vec<CanonicalToolFileChange>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -666,7 +687,9 @@ fn extract_edit_tool_diffs(tool: &ToolRecord, state: ExecState) -> Vec<Canonical
     let change_type = from_input
         .as_ref()
         .map(|(ct, _, _, _)| *ct)
-        .unwrap_or(if is_write { "add" } else { "modify" });
+        .unwrap_or(if is_write { "add" } else if matches!(tool.name.to_ascii_lowercase().as_str(), "delete" | "delete_file") ||
+            matches!(tool.kind.to_ascii_lowercase().as_str(), "delete" | "delete_file") ||
+            json_str(&tool.meta, "changeType").is_some_and(|s| s.eq_ignore_ascii_case("delete")) { "delete" } else { "modify" });
     let diff_preview = if unified.is_some() {
         preview.to_owned()
     } else if let Some((_, _, _, pv)) = from_input {
@@ -783,6 +806,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
         let mut pending_edit_diffs: Vec<(CanonicalFileDiffEntry, ExecState)> = Vec::new();
         let mut diff_has_running = false;
         let mut diff_has_failed = false;
+        let mut tool_file_changes = Vec::new();
 
         for msg in turn_slice {
             if msg.role != "assistant" ||
@@ -853,13 +877,48 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
 
                 // Native diffs
                 let native_diffs = extract_native_file_diffs(tool);
-                if !native_diffs.is_empty() {
+                let is_native = !native_diffs.is_empty();
+                let tool_diffs = if is_native { native_diffs } else { extract_edit_tool_diffs(tool, state) };
+                // Preserve the original per-tool path order for auto-preview without
+                // repeating potentially large Diff text. Native parsed change types
+                // beat path-only metadata (notably deletions/renames).
+                let mut paths: Vec<CanonicalToolFilePath> = tool_diffs.iter().map(|entry| CanonicalToolFilePath {
+                    path: entry.path.clone(),
+                    change_type: entry.change_type.clone(),
+                }).collect();
+                if resolve_tool_type(&tool.kind, &tool.name) == "EDIT_FILE" &&
+                    !matches!(state, ExecState::Rejected | ExecState::Canceled) {
+                    let path_list = tool.meta.get("filePaths").and_then(Value::as_array)
+                        .or_else(|| tool.meta.get("paths").and_then(Value::as_array));
+                    if let Some(path_list) = path_list {
+                        let deleted = matches!(tool.name.to_ascii_lowercase().as_str(), "delete" | "delete_file")
+                            || matches!(tool.kind.to_ascii_lowercase().as_str(), "delete" | "delete_file")
+                            || json_str(&tool.meta, "changeType").is_some_and(|s| s.eq_ignore_ascii_case("delete"));
+                        for path in path_list.iter().filter_map(Value::as_str).map(str::trim).filter(|path| !path.is_empty()) {
+                            if !paths.iter().any(|entry| entry.path == path) {
+                                paths.push(CanonicalToolFilePath {
+                                    path: path.to_owned(),
+                                    change_type: if deleted { "delete" } else { "modify" }.to_owned(),
+                                });
+                            }
+                        }
+                    }
+                }
+                if !paths.is_empty() {
+                    tool_file_changes.push(CanonicalToolFileChange {
+                        message_id: msg.id.clone(),
+                        tool_id: tool.id.clone(),
+                        status: tool.status.clone(),
+                        entries: paths,
+                    });
+                }
+                if is_native {
                     if state.is_active() {
                         diff_has_running = true;
                     } else if state == ExecState::Failed {
                         diff_has_failed = true;
                     }
-                    for entry in native_diffs {
+                    for entry in tool_diffs {
                         let key = if entry.path.trim().is_empty() {
                             "未命名文件".to_owned()
                         } else {
@@ -872,7 +931,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
                         diff_grouped.entry(key).or_default().push(entry);
                     }
                 } else {
-                    for entry in extract_edit_tool_diffs(tool, state) {
+                    for entry in tool_diffs {
                         pending_edit_diffs.push((entry, state));
                     }
                 }
@@ -935,6 +994,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
                     merged_file_diffs,
                     diff_status,
                     diff_projection_complete: true,
+                    tool_file_changes: Some(tool_file_changes),
                 });
             }
         }
@@ -1101,6 +1161,30 @@ mod tests {
         assert_eq!(turns[1].first_assistant_message_id, "a3");
         assert!(turns[1].merged_file_diffs.is_empty());
         assert!(turns[1].category_counts.is_empty());
+        let per_tool = turns[0].tool_file_changes.as_ref().unwrap();
+        assert_eq!(per_tool.len(), 2);
+        assert_eq!(per_tool[0].message_id, "a1");
+        assert_eq!(per_tool[1].message_id, "a2");
+        assert!(per_tool.iter().all(|record| record.entries[0].path == "first.kt"));
+        assert_eq!(turns[1].tool_file_changes.as_ref().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn per_tool_path_receipt_preserves_native_delete_and_reported_extra_paths_without_diff_text() {
+        let key = SessionKey::validated("default", ProviderId::Codex, "typed-paths").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.messages = vec![mk_msg("u", "user", None, vec![], Value::Null), mk_msg("a", "assistant", None,
+            vec![mk_tool("edit", "edit_file", "edit", "SUCCESS", None, "", json!({
+                "diffs": [{"path": "removed.html", "changeType":"delete", "diffPreview":"-removed"}],
+                "filePaths": ["removed.html", "retained.js"]
+            }))], Value::Null)];
+        let turns = derive_turn_summaries(&snap);
+        let rows = turns[0].tool_file_changes.as_ref().unwrap();
+        assert_eq!(rows[0].entries[0].change_type, "delete");
+        assert_eq!(rows[0].entries[1].path, "retained.js");
+        assert_eq!(rows[0].status, "SUCCESS");
+        let json = serde_json::to_string(rows).unwrap();
+        assert!(!json.contains("diffPreview") && !json.contains("-removed"));
     }
 
     #[test]
