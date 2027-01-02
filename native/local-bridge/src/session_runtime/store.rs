@@ -17,7 +17,7 @@ use super::{
     sync::{ProjectionDirty, SessionSync},
     types::{
         now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
-        SessionEventEnvelope, SessionKey, SessionMessage, SessionPlan, ToolRecord, SessionSnapshot,
+        SessionEventEnvelope, SessionKey, SessionMessage, SessionPlan, ToolRecord, SessionSnapshot, FoldedChildReceipt,
     },
 };
 use serde_json::Value;
@@ -70,6 +70,7 @@ impl SessionSlot {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let mut snapshot = SessionSnapshot::empty(key);
         snapshot.bridge_epoch = bridge_epoch;
+        snapshot.canonical_meta.subagent_projection_complete = true;
         let now = now_ms();
         Self {
             snapshot,
@@ -510,6 +511,9 @@ impl SessionStore {
                 canonical_meta: None,
                 markdown_block_patch: None,
                 resolved_plans: None,
+                subagent_resolved: false,
+                resolved_subagents: None,
+                folded_children: Vec::new(),
             });
             slot.push_event(event);
             snapshot
@@ -620,7 +624,9 @@ impl SessionStore {
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
                     recover_legacy_plan_owners(snapshot);
+                    recover_legacy_subagent_owners(snapshot);
                     snapshot.canonical_meta.plan_projection_complete = true;
+                    snapshot.canonical_meta.subagent_projection_complete = true;
                     for message in &mut snapshot.messages {
                         project_message_markdown(message);
                     }
@@ -657,6 +663,8 @@ impl SessionStore {
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
             let mut markdown_block_patch: Option<super::types::MarkdownBlockPatch> = None;
+            let mut subagent_rows_changed = false;
+            let mut folded_children = Vec::new();
             if matches!(&delta,SessionDelta::SnapshotReplaced{..}){
                 // Replacement reducer owns the whole new snapshot. Move (do not
                 // clone) the former vector and compare the normalized rows once.
@@ -666,8 +674,10 @@ impl SessionStore {
                 slot.storage_dirty.merge(sqlite_rows::Dirty::replacement_messages(&previous,&slot.snapshot.messages));
             }else{
                 slot.storage_dirty.mark_delta(&slot.snapshot,&delta);
-                let folded_rows=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
+                let (folded_rows, child_changed, receipts)=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.mark_rows(folded_rows);
+                subagent_rows_changed = child_changed;
+                folded_children = receipts;
                 match &delta {
                     SessionDelta::MessageAppend { message_id, role, .. } if role == "assistant" => {
                         if let Some(msg) = slot.snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
@@ -763,6 +773,18 @@ impl SessionStore {
             }
             if let SessionDelta::CanonicalMetaUpdated { canonical_meta } = &mut delta {
                 canonical_meta.plan_projection_complete = true;
+                canonical_meta.subagent_projection_complete = true;
+            }
+            let subagent_resolved = if let SessionDelta::SubagentUpdated { subagent } = &mut delta {
+                if let Some(index) = super::subagent_types::resolved_subagent_index(&slot.snapshot.subagents, subagent) {
+                    let row = &slot.snapshot.subagents[index];
+                    *subagent = row.clone();
+                    true
+                } else { false }
+            } else { false };
+            let resolved_subagents = subagent_rows_changed.then(|| slot.snapshot.subagents.clone());
+            if let SessionDelta::SnapshotReplaced { snapshot } = &mut delta {
+                snapshot.subagents = slot.snapshot.subagents.clone();
             }
             let canonical_meta = meta_before.filter(|before| *before != slot.snapshot.canonical_meta)
                 .map(|_| slot.snapshot.canonical_meta.clone());
@@ -789,6 +811,9 @@ impl SessionStore {
                 canonical_meta,
                 markdown_block_patch,
                 resolved_plans,
+                subagent_resolved,
+                resolved_subagents,
+                folded_children,
             });
             slot.push_event(event.clone());
             let snap = delta_is_durable.then(|| slot.snapshot.clone());
@@ -1252,10 +1277,12 @@ fn tool_is_claude_subagent_parent(tool: &ToolRecord) -> bool {
 /// Computes canonical Claude child-subagent activity digests on owning parent `ToolRecord`s
 /// (`meta["childActivity"]`) and tags folded child messages with `meta["foldedIntoParentToolId"]`.
 /// Orphaned child messages without a matching parent card remain untagged and visible.
-fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
+fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> (Vec<usize>, bool, Vec<FoldedChildReceipt>) {
     let mut changed = Vec::new();
+    let mut receipts = Vec::new();
+    let mut subagent_changed = false;
     if snapshot.key.provider != ProviderId::Claude || snapshot.messages.is_empty() {
-        return changed;
+        return (changed, subagent_changed, receipts);
     }
     let mut parent_tool_ids = std::collections::HashSet::<String>::new();
     for msg in &snapshot.messages {
@@ -1265,25 +1292,18 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             }
         }
     }
-    if parent_tool_ids.is_empty() {
-        return changed;
-    }
-
-    #[derive(Default)]
-    struct ChildDigest {
-        tool_count: u64,
-        last_tool_name: Option<String>,
-        last_text_snippet: Option<String>,
-        latest_timestamp_ms: i64,
-    }
-    let mut digests = std::collections::HashMap::<String, ChildDigest>::new();
+    use super::subagent_types::SubagentChildActivity;
+    let mut digests = std::collections::HashMap::<String, SubagentChildActivity>::new();
     for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let Some(parent_id) = claude_message_parent_tool_use_id(msg) else {
             continue;
         };
         if !parent_tool_ids.contains(&parent_id) {
             if let Value::Object(map) = &mut msg.meta {
-                if map.remove("foldedIntoParentToolId").is_some() { changed.push(ordinal); }
+                if map.remove("foldedIntoParentToolId").is_some() {
+                    changed.push(ordinal);
+                    receipts.push(FoldedChildReceipt { message_id: msg.id.clone(), parent_tool_id: None });
+                }
             }
             continue;
         }
@@ -1294,6 +1314,7 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             if map.get("foldedIntoParentToolId").and_then(Value::as_str) != Some(parent_id.as_str()) {
                 map.insert("foldedIntoParentToolId".to_owned(), Value::String(parent_id.clone()));
                 changed.push(ordinal);
+                receipts.push(FoldedChildReceipt { message_id: msg.id.clone(), parent_tool_id: Some(parent_id.clone()) });
             }
         }
         let entry = digests.entry(parent_id).or_default();
@@ -1319,39 +1340,33 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
         entry.latest_timestamp_ms = entry.latest_timestamp_ms.max(msg.updated_at_ms);
     }
 
-    if digests.is_empty() {
-        return changed;
-    }
-
     for (ordinal,msg) in snapshot.messages.iter_mut().enumerate() {
         let mut touched = false;
         for tool in &mut msg.tool_calls {
-            let Some(digest) = digests.get(&tool.id) else {
-                continue;
-            };
-            let mut obj = serde_json::Map::new();
-            obj.insert("toolCount".to_owned(), serde_json::json!(digest.tool_count));
-            if let Some(name) = &digest.last_tool_name {
-                obj.insert("lastToolName".to_owned(), serde_json::json!(name));
-            }
-            if let Some(snippet) = &digest.last_text_snippet {
-                obj.insert("lastTextSnippet".to_owned(), serde_json::json!(snippet));
-            }
-            if digest.latest_timestamp_ms > 0 {
-                obj.insert(
-                    "latestTimestampMs".to_owned(),
-                    serde_json::json!(digest.latest_timestamp_ms),
-                );
-            }
-            let next_val = Value::Object(obj);
-            if tool.meta.get("childActivity") != Some(&next_val) {
-                if !tool.meta.is_object() {
-                    tool.meta = serde_json::json!({});
+            if !tool_is_claude_subagent_parent(tool) { continue; }
+            let activity = digests.get(&tool.id).cloned().or_else(|| {
+                tool.meta.get("childActivity").and_then(|raw| serde_json::from_value::<SubagentChildActivity>(raw.clone()).ok())
+            });
+            let Some(activity) = activity else { continue; };
+            let Some(mut incoming) = super::drivers::subagent_projection::build_tool_subagent(tool, msg.turn_id.as_deref()) else { continue; };
+            let row = super::subagent_types::resolved_subagent_index(&snapshot.subagents, &incoming)
+                .map(|index| &mut snapshot.subagents[index]);
+            if let Some(row) = row {
+                if row.child_activity.as_ref() != Some(&activity) &&
+                    row.child_activity.as_ref().is_none_or(|old| activity.latest_timestamp_ms >= old.latest_timestamp_ms) {
+                    row.child_activity = Some(activity);
+                    subagent_changed = true;
                 }
-                if let Value::Object(map) = &mut tool.meta {
-                    map.insert("childActivity".to_owned(), next_val);
-                }
-                touched = true;
+            } else {
+                incoming.updated_at_ms = msg.updated_at_ms;
+                incoming.child_activity = Some(activity);
+                super::subagent_types::upsert_subagent(&mut snapshot.subagents, incoming);
+                subagent_changed = true;
+            }
+            // Retire the old duplicated digest in ToolRecord.meta. New child
+            // stream updates now only change the canonical subagent header row.
+            if let Some(meta) = tool.meta.as_object_mut() {
+                if meta.remove("childActivity").is_some() { touched = true; }
             }
         }
         if touched {
@@ -1359,7 +1374,7 @@ fn fold_claude_subagent_digests(snapshot: &mut SessionSnapshot) -> Vec<usize> {
             changed.push(ordinal);
         }
     }
-    changed
+    (changed, subagent_changed, receipts)
 }
 
 fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
@@ -1371,18 +1386,22 @@ fn clear_compacting_flag(snapshot: &mut SessionSnapshot) {
     }
 }
 
-fn invalidate_acp_child_receipts(snapshot: &mut SessionSnapshot, execution: Option<&str>) {
-    if snapshot.key.provider != super::types::ProviderId::Acp { return; }
+fn invalidate_acp_child_receipts(snapshot: &mut SessionSnapshot, execution: Option<&str>) -> bool {
+    if snapshot.key.provider != super::types::ProviderId::Acp { return false; }
+    let mut changed = false;
     for child in &mut snapshot.subagents {
         if execution.is_some() && child.acp_activity.as_ref().and_then(|a|a.execution_id.as_deref()) == execution {
             continue;
         }
         if super::subagent_types::subagent_status_active(&child.status) {
             child.status = "unknown".into();
+            changed = true;
         }
+        changed |= child.acp_activity.is_some() || child.can_cancel;
         child.acp_activity = None;
         child.can_cancel = false;
     }
+    changed
 }
 
 fn normalize_recovered_snapshot(snapshot: &mut SessionSnapshot) {
@@ -1617,7 +1636,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
     delta: &SessionDelta,
     revision: u64,
     ts_ms: i64,
-) -> Vec<usize> {
+) -> (Vec<usize>, bool, Vec<FoldedChildReceipt>) {
+    let mut subagents_changed = false;
     snapshot.revision = revision;
     snapshot.updated_at_ms = ts_ms;
     match delta {
@@ -1907,6 +1927,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.execution_id = execution_id;
             snapshot.canonical_meta.turn_summaries = turn_summaries;
             snapshot.canonical_meta.plan_projection_complete = true;
+            snapshot.canonical_meta.subagent_projection_complete = true;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -1929,7 +1950,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
             }
             if let Some(previous) = previous_acp_owner {
                 let current = snapshot.native_ext["executionId"].as_str().map(str::to_owned);
-                if previous != current { invalidate_acp_child_receipts(snapshot, current.as_deref()); }
+                if previous != current { subagents_changed = invalidate_acp_child_receipts(snapshot, current.as_deref()); }
             }
             sync_canonical_meta(snapshot);
         }
@@ -1944,9 +1965,10 @@ fn apply_delta_to_snapshot_with_fold_rows(
         }
     }
     if snapshot.key.provider == ProviderId::Claude && claude_delta_may_affect_subagent_fold(snapshot, delta) {
-        return fold_claude_subagent_digests(snapshot);
+        let (rows, changed, receipts) = fold_claude_subagent_digests(snapshot);
+        return (rows, subagents_changed || changed, receipts);
     }
-    Vec::new()
+    (Vec::new(), subagents_changed, Vec::new())
 }
 
 /// Fast-path gate on the streaming hot path so top-level assistant text appends
@@ -2106,8 +2128,30 @@ fn recover_legacy_plan_owners(snapshot: &mut SessionSnapshot) {
     }
 }
 
+fn recover_legacy_subagent_owners(snapshot: &mut SessionSnapshot) {
+    if snapshot.canonical_meta.subagent_projection_complete || !snapshot.subagents.is_empty() { return; }
+    for message in &snapshot.messages {
+        if message.role != "assistant" { continue; }
+        for tool in &message.tool_calls {
+            let Some(mut row) = super::drivers::subagent_projection::build_tool_subagent(tool, message.turn_id.as_deref()) else { continue; };
+            // A management tool without the actual child ID is not evidence of
+            // a newly launched child in a restored transcript.
+            if row.child_session_id.is_none() && !matches!(tool.name.trim().to_ascii_lowercase().as_str(),
+                "spawn_agent" | "agent" | "task" | "subagent" | "invoke_subagent") { continue; }
+            row.updated_at_ms = message.updated_at_ms;
+            if super::subagent_types::subagent_status_active(&row.status) &&
+                !matches!(snapshot.run_state.phase, RunPhase::Running | RunPhase::WaitingApproval) {
+                row.status = "unknown".to_owned();
+                row.can_cancel = false;
+            }
+            super::subagent_types::upsert_subagent(&mut snapshot.subagents, row);
+        }
+    }
+}
+
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     recover_legacy_plan_owners(snapshot);
+    recover_legacy_subagent_owners(snapshot);
     run_projection::hydrate_slash_commands(snapshot);
     let ext = &snapshot.native_ext;
     let title = non_empty_trimmed(ext.get("title"))
@@ -2178,6 +2222,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         execution_id,
         turn_summaries,
         plan_projection_complete: true,
+        subagent_projection_complete: true,
     };
 }
 
@@ -2204,6 +2249,49 @@ mod checkpoint_tests;
 mod p0_projection_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn old_subagent_recovery_accepts_only_native_identity_and_current_empty_never_rehydrates() {
+        let key=SessionKey::validated("default",ProviderId::Codex,"legacy-subagent").unwrap();
+        let mut snapshot=SessionSnapshot::empty(key);
+        snapshot.canonical_meta.subagent_projection_complete=false;
+        snapshot.messages.push(SessionMessage {id:"m".into(),role:"assistant".into(),text:String::new(),thought:None,
+            tool_calls:vec![
+                ToolRecord{id:"launch".into(),kind:"subagent".into(),name:"spawn_agent".into(),status:"running".into(),
+                    command:Some("Review".into()),output:String::new(),exit_code:None,meta:json!({"childThreadId":"actual-child"})},
+                ToolRecord{id:"unknown-wait".into(),kind:"subagent".into(),name:"wait_agent".into(),status:"running".into(),
+                    command:None,output:String::new(),exit_code:None,meta:Value::Null}
+            ],blocks:vec![],content_rev:1,turn_id:Some("turn".into()),streaming:false,meta:Value::Null,updated_at_ms:100});
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.subagents.len(),1);
+        assert_eq!(snapshot.subagents[0].subagent_id,"actual-child");
+        assert_eq!(snapshot.subagents[0].status,"unknown");
+        assert!(!snapshot.subagents[0].can_cancel);
+        snapshot.subagents.clear();
+        sync_canonical_meta(&mut snapshot);
+        assert!(snapshot.subagents.is_empty());
+    }
+
+    #[test]
+    fn native_subagent_events_publish_resolved_id_and_never_replay_partial_stale_status() {
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Codex,"typed-subagent").unwrap();
+        let terminal=serde_json::from_value(json!({"subagentId":"original","childSessionId":"child","status":"completed",
+            "role":"reviewer","updatedAtMs":200,"canCancel":false})).unwrap();
+        store.apply_delta(&key,SessionDelta::SubagentUpdated {subagent:terminal});
+        let stale=serde_json::from_value(json!({"subagentId":"alternate","childSessionId":"child","status":"running",
+            "updatedAtMs":100,"canCancel":true})).unwrap();
+        let event=store.apply_delta(&key,SessionDelta::SubagentUpdated{subagent:stale});
+        assert!(event.subagent_resolved);
+        let SessionDelta::SubagentUpdated {subagent}=&event.delta else{panic!("final row")};
+        assert_eq!(subagent.subagent_id,"original");
+        assert_eq!(subagent.status,"completed");
+        assert_eq!(subagent.role.as_deref(),Some("reviewer"));
+        assert!(!subagent.can_cancel);
+        assert_eq!(store.snapshot(&key).unwrap().subagents,vec![subagent.clone()]);
+        store.apply_delta(&key,SessionDelta::SubagentRemoved{subagent_id:"original".into()});
+        assert!(store.snapshot(&key).unwrap().subagents.is_empty());
+    }
 
     #[test]
     fn dsh_legacy_todo_recovery_uses_owned_seq_once_and_never_replaces_current_projection() {
@@ -2409,10 +2497,12 @@ mod p0_projection_tests {
 
         let snap = store.snapshot(&key).unwrap();
         let parent_tool = &snap.messages[0].tool_calls[0];
-        assert_eq!(parent_tool.meta["childActivity"]["toolCount"], json!(1));
-        assert_eq!(parent_tool.meta["childActivity"]["lastToolName"], json!("Grep"));
-        assert_eq!(parent_tool.meta["childActivity"]["lastTextSnippet"], json!("Scanning runtime"));
-        assert_eq!(parent_tool.meta["childActivity"]["latestTimestampMs"], json!(1500));
+        assert!(parent_tool.meta.get("childActivity").is_none());
+        let activity = snap.subagents.iter().find(|row| row.subagent_id == "agent-tu-1").unwrap().child_activity.as_ref().unwrap();
+        assert_eq!(activity.tool_count,1);
+        assert_eq!(activity.last_tool_name.as_deref(),Some("Grep"));
+        assert_eq!(activity.last_text_snippet.as_deref(),Some("Scanning runtime"));
+        assert_eq!(activity.latest_timestamp_ms,1500);
 
         assert_eq!(snap.messages[1].meta["foldedIntoParentToolId"], json!("agent-tu-1"));
         assert!(snap.messages[2].meta.get("foldedIntoParentToolId").is_none());

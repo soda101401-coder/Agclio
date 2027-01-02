@@ -14,8 +14,8 @@ import com.agclio.domain.model.CanonicalToolFileChange
 internal class SessionTranscriptProjection(
     private val finalizeRows: (SessionSnapshot, List<ChatMessage>) -> List<ChatMessage> =
         { snapshot, projected -> snapshot.finalizeChatMessageRows(projected) },
-    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean, List<CanonicalToolFileChange>?, Boolean) -> ChatMessage =
-        { message, id, approvals, provider, cloud, fileChanges, plans -> message.toChatMessage(id, approvals, provider, cloud, fileChanges, plans) },
+    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean, List<CanonicalToolFileChange>?, Boolean, Boolean) -> ChatMessage =
+        { message, id, approvals, provider, cloud, fileChanges, plans, subagents -> message.toChatMessage(id, approvals, provider, cloud, fileChanges, plans, subagents) },
 ) {
     private data class Row(val raw: SessionMessage, val mapped: ChatMessage)
 
@@ -31,6 +31,7 @@ internal class SessionTranscriptProjection(
     private var turnSummaries: List<CanonicalTurnFeedSummary>? = null
     private var turnFeedAuthority = false
     private var canonicalPlans = false
+    private var canonicalSubagents = false
 
     fun project(snapshot: SessionSnapshot): List<ChatMessage> {
         val cloudPresentation = snapshot.hasAgyCloudPresentation()
@@ -53,14 +54,15 @@ internal class SessionTranscriptProjection(
         val sameSummaries = turnSummaries === nextTurnSummaries || turnSummaries == nextTurnSummaries
         val nextTurnFeedAuthority = if (sameSummaries) turnFeedAuthority else nextTurnSummaries.hasCompleteTurnFeedProjection()
         val nextCanonicalPlans = snapshot.canonicalMeta.planProjectionComplete
-        val samePlanAuthority = canonicalPlans == nextCanonicalPlans
+        val nextCanonicalSubagents = snapshot.canonicalMeta.subagentProjectionComplete
+        val sameTaskAuthority = canonicalPlans == nextCanonicalPlans && canonicalSubagents == nextCanonicalSubagents
         val priorRows = rows
         val patch = snapshot.messages as? SingleMessageDeltaList
         val changedIndex = patch?.changedIndex
         // Only one reducer-proven change from the exact previously rendered
         // list. Unknown lists, conflated updates, owner changes, history pages,
         // and approval updates fall through to the authoritative full path.
-        if (sameOwner && sameSummaries && samePlanAuthority && changedApprovals.isEmpty() && historyWindow == snapshot.historyWindow &&
+        if (sameOwner && sameSummaries && sameTaskAuthority && changedApprovals.isEmpty() && historyWindow == snapshot.historyWindow &&
             patch != null && patch.follows(sourceMessages) && changedIndex != null &&
             rendered.size == priorRows.size && changedIndex in 0..priorRows.size &&
             (patch.size == priorRows.size && changedIndex < priorRows.size ||
@@ -77,7 +79,7 @@ internal class SessionTranscriptProjection(
                         if (raw.toolCalls.isEmpty()) emptyList() else nextTurnSummaries.indexNativeToolFileChanges()?.get(raw.id).orEmpty()
                     } else null
                 val mapped = if (prior != null && prior.raw == raw) prior.mapped else
-                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans)
+                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans, nextCanonicalSubagents)
                         .withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 // Exact reducer evidence already identified the only row. Reuse
                 // the immutable backing list across consecutive changes instead
@@ -92,6 +94,7 @@ internal class SessionTranscriptProjection(
                 turnSummaries = nextTurnSummaries
                 turnFeedAuthority = nextTurnFeedAuthority
                 canonicalPlans = nextCanonicalPlans
+                canonicalSubagents = nextCanonicalSubagents
                 return rendered
             }
         }
@@ -101,11 +104,11 @@ internal class SessionTranscriptProjection(
             val prior = priorRows.getOrNull(index)
             val summary = summariesByMessageId[raw.id]
             val nativeToolChanges = nativeToolChangesByMessage?.let { it[raw.id].orEmpty() }
-            if (samePlanAuthority && prior?.raw == raw && prior.mapped.nativeToolFileChanges == nativeToolChanges && (changedApprovals.isEmpty() ||
+            if (sameTaskAuthority && prior?.raw == raw && prior.mapped.nativeToolFileChanges == nativeToolChanges && (changedApprovals.isEmpty() ||
                     raw.toolCalls.none { it.id in changedApprovals })) {
                 val mapped = prior.mapped.withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 if (mapped === prior.mapped) prior else Row(raw, mapped)
-            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans)
+            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans, nextCanonicalSubagents)
                 .withTurnFeedSummary(summary, nextTurnFeedAuthority))
         }
         val nextRendered = finalizeRows(snapshot, nextRows.map { it.mapped })
@@ -121,6 +124,7 @@ internal class SessionTranscriptProjection(
         turnSummaries = nextTurnSummaries
         turnFeedAuthority = nextTurnFeedAuthority
         canonicalPlans = nextCanonicalPlans
+        canonicalSubagents = nextCanonicalSubagents
         return nextRendered
     }
 
@@ -139,6 +143,7 @@ internal class SessionTranscriptProjection(
         it.turnSummaries = turnSummaries
         it.turnFeedAuthority = turnFeedAuthority
         it.canonicalPlans = canonicalPlans
+        it.canonicalSubagents = canonicalSubagents
     }
 
     fun clear() {
@@ -154,6 +159,7 @@ internal class SessionTranscriptProjection(
         turnSummaries = null
         turnFeedAuthority = false
         canonicalPlans = false
+        canonicalSubagents = false
     }
 }
 

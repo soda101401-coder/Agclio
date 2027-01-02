@@ -169,6 +169,8 @@ impl Children {
             status: status.into(),
             updated_at_ms,
             can_cancel: false,
+            duration_ms: None,
+            child_activity: None,
             acp_activity: None,
         };
         if !store

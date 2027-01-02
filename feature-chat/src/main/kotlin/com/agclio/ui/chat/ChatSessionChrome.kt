@@ -37,6 +37,8 @@ internal data class ChatSessionChrome(
     val hasCanonicalPlan: Boolean = false,
     val canonicalPlan: StructuredBlock.PlanProgress? = null,
     val canonicalSubagents: List<StructuredBlock.SubagentActivity> = emptyList(),
+    val hasCanonicalSubagents: Boolean = false,
+    val canonicalSubagentIds: Set<String> = emptySet(),
     val canResumeDshQueue: Boolean = false,
 ) {
     fun forSession(selected: SessionKey?): ChatSessionChrome =
@@ -67,7 +69,12 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
         hasCanonicalPlan = canonicalMeta.planProjectionComplete || plans.isNotEmpty(),
         canonicalPlan = toCanonicalPlan(),
-        canonicalSubagents = subagents.mapIndexed { idx, s -> s.toSubagentActivity(sequence = idx) },
+        canonicalSubagents = if (canonicalMeta.subagentProjectionComplete) currentNativeSubagents()
+            else subagents.mapIndexed { idx, s -> s.toSubagentActivity(sequence = idx) },
+        hasCanonicalSubagents = canonicalMeta.subagentProjectionComplete,
+        canonicalSubagentIds = if (canonicalMeta.subagentProjectionComplete) buildSet {
+            for (row in subagents) { add(row.subagentId); row.childSessionId?.let(::add) }
+        } else emptySet(),
     )
 }
 
@@ -76,6 +83,19 @@ internal fun ChatSessionChrome.nextProjection(snapshot: SessionSnapshot?): ChatS
     return if (next.key != null && next.key == key && next.bridgeEpoch == bridgeEpoch && hasCanonicalPlan)
         next.copy(hasCanonicalPlan = true)
     else next
+}
+
+/** Only presentation filtering: Rust already owns identity and status. */
+private fun SessionSnapshot.currentNativeSubagents(): List<StructuredBlock.SubagentActivity> {
+    val visibleTurn = runState.activeTurnId ?: messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.turnId
+    return buildList {
+        for (row in subagents) {
+            val activity = row.toSubagentActivity(sequence = size)
+            val state = activity.status
+            if (state.isActive || state == ExecutionState.WAITING_APPROVAL || state == ExecutionState.WAITING_INPUT ||
+                visibleTurn != null && row.turnId == visibleTurn) add(activity)
+        }
+    }
 }
 
 /** Adapt the native plan already in the current WS projection to the existing card renderer. */

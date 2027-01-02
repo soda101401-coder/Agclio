@@ -211,6 +211,7 @@ fun SessionMessage.toChatMessage(
     agyCloudPresentation: Boolean = false,
     nativeToolFileChanges: List<CanonicalToolFileChange>? = null,
     canonicalPlanProjection: Boolean = false,
+    canonicalSubagentProjection: Boolean = false,
 ): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
@@ -221,7 +222,7 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls, nativeToolFileChanges, canonicalPlanProjection) + projectPresentedDeliverables(provider, agyCloudPresentation)
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls, nativeToolFileChanges, canonicalPlanProjection, canonicalSubagentProjection) + projectPresentedDeliverables(provider, agyCloudPresentation)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -304,6 +305,7 @@ private fun SessionMessage.projectPresentedDeliverables(
 private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>,
     nativeToolFileChanges: List<CanonicalToolFileChange>?,
     canonicalPlanProjection: Boolean,
+    canonicalSubagentProjection: Boolean,
 ): List<StructuredBlock> {
     val phase = meta.objOrNull()?.str("phase")
     val commentary = phase == "commentary"
@@ -342,6 +344,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                     nextSeq = { seq++ },
                     canonicalFileChanges = nativeChangesByToolId?.let { it[tool.id]?.entries.orEmpty() },
                     useLegacyPlanProjection = !canonicalPlanProjection,
+                    useLegacySubagentProjection = !canonicalSubagentProjection,
                 )
             )
         }
@@ -686,7 +689,8 @@ fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val nativeFileChangesByMessage = canonicalMeta.turnSummaries.indexNativeToolFileChanges()
     val projected = messages.map { msg ->
         msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation,
-            nativeFileChangesByMessage?.let { it[msg.id].orEmpty() }, canonicalMeta.planProjectionComplete)
+            nativeFileChangesByMessage?.let { it[msg.id].orEmpty() }, canonicalMeta.planProjectionComplete,
+            canonicalMeta.subagentProjectionComplete)
             .withTurnFeedSummary(turnSummariesByMsgId[msg.id], turnFeedAuthority)
     }
     return finalizeChatMessageRows(projected)

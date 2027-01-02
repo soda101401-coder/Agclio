@@ -164,6 +164,8 @@ pub(crate) fn project_acp_subagent_owned(store: &SessionStore, key: &SessionKey,
                 turn_id,
                 updated_at_ms,
                 can_cancel,
+                duration_ms: None,
+                child_activity: None,
                 acp_activity,
             },
         };
@@ -211,12 +213,14 @@ pub(crate) fn build_claude_task_subagent(ev: &Value) -> Option<SessionSubagent> 
         turn_id: None,
         updated_at_ms: now_ms(),
         can_cancel,
+        duration_ms: None,
+        child_activity: None,
         acp_activity: None,
     })
 }
 
 fn is_subagent_tool(tool: &ToolRecord) -> bool {
-    if tool.kind.eq_ignore_ascii_case("subagent") {
+    if matches!(tool.kind.trim().to_ascii_lowercase().as_str(), "subagent" | "collab_agent_tool_call" | "collab_agent") {
         return true;
     }
     matches!(
@@ -231,6 +235,8 @@ fn is_subagent_tool(tool: &ToolRecord) -> bool {
             | "agent"
             | "task"
             | "subagent"
+            | "collab_agent_tool_call"
+            | "invoke_subagent"
     )
 }
 
@@ -247,6 +253,7 @@ pub(crate) fn build_tool_subagent(
         meta,
         &[
             "childThreadId",
+            "childConversationId",
             "childSessionId",
             "sessionId",
             "subagentSessionId",
@@ -275,6 +282,7 @@ pub(crate) fn build_tool_subagent(
         &[
             "role",
             "agentRole",
+            "subagentRole",
             "subagent_type",
             "subagentType",
             "description",
@@ -289,12 +297,12 @@ pub(crate) fn build_tool_subagent(
     });
     let agent_type = non_empty_str(
         meta,
-        &["agentType", "subagent_type", "subagentType", "agent_type"],
+        &["agentType", "subagent_type", "subagentType", "agent_type", "provider"],
     )
     .map(str::to_owned);
     let task_prompt = non_empty_str(
         meta,
-        &["prompt", "task", "message", "description", "input"],
+        &["taskPrompt", "prompt", "task", "message", "description", "input"],
     )
     .map(str::to_owned)
     .or_else(|| {
@@ -304,14 +312,14 @@ pub(crate) fn build_tool_subagent(
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
     });
-    let result_summary = {
+    let result_summary = non_empty_str(meta, &["resultSummary"]).map(str::to_owned).or_else(|| {
         let trimmed = tool.output.trim();
         if trimmed.is_empty() {
             None
         } else {
-            Some(trimmed.chars().take(240).collect())
+            Some(trimmed.chars().take(280).collect())
         }
-    };
+    });
     let status = {
         let norm = normalize_subagent_status(Some(&tool.status));
         if norm == "unknown" { "running".to_owned() } else { norm }
@@ -328,6 +336,8 @@ pub(crate) fn build_tool_subagent(
         turn_id: turn_id.map(str::to_owned),
         updated_at_ms: now_ms(),
         can_cancel,
+        duration_ms: meta.get("durationMs").and_then(Value::as_i64).filter(|value| *value >= 0),
+        child_activity: meta.get("childActivity").and_then(|value| serde_json::from_value(value.clone()).ok()),
         acp_activity: None,
     })
 }

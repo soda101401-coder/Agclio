@@ -358,6 +358,7 @@ data class SessionCanonicalMeta(
     val executionId: String? = null,
     val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
     val planProjectionComplete: Boolean = false,
+    val subagentProjectionComplete: Boolean = false,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */
@@ -615,7 +616,13 @@ data class SessionEventEnvelope(
     val canonicalMeta: SessionCanonicalMeta? = null,
     val markdownBlockPatch: MarkdownBlockPatch? = null,
     val resolvedPlans: List<SessionPlan>? = null,
+    val subagentResolved: Boolean = false,
+    val resolvedSubagents: List<SessionSubagent>? = null,
+    val foldedChildren: List<FoldedChildReceipt> = emptyList(),
 )
+
+@Serializable
+data class FoldedChildReceipt(val messageId: String, val parentToolId: String? = null)
 
 @Serializable
 sealed class WsServerFrame {
@@ -986,7 +993,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, plans = next, updatedAtMs = ts)
         }
         is SessionDelta.PlanRemoved -> copy(revision = envelope.revision, plans = plans.filterNot { it.planId == delta.planId }, updatedAtMs = ts)
-        is SessionDelta.SubagentUpdated -> copy(revision = envelope.revision, subagents = subagents.upsertCanonicalSubagent(delta.subagent), updatedAtMs = ts)
+        is SessionDelta.SubagentUpdated -> copy(revision = envelope.revision, subagents = when {
+            envelope.subagentResolved -> subagents.replaceResolvedSubagent(delta.subagent)
+            canonicalMeta.subagentProjectionComplete || envelope.canonicalMeta?.subagentProjectionComplete == true -> subagents
+            else -> subagents.upsertLegacySubagent(delta.subagent)
+        }, updatedAtMs = ts)
         is SessionDelta.SubagentRemoved -> copy(revision = envelope.revision, subagents = subagents.filterNot { it.subagentId == delta.subagentId }, updatedAtMs = ts)
         is SessionDelta.CanonicalMetaUpdated -> copy(
             revision = envelope.revision,
@@ -1000,8 +1011,9 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(
                 revision = envelope.revision,
                 nativeExt = merged,
-                subagents = if (key.provider == ProviderId.ACP && previousExecution != execution)
-                    subagents.invalidateAcpChildReceipts(execution) else subagents,
+                subagents = if (!canonicalMeta.subagentProjectionComplete && envelope.canonicalMeta?.subagentProjectionComplete != true &&
+                    key.provider == ProviderId.ACP && previousExecution != execution)
+                    subagents.invalidateLegacyAcpChildReceipts(execution) else subagents,
                 updatedAtMs = ts,
             )
         }
@@ -1019,8 +1031,20 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
     val resolvedMeta = envelope.canonicalMeta ?: updated.canonicalMeta
     val resolvedExt = if (key.provider == ProviderId.DSH && resolvedMeta.planProjectionComplete &&
         updated.nativeExt is JsonObject && "todos" in updated.nativeExt) JsonObject(updated.nativeExt - "todos") else updated.nativeExt
+    val resolvedMessages = if (envelope.foldedChildren.isEmpty()) updated.messages else {
+        val byId = envelope.foldedChildren.associateBy(FoldedChildReceipt::messageId)
+        updated.messages.map { message ->
+            val receipt = byId[message.id] ?: return@map message
+            val meta = message.meta as? JsonObject ?: JsonObject(emptyMap())
+            val changed = if (receipt.parentToolId == null) JsonObject(meta - "foldedIntoParentToolId")
+                else JsonObject(meta + ("foldedIntoParentToolId" to JsonPrimitive(receipt.parentToolId)))
+            if (changed == message.meta || receipt.parentToolId == null && "foldedIntoParentToolId" !in meta) message else message.copy(meta = changed)
+        }
+    }
     return updated.copy(
         bridgeEpoch = nextEpoch,
+        messages = resolvedMessages,
+        subagents = envelope.resolvedSubagents ?: updated.subagents,
         canonicalMeta = resolvedMeta,
         nativeExt = resolvedExt,
         plans = envelope.resolvedPlans ?: updated.plans,

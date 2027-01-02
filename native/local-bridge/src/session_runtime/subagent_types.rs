@@ -26,6 +26,20 @@ pub struct SessionSubagent {
     pub can_cancel: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_activity: Option<AcpSubagentActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_activity: Option<SubagentChildActivity>,
+}
+
+/// Native child execution digest, owned by the canonical subagent row.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentChildActivity {
+    #[serde(default)] pub tool_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub last_tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub last_text_snippet: Option<String>,
+    #[serde(default)] pub latest_timestamp_ms: i64,
 }
 
 /// The native connection's current foreground snapshot, not a tool-derived
@@ -85,18 +99,18 @@ fn is_terminal_status(status: &str) -> bool {
 /// Upsert a `SessionSubagent` with JSON Merge Patch field preservation and
 /// out-of-order monotonic status protection (terminal states are not regressed
 /// by stale non-terminal updates with `updated_at_ms <= existing.updated_at_ms`).
-pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: SessionSubagent) {
+/// One native identity rule for admission, digest updates, and final wire receipts.
+pub(crate) fn resolved_subagent_index(list: &[SessionSubagent], incoming: &SessionSubagent) -> Option<usize> {
     let incoming_id = incoming.subagent_id.trim();
-    if incoming_id.is_empty() {
-        return;
-    }
-    let incoming_child = non_blank(&incoming.child_session_id).map(str::to_owned);
-    let existing = list.iter_mut().find(|item| {
-        item.subagent_id == incoming_id
-            || incoming_child
-                .as_deref()
-                .is_some_and(|cid| item.child_session_id.as_deref() == Some(cid))
-    });
+    if incoming_id.is_empty() { return None; }
+    let child = non_blank(&incoming.child_session_id);
+    list.iter().position(|item| item.subagent_id == incoming_id ||
+        child.is_some_and(|id| item.child_session_id.as_deref() == Some(id)))
+}
+
+pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: SessionSubagent) {
+    if incoming.subagent_id.trim().is_empty() { return; }
+    let existing = resolved_subagent_index(list, &incoming).map(|index| &mut list[index]);
     if let Some(prev) = existing {
         let prev_rank = status_rank(&prev.status);
         let next_rank = status_rank(&incoming.status);
@@ -149,6 +163,15 @@ pub(crate) fn upsert_subagent(list: &mut Vec<SessionSubagent>, mut incoming: Ses
             prev.turn_id = incoming.turn_id;
         }
         prev.updated_at_ms = prev.updated_at_ms.max(incoming.updated_at_ms);
+        prev.duration_ms = match (prev.duration_ms, incoming.duration_ms) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(activity) = incoming.child_activity.take() {
+            if prev.child_activity.as_ref().is_none_or(|old| activity.latest_timestamp_ms >= old.latest_timestamp_ms) {
+                prev.child_activity = Some(activity);
+            }
+        }
         if !acp_merged && !owned_prior {
             prev.can_cancel = if is_terminal_status(&prev.status) { false }
                 else { incoming.can_cancel || prev.can_cancel };
@@ -180,6 +203,8 @@ mod tests {
             updated_at_ms: ts,
             can_cancel: true,
             acp_activity: None,
+            duration_ms: None,
+            child_activity: None,
         }
     }
 
@@ -210,4 +235,24 @@ mod tests {
         assert_eq!(list[0].status, "completed");
         assert_eq!(list[0].updated_at_ms, 200);
     }
+    #[test]
+    fn resolved_identity_and_child_digest_are_native_without_stale_regression() {
+        let mut list=Vec::new();
+        let mut original=sample("original","completed",200);
+        original.duration_ms=Some(80);
+        original.child_activity=Some(SubagentChildActivity{tool_count:2, latest_timestamp_ms:200,..Default::default()});
+        upsert_subagent(&mut list,original);
+        let mut stale=sample("alternate","running",100);
+        stale.child_session_id=Some("child-original".into());
+        stale.duration_ms=Some(10);
+        stale.child_activity=Some(SubagentChildActivity{tool_count:1, latest_timestamp_ms:100,..Default::default()});
+        upsert_subagent(&mut list,stale.clone());
+        let resolved=resolved_subagent_index(&list,&stale).unwrap();
+        assert_eq!(list[resolved].subagent_id,"original");
+        assert_eq!(list[resolved].status,"completed");
+        assert_eq!(list[resolved].duration_ms,Some(80));
+        assert_eq!(list[resolved].child_activity.as_ref().unwrap().tool_count,2);
+        assert!(!list[resolved].can_cancel);
+    }
+
 }

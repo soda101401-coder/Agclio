@@ -38,6 +38,44 @@ class SessionTranscriptProjectionTest {
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
 
+    @Test fun currentSubagentReceiptOnlyReplacesNativeRowAndFoldedChildrenAreNotRenderedTwice() {
+        val initial = SessionSubagent("native-id", childSessionId = "child", role = "reviewer", status = "completed",
+            updatedAtMs = 200)
+        val parentTool = ToolRecord("parent-tool", "subagent", "Agent", "SUCCESS", meta = buildJsonObject {
+            put("childConversationId", "stale-child")
+            put("childActivity", buildJsonObject { put("toolCount", 99) })
+        })
+        val parent = SessionMessage("parent", "assistant", "", toolCalls = listOf(parentTool),
+            blocks = listOf(MessageBlock.ToolCall(parentTool.id)))
+        val child = SessionMessage("child-msg", "assistant", "child content")
+        val old = snapshot(ProviderId.CLAUDE, listOf(parent, child)).copy(subagents = listOf(initial))
+        val current = old.copy(canonicalMeta = old.canonicalMeta.copy(subagentProjectionComplete = true))
+        val rawPartial = SessionSubagent("another-id", childSessionId = "child", status = "running", updatedAtMs = 100)
+        val ignored = current.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 2, 100,
+            SessionDelta.SubagentUpdated(rawPartial)))
+        assertEquals(listOf(initial), ignored.subagents)
+        val final = initial.copy(childActivity = SubagentChildActivity(2, "Search", "checked", 300), durationMs = 40)
+        val received = ignored.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 3, 101,
+            SessionDelta.SubagentUpdated(final), subagentResolved = true,
+            foldedChildren = listOf(FoldedChildReceipt("child-msg", "parent-tool"))))
+        assertEquals(listOf(final), received.subagents)
+        assertEquals(listOf("parent"), received.projectChatMessages().map { it.id })
+        assertTrue(received.projectChatMessages().single().structuredBlocks.none { it is StructuredBlock.SubagentActivity })
+        val displayed = final.copy(status = "running").toSubagentActivity()
+        assertEquals("2 次子工具 · 最近: Search · checked", displayed.resultSummary)
+        assertEquals(300L, displayed.timestampMs)
+        assertEquals(40L, displayed.durationMs)
+        val cleared = received.applyEnvelope(SessionEventEnvelope(current.key, current.bridgeEpoch, 4, 102,
+            SessionDelta.NativeExtPatched(JsonObject(emptyMap())), resolvedSubagents = emptyList(),
+            foldedChildren = listOf(FoldedChildReceipt("child-msg"))))
+        assertTrue(cleared.subagents.isEmpty())
+        assertEquals(listOf("parent", "child-msg"), cleared.projectChatMessages().map { it.id })
+        // Genuine old wire with no receipt still supports old partial updates/tool companion cards.
+        assertTrue(old.projectChatMessages().first().structuredBlocks.any { it is StructuredBlock.SubagentActivity })
+        val legacy = old.applyEnvelope(SessionEventEnvelope(old.key, old.bridgeEpoch, 2, 100, SessionDelta.SubagentUpdated(rawPartial)))
+        assertEquals("completed", legacy.subagents.single().status)
+    }
+
     @Test fun currentPlanProjectionReplacesOnlyTypedNativePlansAndNeverParsesToolSteps() {
         val tool = ToolRecord("legacy-plan", "plan", "update_plan", "SUCCESS", meta = buildJsonObject {
             put("steps", JsonArray(listOf(buildJsonObject { put("content", "stale raw text"); put("status", "pending") })))
@@ -134,9 +172,9 @@ class SessionTranscriptProjectionTest {
             it.copy(canonicalMeta = it.canonicalMeta.copy(turnSummaries = listOf(original)))
         }
         var mapped = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             mapped++
-            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val initial = projector.project(snap)
         assertEquals(snap.projectChatMessages(), initial)
@@ -187,9 +225,9 @@ class SessionTranscriptProjectionTest {
         frames.drop(1).forEach { baseline = it.projectChatMessages() }
         val baselineNanos = System.nanoTime() - oldStarted
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(frames.first())
         assertEquals(history.size, maps)
@@ -343,9 +381,9 @@ class SessionTranscriptProjectionTest {
         val rows = listOf(toolMessage(0), toolMessage(1))
         val base = snapshot(ProviderId.AGY, rows)
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         val awaiting = base.copy(revision = 2, pendingApprovals = listOf(ApprovalItem("tool-1", "permission", "allow-one")))
@@ -420,9 +458,9 @@ class SessionTranscriptProjectionTest {
             meta = buildJsonObject { put("foldedIntoParentToolId", "agent-tu") }, updatedAtMs = 150)
         val base = snapshot(ProviderId.CLAUDE, listOf(parentWithSnippet("Started", 150), child))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         assertEquals(1, first.size)
@@ -437,9 +475,9 @@ class SessionTranscriptProjectionTest {
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {
         val base = snapshot(ProviderId.OPENCODE, listOf(toolMessage(0)))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans, subagents ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans, subagents)
         }
         val first = projector.project(base)
         val equal = projector.project(base.copy(revision = 2, messages = base.messages.map { it.copy() }))

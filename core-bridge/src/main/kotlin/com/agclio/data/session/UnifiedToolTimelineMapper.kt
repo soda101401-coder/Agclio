@@ -89,6 +89,7 @@ object UnifiedToolTimelineMapper {
         tool: ToolCall,
         canonicalFileChanges: List<CanonicalToolFilePath>? = null,
         useLegacyPlanProjection: Boolean = true,
+        useLegacySubagentProjection: Boolean = true,
         nextSeq: () -> Int,
     ): List<StructuredBlock> {
         val meta = record.meta as? JsonObject
@@ -108,7 +109,7 @@ object UnifiedToolTimelineMapper {
             ))
         }
         if (meta != null) {
-            extractSubagentBlock(messageId, updatedAtMs, record, tool, state, meta, nextSeq)?.let(result::add)
+            if (useLegacySubagentProjection) extractLegacySubagentBlock(messageId, updatedAtMs, record, tool, state, meta, nextSeq)?.let(result::add)
             if (useLegacyPlanProjection) extractLegacyPlanBlock(messageId, updatedAtMs, record, state, meta, nextSeq)?.let(result::add)
         }
 
@@ -168,7 +169,7 @@ object UnifiedToolTimelineMapper {
         )
     }
 
-    private fun extractSubagentBlock(
+    private fun extractLegacySubagentBlock(
         messageId: String,
         updatedAtMs: Long,
         record: ToolRecord,

@@ -376,6 +376,9 @@ mod tests {
             canonical_meta: None,
             markdown_block_patch: None,
             resolved_plans: None,
+            subagent_resolved: false,
+            resolved_subagents: None,
+            folded_children: Vec::new(),
         })
     }
 

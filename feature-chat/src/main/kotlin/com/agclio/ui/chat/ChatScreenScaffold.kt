@@ -136,18 +136,21 @@ internal fun ChatScreenScaffold(
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
     val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val focusedRustChrome = observedRustChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
+    val legacyTaskMessages = if (focusedRustChrome.hasCanonicalPlan && focusedRustChrome.hasCanonicalSubagents) emptyList() else messages
     val chromeDerived by produceState(
         initialValue = Pair<com.agclio.domain.model.StructuredBlock.PlanProgress?, List<com.agclio.domain.model.StructuredBlock.SubagentActivity>>(
             null,
             emptyList(),
         ),
         currentConv?.id,
-        messages,
+        legacyTaskMessages,
         conversations,
         liveRunSnapshot,
         focusedRustChrome.hasCanonicalPlan,
         focusedRustChrome.canonicalPlan,
         focusedRustChrome.canonicalSubagents,
+        focusedRustChrome.hasCanonicalSubagents,
+        focusedRustChrome.canonicalSubagentIds,
         isReadOnlyChat,
     ) {
         if (isReadOnlyChat) {
@@ -155,16 +158,24 @@ internal fun ChatScreenScaffold(
             return@produceState
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
+            val taskMessages = if (legacyTaskMessages.isEmpty()) emptyList() else chatChromeTaskMessages(currentConv?.id, legacyTaskMessages)
             val projectedPlan = if (focusedRustChrome.hasCanonicalPlan) focusedRustChrome.canonicalPlan
                 else legacyActiveSessionPlan(taskMessages)
             val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
             // Token updates do not change which child conversations belong to this chat.
             val hubChildren = hubSubagentConversations(currentConv?.id, conversations)
-            val projectedSubagents = activeSessionSubagents(taskMessages)
-            val subagentsWithHubState = mergeHubSubagentConversations(projectedSubagents, hubChildren)
-            val subagentsWithCanonical = mergeCanonicalSubagents(subagentsWithHubState, focusedRustChrome.canonicalSubagents)
-            val subagents = mergeRunSnapshotSubagents(subagentsWithCanonical, liveRunSnapshot)
+            val subagents = if (focusedRustChrome.hasCanonicalSubagents) {
+                // Do not let host conversation records override the real native rows.
+                // Independently running Hub children are a separate host-owned source.
+                val canonical = focusedRustChrome.canonicalSubagents
+                val nativeIds = focusedRustChrome.canonicalSubagentIds
+                mergeHubSubagentConversations(canonical, hubChildren.filterNot { it.id in nativeIds })
+            } else {
+                val projected = legacyActiveSessionSubagents(taskMessages)
+                val withHub = mergeHubSubagentConversations(projected, hubChildren)
+                val withCanonical = mergeCanonicalSubagents(withHub, focusedRustChrome.canonicalSubagents)
+                mergeRunSnapshotSubagents(withCanonical, liveRunSnapshot)
+            }
             plan to subagents
         }
     }

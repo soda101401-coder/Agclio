@@ -666,7 +666,7 @@ internal fun legacyActiveSessionPlan(messages: List<ChatMessage>): StructuredBlo
  * Current-turn deduplicated subagent projection for the top Dynamic Island and composer status card.
  * Only inspects the active user turn so completed subagents from earlier turns never haunt the header.
  */
-internal fun activeSessionSubagents(messages: List<ChatMessage>): List<StructuredBlock.SubagentActivity> {
+internal fun legacyActiveSessionSubagents(messages: List<ChatMessage>): List<StructuredBlock.SubagentActivity> {
     val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
     if (start < 0) return emptyList()
     val ordered = ArrayList<StructuredBlock.SubagentActivity>()

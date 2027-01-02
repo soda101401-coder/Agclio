@@ -662,6 +662,9 @@ pub struct SessionCanonicalMeta {
     /// This wire owns the native plans list, including authoritative emptiness.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan_projection_complete: bool,
+    /// Native subagent rows and their lifecycle are authoritative on this wire.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subagent_projection_complete: bool,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -696,6 +699,7 @@ impl SessionCanonicalMeta {
             && self.execution_id.is_none()
             && self.turn_summaries.is_none()
             && !self.plan_projection_complete
+            && !self.subagent_projection_complete
     }
 }
 
@@ -720,7 +724,7 @@ pub struct SessionSnapshot {
     pub slash_commands: Vec<SlashCommand>,
     #[serde(default)]
     pub plans: Vec<SessionPlan>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub subagents: Vec<SessionSubagent>,
     #[serde(default, skip_serializing_if = "SessionCanonicalMeta::is_empty")]
     pub canonical_meta: SessionCanonicalMeta,
@@ -830,6 +834,22 @@ pub struct SessionEventEnvelope {
     /// Atomic plan replacement owned by an accepted native control event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_plans: Option<Vec<SessionPlan>>,
+    /// The SubagentUpdated payload is the final row after native identity/state merge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subagent_resolved: bool,
+    /// Bulk replacement only on owner invalidation or canonical child digest changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_subagents: Option<Vec<SessionSubagent>>,
+    /// Exact native child folding changes, never repeated full transcript rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded_children: Vec<FoldedChildReceipt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoldedChildReceipt {
+    pub message_id: String,
+    #[serde(default)] pub parent_tool_id: Option<String>,
 }
 
 /// Delivery semantics when submitting a user turn while a turn may already be active.

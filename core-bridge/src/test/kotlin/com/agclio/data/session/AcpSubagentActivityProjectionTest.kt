@@ -13,21 +13,21 @@ class AcpSubagentActivityProjectionTest {
         fun row(status: String, state: String?, cancel: Boolean? = null, execution: String? = "exec") =
             SessionSubagent("child", childSessionId = "child", status = status,
                 acpActivity = AcpSubagentActivity(execution, state, cancel))
-        val running = emptyList<SessionSubagent>().upsertCanonicalSubagent(row("running", "running", true))
+        val running = emptyList<SessionSubagent>().upsertLegacySubagent(row("running", "running", true))
         assertTrue(running.single().canCancel)
-        val metadata = running.upsertCanonicalSubagent(row("unknown", null).copy(role = "updated"))
+        val metadata = running.upsertLegacySubagent(row("unknown", null).copy(role = "updated"))
         assertEquals("running", metadata.single().status)
         assertTrue(metadata.single().canCancel)
-        val unowned = metadata.upsertCanonicalSubagent(row("completed", "idle", false, null))
+        val unowned = metadata.upsertLegacySubagent(row("completed", "idle", false, null))
         assertEquals("running", unowned.single().status)
-        val unknown = unowned.upsertCanonicalSubagent(row("unknown", "unknown", false))
+        val unknown = unowned.upsertLegacySubagent(row("unknown", "unknown", false))
         assertEquals(ExecutionState.UNKNOWN, unknown.single().toExecutionState())
         assertFalse(unknown.single().canCancel)
-        val revived = unknown.upsertCanonicalSubagent(row("running", "running", true, "new-owner"))
+        val revived = unknown.upsertLegacySubagent(row("running", "running", true, "new-owner"))
         assertEquals("new-owner", revived.single().acpActivity?.executionId)
         assertEquals(ExecutionState.RUNNING, revived.single().toExecutionState())
-        assertEquals(ExecutionState.UNKNOWN, revived.invalidateAcpChildReceipts("other").single().toExecutionState())
-        assertEquals(revived, revived.invalidateAcpChildReceipts("new-owner"))
+        assertEquals(ExecutionState.UNKNOWN, revived.invalidateLegacyAcpChildReceipts("other").single().toExecutionState())
+        assertEquals(revived, revived.invalidateLegacyAcpChildReceipts("new-owner"))
     }
 
     @Test fun actualSessionReducerClearsOnlyTheReplacedAcpExecution() {

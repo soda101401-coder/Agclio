@@ -178,6 +178,8 @@ pub(super) fn step(index: usize, step: &Value, source: Source, mut emit: impl Fn
                     .or_else(|| parse_timestamp_ms(&meta["createdAt"]))
                     .unwrap_or_else(now_ms),
                 can_cancel: false,
+                duration_ms: None,
+                child_activity: None,
                 acp_activity: None,
             },
         });

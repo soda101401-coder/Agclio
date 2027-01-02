@@ -30,6 +30,25 @@ class ChatSessionChromeTest {
         )
 
     @Test
+    fun currentNativeSubagentsFilterOnlyVisibleTurnAndLiveChildren() {
+        val old = snapshot(ProviderId.CODEX, "{}")
+        val current = old.copy(
+            runState = RunState(RunPhase.RUNNING, activeTurnId = "current"),
+            canonicalMeta = old.canonicalMeta.copy(subagentProjectionComplete = true),
+            subagents = listOf(
+                com.agclio.data.session.SessionSubagent("old", status = "failed", turnId = "old"),
+                com.agclio.data.session.SessionSubagent("this", status = "completed", turnId = "current"),
+                com.agclio.data.session.SessionSubagent("live", status = "running", turnId = "old"),
+            ),
+        )
+        val chrome = current.toChatSessionChrome()
+        assertTrue(chrome.hasCanonicalSubagents)
+        assertEquals(listOf("this", "live"), chrome.canonicalSubagents.map { it.nativeEventId })
+        assertEquals(setOf("old", "this", "live"), chrome.canonicalSubagentIds)
+        assertTrue(current.copy(subagents = emptyList()).toChatSessionChrome().hasCanonicalSubagents)
+    }
+
+    @Test
     fun currentEmptyPlanIsAuthoritativeBeforeAnyPlanWasEverSeen() {
         val old = snapshot(ProviderId.DSH, "{}")
         assertFalse(old.toChatSessionChrome().hasCanonicalPlan)
