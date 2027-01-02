@@ -3,9 +3,16 @@ package com.agclio.data.local
 import com.agclio.data.preferences.AppRuntimeStrategyPreferences
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.AppRuntimeStrategy
+import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +46,7 @@ import org.json.JSONObject
 internal data class CliSleepTierConfig(
     val foregroundIdleMs: Long,
     val backgroundIdleMs: Long,
+    val screenOffIdleMs: Long,
     val warmSpares: Int,
 )
 
@@ -46,18 +54,33 @@ internal fun cliSleepTierConfig(strategy: AppRuntimeStrategy): CliSleepTierConfi
     AppRuntimeStrategy.MEMORY -> CliSleepTierConfig(
         foregroundIdleMs = 15_000L,
         backgroundIdleMs = 60_000L,
+        screenOffIdleMs = 45_000L,
         warmSpares = 0,
     )
     AppRuntimeStrategy.BALANCED -> CliSleepTierConfig(
         foregroundIdleMs = 120_000L,
         backgroundIdleMs = 300_000L,
+        screenOffIdleMs = 90_000L,
         warmSpares = 1,
     )
     AppRuntimeStrategy.FAST -> CliSleepTierConfig(
         foregroundIdleMs = 900_000L,
         backgroundIdleMs = 900_000L,
+        screenOffIdleMs = 180_000L,
         warmSpares = 2,
     )
+}
+
+internal fun effectiveCliSleepTier(
+    strategy: AppRuntimeStrategy,
+    powerConstrained: Boolean,
+): CliSleepTierConfig {
+    if (!powerConstrained) return cliSleepTierConfig(strategy)
+    val steppedDown = when (strategy) {
+        AppRuntimeStrategy.FAST -> AppRuntimeStrategy.BALANCED
+        AppRuntimeStrategy.BALANCED, AppRuntimeStrategy.MEMORY -> AppRuntimeStrategy.MEMORY
+    }
+    return cliSleepTierConfig(steppedDown).copy(warmSpares = 0)
 }
 
 internal data class CliSleepSnapshot(
@@ -71,6 +94,9 @@ internal data class CliSleepSnapshot(
     val protectedProviders: Set<String>,
     val hostBusy: Boolean,
     val liveProviders: Set<String>,
+    val screenOff: Boolean = false,
+    val screenOffSinceMs: Long? = null,
+    val powerConstrained: Boolean = false,
 )
 
 internal data class CliSleepPlan(
@@ -84,6 +110,7 @@ internal class CliSleepPolicyEngine(
     private val lastUsedAt = mutableMapOf<String, Long>()
     private val backoffUntil = mutableMapOf<String, Long>()
     private var previousBackgroundSinceMs: Long? = null
+    private var previousScreenOffSinceMs: Long? = null
 
     fun touch(provider: String, nowMs: Long) {
         val key = normalizeProvider(provider) ?: return
@@ -109,7 +136,7 @@ internal class CliSleepPolicyEngine(
         lastUsedAt.keys.retainAll(live)
         backoffUntil.keys.retainAll(live)
 
-        // Track background entry monotonically until foreground returns.
+        // Track background and screen-off entry monotonically until returning.
         val backgroundSince = if (snapshot.foreground) {
             previousBackgroundSinceMs = null
             null
@@ -117,6 +144,15 @@ internal class CliSleepPolicyEngine(
             val reported = snapshot.backgroundSinceMs ?: now
             val anchored = previousBackgroundSinceMs ?: reported
             previousBackgroundSinceMs = anchored
+            anchored
+        }
+        val screenOffSince = if (!snapshot.screenOff) {
+            previousScreenOffSinceMs = null
+            null
+        } else {
+            val reported = snapshot.screenOffSinceMs ?: now
+            val anchored = previousScreenOffSinceMs ?: reported
+            previousScreenOffSinceMs = anchored
             anchored
         }
 
@@ -136,7 +172,7 @@ internal class CliSleepPolicyEngine(
             return CliSleepPlan(emptyList(), null)
         }
 
-        val tier = cliSleepTierConfig(snapshot.strategy)
+        val tier = effectiveCliSleepTier(snapshot.strategy, snapshot.powerConstrained)
         val inStartupWindow = snapshot.foreground &&
             !snapshot.pressure &&
             snapshot.startupWindowUntilMs != null &&
@@ -166,7 +202,15 @@ internal class CliSleepPolicyEngine(
             val usedAt = lastUsedAt[provider] ?: now
             val baseDeadline = when {
                 snapshot.pressure -> now
-                !snapshot.foreground -> maxOf(usedAt, backgroundSince ?: now) + tier.backgroundIdleMs
+                !snapshot.foreground -> {
+                    val bgDeadline = maxOf(usedAt, backgroundSince ?: now) + tier.backgroundIdleMs
+                    if (snapshot.screenOff) {
+                        val offDeadline = maxOf(usedAt, screenOffSince ?: now) + tier.screenOffIdleMs
+                        minOf(bgDeadline, offDeadline)
+                    } else {
+                        bgDeadline
+                    }
+                }
                 provider in overflowProviders -> {
                     if (inStartupWindow) snapshot.startupWindowUntilMs ?: now else now
                 }
@@ -302,6 +346,53 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
         terminalChanges,
     )
 
+    val appContext = context.applicationContext
+    val powerManager = appContext.getSystemService(PowerManager::class.java)
+    val activityManager = appContext.getSystemService(ActivityManager::class.java)
+    val screenOffSinceMs = java.util.concurrent.atomic.AtomicReference<Long?>(
+        if (powerManager?.isInteractive == false) SystemClock.elapsedRealtime() else null,
+    )
+
+    val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOffSinceMs.compareAndSet(null, SystemClock.elapsedRealtime())
+                    wakeChannel.trySend(Unit)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOffSinceMs.set(null)
+                    wakeChannel.trySend(Unit)
+                }
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    wakeChannel.trySend(Unit)
+                }
+            }
+        }
+    }
+    val receiverRegistered = runCatching {
+        ContextCompat.registerReceiver(
+            appContext,
+            powerReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        true
+    }.getOrDefault(false)
+
+    val thermalListener: PowerManager.OnThermalStatusChangedListener? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
+            PowerManager.OnThermalStatusChangedListener { wakeChannel.trySend(Unit) }.also { listener ->
+                runCatching { powerManager.addThermalStatusListener(listener) }
+            }
+        } else {
+            null
+        }
+
     val collector = launch {
         triggers.map { f -> f.map { Unit } }.merge().conflate().collect {
             wakeChannel.trySend(Unit)
@@ -344,6 +435,18 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                 .mapTo(mutableSetOf(), CliSleepOwner::policyKey)
 
             val now = SystemClock.elapsedRealtime()
+            val isScreenOff = powerManager?.isInteractive == false
+            if (isScreenOff) {
+                screenOffSinceMs.compareAndSet(null, now)
+            } else {
+                screenOffSinceMs.set(null)
+            }
+            val powerConstrained = (powerManager?.isPowerSaveMode == true) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    runCatching { powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+                        .getOrDefault(PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_MODERATE) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    runCatching { activityManager?.isBackgroundRestricted == true }.getOrDefault(false))
             val plan = engine.evaluate(
                 CliSleepSnapshot(
                     nowMs = now,
@@ -356,6 +459,9 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     protectedProviders = protectedKeys,
                     hostBusy = sleepHostEnvironmentBusy(),
                     liveProviders = owners.keys,
+                    screenOff = isScreenOff,
+                    screenOffSinceMs = screenOffSinceMs.get(),
+                    powerConstrained = powerConstrained,
                 ),
             )
 
@@ -401,6 +507,10 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } finally {
+        if (receiverRegistered) runCatching { appContext.unregisterReceiver(powerReceiver) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null) {
+            runCatching { powerManager?.removeThermalStatusListener(thermalListener) }
+        }
         collector.cancel()
         wakeChannel.close()
     }

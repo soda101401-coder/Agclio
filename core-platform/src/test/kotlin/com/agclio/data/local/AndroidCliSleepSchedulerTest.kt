@@ -55,16 +55,19 @@ class AndroidCliSleepSchedulerTest {
         val mem = cliSleepTierConfig(AppRuntimeStrategy.MEMORY)
         assertEquals(15_000L, mem.foregroundIdleMs)
         assertEquals(60_000L, mem.backgroundIdleMs)
+        assertEquals(45_000L, mem.screenOffIdleMs)
         assertEquals(0, mem.warmSpares)
 
         val bal = cliSleepTierConfig(AppRuntimeStrategy.BALANCED)
         assertEquals(120_000L, bal.foregroundIdleMs)
         assertEquals(300_000L, bal.backgroundIdleMs)
+        assertEquals(90_000L, bal.screenOffIdleMs)
         assertEquals(1, bal.warmSpares)
 
         val fast = cliSleepTierConfig(AppRuntimeStrategy.FAST)
         assertEquals(900_000L, fast.foregroundIdleMs)
         assertEquals(900_000L, fast.backgroundIdleMs)
+        assertEquals(180_000L, fast.screenOffIdleMs)
         assertEquals(2, fast.warmSpares)
     }
 
@@ -225,6 +228,96 @@ class AndroidCliSleepSchedulerTest {
         )
         assertTrue(backedOff.dueProviders.isEmpty())
         assertEquals(15_000L, backedOff.nextWakeDelayMs)
+    }
+
+    @Test
+    fun screenOffReapsIdleCliFasterThanScreenOnBackgroundWithoutExtendingExistingDeadline() {
+        val engine = CliSleepPolicyEngine()
+        engine.touch("codex", 0L)
+
+        // Screen-on background in BALANCED keeps CLI warm for 5 minutes (300s).
+        val screenOnBg = engine.evaluate(
+            CliSleepSnapshot(
+                nowMs = 120_000L,
+                strategy = AppRuntimeStrategy.BALANCED,
+                foreground = false,
+                backgroundSinceMs = 0L,
+                pressure = false,
+                startupWindowUntilMs = null,
+                focusedProvider = "codex",
+                protectedProviders = emptySet(),
+                hostBusy = false,
+                liveProviders = setOf("codex"),
+                screenOff = false,
+                screenOffSinceMs = null,
+            ),
+        )
+        assertTrue(screenOnBg.dueProviders.isEmpty())
+        assertEquals(180_000L, screenOnBg.nextWakeDelayMs)
+
+        // Locking the screen at 120s shortens the remaining window to 90s (due at 210s).
+        val lockedBefore = engine.evaluate(
+            CliSleepSnapshot(
+                nowMs = 209_000L,
+                strategy = AppRuntimeStrategy.BALANCED,
+                foreground = false,
+                backgroundSinceMs = 0L,
+                pressure = false,
+                startupWindowUntilMs = null,
+                focusedProvider = "codex",
+                protectedProviders = emptySet(),
+                hostBusy = false,
+                liveProviders = setOf("codex"),
+                screenOff = true,
+                screenOffSinceMs = 120_000L,
+            ),
+        )
+        assertTrue(lockedBefore.dueProviders.isEmpty())
+        assertEquals(1_000L, lockedBefore.nextWakeDelayMs)
+
+        val lockedAtDeadline = engine.evaluate(
+            CliSleepSnapshot(
+                nowMs = 210_000L,
+                strategy = AppRuntimeStrategy.BALANCED,
+                foreground = false,
+                backgroundSinceMs = 0L,
+                pressure = false,
+                startupWindowUntilMs = null,
+                focusedProvider = "codex",
+                protectedProviders = emptySet(),
+                hostBusy = false,
+                liveProviders = setOf("codex"),
+                screenOff = true,
+                screenOffSinceMs = 120_000L,
+            ),
+        )
+        assertEquals(listOf("codex"), lockedAtDeadline.dueProviders)
+    }
+
+    @Test
+    fun powerConstrainedStepsDownTierAndDropsWarmSpares() {
+        val engine = CliSleepPolicyEngine()
+        engine.touch("agy", 1_000L)
+        engine.touch("codex", 2_000L)
+
+        // FAST normally keeps 2 warm spares, but under battery saver / thermal throttling
+        // warm spares drop to 0 so non-focused idle CLIs retire immediately while focus stays alive.
+        val plan = engine.evaluate(
+            CliSleepSnapshot(
+                nowMs = 2_000L,
+                strategy = AppRuntimeStrategy.FAST,
+                foreground = true,
+                backgroundSinceMs = null,
+                pressure = false,
+                startupWindowUntilMs = null,
+                focusedProvider = "codex",
+                protectedProviders = emptySet(),
+                hostBusy = false,
+                liveProviders = setOf("codex", "agy"),
+                powerConstrained = true,
+            ),
+        )
+        assertEquals(listOf("agy"), plan.dueProviders)
     }
 
 }
