@@ -26,7 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -345,8 +347,8 @@ internal fun DsLiquidSwitchImpl(
 }
 
 /**
- * Tactile iOS / prism_ui-inspired slider with overhanging refractive liquid-glass thumb lens
- * on press and drag when Liquid Glass is enabled.
+ * Expressive split-track slider with a vertical bar handle, crisp stop indicators,
+ * and pure geometric spring feedback (no backdrop glass shader overhead).
  */
 @Composable
 internal fun DsLiquidSliderImpl(
@@ -385,19 +387,15 @@ internal fun DsLiquidSliderImpl(
     }
 
     val liftAnim = remember { Animatable(0f) }
-    val useGlassLift = dsMaterialUsesGlassControlLift(reducedMotion)
-    val useFrostedLift = dsMaterialUsesFrostedControlLift(reducedMotion)
+    val leftTrackPath = remember { Path() }
+    val rightTrackPath = remember { Path() }
 
-    val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
-    val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
-    val isGlassLifted by remember(useGlassLift) {
-        derivedStateOf { useGlassLift && liftAnim.value > 0.001f }
-    }
-
-    val activeTrackColor = colors.primary.copy(alpha = if (isDark) 0.58f else 0.46f)
-    val inactiveTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
-    val restingThumbColor = colors.surface.copy(alpha = if (isDark) 0.56f else 0.70f)
-    val thumbBorderColor = colors.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.65f)
+    val activeTrackColor = colors.primary
+    val inactiveTrackColor = colors.onSurface.copy(alpha = if (isDark) 0.16f else 0.12f)
+    val passedDotColor = colors.onPrimary.copy(alpha = 0.80f)
+    val pendingDotColor = colors.primary.copy(alpha = if (isDark) 0.72f else 0.60f)
+    val endDotColor = colors.primary.copy(alpha = if (isDark) 0.65f else 0.55f)
+    val gradientHandleBorder = Color.Black.copy(alpha = if (isDark) 0.22f else 0.12f)
 
     Box(
         modifier = modifier
@@ -431,7 +429,7 @@ internal fun DsLiquidSliderImpl(
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val insetPx = 14.dp.toPx()
+                    val insetPx = 6.dp.toPx()
                     val usableW = (size.width - insetPx * 2f).coerceAtLeast(1f)
                     fun fractionAt(x: Float): Float {
                         val raw = ((x - insetPx) / usableW).coerceIn(0f, 1f)
@@ -500,21 +498,30 @@ internal fun DsLiquidSliderImpl(
                 }
             },
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isGlassLifted && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-        ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val lift = liftAnim.value.coerceIn(0f, 1f)
-            val insetPx = 14.dp.toPx()
-            val trackH = lerpFloat(6f, 8f, lift).dp.toPx()
+            val insetPx = 6.dp.toPx()
+            val trackH = lerpFloat(12f, 14f, lift).dp.toPx()
             val trackTop = (size.height - trackH) / 2f
+            val trackBottom = trackTop + trackH
             val trackLeft = insetPx
-            val trackWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
+            val trackRight = (size.width - insetPx).coerceAtLeast(trackLeft + 1f)
+            val trackWidth = trackRight - trackLeft
             val trackRadius = trackH / 2f
+            val innerRadius = 3.dp.toPx().coerceAtMost(trackRadius)
+            val cy = size.height / 2f
+            val cx = trackLeft + trackWidth * (if (rtl) 1f - normalized else normalized)
+
+            val isGradient = trackBrush != null
+            val handleW = lerpFloat(if (isGradient) 6.5f else 5f, if (isGradient) 5f else 3.5f, lift).dp.toPx()
+            val handleH = lerpFloat(26f, 30f, lift).dp.toPx()
+            val handleLeft = cx - handleW / 2f
+            val handleTop = cy - handleH / 2f
+            val handleRadius = handleW / 2f
+            val gapPx = handleW / 2f + 4.5.dp.toPx()
 
             if (trackBrush != null) {
-                inset(left = trackLeft, top = trackTop, right = trackLeft, bottom = trackTop) {
+                inset(left = trackLeft, top = trackTop, right = insetPx, bottom = trackTop) {
                     scale(scaleX = if (rtl) -1f else 1f, scaleY = 1f, pivot = Offset(trackWidth / 2f, 0f)) {
                         drawRoundRect(
                             brush = trackBrush,
@@ -525,99 +532,119 @@ internal fun DsLiquidSliderImpl(
                     }
                 }
             } else {
-                drawRoundRect(
-                    color = inactiveTrackColor.copy(alpha = inactiveTrackColor.alpha * alphaScale),
-                    topLeft = Offset(trackLeft, trackTop),
-                    size = Size(trackWidth, trackH),
-                    cornerRadius = CornerRadius(trackRadius),
-                )
-                val activeW = trackWidth * normalized
-                val activeLeft = if (rtl) trackLeft + trackWidth - activeW else trackLeft
-                if (activeW > 0.5f) {
-                    drawRoundRect(
-                        color = activeTrackColor.copy(alpha = activeTrackColor.alpha * alphaScale),
-                        topLeft = Offset(activeLeft, trackTop),
-                        size = Size(activeW, trackH),
-                        cornerRadius = CornerRadius(trackRadius),
+                val minSegmentPx = 2.dp.toPx()
+                val leftEnd = (cx - gapPx).coerceIn(trackLeft, trackRight)
+                val leftWidth = leftEnd - trackLeft
+                if (leftWidth > minSegmentPx) {
+                    val leftColor = if (rtl) inactiveTrackColor else activeTrackColor
+                    leftTrackPath.reset()
+                    leftTrackPath.addRoundRect(
+                        RoundRect(
+                            left = trackLeft,
+                            top = trackTop,
+                            right = leftEnd,
+                            bottom = trackBottom,
+                            topLeftCornerRadius = CornerRadius(trackRadius),
+                            bottomLeftCornerRadius = CornerRadius(trackRadius),
+                            topRightCornerRadius = CornerRadius(innerRadius),
+                            bottomRightCornerRadius = CornerRadius(innerRadius),
+                        )
                     )
+                    drawPath(
+                        path = leftTrackPath,
+                        color = leftColor.copy(alpha = leftColor.alpha * alphaScale),
+                    )
+                }
+
+                val rightStart = (cx + gapPx).coerceIn(trackLeft, trackRight)
+                val rightWidth = trackRight - rightStart
+                if (rightWidth > minSegmentPx) {
+                    val rightColor = if (rtl) activeTrackColor else inactiveTrackColor
+                    rightTrackPath.reset()
+                    rightTrackPath.addRoundRect(
+                        RoundRect(
+                            left = rightStart,
+                            top = trackTop,
+                            right = trackRight,
+                            bottom = trackBottom,
+                            topLeftCornerRadius = CornerRadius(innerRadius),
+                            bottomLeftCornerRadius = CornerRadius(innerRadius),
+                            topRightCornerRadius = CornerRadius(trackRadius),
+                            bottomRightCornerRadius = CornerRadius(trackRadius),
+                        )
+                    )
+                    drawPath(
+                        path = rightTrackPath,
+                        color = rightColor.copy(alpha = rightColor.alpha * alphaScale),
+                    )
+                }
+
+                // Crisp stop indicators: per-step for <=10 discrete steps, single end dot otherwise.
+                val dotRadius = 1.75.dp.toPx()
+                val clearance = gapPx + dotRadius + 1.dp.toPx()
+                if (steps in 1..10) {
+                    val segments = steps + 1
+                    val dotInset = trackRadius
+                    val dotSpan = (trackWidth - dotInset * 2f).coerceAtLeast(1f)
+                    for (i in 0..segments) {
+                        val f = i.toFloat() / segments.toFloat()
+                        val tx = trackLeft + dotInset + dotSpan * (if (rtl) 1f - f else f)
+                        if (abs(tx - cx) < clearance) continue
+                        val isPassed = f < normalized
+                        val baseColor = if (isPassed) passedDotColor else pendingDotColor
+                        drawCircle(
+                            color = baseColor.copy(alpha = baseColor.alpha * alphaScale),
+                            radius = dotRadius,
+                            center = Offset(tx, cy),
+                        )
+                    }
+                } else {
+                    val endX = if (rtl) trackLeft + trackRadius else trackRight - trackRadius
+                    if (abs(endX - cx) > clearance + 1.dp.toPx()) {
+                        drawCircle(
+                            color = endDotColor.copy(alpha = endDotColor.alpha * alphaScale),
+                            radius = dotRadius,
+                            center = Offset(endX, cy),
+                        )
+                    }
                 }
             }
 
-            // Optional discrete step ticks
-            if (steps > 0) {
-                val segments = steps + 1
-                val dotRadius = 1.5.dp.toPx()
-                for (i in 1 until segments) {
-                    val f = i.toFloat() / segments.toFloat()
-                    val tx = trackLeft + trackWidth * (if (rtl) 1f - f else f)
-                    val isActiveDot = f <= normalized
-                    drawCircle(
-                        color = (if (isActiveDot) colors.surface else colors.onSurfaceVariant)
-                            .copy(alpha = 0.45f * alphaScale),
-                        radius = dotRadius,
-                        center = Offset(tx, size.height / 2f),
-                    )
-                }
-            }
-
-            // Resting 24x16dp pill thumb -> 38x24dp overhanging glass lens on press/drag
-            val thumbW = lerpFloat(24f, 38f, lift).dp.toPx()
-            val thumbH = lerpFloat(16f, 24f, lift).dp.toPx()
-            val cx = trackLeft + trackWidth * (if (rtl) 1f - normalized else normalized)
-            val cy = size.height / 2f
-            val left = cx - thumbW / 2f
-            val top = cy - thumbH / 2f
-            val thumbRadius = thumbH / 2f
-
-            thumbGeometry?.update(
-                left = left,
-                top = top,
-                width = thumbW,
-                height = thumbH,
-                cornerRadiusPx = thumbRadius,
-                liftProgress = lift,
-            )
-
-            val solidAlpha = glassControlSolidAlpha(
-                lift = lift,
-                useGlassLift = useGlassLift,
-                useFrostedLift = useFrostedLift,
-                frostedLiftAlpha = if (isDark) 0.72f else 0.78f,
-            )
-            if (solidAlpha > 0.01f) {
+            if (isGradient) {
+                val shadowAlpha = (if (isDark) 0.24f else 0.14f) * alphaScale
                 drawRoundRect(
-                    color = restingThumbColor.copy(alpha = restingThumbColor.alpha * solidAlpha * alphaScale),
-                    topLeft = Offset(left, top),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
+                    color = Color.Black.copy(alpha = shadowAlpha * 0.55f),
+                    topLeft = Offset(handleLeft - 1.dp.toPx(), handleTop + 1.5.dp.toPx()),
+                    size = Size(handleW + 2.dp.toPx(), handleH + 1.dp.toPx()),
+                    cornerRadius = CornerRadius(handleRadius + 1.dp.toPx()),
                 )
                 drawRoundRect(
-                    color = thumbBorderColor.copy(alpha = thumbBorderColor.alpha * solidAlpha * alphaScale),
-                    topLeft = Offset(left, top),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = DS_PRISM_HAIRLINE_WIDTH.toPx()),
+                    color = Color.Black.copy(alpha = shadowAlpha),
+                    topLeft = Offset(handleLeft, handleTop + 1.dp.toPx()),
+                    size = Size(handleW, handleH),
+                    cornerRadius = CornerRadius(handleRadius),
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = alphaScale),
+                    topLeft = Offset(handleLeft, handleTop),
+                    size = Size(handleW, handleH),
+                    cornerRadius = CornerRadius(handleRadius),
+                )
+                drawRoundRect(
+                    color = gradientHandleBorder.copy(alpha = gradientHandleBorder.alpha * alphaScale),
+                    topLeft = Offset(handleLeft, handleTop),
+                    size = Size(handleW, handleH),
+                    cornerRadius = CornerRadius(handleRadius),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.5.dp.toPx()),
+                )
+            } else {
+                drawRoundRect(
+                    color = activeTrackColor.copy(alpha = alphaScale),
+                    topLeft = Offset(handleLeft, handleTop),
+                    size = Size(handleW, handleH),
+                    cornerRadius = CornerRadius(handleRadius),
                 )
             }
-            drawThumbSpecularRimIfNeeded(
-                left = left,
-                top = top,
-                width = thumbW,
-                height = thumbH,
-                radiusPx = thumbRadius,
-                lift = lift,
-                useGlassLift = useGlassLift,
-                useFrostedLift = useFrostedLift,
-                isDark = isDark,
-            )
-        }
-
-        if (isGlassLifted && backdrop != null && thumbGeometry != null) {
-            DsSlidingPillGlassOverlay(
-                backdrop = backdrop,
-                geometry = thumbGeometry,
-                isDark = isDark,
-            )
         }
     }
 }
