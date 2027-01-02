@@ -173,7 +173,8 @@ internal fun ComposerModelCardPopover(
                 modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(0.dp),
                 cornerRadius = AgclioDesign.radii.composer,
-                backdrop = true
+                backdrop = false,
+                opaque = true
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp)

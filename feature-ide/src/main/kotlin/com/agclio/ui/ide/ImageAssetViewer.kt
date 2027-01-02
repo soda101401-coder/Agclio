@@ -208,7 +208,7 @@ fun ImageAssetViewer(
                         modifier = Modifier
                             .padding(24.dp)
                             .clip(DsSquircleShape(AgclioDesign.radii.lg))
-                            .background(AppColors.current.editorPanel.copy(alpha = 0.92f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
                         CompositionLocalProvider(LocalContentColor provides AppColors.current.editorText) {
                             DsEmptyState(
@@ -233,7 +233,7 @@ fun ImageAssetViewer(
                 .padding(12.dp)
                 .fillMaxWidth(0.92f),
             cornerRadius = 10.dp,
-            containerColor = panelBg.copy(alpha = 0.93f),
+            containerColor = panelBg,
             borderColor = Color.Transparent,
             contentPadding = PaddingValues(0.dp),
         ) {

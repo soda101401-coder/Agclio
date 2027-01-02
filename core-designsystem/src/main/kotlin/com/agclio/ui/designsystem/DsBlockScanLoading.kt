@@ -222,7 +222,7 @@ fun DsRefreshStatusBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .dsBorder(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,

@@ -382,7 +382,8 @@ internal fun ChatComposerWorkspaceControl(
                             .heightIn(max = panelHeight),
                         contentPadding = PaddingValues(0.dp),
                         cornerRadius = AgclioDesign.radii.popover,
-                        backdrop = true
+                        backdrop = false,
+                        opaque = true
                     ) {
                         if (showLocalRuntime || showGitTab) {
                             val projectsLabel = stringResource(R.string.agy_cloud_ui_projects)

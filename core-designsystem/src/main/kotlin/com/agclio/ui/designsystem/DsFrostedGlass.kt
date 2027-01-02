@@ -358,10 +358,11 @@ internal fun Modifier.dsFrostedSurface(
     val tintAlpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f)
     val blurRadius = ThemeManager.glassBlurRadius.coerceIn(2, 28).dp
     if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        val expandedFloor = DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
         val liquidTint = base.copy(
-            alpha = (tintAlpha * if (isDark) 0.58f else 0.70f).coerceIn(
-                if (isDark) 0.28f else 0.40f,
-                if (isDark) 0.68f else 0.78f,
+            alpha = (tintAlpha * if (isDark) 0.76f else 0.86f).coerceIn(
+                expandedFloor,
+                0.96f,
             ),
         )
         val surface = dsDrawLiquidCardBackdrop(
@@ -412,7 +413,7 @@ fun Modifier.dsReadableFloatingBackground(
         blurRadius = blurRadius,
         tintColor = base.copy(alpha = tintAlpha),
         isDark = isDark,
-        fallback = Color.Transparent,
+        fallback = base.copy(alpha = 1f),
     )
     if (!rim) return surface
     return if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
@@ -437,7 +438,12 @@ internal fun Modifier.dsDrawFrostedBackdrop(
     fallback: Color = Color.Transparent,
 ): Modifier {
     val spec = remember(isDark) { dsFrostedOpticalSpec(isDark) }
-    val veilAlpha = (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
+    val expandedFloor = DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
+    val veilAlpha = if (tintColor.alpha >= expandedFloor) {
+        tintColor.alpha.coerceIn(expandedFloor, 1f)
+    } else {
+        (tintColor.alpha * spec.veilAlphaScale).coerceIn(0f, 1f)
+    }
     val veil = tintColor.copy(alpha = veilAlpha)
     val graphiteLift = remember(spec.graphiteLiftAlpha) {
         if (spec.graphiteLiftAlpha > 0f) Color(0xFF202227).copy(alpha = spec.graphiteLiftAlpha) else null

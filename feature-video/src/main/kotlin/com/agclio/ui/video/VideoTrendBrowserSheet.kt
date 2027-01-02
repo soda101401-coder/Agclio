@@ -459,7 +459,7 @@ internal fun VideoTrendBrowserSheet(
                                 .align(Alignment.TopEnd)
                                 .padding(AgclioDesign.spacing.xs)
                                 .clip(DsSquircleShape(AgclioDesign.radii.sm))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             DsBlockScanIndicator(

@@ -559,10 +559,9 @@ fun Modifier.dsMaterialBackdrop(
     }
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
-    val rawTintAlpha = dsMaterialCardColor(base).alpha
-    val surfaceAlpha = rawTintAlpha.coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f)
     if (liquidBackdrop == null) {
-        val baseModifier = clip(shape).background(base.copy(alpha = surfaceAlpha))
+        val fallbackAlpha = if (isDark) 0.96f else 0.98f
+        val baseModifier = clip(shape).background(base.copy(alpha = fallbackAlpha))
         if (!rim) return baseModifier
         return if (material == GlassMaterialStyle.FROSTED) {
             baseModifier.dsFrostedOpticalRim(shape = shape, isDark = isDark)
@@ -587,7 +586,7 @@ fun Modifier.dsMaterialBackdrop(
         )
         return if (rim) glassModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark) else glassModifier
     }
-    return dsFrostedSurface(liquidBackdrop, shape, base, isDark, rim = rim, fallback = Color.Transparent)
+    return dsFrostedSurface(liquidBackdrop, shape, base, isDark, rim = rim, fallback = base.copy(alpha = 1f))
 }
 
 /**

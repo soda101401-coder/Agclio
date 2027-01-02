@@ -174,8 +174,8 @@ internal fun ChatComposerMentionPopup(
                         .heightIn(max = 320.dp),
                     contentPadding = PaddingValues(6.dp),
                     cornerRadius = AgclioDesign.radii.popover,
-                    backdrop = true,
-                    opaque = false,
+                    backdrop = false,
+                    opaque = true,
                 ) {
                     ChatComposerMentionPopupBody(
                         profiles = profiles,

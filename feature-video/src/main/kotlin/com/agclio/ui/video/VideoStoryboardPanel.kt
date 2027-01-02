@@ -244,7 +244,10 @@ private fun ShotSheetEntryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = if (isSkipped) 0.45f else 0.78f))
+            .background(
+                if (isSkipped) MaterialTheme.colorScheme.surfaceContainerLow
+                else MaterialTheme.colorScheme.surfaceContainer
+            )
             .dsRowPressHighlight()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

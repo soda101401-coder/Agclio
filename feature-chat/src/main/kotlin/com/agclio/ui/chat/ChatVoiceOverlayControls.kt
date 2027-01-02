@@ -250,7 +250,7 @@ internal fun MinimizedVoiceBar(
         modifier = modifier
             .dsFloatingControlElevation(shape = miniVoiceShape, isDark = isAppInDarkTheme())
             .clip(miniVoiceShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f), miniVoiceShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, miniVoiceShape)
             .dsSurfaceInnerRim(shape = miniVoiceShape, tier = DsSurfaceRimTier.FLOATING)
             .clickable(role = Role.Button, onClick = onExpand)
     ) {

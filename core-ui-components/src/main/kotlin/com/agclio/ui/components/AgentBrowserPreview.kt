@@ -82,6 +82,7 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsFloatingSurfaceChrome
+import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import java.net.URI
 import kotlinx.coroutines.launch
@@ -548,15 +549,17 @@ private fun AgentBrowserTakeoverSheet(
 
                 // True floating bottom capsule over scrolling WebView content (hidden while typing URL).
                 val handoff = state.handoff
+                val bottomCapsuleFill = if (dsMaterialHasBackdrop()) Color.Transparent else scheme.surfaceContainerHigh
                 if (!editingAddress && handoff != null) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
+                            .background(bottomCapsuleFill, CircleShape)
                             .dsFloatingSurfaceChrome(
                                 shape = CircleShape,
                                 isDark = isDark,
-                                backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                backdropBase = scheme.surfaceContainerHigh,
                             )
                             .clip(CircleShape)
                             .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -613,10 +616,11 @@ private fun AgentBrowserTakeoverSheet(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
+                            .background(bottomCapsuleFill, CircleShape)
                             .dsFloatingSurfaceChrome(
                                 shape = CircleShape,
                                 isDark = isDark,
-                                backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                backdropBase = scheme.surfaceContainerHigh,
                             )
                             .clip(CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
