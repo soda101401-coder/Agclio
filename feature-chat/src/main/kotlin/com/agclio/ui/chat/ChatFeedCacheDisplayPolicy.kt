@@ -1,5 +1,8 @@
 package com.agclio.ui.chat
 
+import com.agclio.domain.model.CanonicalFileDiffEntry
+import com.agclio.domain.model.CanonicalOperationCount
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.ChatDisplayMode
 import com.agclio.domain.model.ChatDisplayPolicy
 import com.agclio.domain.model.ChatMessage
@@ -25,7 +28,8 @@ internal fun applyDisplayPolicyAndFolding(
     items: List<ChatFeedItem>,
     policy: ChatDisplayPolicy,
     expandedKeys: Set<String>,
-    foldMinimum: Int = 1
+    foldMinimum: Int = 1,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
 ): List<ChatFeedItem> {
     // Apply the independent visibility preferences in every mode; critical and
     // currently active operations remain accessible.
@@ -85,7 +89,8 @@ internal fun applyDisplayPolicyAndFolding(
     }
     val mergedRaw = mergeTurnFileDiffsInFeed(
         items = filtered,
-        emitCompletedTurnSummary = policy.mode != ChatDisplayMode.DETAILED
+        emitCompletedTurnSummary = policy.mode != ChatDisplayMode.DETAILED,
+        turnSummaries = turnSummaries,
     )
     val mergedDiffs = if (policy.showToolResults) mergedRaw else mergedRaw.map { item ->
         val assistant = item as? ChatFeedItem.AssistantBlock
@@ -102,7 +107,9 @@ internal fun applyDisplayPolicyAndFolding(
         items = mergedDiffs,
         expandedKeys = expandedKeys,
         minimum = if (concise) 1 else foldMinimum.coerceAtLeast(1),
-        omitPureThinking = concise
+        omitPureThinking = concise,
+        turnSummaries = turnSummaries,
+        useRustSummary = policy.showToolCalls && policy.showThinking,
     )
 }
 
@@ -211,23 +218,80 @@ internal fun ChatFeedItem.isTurnBoundary(): Boolean = when (this) {
 }
 
 /** Retain the original event records in the disclosure, including while collapsed. */
+private fun ChatFeedItem.sourceMessageIdOrNull(): String? = when (this) {
+    is ChatFeedItem.User -> message.id
+    is ChatFeedItem.AssistantBlock -> messageId
+    is ChatFeedItem.AssistantThinking -> messageId
+    is ChatFeedItem.Structured -> messageId
+    is ChatFeedItem.AssistantFooter -> messageId
+    is ChatFeedItem.StreamingMessage -> messageId
+    else -> null
+}
+
+private fun resolveTurnSummary(
+    items: List<ChatFeedItem>,
+    start: Int,
+    end: Int,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary>,
+): CanonicalTurnFeedSummary? {
+    if (turnSummaries.isEmpty()) return null
+    val first = items.getOrNull(start)
+    if (first is ChatFeedItem.User && !first.message.isSupplement) {
+        turnSummaries[first.key]?.let { return it }
+    }
+    val prev = items.getOrNull(start - 1)
+    if (prev is ChatFeedItem.User && !prev.message.isSupplement) {
+        turnSummaries[prev.key]?.let { return it }
+    }
+    for (i in start until end) {
+        val mid = items[i].sourceMessageIdOrNull() ?: continue
+        turnSummaries[mid]?.let { return it }
+    }
+    return null
+}
+
+private fun resolveTurnSummaryForSlice(
+    firstKey: String,
+    slice: List<ChatFeedItem>,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary>,
+): CanonicalTurnFeedSummary? {
+    if (turnSummaries.isEmpty()) return null
+    turnSummaries[firstKey]?.let { return it }
+    for (item in slice) {
+        val mid = item.sourceMessageIdOrNull() ?: continue
+        turnSummaries[mid]?.let { return it }
+    }
+    return null
+}
+
 internal fun foldCompletedTools(
     items: List<ChatFeedItem>,
     expandedKeys: Set<String>,
     minimum: Int,
-    omitPureThinking: Boolean = false
+    omitPureThinking: Boolean = false,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
+    useRustSummary: Boolean = false,
 ): List<ChatFeedItem> = buildList {
     forEachFoldRun(items, minimum, omitPureThinking = omitPureThinking, onPlain = { addAll(it) }) { firstKey, slice ->
         val completed = slice.filterNot { it.isLiveProcess() }
+        val rustSummary = if (useRustSummary) resolveTurnSummaryForSlice(firstKey, slice, turnSummaries) else null
+        val rustCategories = rustSummary?.categoryCounts?.mapNotNull(CanonicalOperationCount::toOperationSummaryCount)
+        val useRustCategories = rustSummary != null && (
+            !rustCategories.isNullOrEmpty() || completed.none { !it.isThinkingStep() && !it.isSystemNotice() }
+        )
         val group = ChatFeedItem.CompletedTools(
             firstBlockKey = firstKey,
             count = completed.size,
             expanded = firstKey in expandedKeys,
-            categoryCounts = summarizeCategories(completed),
+            categoryCounts = if (useRustCategories) rustCategories.orEmpty() else summarizeCategories(completed),
             isRunning = slice.any { it.isLiveProcess() },
-            thinkingCount = completed.count { it.isThinkingStep() },
-            noticeCount = completed.count { it.isSystemNotice() },
-            failureCount = completed.count { it.isFailedExecutionRecord() },
+            thinkingCount = rustSummary?.thinkingCount ?: completed.count { it.isThinkingStep() },
+            noticeCount = rustSummary?.noticeCount ?: completed.count { it.isSystemNotice() },
+            failureCount = if (rustSummary != null) {
+                maxOf(rustSummary.failureCount, completed.count { it.isExecutionError() })
+            } else {
+                completed.count { it.isFailedExecutionRecord() }
+            },
             records = slice.toList()
         )
         add(group)
@@ -353,7 +417,8 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
  * before the trailing footer as the final turn total. */
 internal fun mergeTurnFileDiffsInFeed(
     items: List<ChatFeedItem>,
-    emitCompletedTurnSummary: Boolean = false
+    emitCompletedTurnSummary: Boolean = false,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
 ): List<ChatFeedItem> {
     val hasAnyDiffOrEdit = items.any { item ->
         (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) ||
@@ -379,13 +444,49 @@ internal fun mergeTurnFileDiffsInFeed(
             }
             end++
         }
-        val toolDiffEntries = editToolItems.flatMap { (item, tool) ->
-            editToolDiffEntries(tool).map { entry -> Triple(item, tool, entry) }
-        }
-        if (diffIndices.isEmpty() && toolDiffEntries.isEmpty()) {
-            for (i in index until end) out.add(items[i])
+        val rustSummary = resolveTurnSummary(items, index, end, turnSummaries)
+        val rustMergedDiffs = rustSummary?.mergedFileDiffs?.takeIf { it.isNotEmpty() }
+        val summaryItem: ChatFeedItem? = if (rustMergedDiffs != null && (diffIndices.isNotEmpty() || editToolItems.isNotEmpty())) {
+            val mergedEntries = rustMergedDiffs.map(CanonicalFileDiffEntry::toFileDiffEntry)
+            val rustStatus = rustSummary.diffStatus?.let(ExecutionState::fromLegacyStatus) ?: ExecutionState.SUCCESS
+            if (diffIndices.isNotEmpty()) {
+                val firstItem = items[diffIndices.first()] as ChatFeedItem.Structured
+                val firstBlock = firstItem.block as StructuredBlock.FileDiff
+                val lastBlock = (items[diffIndices.last()] as ChatFeedItem.Structured).block as StructuredBlock.FileDiff
+                if (diffIndices.size == 1 && editToolItems.isEmpty() && firstBlock.entries == mergedEntries) {
+                    firstItem
+                } else {
+                    firstItem.copy(
+                        block = StructuredBlock.FileDiff(
+                            id = "merged_diff_${firstBlock.id}",
+                            sequence = firstBlock.sequence,
+                            timestampMs = lastBlock.timestampMs,
+                            status = rustStatus,
+                            entries = mergedEntries,
+                            summary = "代码改动 · ${mergedEntries.size} 个文件"
+                        )
+                    )
+                }
+            } else {
+                val (firstToolItem, firstTool) = editToolItems.first()
+                ChatFeedItem.Structured(
+                    messageId = firstToolItem.messageId,
+                    block = StructuredBlock.FileDiff(
+                        id = "tool_diff_${firstToolItem.messageId}_${firstTool.id}",
+                        sequence = firstToolItem.blockIndex,
+                        status = rustStatus,
+                        entries = mergedEntries,
+                        summary = "代码改动 · ${mergedEntries.size} 个文件"
+                    )
+                )
+            }
         } else {
-            val summaryItem: ChatFeedItem = if (diffIndices.size == 1 && toolDiffEntries.isEmpty()) {
+            val toolDiffEntries = editToolItems.flatMap { (item, tool) ->
+                editToolDiffEntries(tool).map { entry -> Triple(item, tool, entry) }
+            }
+            if (diffIndices.isEmpty() && toolDiffEntries.isEmpty()) {
+                null
+            } else if (diffIndices.size == 1 && toolDiffEntries.isEmpty()) {
                 items[diffIndices.single()]
             } else {
                 val diffPairs = diffIndices.map { i ->
@@ -448,6 +549,10 @@ internal fun mergeTurnFileDiffsInFeed(
                     )
                 }
             }
+        }
+        if (summaryItem == null) {
+            for (i in index until end) out.add(items[i])
+        } else {
             val diffIndexSet = diffIndices.toHashSet()
             val firstEditIdx = (index until end).firstOrNull { i ->
                 val it = items[i]

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use super::markdown_blocks::{CanonicalMarkdownBlock, MarkdownBlockPatch};
+pub use super::store::feed_projection::CanonicalTurnFeedSummary;
 pub use super::subagent_types::SessionSubagent;
 use std::fmt;
 
@@ -655,6 +656,9 @@ pub struct SessionCanonicalMeta {
     pub owner_generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_id: Option<String>,
+    /// Per-turn execution step summary & merged file-diff projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_summaries: Option<Vec<CanonicalTurnFeedSummary>>,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -687,6 +691,7 @@ impl SessionCanonicalMeta {
             && self.terminal_receipt.is_none()
             && self.owner_generation.is_none()
             && self.execution_id.is_none()
+            && self.turn_summaries.is_none()
     }
 }
 

@@ -11,6 +11,7 @@ mod sqlite_rows;
 mod snapshot_backend;
 mod connection_challenge;
 mod usage_projection;
+pub(crate) mod feed_projection;
 
 use super::{
     sync::{ProjectionDirty, SessionSync},
@@ -659,7 +660,9 @@ impl SessionStore {
             slot.snapshot.bridge_epoch = epoch;
             let meta_before = (usage_inputs_changed || usage_prices_complete.is_some() || matches!(&delta,
                 SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
-                SessionDelta::RunStateChanged { .. }))
+                SessionDelta::RunStateChanged { .. } | SessionDelta::ToolRecordUpsert { .. } |
+                SessionDelta::MessageUpsert { .. } | SessionDelta::MessageFinish { .. } |
+                SessionDelta::ThoughtAppend { .. }))
                 .then(|| slot.snapshot.canonical_meta.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
@@ -705,6 +708,16 @@ impl SessionStore {
                         slot.markdown_streams.retain(|(mid, _), _| mid != &message.id);
                     }
                     _ => {}
+                }
+                if matches!(
+                    &delta,
+                    SessionDelta::ToolRecordUpsert { .. }
+                        | SessionDelta::MessageUpsert { .. }
+                        | SessionDelta::MessageFinish { .. }
+                        | SessionDelta::ThoughtAppend { .. }
+                ) {
+                    let derived_turns = feed_projection::derive_turn_summaries(&slot.snapshot);
+                    slot.snapshot.canonical_meta.turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
                 }
             }
             if let Some(prices_complete) = usage_prices_complete {
@@ -1876,6 +1889,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let owner_generation =
                 canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
             let execution_id = canonical_execution_id(&snapshot.native_ext);
+            let derived_turns = feed_projection::derive_turn_summaries(snapshot);
+            let turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
@@ -1887,6 +1902,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.terminal_receipt = terminal_receipt;
             snapshot.canonical_meta.owner_generation = owner_generation;
             snapshot.canonical_meta.execution_id = execution_id;
+            snapshot.canonical_meta.turn_summaries = turn_summaries;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
@@ -2067,6 +2083,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let terminal_receipt = run_projection::derive_terminal_receipt(snapshot.key.provider, ext);
     let owner_generation = canonical_owner_generation(snapshot.key.provider, ext);
     let execution_id = canonical_execution_id(ext);
+    let derived_turns = feed_projection::derive_turn_summaries(snapshot);
+    let turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id,
@@ -2089,6 +2107,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         terminal_receipt,
         owner_generation,
         execution_id,
+        turn_summaries,
     };
 }
 

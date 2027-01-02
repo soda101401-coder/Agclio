@@ -1,6 +1,7 @@
 package com.agclio.data.session
 
 import com.agclio.domain.model.CanonicalMarkdownBlock
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.MarkdownBlockPatch
 
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -352,6 +353,7 @@ data class SessionCanonicalMeta(
     val terminalReceipt: CanonicalTerminalReceipt? = null,
     val ownerGeneration: String? = null,
     val executionId: String? = null,
+    val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */

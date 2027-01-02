@@ -669,7 +669,21 @@ fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): Session
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
     val agyCloudPresentation = hasAgyCloudPresentation()
-    val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation) }
+    val turnSummariesByMsgId = canonicalMeta.turnSummaries
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { summaries ->
+            buildMap(summaries.size * 2) {
+                for (summary in summaries) {
+                    summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { put(it, summary) }
+                    if (summary.firstAssistantMessageId.isNotBlank()) put(summary.firstAssistantMessageId, summary)
+                }
+            }
+        }
+    val projected = messages.map { msg ->
+        val mapped = msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation)
+        val summary = turnSummariesByMsgId?.get(msg.id)
+        if (summary != null) mapped.copy(turnFeedSummary = summary) else mapped
+    }
     return finalizeChatMessageRows(projected)
 }
 
