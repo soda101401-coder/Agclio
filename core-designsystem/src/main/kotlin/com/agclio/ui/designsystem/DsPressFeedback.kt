@@ -9,7 +9,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,21 +42,12 @@ fun dsPressHighlightFill(): Color = neutralPressFill(isAppInDarkTheme())
 fun Modifier.dsRowPressHighlight(
     enabled: Boolean = true,
 ): Modifier {
+    if (!enabled) return this
     val color = dsPressHighlightFill()
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f, 0.001f) }
     var animJob by remember { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            animJob?.cancel()
-            animJob = null
-            progress.snapTo(0f)
-        }
-    }
-
-    if (!enabled) return this
 
     return this
         .pointerInput(enabled, reducedMotion) {
@@ -112,20 +102,11 @@ fun Modifier.dsOpacityPressFeedback(
     enabled: Boolean = true,
     pressedAlpha: Float = AppMotion.Press.TEXT_ICON_ALPHA,
 ): Modifier {
+    if (!enabled) return this
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val alphaAnim = remember { Animatable(1f, 0.001f) }
     var animJob by remember { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            animJob?.cancel()
-            animJob = null
-            alphaAnim.snapTo(1f)
-        }
-    }
-
-    if (!enabled) return this
 
     return this
         .pointerInput(enabled, pressedAlpha, reducedMotion) {

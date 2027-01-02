@@ -331,6 +331,9 @@ fun <T> DsSlidingSelector(
         val ref = if (useGlassLift) 0.14f + 0.12f * jelly else 0.12f + 0.08f * jelly
         return maxOf(((pillScaleY.value - 1f) / ref.coerceAtLeast(0.08f)).coerceIn(0f, 1f), morphProgressState.value)
     }
+    val isGlassLifted by remember(useGlassLift) {
+        derivedStateOf { useGlassLift && lensLift() > 0.001f }
+    }
     val lensFlex = if (reducedMotion) null else rememberLiquidLensFlex(
         isMoving = { dragging || indicatorLeft.isRunning || indicatorRight.isRunning },
         isLifted = { lensLift() > 0f },
@@ -370,7 +373,7 @@ fun <T> DsSlidingSelector(
             modifier = Modifier
                 .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
                 .graphicsLayer { clip = false }
-                .then(if (selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
+                .then(if (isGlassLifted && selectorBackdrop != null) Modifier.layerBackdrop(selectorBackdrop) else Modifier)
         ) {
         val track = Modifier.matchParentSize()
             .then(if (extendTargets) Modifier.padding(vertical = touchOutset) else Modifier)
@@ -770,7 +773,7 @@ fun <T> DsSlidingSelector(
         }
         }
         }
-        if (selectorBackdrop != null && pillGeometry != null) {
+        if (isGlassLifted && selectorBackdrop != null && pillGeometry != null) {
             DsSlidingPillGlassOverlay(
                 backdrop = selectorBackdrop,
                 geometry = pillGeometry,

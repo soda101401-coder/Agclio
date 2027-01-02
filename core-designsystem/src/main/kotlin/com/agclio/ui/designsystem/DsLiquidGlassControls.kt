@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,7 @@ internal fun DsLiquidSwitchImpl(
     LaunchedEffect(checked, dragging, reducedMotion) {
         if (dragging) return@LaunchedEffect
         val target = if (checked) 1f else 0f
+        if (toggleAnim.value == target) return@LaunchedEffect
         if (reducedMotion) {
             toggleAnim.snapTo(target)
         } else {
@@ -130,6 +132,9 @@ internal fun DsLiquidSwitchImpl(
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
+    val isGlassLifted by remember(useGlassLift) {
+        derivedStateOf { useGlassLift && liftAnim.value > 0.001f }
+    }
 
     val checkedTrack = dsHighContrastFill()
     val uncheckedTrack = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
@@ -254,7 +259,7 @@ internal fun DsLiquidSwitchImpl(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .then(if (isGlassLifted && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
         ) {
             val on = toggleAnim.value.coerceIn(0f, 1f)
             val lift = liftAnim.value.coerceIn(0f, 1f)
@@ -329,7 +334,7 @@ internal fun DsLiquidSwitchImpl(
             )
         }
 
-        if (backdrop != null && thumbGeometry != null) {
+        if (isGlassLifted && backdrop != null && thumbGeometry != null) {
             DsSlidingPillGlassOverlay(
                 backdrop = backdrop,
                 geometry = thumbGeometry,
@@ -385,6 +390,9 @@ internal fun DsLiquidSliderImpl(
 
     val thumbGeometry = remember(useGlassLift) { if (useGlassLift) SlidingPillGeometry() else null }
     val backdrop = if (useGlassLift) rememberLayerBackdrop() else null
+    val isGlassLifted by remember(useGlassLift) {
+        derivedStateOf { useGlassLift && liftAnim.value > 0.001f }
+    }
 
     val activeTrackColor = colors.primary.copy(alpha = if (isDark) 0.58f else 0.46f)
     val inactiveTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
@@ -495,7 +503,7 @@ internal fun DsLiquidSliderImpl(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .then(if (isGlassLifted && backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
         ) {
             val lift = liftAnim.value.coerceIn(0f, 1f)
             val insetPx = 14.dp.toPx()
@@ -604,7 +612,7 @@ internal fun DsLiquidSliderImpl(
             )
         }
 
-        if (backdrop != null && thumbGeometry != null) {
+        if (isGlassLifted && backdrop != null && thumbGeometry != null) {
             DsSlidingPillGlassOverlay(
                 backdrop = backdrop,
                 geometry = thumbGeometry,

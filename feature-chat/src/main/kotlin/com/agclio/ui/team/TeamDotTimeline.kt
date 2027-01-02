@@ -359,6 +359,7 @@ internal fun TeamDotTimelineHost(
             )
         }
     } else {
+        com.agclio.ui.components.ColorDetailSheetHost {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -563,6 +564,7 @@ internal fun TeamDotTimelineHost(
                     )
                 }
             }
+        }
         }
     }
 }
