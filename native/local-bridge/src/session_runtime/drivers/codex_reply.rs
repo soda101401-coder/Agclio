@@ -56,6 +56,35 @@ fn reply_index(messages: &[SessionMessage], turn_id: Option<&str>) -> Option<usi
     fallback
 }
 
+/// Index the first-seen turn order and its preferred reply once for cold
+/// rollout hydration. Keep the same selection as `reply_index`: the last
+/// nonempty final answer wins over any fallback, and commentary never wins.
+fn rollout_reply_targets(messages: &[SessionMessage]) -> Vec<(String, Option<usize>)> {
+    let mut positions = std::collections::HashMap::<&str, usize>::new();
+    let mut turns = Vec::<(String, Option<usize>, bool)>::new();
+    for (index, message) in messages.iter().enumerate() {
+        let Some(turn_id) = message.turn_id.as_deref() else { continue };
+        let position = *positions.entry(turn_id).or_insert_with(|| {
+            turns.push((turn_id.to_owned(), None, false));
+            turns.len() - 1
+        });
+        if message.role != "assistant" || message.text.trim().is_empty() {
+            continue;
+        }
+        let (_, reply, has_final) = &mut turns[position];
+        match message.meta["phase"].as_str() {
+            Some("final_answer") => {
+                *reply = Some(index);
+                *has_final = true;
+            }
+            Some("commentary") => {}
+            _ if !*has_final => *reply = Some(index),
+            _ => {}
+        }
+    }
+    turns.into_iter().map(|(turn, reply, _)| (turn, reply)).collect()
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct CodexCounters {
     pub uncached_input: u64,
@@ -314,16 +343,7 @@ pub(crate) fn hydrate_rollout_telemetry(
     let mut total_duration_ms: u64 = 0;
     let mut latest_model: Option<String> = None;
 
-    let turn_ids: Vec<String> = snapshot
-        .messages
-        .iter()
-        .filter_map(|m| m.turn_id.clone())
-        .collect();
-    let mut seen = std::collections::HashSet::new();
-    for tid in turn_ids {
-        if !seen.insert(tid.clone()) {
-            continue;
-        }
+    for (tid, reply) in rollout_reply_targets(&snapshot.messages) {
         let Some(meta_row) = rollout.get(&tid) else {
             continue;
         };
@@ -349,7 +369,7 @@ pub(crate) fn hydrate_rollout_telemetry(
             total_reasoning = total_reasoning.saturating_add(c.reasoning_output);
             total_tokens = total_tokens.saturating_add(c.total_tokens);
         }
-        if let Some(idx) = reply_index(&snapshot.messages, Some(&tid)) {
+        if let Some(idx) = reply {
             let msg = &mut snapshot.messages[idx];
             if !msg.meta.is_object() {
                 msg.meta = json!({});
@@ -638,6 +658,62 @@ mod tests {
         assert_eq!(latest.usage.total_duration_ms, 6200);
         assert_eq!(latest.usage.total_tokens, 3600);
         assert_eq!(latest.usage.total_requests, 0);
+    }
+
+    #[test]
+    fn rollout_reply_targets_match_reverse_search_and_first_turn_order() {
+        let make = |id: &str, turn: Option<&str>, role: &str, text: &str, phase: Value| SessionMessage {
+            id: id.into(),
+            role: role.into(),
+            text: text.into(),
+            thought: None,
+            tool_calls: Vec::new(),
+            blocks: Vec::new(),
+            content_rev: 1,
+            turn_id: turn.map(str::to_owned),
+            streaming: false,
+            meta: json!({"phase": phase}),
+            updated_at_ms: 1000,
+        };
+        let messages = vec![
+            make("a-user", Some("a"), "user", "hello", json!(null)),
+            make("b-tool", Some("b"), "assistant", "", json!(null)),
+            make("a-final-first", Some("a"), "assistant", "first", json!("final_answer")),
+            make("c-comment", Some("c"), "assistant", "comment", json!("commentary")),
+            make("b-fallback-first", Some("b"), "assistant", "one", json!(null)),
+            make("d-no-answer", Some("d"), "user", "pending", json!(null)),
+            make("a-final-last", Some("a"), "assistant", "last final", json!("final_answer")),
+            make("a-fallback", Some("a"), "assistant", "not preferred", json!(null)),
+            make("b-fallback-last", Some("b"), "assistant", "two", json!("unknown")),
+            make("b-comment", Some("b"), "assistant", "not a reply", json!("commentary")),
+            make("a-empty", Some("a"), "assistant", "  ", json!("final_answer")),
+            make("no-turn", None, "assistant", "unattributed", json!("final_answer")),
+            make("d-tool", Some("d"), "tool", "tool result", json!("final_answer")),
+        ];
+        let ordered = ["a", "b", "c", "d"];
+        let expected: Vec<_> = ordered.iter()
+            .map(|id| (id.to_string(), reply_index(&messages, Some(*id))))
+            .collect();
+        assert_eq!(rollout_reply_targets(&messages), expected);
+
+        let key = SessionKey::validated("default", ProviderId::Codex, "th-resume-index").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.messages = messages;
+        let rollout = BTreeMap::from([
+            ("a".to_string(), json!({"model": "gpt-5.4", "duration_ms": 10, "usage": {"input_tokens": 20,"output_tokens": 5,"total_tokens": 25}})),
+            ("b".to_string(), json!({"model": "gpt-5.4", "duration_ms": 20, "usage": {"input_tokens": 40,"output_tokens": 10,"total_tokens": 50}})),
+            ("c".to_string(), json!({"duration_ms": 30, "usage": {"input_tokens": 60,"output_tokens": 15,"total_tokens": 75}})),
+            ("foreign".to_string(), json!({"duration_ms": 99, "usage": {"total_tokens": 9999}})),
+        ]);
+        hydrate_rollout_telemetry(&mut snap, &rollout, None);
+        assert_eq!(snap.usage.total_tokens, 150);
+        assert_eq!(snap.usage.total_duration_ms, 60);
+        assert_eq!(snap.messages[6].meta["responseDurationMs"], 10);
+        assert_eq!(snap.messages[8].meta["responseDurationMs"], 20);
+        for i in [2, 3, 4, 7, 9, 10, 11, 12] {
+            assert!(snap.messages[i].meta["responseDurationMs"].is_null());
+            assert!(snap.messages[i].meta["turnUsage"].is_null());
+        }
     }
 
     #[test]

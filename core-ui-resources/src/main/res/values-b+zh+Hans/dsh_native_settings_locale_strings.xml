@@ -26,7 +26,6 @@
     <string name="agclio_dsh_native_clear_failed">无法清除 API Key。</string>
     <string name="agclio_dsh_native_sign_out_title">退出 DeepSeek 账号？</string>
     <string name="agclio_dsh_native_sign_out_warning">这会清除本机保存的 DeepSeek 登录凭据，之后需要重新授权。</string>
-    <string name="agclio_dsh_native_update_engine">更新 @deepseek-ai/dsh</string>
     <string name="agclio_dsh_native_install_engine">安装 @deepseek-ai/dsh</string>
     <string name="agclio_dsh_native_refresh_engine">刷新状态与模型</string>
     <string name="agclio_dsh_native_balance">余额：%1$s</string>

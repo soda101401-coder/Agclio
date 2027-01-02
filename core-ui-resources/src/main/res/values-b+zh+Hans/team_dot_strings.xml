@@ -61,7 +61,6 @@
     <string name="team_dot_memory_title">Dot 记忆管理</string>
     <string name="team_dot_memory_subtitle">独立存储，与工作区开发记忆完全隔离</string>
     <string name="team_dot_novel_memory_subtitle">小说记忆独立于闲聊与工作记忆</string>
-    <string name="team_dot_memory_sheet_subtitle">仅用于 Dot 单聊与群聊的独立个人记忆</string>
     <string name="team_dot_style_section">聊天风格</string>
     <string name="team_dot_style_natural">自然闲聊</string>
     <string name="team_dot_style_natural_subtitle">像微信好友一样自然交流，简洁口语化</string>
@@ -113,7 +112,6 @@
     <string name="team_dot_identity_nickname_label">显示名称</string>
     <string name="team_dot_identity_nickname_hint">留空显示当前模型名称</string>
     <string name="team_dot_identity_avatar_label">头像标记</string>
-    <string name="team_dot_identity_avatar_hint">留空显示模型品牌头像</string>
     <string name="team_dot_avatar_picker_title">选择头像</string>
     <string name="team_dot_avatar_picker_crop_title">裁剪头像</string>
     <string name="team_dot_avatar_picker_crop_hint">拖动或双指缩放，将主体居中对齐圆框</string>
@@ -154,16 +152,9 @@
     <string name="team_dot_models_provider_selected">当前</string>
     <string name="team_dot_models_provider_group_selected">已选 %1$d/%2$d</string>
     <string name="team_dot_models_provider_current_prefix">当前：%1$s</string>
-    <string name="team_dot_models_provider_merged_hint">同一基础模型的推理变体已自动合并</string>
-    <string name="team_dot_models_variants_merged">已合并 %1$d 个推理档</string>
     <string name="team_dot_models_pin_cd">置顶常用模型</string>
     <string name="team_dot_models_unpin_cd">取消置顶</string>
     <string name="team_dot_models_group_current_section">当前群成员</string>
-    <string name="team_dot_provider_subtitle_agy">Antigravity 原生通道 · Gemini 与聚合模型</string>
-    <string name="team_dot_provider_subtitle_dsh">DeepSeek Harness · 轻快闲聊与推理</string>
-    <string name="team_dot_provider_subtitle_claude">Claude Code 原生通道 · 长文与代码</string>
-    <string name="team_dot_provider_subtitle_codex">Codex CLI 原生通道 · 工程与推理</string>
-    <string name="team_dot_provider_subtitle_opencode">OpenCode 多上游聚合通道</string>
     <string name="team_dot_mention_header">点名成员</string>
     <string name="team_dot_mention_count">%1$d 位可选</string>
     <string name="team_dot_mention_all">所有人</string>
@@ -208,8 +199,6 @@
     <string name="team_dot_group_avatar_label">群头像标识</string>
     <string name="team_dot_owner_nickname_label">我的群昵称</string>
     <string name="team_dot_owner_avatar_label">我的群头像</string>
-    <string name="team_dot_avatar_symbol_label">头像字符</string>
-    <string name="team_dot_avatar_symbol_placeholder">1-2个字或符号（可选）</string>
     <string name="team_dot_group_announcement_label">群公告</string>
     <string name="team_dot_group_announcement_empty">设置全局上下文或群规，所有成员可见</string>
     <string name="team_dot_announcement_save_failed">群公告保存失败，请重试。</string>
@@ -341,7 +330,6 @@
     <string name="team_dot_group_preset_no_models">请先启用至少一个支持群聊的模型，再应用「小说团队」预设。</string>
     <string name="team_dot_notice_preset_novel_applied">已应用「小说团队」预设（上游主控 + 下游主控，工作模式）。</string>
     <string name="team_dot_notice_preset_general_applied">已切换为「通用讨论群」预设。</string>
-    <string name="team_dot_execution_plan_title">团队进度</string>
     <string name="team_dot_group_preset_video_title">视频剪辑组</string>
     <string name="team_dot_group_preset_video_subtitle">主剪辑导演统筹节奏与时间线，潜水 Gemini 按需看帧听原声（只读外援）。</string>
     <string name="team_dot_group_preset_video_no_models">请先启用至少一个支持群聊的模型，再应用「视频剪辑组」预设。</string>
@@ -356,9 +344,6 @@
     <string name="team_dot_room_video_subtitle">主剪辑导演 + 潜水 Gemini 外援</string>
     <string name="team_dot_room_novel_subtitle">双主控 · novel-memory 托管</string>
     <string name="team_dot_room_general_subtitle">%1$d 位成员</string>
-    <string name="team_dot_video_context_title">视频剪辑草稿</string>
-    <string name="team_dot_video_context_subtitle">固定托管于本地视频库 · 点击实时预览</string>
-    <string name="team_dot_video_open_studio">工作台预览</string>
     <string name="team_dot_tool_video_inspect">查看画面帧</string>
     <string name="team_dot_tool_video_listen_audio">听原声语气</string>
     <string name="team_dot_tool_video_transcribe">提取口播字幕</string>

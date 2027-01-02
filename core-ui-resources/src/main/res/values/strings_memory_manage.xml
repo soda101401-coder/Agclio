@@ -20,8 +20,6 @@
     <string name="memory_manage_extract_detail">After a chat, only agents with write access can save extracted preferences and rules.</string>
     <string name="memory_manage_extract_off">Basic mode</string>
     <string name="memory_manage_extract_opencode">OpenCode free models</string>
-    <string name="memory_manage_extract_cloud">Cloud model</string>
-    <string name="memory_manage_extract_cloud_model">Cloud model: %1$s</string>
     <string name="memory_manage_extract_local">Local GPU (planned)</string>
     <string name="memory_manage_api_key">API key</string>
     <string name="memory_manage_api_key_optional">Optional for a local service at 127.0.0.1.</string>

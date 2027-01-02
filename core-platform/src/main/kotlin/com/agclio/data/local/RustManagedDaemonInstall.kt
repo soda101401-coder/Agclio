@@ -65,10 +65,13 @@ internal suspend fun installManagedDaemonNpmPackage(
                 put("NODE_OPTIONS", "--max-old-space-size=2048")
             }
         }
-        val pnpm = runCatching { runtime.resolveExecutable("pnpm", runtime.homePath, installEnv) }.getOrNull()
-        val sh = if (pnpm != null) {
-            runCatching { runtime.resolveExecutable("sh", runtime.homePath, installEnv) }.getOrNull()
-        } else null
+        // The independent Linux resolver uses one guest lookup process for a
+        // group of names, keeping the same PATH, cwd and installation lease.
+        // Keep optional pnpm fallback separate from the later npm lookup: pnpm
+        // may change the environment before we need node/npm.
+        val preferredTools = runtime.resolveExecutables(listOf("pnpm", "sh"), runtime.homePath, installEnv)
+        val pnpm = preferredTools["pnpm"]
+        val sh = preferredTools["sh"]
 
         val hasExplicitRegistry = installEnv.keys.any { it.equals("npm_config_registry", ignoreCase = true) }
         val registries: List<String?> = if (hasExplicitRegistry) listOf(null) else LinuxImageSources.npmRegistries()
@@ -109,8 +112,9 @@ internal suspend fun installManagedDaemonNpmPackage(
             }
         }
 
-        val node = runCatching { runtime.resolveExecutable("node", runtime.homePath, installEnv) }.getOrNull()
-        val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
+        val fallbackTools = runtime.resolveExecutables(listOf("node", "npm"), runtime.homePath, installEnv)
+        val node = fallbackTools["node"]
+        val npm = fallbackTools["npm"]
         if (node.isNullOrBlank() || npm.isNullOrBlank()) {
             return@withUse Result.failure(IOException("未找到 Node.js 或 npm，请先在「组件与工具」中安装 Node.js 后重试"))
         }

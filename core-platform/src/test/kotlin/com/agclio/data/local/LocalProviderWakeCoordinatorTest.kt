@@ -2,6 +2,8 @@ package com.agclio.data.local
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -109,4 +111,49 @@ class LocalProviderWakeCoordinatorTest {
             assertEquals("ready-$it", recovered)
         }
     }
+
+    @Test fun losingVisibleOwnerAfterFirstFailureDoesNotRetry() = runBlocking {
+        val key = LocalProviderWakeCoordinator.WakeKey("default", "app:linux:debian", "codex")
+        var current = true
+        val calls = AtomicInteger()
+        val failure = runCatching {
+            LocalProviderWakeCoordinator.ensureReadyInternal(key, stillValid = { current }, transientDelayMs = 1L) {
+                calls.incrementAndGet()
+                current = false
+                throw IllegalStateException("owner moved")
+            }
+        }.exceptionOrNull()
+        assertEquals("owner moved", failure?.message)
+        assertEquals(1, calls.get())
+        assertEquals("ready", LocalProviderWakeCoordinator.ensureReadyInternal(key) { "ready" })
+    }
+
+    @Test fun losingSpeculativeFocusDoesNotCancelAJoinedRealPrepare() = runBlocking {
+        val key = LocalProviderWakeCoordinator.WakeKey("default", "app:linux:debian", "codex")
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val current = java.util.concurrent.atomic.AtomicBoolean(true)
+        val attempts = AtomicInteger()
+        val focus = async {
+            LocalProviderWakeCoordinator.ensureReadyInternal(key, stillValid = { current.get() }, transientDelayMs = 1L) {
+                if (attempts.incrementAndGet() == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                    throw IllegalStateException("transient")
+                }
+                "ready"
+            }
+        }
+        entered.await()
+        // Register the real waiter before the first launcher fails.
+        val real = async(start = CoroutineStart.UNDISPATCHED) {
+            LocalProviderWakeCoordinator.ensureReadyInternal<String>(key, stillValid = { true }) { error("duplicate launch") }
+        }
+        current.set(false)
+        release.complete(Unit)
+        assertEquals("ready", focus.await())
+        assertEquals("ready", real.await())
+        assertEquals(2, attempts.get())
+    }
+
 }

@@ -34,7 +34,26 @@ object LocalProviderWakeCoordinator {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inFlight = ConcurrentHashMap<WakeKey, Deferred<*>>()
+    private class RetryInterest {
+        private val waiters = mutableMapOf<Any, () -> Boolean>()
+        private var accepting = true
+        @Synchronized fun add(waiter: Any, valid: () -> Boolean): Boolean {
+            if (!accepting) return false
+            waiters[waiter] = valid
+            return true
+        }
+        @Synchronized fun remove(waiter: Any) { waiters.remove(waiter) }
+        @Synchronized fun hasCurrentWaiter(): Boolean {
+            if (!accepting) return false
+            if (waiters.values.any { runCatching(it).getOrDefault(false) }) return true
+            // A late real prepare must join a fresh flight after this one settles,
+            // not inherit a speculative retry decision that has already closed.
+            accepting = false
+            return false
+        }
+    }
+    private class WakeFlight<T>(val result: Deferred<T>, val interest: RetryInterest)
+    private val inFlight = ConcurrentHashMap<WakeKey, WakeFlight<*>>()
 
     suspend fun ensureReady(
         context: Context,
@@ -68,17 +87,30 @@ object LocalProviderWakeCoordinator {
         transientDelayMs: Long? = null,
         launcher: suspend () -> T,
     ): T {
+        val waiter = Any()
         while (true) {
             val existing = inFlight[key]
             if (existing != null) {
-                if (existing.isCompleted) {
+                if (existing.result.isCompleted) {
                     inFlight.remove(key, existing)
                     continue
                 }
-                @Suppress("UNCHECKED_CAST")
-                return (existing as Deferred<T>).await()
+                if (!existing.interest.add(waiter, stillValid)) {
+                    existing.result.join()
+                    inFlight.remove(key, existing)
+                    continue
+                }
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    return (existing.result as Deferred<T>).await()
+                } finally {
+                    existing.interest.remove(waiter)
+                }
             }
 
+            // Every concurrent owner retains its own retry interest. A UI focus
+            // may disappear while a real host prepare is waiting on this flight.
+            val interest = RetryInterest().apply { add(waiter, stillValid) }
             // Register the lazy flight before any launcher can complete. The
             // completion callback removes only this exact flight, never its successor.
             val created = scope.async(start = CoroutineStart.LAZY) {
@@ -87,23 +119,28 @@ object LocalProviderWakeCoordinator {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    if (!stillValid()) throw failure
+                    if (!interest.hasCurrentWaiter()) throw failure
                     delay(transientDelayMs ?: 500L)
-                    check(stillValid()) { "Local wake scope changed before retry" }
+                    check(interest.hasCurrentWaiter()) { "Local wake scope changed before retry" }
                     launcher()
                 }
             }
-            val raceWinner = inFlight.putIfAbsent(key, created)
+            val flight = WakeFlight(created, interest)
+            val raceWinner = inFlight.putIfAbsent(key, flight)
             if (raceWinner == null) {
-                created.invokeOnCompletion { inFlight.remove(key, created) }
-                return created.await()
+                created.invokeOnCompletion { inFlight.remove(key, flight) }
+                try {
+                    return created.await()
+                } finally {
+                    interest.remove(waiter)
+                }
             }
             created.cancel()
         }
     }
 
     internal fun resetForTests() {
-        inFlight.values.forEach { it.cancel() }
+        inFlight.values.forEach { it.result.cancel() }
         inFlight.clear()
     }
 }

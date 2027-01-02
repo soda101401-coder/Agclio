@@ -17,8 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - consolidated-dead-code
-          - consolidated-chat-recheck
+          - maintenance-round2
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -41,6 +40,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify full production UI-to-host execution boundary
         run: python3 scripts/check_ui_design_system.py --self-test --host-only
+
+      - name: Verify retained offline native inventory
+        if: ${{ inputs.profile == 'maintenance-round2' }}
+        working-directory: native/runtime-core
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_verify_apk_native test_verify_elf
 
   kotlin-check:
     if: ${{ !contains(fromJSON('["rust-only","rust-edition-audit","ui-only"]'), inputs.profile || 'normal') }}
@@ -129,91 +133,56 @@ jobs:
           :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
-      # TEMPORARY validation profile for verify/dead-code-consolidated-20270103 only.
-      - name: Compile and run focused Kotlin dead-code regression tests
-        if: ${{ inputs.profile == 'consolidated-dead-code' }}
+      - name: Compile resource and affected Kotlin modules and run focused regressions
+        if: ${{ inputs.profile == 'maintenance-round2' }}
         run: |
           set -euo pipefail
           ./gradlew --no-parallel --max-workers=2 --console=plain \
-            :agent-providers:compileReleaseKotlin :core-bridge:compileReleaseKotlin \
-            :feature-chat:compileReleaseKotlin :core-ui-components:compileReleaseKotlin
+            :core-ui-resources:compileReleaseLibraryResources \
+            :core-bridge:compileReleaseKotlin :agent-providers:compileReleaseKotlin \
+            :feature-settings:compileReleaseKotlin :core-designsystem:compileReleaseKotlin \
+            :core-ui-components:compileReleaseKotlin :core-platform:compileReleaseKotlin \
+            :feature-chat:compileReleaseKotlin
           ./gradlew --no-parallel --max-workers=2 --console=plain \
             -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-            :agent-providers:testReleaseUnitTest \
-              --tests 'com.agclio.data.agent.claude.ClaudeToolSettingsTest' \
-              --tests 'com.agclio.data.agent.extensions.TeamMcpTest' \
-              --tests 'com.agclio.data.agent.agy.AgyLocalTeamTest' \
-              --tests 'com.agclio.protocol.dsh.DshProtocolTest' \
-              --tests 'com.agclio.protocol.dsh.DshPluginOperationReceiptTest' \
             :core-bridge:testReleaseUnitTest \
-              --tests 'com.agclio.data.remote.HubMediaResolverTest' \
-              --tests 'com.agclio.data.files.CacheJanitorAndAttachmentsTest' \
-              --tests 'com.agclio.data.files.InlineAttachmentTest' \
-              --tests 'com.agclio.data.session.NativeFileDiffPresentationTest' \
-            :feature-chat:testReleaseUnitTest \
-              --tests 'com.agclio.ui.team.TeamDotRoomProjectionTest' \
-              --tests 'com.agclio.ui.team.TeamDotSchedulingTest' \
-              --tests 'com.agclio.ui.team.DotExecutionRoomProjectionTest' \
-              --tests 'com.agclio.ui.team.DotExecutionPresentationTest' \
-              --tests 'com.agclio.ui.chat.TeamExecutionProjectionTest' \
-              --tests 'com.agclio.ui.chat.RustAccountQuotaProjectionTest' \
-              --tests 'com.agclio.ui.chat.AgyScopedQuotaSummaryTest' \
-              --tests 'com.agclio.ui.team.TeamDotModelPickerTest' \
+              --tests 'com.agclio.data.memory.MemoryExtractionModeTest' \
+              --tests 'com.agclio.data.memory.AgentMemoryPermissionTest' \
+            :agent-providers:testReleaseUnitTest \
+              --tests 'com.agclio.data.agent.MemorySyncTest' \
+            :core-platform:testReleaseUnitTest \
+              --tests 'com.agclio.data.local.GuestExecutableBatchTest' \
+              --tests 'com.agclio.data.local.LocalProviderWakeCoordinatorTest' \
+            :core-designsystem:testReleaseUnitTest \
+              --tests 'com.agclio.theme.ThemeModuleTest' \
             :core-ui-components:testReleaseUnitTest \
-              --tests 'com.agclio.ui.components.TelemetryTurnTest' \
-              --tests 'com.agclio.ui.components.TelemetryFormattingTest'
+              --tests 'com.agclio.ui.components.AgclioMedia3Test' \
+            :feature-settings:testReleaseUnitTest \
+              --tests 'com.agclio.ui.settings.MemoryRowTitleTest' \
+              --tests 'com.agclio.ui.settings.AgentMemorySearchTest'
           python3 - <<'CHECK'
           import pathlib
           import xml.etree.ElementTree as ET
           expected = {
-              "agent-providers": ["ClaudeToolSettingsTest", "TeamMcpTest", "AgyLocalTeamTest", "DshProtocolTest", "DshPluginOperationReceiptTest"],
-              "core-bridge": ["HubMediaResolverTest", "CacheJanitorAndAttachmentsTest", "InlineAttachmentTest", "NativeFileDiffPresentationTest"],
-              "feature-chat": ["TeamDotRoomProjectionTest", "TeamDotSchedulingTest", "DotExecutionRoomProjectionTest", "DotExecutionPresentationTest", "TeamExecutionProjectionTest", "RustAccountQuotaProjectionTest", "AgyScopedQuotaSummaryTest", "TeamDotModelPickerTest"],
-              "core-ui-components": ["TelemetryTurnTest", "TelemetryFormattingTest"],
+              "core-bridge": ['MemoryExtractionModeTest', 'AgentMemoryPermissionTest'],
+              "agent-providers": ['MemorySyncTest'],
+              "core-platform": ['GuestExecutableBatchTest', 'LocalProviderWakeCoordinatorTest'],
+              "core-designsystem": ['ThemeModuleTest'],
+              "core-ui-components": ['AgclioMedia3Test'],
+              "feature-settings": ['MemoryRowTitleTest', 'AgentMemorySearchTest'],
           }
           for module, names in expected.items():
-              reports = pathlib.Path(module, "build/test-results/testReleaseUnitTest").glob("TEST-*.xml")
-              suites = {ET.parse(path).getroot().get("name", "").rsplit(".", 1)[-1]: ET.parse(path).getroot() for path in reports}
+              suites = {}
+              for path in pathlib.Path(module, "build/test-results/testReleaseUnitTest").glob("TEST-*.xml"):
+                  suite = ET.parse(path).getroot()
+                  suites[suite.get("name", "").rsplit(".", 1)[-1]] = suite
               for name in names:
-                  assert name in suites, f"{module}: no test receipt for {name}"
+                  assert name in suites, f"{module}: missing test receipt {name}"
                   suite = suites[name]
                   total = int(suite.get("tests", 0))
                   skipped = int(suite.get("skipped", 0))
-                  assert total > skipped and int(suite.get("failures", 0)) == int(suite.get("errors", 0)) == 0, f"{module}: invalid test receipt for {name}"
+                  assert total > skipped and int(suite.get("failures", 0)) == int(suite.get("errors", 0)) == 0, f"{module}: invalid receipt {name}"
                   print(f"{module}: {name}: tests={total}, skipped={skipped}")
-          CHECK
-
-      - name: Recheck focused feature-chat JVM tests after JSON fixture dependency fix
-        if: ${{ inputs.profile == 'consolidated-chat-recheck' }}
-        run: |
-          set -euo pipefail
-          ./gradlew --no-parallel --max-workers=2 --console=plain \
-            -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-            :feature-chat:testReleaseUnitTest \
-              --tests 'com.agclio.ui.team.TeamDotRoomProjectionTest' \
-              --tests 'com.agclio.ui.team.TeamDotSchedulingTest' \
-              --tests 'com.agclio.ui.team.DotExecutionRoomProjectionTest' \
-              --tests 'com.agclio.ui.team.DotExecutionPresentationTest' \
-              --tests 'com.agclio.ui.chat.TeamExecutionProjectionTest' \
-              --tests 'com.agclio.ui.chat.RustAccountQuotaProjectionTest' \
-              --tests 'com.agclio.ui.chat.AgyScopedQuotaSummaryTest' \
-              --tests 'com.agclio.ui.team.TeamDotModelPickerTest'
-          python3 - <<'CHECK'
-          import pathlib
-          import xml.etree.ElementTree as ET
-          names = [
-              "TeamDotRoomProjectionTest", "TeamDotSchedulingTest", "DotExecutionRoomProjectionTest", "DotExecutionPresentationTest",
-              "TeamExecutionProjectionTest", "RustAccountQuotaProjectionTest", "AgyScopedQuotaSummaryTest", "TeamDotModelPickerTest"
-          ]
-          reports = pathlib.Path("feature-chat/build/test-results/testReleaseUnitTest").glob("TEST-*.xml")
-          suites = {ET.parse(path).getroot().get("name", "").rsplit(".", 1)[-1]: ET.parse(path).getroot() for path in reports}
-          for name in names:
-              assert name in suites, f"no test receipt for {name}"
-              suite = suites[name]
-              total = int(suite.get("tests", 0))
-              skipped = int(suite.get("skipped", 0))
-              assert total > skipped and int(suite.get("failures", 0)) == int(suite.get("errors", 0)) == 0, f"invalid receipt for {name}"
-              print(f"{name}: tests={total}, skipped={skipped}")
           CHECK
 
       - name: Run Release module regression tests
@@ -250,7 +219,7 @@ jobs:
 
   rust-check:
     needs: kotlin-check
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","consolidated-dead-code"]'), inputs.profile || 'normal') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","maintenance-round2"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -271,21 +240,21 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
 
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'consolidated-dead-code' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'maintenance-round2' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
-      - name: Check bridge all targets and run focused DSH regressions
-        if: ${{ inputs.profile == 'consolidated-dead-code' }}
+      - name: Check bridge and run rollout cold recovery regressions
+        if: ${{ inputs.profile == 'maintenance-round2' }}
         working-directory: native
         run: |
           set -euo pipefail
           CARGO_BUILD_JOBS=2 cargo check --locked -p agclio-local-bridge --all-targets
-          for filter in session_runtime::drivers::dsh::transport::tests dsh_host::tests; do
-            receipt="$RUNNER_TEMP/${filter//:/_}.log"
-            CARGO_BUILD_JOBS=2 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge "$filter" -- --nocapture 2>&1 | tee "$receipt"
-            grep -Eq 'running [1-9][0-9]* tests?' "$receipt"
-            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$receipt"
-          done
+          receipt="$RUNNER_TEMP/rollout-regressions.log"
+          CARGO_BUILD_JOBS=2 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge rollout_ -- --nocapture 2>&1 | tee "$receipt"
+          grep -Eq 'running [1-9][0-9]* tests?' "$receipt"
+          grep -Eq 'rollout_reply_targets_match_reverse_search_and_first_turn_order \.\.\. ok' "$receipt"
+          grep -Eq 'rollout_hydration_restores_codex_turn_and_cumulative_usage \.\.\. ok' "$receipt"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$receipt"
 
       - name: Run Rust workspace + Android NDK validation
         if: ${{ inputs.profile == 'rust-edition-audit' }}

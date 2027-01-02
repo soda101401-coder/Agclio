@@ -15,8 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Legacy remote/cloud completion and opt-in external extraction only. Local
- * native explicit writes are owned by Rust's accepted-turn transaction. */
+/** Legacy remote/cloud explicit memory completion only. Local native writes
+ * and opt-in OpenCode extraction are owned by Rust's accepted-turn transaction. */
 object MemorySync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
@@ -28,7 +28,6 @@ object MemorySync {
         val previousIds: Set<String>,
         val namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
         val openCodeScope: OpenCodeExtractionScope? = null,
-        val nativeExplicit: Boolean = false,
     )
 
     private val pending = LinkedHashMap<String, Pending>()
@@ -45,11 +44,11 @@ object MemorySync {
         nativeExplicit: Boolean = false,
     ) {
         if (!AgentMemory.enabled.value || !AgentMemory.canWrite(agent)) return
-        if (nativeExplicit && AgentMemory.extractMode.value != "cloud") return
+        if (nativeExplicit) return // The accepted native turn already has the Rust write owner.
         if (chatId.isBlank() || storage.endsWith(":unavailable")) return
         val ns = MemoryBridgeClient.normalizeNamespace(namespace)
         // Supplemental input must not replace the original turn's baseline.
-        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns, openCodeScope, nativeExplicit))
+        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns, openCodeScope))
         while (pending.size > 128) pending.remove(pending.keys.first())
     }
 
@@ -89,9 +88,7 @@ object MemorySync {
         if (fresh.isEmpty()) return
         val blocks = fresh.filter { it.content.contains("antigem-memory") || it.content.contains("agclio-memory") }
         if (blocks.isNotEmpty()) {
-            // This response's explicit writes belong to the native Rust job.
-            // Do not replay it here or send explicit memory output to another model.
-            if (turn.nativeExplicit) return
+            // Only legacy completion without a Rust native write owner reaches this path.
             val isDot = turn.namespace == MemoryBridgeClient.DOT_NAMESPACE
             val applied = MemoryBridgeClient.sync(
                 chatId = conversation.id,
@@ -108,32 +105,8 @@ object MemorySync {
                 return
             }
         }
-        // Keep the explicitly configured background extraction option, but never
-        // call it just because a user opens a historical conversation.
-        val mode = AgentMemory.extractMode.value
-        val baseUrl = AgentMemory.extractBaseUrl.value.trim().lowercase()
-        val hasCredential = AgentMemory.extractApiKey.value.isNotBlank() ||
-            baseUrl.startsWith("http://127.0.0.1") || baseUrl.startsWith("http://localhost")
-        if (mode == "opencode" || (mode == "cloud" && hasCredential)) {
-            val turns = messages.filter { it.conversationId == conversation.id && it.createdAt >= turn.startedAt }
-                .mapNotNull { message ->
-                    when (message.role) {
-                        MessageRole.USER -> MemoryBridgeClient.Turn("user", PromptExpansion.collapse(message.content), message.createdAt)
-                        MessageRole.ASSISTANT -> if (message in fresh) MemoryBridgeClient.Turn("assistant", message.content, message.createdAt) else null
-                        else -> null
-                    }
-                }
-            val isDot = turn.namespace == MemoryBridgeClient.DOT_NAMESPACE
-            MemoryAutoExtractor.extractAndSave(
-                conversation.id,
-                turn.agent.name.lowercase(),
-                if (isDot) null else conversation.workspaceUri.takeIf { it.isNotBlank() },
-                turns,
-                scope = turn.storage,
-                namespace = turn.namespace,
-                openCodeScope = turn.openCodeScope,
-            )
-        }
+        // Rust generates and persists OpenCode extraction; this is status projection only.
+        if (AgentMemory.extractMode.value == "opencode") MemoryAutoExtractor.refreshRustStatus()
     }
 
     private suspend fun loadMessagesFor(source: AgentRuntimeObservation, conversation: Conversation): List<ChatMessage> {

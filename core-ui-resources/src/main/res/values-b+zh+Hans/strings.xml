@@ -19,7 +19,6 @@
     <string name="chat_telemetry_turn_current">当前轮</string>
     <string name="chat_telemetry_context_and_usage">上下文与用量</string>
     <string name="chat_telemetry_cumulative">累计</string>
-    <string name="chat_telemetry_no_session_usage">暂无会话累计用量</string>
     <string name="chat_telemetry_unknown">未知</string>
     <string name="chat_telemetry_current_context">当前上下文</string>
     <string name="chat_telemetry_compacting_context">正在压缩上下文…</string>
@@ -30,12 +29,7 @@
     <string name="chat_telemetry_estimated_suffix"> (估算)</string>
     <string name="chat_telemetry_compaction_count">压缩次数</string>
     <string name="chat_telemetry_count_times">%1$d 次</string>
-    <string name="chat_telemetry_cache_read">缓存读取</string>
-    <string name="chat_telemetry_total_cache_hit_rate">累计缓存命中率</string>
-    <string name="chat_telemetry_total_cache_read">累计缓存读取</string>
     <string name="chat_telemetry_total">累计 Token 总量</string>
-    <string name="chat_telemetry_total_reasoning">累计推理</string>
-    <string name="chat_telemetry_total_cache_write">累计缓存写入</string>
     <string name="chat_telemetry_total_duration">累计耗时</string>
     <string name="chat_telemetry_total_requests">模型请求总数</string>
     <string name="chat_telemetry_total_cost">累计实际费用</string>
@@ -45,7 +39,6 @@
     <string name="chat_telemetry_quota_hours">%1$d 小时</string>
     <string name="chat_telemetry_quota_minutes">%1$d 分钟</string>
     <string name="chat_telemetry_current_model">当前模型</string>
-    <string name="chat_telemetry_default_model">默认</string>
     <string name="chat_telemetry_user_assistant">用户 / 助手</string>
     <string name="chat_telemetry_tool_calls">工具调用</string>
     <string name="chat_telemetry_records_header">模型与压缩记录 · %1$d 条</string>
@@ -359,8 +352,6 @@
     <string name="video_drafts_action_rename">重命名</string>
     <string name="video_drafts_cloud_unconfigured_title">尚未配置云端存储</string>
     <string name="video_drafts_cloud_unconfigured_desc">请前往「设置 → 备份与云端」配置 Cloudflare R2 / S3 或 WebDAV（支持坚果云、NAS 或 Alist 挂载的谷歌云盘），即可零成本跨设备同步视频草稿。</string>
-    <string name="video_drafts_syncing">同步中…</string>
-    <string name="video_drafts_refresh_cloud">刷新云端</string>
     <string name="video_drafts_loading_cloud">正在加载云端草稿…</string>
     <string name="video_drafts_empty_cloud">云端暂无草稿，可在「本地草稿」点上传按钮同步</string>
     <string name="video_drafts_encrypted_ext_hint">加密后缀（恢复时验证）</string>

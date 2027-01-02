@@ -7,5 +7,4 @@
     <string name="quota_group_ui_moved">"  · moved"</string>
     <string name="quota_group_ui_automatic">"Automatic"</string>
     <string name="chat_quick_model_all_models">All models</string>
-    <string name="composer_panel_account_quota_change">%1$s · account used %2$s pp</string>
 </resources>

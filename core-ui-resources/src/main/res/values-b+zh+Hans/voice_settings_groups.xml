@@ -18,7 +18,6 @@
     <string name="voice_service_unavailable">当前服务不可用</string>
     <string name="voice_service_choose">选择其他服务</string>
     <string name="voice_service_account">账号状态</string>
-    <string name="voice_service_native_unavailable">当前连接不支持原生语音</string>
     <string name="voice_service_changed">服务已更改，请重新操作。</string>
     <string name="voice_service_test_failed">连接测试失败，请核对服务配置。</string>
     <string name="voice_read_preview_sample">你好，这是当前朗读声音的试听。</string>

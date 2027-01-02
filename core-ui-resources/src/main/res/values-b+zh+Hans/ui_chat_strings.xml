@@ -76,14 +76,12 @@
     <string name="reply_usage_cache_read">缓存读取</string>
     <string name="reply_usage_cache_write">缓存写入</string>
     <string name="reply_usage_cost">实际费用</string>
-    <string name="reply_usage_api_equiv_cost">等效 API 费用</string>
     <string name="reply_usage_api_equiv_cost_cny">等效 API 费用（人民币）</string>
     <string name="reply_usage_api_equiv_cost_usd">等效 API 费用（美元）</string>
     <string name="reply_usage_quota_consumption">本轮额度消耗</string>
     <string name="reply_usage_balance_change">计费口径</string>
     <string name="reply_usage_cache_share">缓存命中率</string>
     <string name="chat_screen_retry_loading">重试加载对话</string>
-    <string name="reply_usage_provider_label">服务商</string>
     <string name="reply_usage_first_token">首 Token 延迟</string>
     <string name="reply_usage_generation_rate">平均输出速率</string>
     <string name="reply_usage_requests">模型请求</string>
@@ -168,7 +166,6 @@
     <string name="chat_screen_pull_new_chat_release">松开新建对话</string>
     <string name="composer_delivery_mode_queue">排队等待下轮</string>
     <string name="composer_delivery_mode_steer">实时引导当前轮</string>
-    <string name="composer_scroll_pill_queued">排队中 %1$d</string>
     <string name="composer_live_phase_compacting">正在压缩上下文…</string>
     <string name="composer_live_phase_reconnecting">正在重连智能体…</string>
     <string name="composer_live_phase_retrying">正在重试请求…</string>

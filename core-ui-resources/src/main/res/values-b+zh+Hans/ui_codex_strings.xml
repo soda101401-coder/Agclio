@@ -43,7 +43,6 @@
     <string name="codex_chat_ui_saves_this_rule">"Codex 会保存此规则"</string>
     <string name="codex_chat_ui_deny_placeholder">"告诉 Codex 应该改做什么（可选）"</string>
     <string name="codex_chat_ui_write_access_to">"写入权限：%1$s"</string>
-    <string name="codex_chat_ui_allow_edits_for_session">"本次会话始终允许编辑"</string>
     <string name="codex_chat_ui_allow_for_turn">"本轮允许"</string>
     <string name="codex_hooks_title">Hooks</string>
     <string name="codex_hooks_subtitle">生命周期 Hook 与信任管理</string>

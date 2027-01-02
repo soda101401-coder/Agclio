@@ -60,7 +60,6 @@
     <string name="chat_send_acp_retry">ACP does not support regeneration yet.</string>
     <string name="chat_send_acp_revert">ACP cannot revert sent messages yet.</string>
     <string name="chat_send_unavailable">Some attachments are unavailable. Select them again.</string>
-    <string name="chat_send_expand">Cannot expand the prompt.</string>
     <string name="chat_search_no_archived_result">No archived chats matching “%1$s”</string>
     <string name="composer_quota_ready">Ready</string>
     <string name="composer_quota_dh">%1$dd %2$dh</string>

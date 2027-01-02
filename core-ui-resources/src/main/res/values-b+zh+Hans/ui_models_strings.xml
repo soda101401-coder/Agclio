@@ -7,5 +7,4 @@
     <string name="quota_group_ui_moved">"  · 已移动"</string>
     <string name="quota_group_ui_automatic">"自动"</string>
     <string name="chat_quick_model_all_models">全部模型</string>
-    <string name="composer_panel_account_quota_change">%1$s · 账户已用 %2$s 个百分点</string>
 </resources>

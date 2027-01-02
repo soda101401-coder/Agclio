@@ -97,7 +97,6 @@
     <string name="android_dev_screen_plugins">"Plugins"</string>
     <string name="cascade_mcp_catalog_dialog_loading_available_mcp_catalog">"Loading available MCP catalog..."</string>
     <string name="custom_slash_commands_screen_add_command">"Add command"</string>
-    <string name="custom_slash_commands_screen_restore_defaults">"Restore defaults"</string>
     <string name="custom_slash_commands_screen_no_custom_commands_yet">"No custom commands yet."</string>
     <string name="custom_slash_commands_screen_built_in">"Built-in"</string>
     <string name="custom_slash_commands_screen_delete">"Delete /%1$s?"</string>
@@ -463,7 +462,6 @@
     <string name="agclio_chat_no_memories">No memories yet</string>
     <string name="agclio_chat_memory_always">Always</string>
     <string name="agclio_chat_commands">Commands</string>
-    <string name="agclio_chat_restore_commands_scope">Reset built-in commands. Custom commands are kept.</string>
     <string name="agclio_chat_render_prompt">Provide rendering rules to agents</string>
     <string name="agclio_chat_render_scope">The first three switches only guide new chats and do not affect existing messages. Chemical equations also controls local rendering.</string>
     <string name="agclio_chat_no_prompt">No content is sent.</string>
@@ -549,7 +547,6 @@
     <string name="agclio_mcp_catalog_readme_empty">No README content</string>
     <string name="agclio_mcp_catalog_remote">Remote</string>
     <string name="agclio_mcp_catalog_readme_error">Cannot load README: %1$s</string>
-    <string name="agclio_diagnostics">Diagnostics</string>
     <string name="agclio_show_password">Show password</string>
     <string name="agclio_hide_password">Hide password</string>
     <string name="agclio_chat_style">Final response style</string>

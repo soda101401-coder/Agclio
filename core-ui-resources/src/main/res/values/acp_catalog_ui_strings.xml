@@ -8,7 +8,6 @@
     <string name="agclio_acp_catalog_arm64_unavailable">No ARM64 package</string>
     <string name="agclio_acp_catalog_title">Official ACP catalog</string>
     <string name="agclio_acp_catalog_refresh">Refresh ACP catalog</string>
-    <string name="agclio_acp_catalog_filter">Filter</string>
     <string name="agclio_acp_catalog_empty">The official ACP catalog is empty.</string>
     <string name="agclio_acp_catalog_cached">Could not refresh. Showing the last loaded ACP catalog.</string>
     <string name="agclio_acp_catalog_catalog_count">Official ACP catalog (%1$d)</string>

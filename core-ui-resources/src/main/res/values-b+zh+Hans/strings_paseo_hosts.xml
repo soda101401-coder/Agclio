@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="paseo_hosts_title">Paseo 桌面宿主</string>
     <string name="paseo_hosts_add">添加宿主</string>
     <string name="paseo_hosts_section_paired">已配对宿主</string>
     <string name="paseo_hosts_loading">正在读取桌面宿主…</string>

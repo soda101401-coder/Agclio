@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ext_plaza_tab_title">Discover</string>
 
     <string name="ext_plaza_filter_all">All</string>
     <string name="ext_plaza_filter_free">No Key</string>
@@ -10,7 +9,6 @@
     <string name="ext_plaza_badge_api_key">API Key</string>
     <string name="ext_plaza_badge_oauth">OAuth</string>
     <string name="ext_plaza_badge_hosted_personal">Personal URL</string>
-    <string name="ext_plaza_action_open_docs">Docs</string>
     <string name="ext_plaza_action_load_more">Load more</string>
     <string name="ext_plaza_api_key_label">API Key / Token</string>
     <string name="ext_plaza_modelscope_hint">ModelScope hosted MCPs allocate a personal URL after login. Open the service page to copy your URL.</string>
@@ -24,33 +22,16 @@
     <string name="ext_plaza_skills_installs_count">%1$s installs</string>
     <string name="ext_plaza_skills_installed_toast">Installed %1$d skill(s) to shared catalog</string>
 
-    <string name="ext_plaza_plugins_section_sources">Sources recommended by Agclio</string>
-    <string name="ext_plaza_plugins_section_catalog">Available Plugins</string>
-    <string name="ext_plaza_plugins_section_opencode_npm">OpenCode npm Plugins</string>
-    <string name="ext_plaza_plugins_add_source">Add source</string>
-    <string name="ext_plaza_plugins_source_added_toast">Added marketplace %1$s</string>
-    <string name="ext_plaza_plugins_installed_toast">Installed plugin %1$s</string>
-    <string name="ext_plaza_plugins_opencode_copy_name">Copy name</string>
-    <string name="ext_plaza_plugins_opencode_copy_toast">Copied plugin spec %1$s</string>
     <string name="ext_plaza_empty_results">No matching items found</string>
     <string name="ext_plaza_retry">Retry</string>
     <string name="ext_plaza_cancel">Cancel</string>
     <string name="ext_plaza_confirm_add">Confirm Add</string>
 
-    <string name="ext_plaza_add_repo_example">owner/repo, e.g. %1$s</string>
-    <string name="ext_plaza_add_marketplace_repo">Plugin marketplace repository</string>
     <string name="ext_plaza_installed_configure">Manage</string>
     <string name="ext_plaza_type_mcp">MCP</string>
     <string name="ext_plaza_type_skill">Skills</string>
-    <string name="ext_plaza_type_plugin">Plugins</string>
-    <string name="ext_plaza_native_plugin_pages">Agent-native plugin management</string>
-    <string name="ext_plaza_native_plugin_catalog">%1$s native plugins</string>
-    <string name="ext_plaza_open_in_codex">Open in Codex</string>
-    <string name="ext_plaza_plugin_hint">Agclio recommends sources. Original inventories, settings and permissions belong to each agent.</string>
-    <string name="ext_plaza_unavailable">Cannot read plugin list: %1$s</string>
     <string name="ext_plaza_unconfirmed">Install not confirmed. Check the native plugin page.</string>
     <string name="ext_plaza_action_failed">Operation failed. Check the selected environment.</string>
-    <string name="ext_plaza_restart">Change applied. Restart DSH to verify loading.</string>
     <string name="ext_plaza_transport">Unsupported transport</string>
     <string name="ext_plaza_source_curated">Curated</string>
     <string name="ext_plaza_source_section">Source</string>
@@ -58,8 +39,6 @@
     <string name="ext_plaza_category_section">Category</string>
     <string name="ext_plaza_category_all">All Categories</string>
     <string name="ext_plaza_attr_all">All</string>
-    <string name="ext_plaza_agent_section">Target Agent</string>
-    <string name="ext_plaza_agent_all">Source recommendations</string>
     <string name="ext_plaza_skills_filter_official">Official</string>
     <string name="ext_plaza_region_cn">China</string>
     <string name="ext_plaza_region_global">Global</string>
@@ -72,7 +51,6 @@
     <string name="ext_plaza_detail_auth">Authentication</string>
     <string name="ext_plaza_detail_endpoint">Endpoint</string>
     <string name="ext_plaza_detail_repo">Repository / Package</string>
-    <string name="ext_plaza_detail_agent">Agent</string>
     <string name="ext_plaza_frontend">Plan distinctive web layouts, typography and colors.</string>
     <string name="ext_plaza_verify">Check tests and changes before reporting work complete.</string>
     <string name="ext_plaza_astro">Search Astro docs and examples</string>
@@ -83,16 +61,5 @@
     <string name="ext_plaza_poster_generator">74 Chinese/English and holiday poster visual grammars for image gen or layered HTML. MIT.</string>
     <string name="ext_plaza_ui_ux_pro_max">UI/UX palettes, fonts, and Compose/HTML rules. Optional local search script uses Python. MIT.</string>
     <string name="ext_plaza_aihot">Search Chinese AI news and daily briefings</string>
-    <string name="ext_plaza_setup">Reviews your project and suggests tools. Uses your Claude account and quota.</string>
-    <string name="ext_plaza_simplify">Simplifies code with Opus. Can edit files and uses your Claude quota.</string>
-    <string name="ext_plaza_official_plugins">Add this source to browse Claude Code Setup and Code Simplifier.</string>
     <string name="ext_plaza_skill_mismatch">The downloaded skill does not match the selected version.</string>
-    <string name="ext_plaza_claude_library">Claude catalog</string>
-    <string name="ext_plaza_claude_count">Claude · %1$d of %2$d matches</string>
-    <string name="ext_plaza_catalog_failed">Could not load the official catalog. Native plugins are unaffected.</string>
-    <string name="ext_plaza_claude_conditions">Includes third-party plugins. Check permissions, fees and Linux ARM64 support before installing.</string>
-    <string name="ext_plaza_claude_browse_only">Enable Claude Code to install plugins from this catalog.</string>
-    <string name="ext_plaza_claude_reload">Refresh Claude inventory</string>
-    <string name="ext_plaza_not_offered">Browse only. This entry is not available for direct installation in this environment.</string>
-    <string name="ext_plaza_details">Details</string>
 </resources>

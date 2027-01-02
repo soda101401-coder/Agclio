@@ -8,7 +8,6 @@
     <string name="agclio_acp_catalog_arm64_unavailable">无 ARM64 安装包</string>
     <string name="agclio_acp_catalog_title">ACP 官方目录</string>
     <string name="agclio_acp_catalog_refresh">刷新 ACP 目录</string>
-    <string name="agclio_acp_catalog_filter">筛选</string>
     <string name="agclio_acp_catalog_empty">官方 ACP 目录暂无智能体。</string>
     <string name="agclio_acp_catalog_cached">刷新失败，正在显示上次加载的 ACP 目录。</string>
     <string name="agclio_acp_catalog_catalog_count">ACP 官方目录（%1$d）</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_git_workbench_title">Git Workbench</string>
-    <string name="agclio_git_workbench_refresh">Refresh Git status</string>
     <string name="agclio_git_workbench_loading_status">Reading Git repository status…</string>
     <string name="agclio_git_workbench_discard_title">Discard file changes?</string>
     <string name="agclio_git_workbench_discard">Discard</string>
@@ -16,8 +15,6 @@
     <string name="agclio_git_workbench_main_repo">Main repository</string>
     <string name="agclio_git_workbench_isolated">Isolated</string>
     <string name="agclio_git_workbench_current">Current</string>
-    <string name="agclio_git_workbench_switch">Switch</string>
-    <string name="agclio_git_workbench_create_title">New isolated worktree</string>
     <string name="agclio_git_workbench_branch">New or existing branch</string>
     <string name="agclio_git_workbench_branch_hint">e.g. feat/git-workbench</string>
     <string name="agclio_git_workbench_create_switch">Create and switch workspace</string>
