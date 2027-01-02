@@ -68,8 +68,72 @@ pub struct QuotaWindow {
     pub observed_at_ms: Option<i64>,
 }
 
+/// Pre-filtered, pre-labeled, normalized quota window ready for UI presentation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalQuotaWindow {
+    pub id: String,
+    pub label: String,
+    /// Slot role: "primary", "secondary", or "other".
+    pub slot: String,
+    /// Remaining share normalized to [0.0, 1.0].
+    pub remaining_fraction: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_used_percent: Option<f64>,
+}
+
+/// Fraction-verified AGY quota window (only emitted when native remainingFraction is finite in [0, 1]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAgyQuotaWindow {
+    pub window: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub display_name: String,
+    pub remaining_fraction: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub remaining_pct: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub used_pct: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_time: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub countdown: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// Fraction-verified AGY quota group.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAgyQuotaGroup {
+    pub group_id: String,
+    pub group_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour: Option<CanonicalAgyQuotaWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly: Option<CanonicalAgyQuotaWindow>,
+    #[serde(default)]
+    pub is_claude_shared_bucket: bool,
+}
+
+/// Strongly-typed, fraction-verified AGY quota summary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAgyQuotaSummary {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<CanonicalAgyQuotaGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_updated: Option<String>,
+}
+
 /// Strongly-typed auth/quota metadata promoted out of `ProviderAuthStatus.native_ext`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthCanonicalMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +150,167 @@ pub struct AuthCanonicalMeta {
     pub avatar_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_quota_summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_quota_windows: Option<Vec<CanonicalQuotaWindow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_agy_quota_summary: Option<CanonicalAgyQuotaSummary>,
+}
+
+fn derive_display_quota_windows(
+    provider: ProviderId,
+    phase: AuthPhase,
+    quotas: &[QuotaWindow],
+    codex_default_limit_id: Option<&str>,
+) -> Option<Vec<CanonicalQuotaWindow>> {
+    if phase != AuthPhase::SignedIn || quotas.is_empty() {
+        return None;
+    }
+    let selected: Vec<&QuotaWindow> = if provider == ProviderId::Codex {
+        let mut buckets: HashMap<&str, Vec<&QuotaWindow>> = HashMap::new();
+        for w in quotas {
+            let bucket = w.id.rsplit_once(':').map(|(b, _)| b).unwrap_or(w.id.as_str());
+            buckets.entry(bucket).or_default().push(w);
+        }
+        if let Some(default_id) = codex_default_limit_id {
+            buckets.remove(default_id).unwrap_or_default()
+        } else if let Some(default_bucket) = buckets.remove("default") {
+            default_bucket
+        } else if buckets.len() == 1 {
+            buckets.into_values().next().unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    } else {
+        quotas.iter().collect()
+    };
+    let mut out = Vec::with_capacity(selected.len());
+    for w in selected {
+        let remaining_fraction = w
+            .remaining_percent
+            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+            .map(|v| v / 100.0)
+            .or_else(|| {
+                w.used_percent
+                    .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+                    .map(|v| 1.0 - v / 100.0)
+            });
+        let Some(remaining_fraction) = remaining_fraction else {
+            continue;
+        };
+        let slot = if provider == ProviderId::Codex {
+            if w.id.ends_with(":primary") {
+                "primary"
+            } else if w.id.ends_with(":secondary") {
+                "secondary"
+            } else {
+                "other"
+            }
+        } else if w.window_duration_mins == Some(300) || w.id == "five_hour" {
+            "primary"
+        } else if w.window_duration_mins == Some(10080) || w.id == "seven_day" {
+            "secondary"
+        } else {
+            "other"
+        };
+        let label = if provider != ProviderId::Codex {
+            w.label
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        }
+        .unwrap_or_else(|| {
+            if slot == "primary" || w.id == "five_hour" || w.id.ends_with(":primary") || w.window_duration_mins == Some(300) {
+                "5h".to_owned()
+            } else if slot == "secondary" || w.id == "seven_day" || w.id.ends_with(":secondary") || w.window_duration_mins == Some(10080) {
+                "7d".to_owned()
+            } else {
+                w.id.clone()
+            }
+        });
+        let resets_at_ms = w.resets_at_ms.filter(|&ms| ms > 0);
+        let delta_used_percent = w
+            .delta_used_percent
+            .filter(|v| v.is_finite() && (0.01..=100.0).contains(&v.abs()));
+        out.push(CanonicalQuotaWindow {
+            id: w.id.clone(),
+            label,
+            slot: slot.to_owned(),
+            remaining_fraction,
+            resets_at_ms,
+            observed_at_ms: w.observed_at_ms,
+            delta_used_percent,
+        });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn parse_confirmed_agy_window(raw: &Value, default_window: &str) -> Option<CanonicalAgyQuotaWindow> {
+    let obj = raw.as_object()?;
+    let remaining_fraction = obj
+        .get("remainingFraction")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))?;
+    let str_field = |k: &str| obj.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let window = obj
+        .get("window")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_window)
+        .to_owned();
+    let reset_time = obj
+        .get("resetTime")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(CanonicalAgyQuotaWindow {
+        window,
+        display_name: str_field("displayName"),
+        remaining_fraction,
+        remaining_pct: str_field("remainingPct"),
+        used_pct: str_field("usedPct"),
+        reset_time,
+        countdown: str_field("countdown"),
+        description: str_field("description"),
+    })
+}
+
+fn is_claude_shared_bucket_token(group_id: &str, group_name: &str) -> bool {
+    let combined = format!("{group_id} {group_name}").to_ascii_lowercase();
+    combined
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| tok == "claude")
+}
+
+fn derive_confirmed_agy_quota_summary(raw: Option<&Value>) -> Option<CanonicalAgyQuotaSummary> {
+    let obj = raw?.as_object()?;
+    let raw_groups = obj.get("groups")?.as_array()?;
+    let mut groups = Vec::with_capacity(raw_groups.len());
+    for g in raw_groups {
+        let Some(gobj) = g.as_object() else { continue };
+        let group_id = gobj.get("groupId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let group_name = gobj.get("groupName").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let description = gobj.get("description").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let five_hour = gobj.get("fiveHour").and_then(|v| parse_confirmed_agy_window(v, "5h"));
+        let weekly = gobj.get("weekly").and_then(|v| parse_confirmed_agy_window(v, "7d"));
+        let is_claude_shared_bucket = is_claude_shared_bucket_token(&group_id, &group_name);
+        groups.push(CanonicalAgyQuotaGroup {
+            group_id,
+            group_name,
+            description,
+            five_hour,
+            weekly,
+            is_claude_shared_bucket,
+        });
+    }
+    let last_updated = obj
+        .get("lastUpdated")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(CanonicalAgyQuotaSummary { groups, last_updated })
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -184,14 +409,26 @@ impl ProviderAuthStatus {
         let avatar_url = ["avatarUrl", "avatar_url", "picture", "avatar", "photoUrl"]
             .into_iter()
             .find_map(trimmed);
+        let codex_default_limit_id = trimmed("codexQuotaDefaultLimitId");
+        let agy_quota_summary = ext.get("agyQuotaSummary").filter(|v| !v.is_null()).cloned();
+        let display_quota_windows = derive_display_quota_windows(
+            self.provider,
+            self.phase,
+            &self.quotas,
+            codex_default_limit_id.as_deref(),
+        );
+        let confirmed_agy_quota_summary =
+            derive_confirmed_agy_quota_summary(agy_quota_summary.as_ref());
         self.canonical_meta = Some(AuthCanonicalMeta {
             retryable: ext.get("retryable").and_then(Value::as_bool),
             account_id: trimmed("accountId"),
             server_id: trimmed("serverId"),
             generation,
-            codex_quota_default_limit_id: trimmed("codexQuotaDefaultLimitId"),
+            codex_quota_default_limit_id: codex_default_limit_id,
             avatar_url,
-            agy_quota_summary: ext.get("agyQuotaSummary").filter(|v| !v.is_null()).cloned(),
+            agy_quota_summary,
+            display_quota_windows,
+            confirmed_agy_quota_summary,
         });
     }
 }
@@ -1378,6 +1615,7 @@ mod inventory_auth_tests {
             codex_quota_default_limit_id: Some("forged".into()),
             avatar_url: Some("https://evil.example/forged.png".into()),
             agy_quota_summary: Some(json!({"groups": [{"groupId": "forged"}]})),
+            ..Default::default()
         });
         let saved = catalog.upsert(status);
         let meta = saved.canonical_meta.expect("canonical_meta projected");
@@ -1388,6 +1626,100 @@ mod inventory_auth_tests {
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
         assert_eq!(meta.avatar_url.as_deref(), Some("https://example.com/a.png"));
         assert_eq!(meta.agy_quota_summary, Some(json!({"groups": [{"groupId": "gemini"}]})));
+    }
+
+    #[test]
+    fn sync_canonical_meta_projects_display_quota_windows_and_confirmed_agy_summary() {
+        let mut codex = ProviderAuthStatus::unknown("work", ProviderId::Codex);
+        codex.phase = AuthPhase::SignedIn;
+        codex.native_ext = json!({ "codexQuotaDefaultLimitId": "codex_pro" });
+        codex.quotas = vec![
+            QuotaWindow {
+                id: "other_bucket:primary".into(),
+                label: Some("ignored".into()),
+                used_percent: Some(10.0),
+                remaining_percent: None,
+                window_duration_mins: Some(300),
+                resets_at_ms: Some(1_700_000_000_000),
+                delta_used_percent: None,
+                observed_at_ms: Some(100),
+            },
+            QuotaWindow {
+                id: "codex_pro:primary".into(),
+                label: Some("ignored-codex-label".into()),
+                used_percent: Some(25.0),
+                remaining_percent: None,
+                window_duration_mins: Some(300),
+                resets_at_ms: Some(1_700_000_000_000),
+                delta_used_percent: Some(5.0),
+                observed_at_ms: Some(200),
+            },
+            QuotaWindow {
+                id: "codex_pro:secondary".into(),
+                label: None,
+                used_percent: None,
+                remaining_percent: Some(60.0),
+                window_duration_mins: Some(10080),
+                resets_at_ms: Some(1_700_500_000_000),
+                delta_used_percent: Some(0.001),
+                observed_at_ms: Some(200),
+            },
+        ];
+        codex.sync_canonical_meta();
+        let windows = codex
+            .canonical_meta
+            .as_ref()
+            .and_then(|m| m.display_quota_windows.as_ref())
+            .expect("codex display windows");
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].label, "5h");
+        assert_eq!(windows[0].slot, "primary");
+        assert!((windows[0].remaining_fraction - 0.75).abs() < 1e-6);
+        assert_eq!(windows[0].delta_used_percent, Some(5.0));
+        assert_eq!(windows[1].label, "7d");
+        assert_eq!(windows[1].slot, "secondary");
+        assert!((windows[1].remaining_fraction - 0.60).abs() < 1e-6);
+        assert_eq!(windows[1].delta_used_percent, None);
+
+        codex.phase = AuthPhase::SignedOut;
+        codex.sync_canonical_meta();
+        assert!(codex.canonical_meta.as_ref().unwrap().display_quota_windows.is_none());
+
+        let mut agy = ProviderAuthStatus::unknown("work", ProviderId::Agy);
+        agy.phase = AuthPhase::SignedIn;
+        agy.native_ext = json!({
+            "agyQuotaSummary": {
+                "lastUpdated": "2027-01-01T00:00:00Z",
+                "groups": [
+                    {
+                        "groupId": "gemini_pro",
+                        "groupName": "Gemini Pro",
+                        "fiveHour": { "remainingFraction": 0.488, "resetTime": "2027-01-01T05:00:00Z" },
+                        "weekly": { "window": "7d" }
+                    },
+                    {
+                        "groupId": "claude_gpt_shared",
+                        "groupName": "Claude / GPT",
+                        "fiveHour": { "remainingFraction": 1.5 },
+                        "weekly": { "remainingFraction": 0.8 }
+                    }
+                ]
+            }
+        });
+        agy.sync_canonical_meta();
+        let confirmed = agy
+            .canonical_meta
+            .as_ref()
+            .and_then(|m| m.confirmed_agy_quota_summary.as_ref())
+            .expect("confirmed agy summary");
+        assert_eq!(confirmed.last_updated.as_deref(), Some("2027-01-01T00:00:00Z"));
+        assert_eq!(confirmed.groups.len(), 2);
+        assert!(!confirmed.groups[0].is_claude_shared_bucket);
+        assert!((confirmed.groups[0].five_hour.as_ref().unwrap().remaining_fraction - 0.488).abs() < 1e-6);
+        assert!(confirmed.groups[0].weekly.is_none());
+        assert!(confirmed.groups[1].is_claude_shared_bucket);
+        assert!(confirmed.groups[1].five_hour.is_none());
+        assert!((confirmed.groups[1].weekly.as_ref().unwrap().remaining_fraction - 0.8).abs() < 1e-6);
     }
 
 }

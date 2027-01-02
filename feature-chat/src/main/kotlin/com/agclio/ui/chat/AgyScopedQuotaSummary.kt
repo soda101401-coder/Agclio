@@ -36,6 +36,7 @@ internal fun projectScopedAgyQuotaSummary(
     // Do not let its predecessor's account-wide cache override that account.
     if (!legacyEmail.isNullOrBlank() && !status.email.isNullOrBlank() &&
         !status.email.equals(legacyEmail, ignoreCase = true)) return verifiedLegacy
+    status.canonicalMeta?.confirmedAgyQuotaSummary?.let { return it.toQuotaSummaryResponse() }
     val summary = status.canonicalMeta?.agyQuotaSummary
     if (summary != null) return runCatching {
         SessionRuntimeJson.decodeFromJsonElement<QuotaSummaryResponse>(summary)

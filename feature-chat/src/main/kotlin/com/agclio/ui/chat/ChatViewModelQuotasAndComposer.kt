@@ -147,20 +147,6 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     if (conversation != null && conversation.toProviderId() != provider) return@combine emptyList()
     val auth = quotaAccountRow(catalog, provider, conversation) ?: return@combine emptyList()
     if (auth.phase != AuthPhase.SIGNED_IN || modelId.isBlank()) return@combine emptyList()
-    val windows = auth.quotas
-    if (windows.isEmpty()) return@combine emptyList()
-    // Account windows are not interchangeable with model buckets or another execution's quotas.
-    val (primary, secondary) = when (provider) {
-        ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> return@combine emptyList()
-        ProviderId.CLAUDE -> return@combine emptyList()
-        ProviderId.CODEX -> {
-            val scope = codexDefaultQuotaWindows(auth)
-            scope.singleOrNull { it.id.endsWith(":primary") } to scope.singleOrNull { it.id.endsWith(":secondary") }
-        }
-        else -> windows.singleOrNull { it.windowDurationMins == 300L } to
-            windows.singleOrNull { it.windowDurationMins == 10080L }
-    }
-
     fun countdownMs(resetsAtMs: Long?): String? = resetsAtMs?.takeIf { it > 0L }?.let { ms ->
         val left = ms - System.currentTimeMillis()
         when {
@@ -170,8 +156,38 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
             else -> "${(left / 60_000L).coerceAtLeast(1L)}m"
         }
     }
-    val primaryRem = primary?.remainingQuotaFraction()
-    val weeklyRem = secondary?.remainingQuotaFraction()
+    val canonicalWindows = auth.canonicalMeta?.displayQuotaWindows
+    val primaryRem: Float?
+    val weeklyRem: Float?
+    val primaryResetsAtMs: Long?
+    val secondaryResetsAtMs: Long?
+    if (canonicalWindows != null) {
+        if (provider in setOf(ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO, ProviderId.CLAUDE)) return@combine emptyList()
+        val primary = canonicalWindows.singleOrNull { it.slot == "primary" }
+        val secondary = canonicalWindows.singleOrNull { it.slot == "secondary" }
+        primaryRem = primary?.remainingFraction?.toFloat()
+        weeklyRem = secondary?.remainingFraction?.toFloat()
+        primaryResetsAtMs = primary?.resetsAtMs
+        secondaryResetsAtMs = secondary?.resetsAtMs
+    } else {
+        val windows = auth.quotas
+        if (windows.isEmpty()) return@combine emptyList()
+        // Legacy bridge fallback: account windows are not interchangeable with model buckets.
+        val (primary, secondary) = when (provider) {
+            ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> return@combine emptyList()
+            ProviderId.CLAUDE -> return@combine emptyList()
+            ProviderId.CODEX -> {
+                val scope = codexDefaultQuotaWindows(auth)
+                scope.singleOrNull { it.id.endsWith(":primary") } to scope.singleOrNull { it.id.endsWith(":secondary") }
+            }
+            else -> windows.singleOrNull { it.windowDurationMins == 300L } to
+                windows.singleOrNull { it.windowDurationMins == 10080L }
+        }
+        primaryRem = primary?.remainingQuotaFraction()
+        weeklyRem = secondary?.remainingQuotaFraction()
+        primaryResetsAtMs = primary?.resetsAtMs
+        secondaryResetsAtMs = secondary?.resetsAtMs
+    }
     if (primaryRem == null && (provider != ProviderId.CODEX || weeklyRem == null)) return@combine emptyList()
     val primaryUsedPct = primaryRem?.let { (1.0 - it) * 100.0 }
     listOf(
@@ -179,9 +195,9 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
             modelId = modelId,
             remainingFraction = primaryRem,
             usedPercentage = primaryUsedPct?.let { "${kotlin.math.round(it).toInt()}%" },
-            resetCountdown = countdownMs(primary?.resetsAtMs),
+            resetCountdown = countdownMs(primaryResetsAtMs),
             weeklyRemainingFraction = weeklyRem,
-            weeklyResetCountdown = secondary?.let { countdownMs(it.resetsAtMs) },
+            weeklyResetCountdown = countdownMs(secondaryResetsAtMs),
             pillFraction = primaryRem ?: weeklyRem,
             pillIsWeekly = primaryRem == null && weeklyRem != null,
         )
@@ -207,6 +223,21 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
 /** Account observations, never a receipt for a message or session. */
 internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWindowUi> {
     if (status?.phase != AuthPhase.SIGNED_IN) return emptyList()
+    status.canonicalMeta?.displayQuotaWindows?.let { canonical ->
+        return canonical.map { w ->
+            val resetIso = w.resetsAtMs?.takeIf { it > 0L }?.let { ms ->
+                runCatching { java.time.Instant.ofEpochMilli(ms).toString() }.getOrNull()
+            }
+            QuotaWindowUi(
+                label = w.label,
+                remaining = w.remainingFraction.toFloat(),
+                resetIso = resetIso,
+                oneDecimal = true,
+                observedAtMs = w.observedAtMs ?: 0L,
+                accountDeltaUsedPercent = w.deltaUsedPercent,
+            )
+        }
+    }
     val raw = if (status.provider == ProviderId.CODEX) codexDefaultQuotaWindows(status) else status.quotas
     if (raw.isEmpty()) return emptyList()
     return raw.mapNotNull { w ->

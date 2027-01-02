@@ -12,8 +12,9 @@ import kotlinx.serialization.json.*
  * defaults absent fractions to 100%; it is unsafe as a quick-panel observation. */
 internal fun confirmedAgyQuickSummary(status: ProviderAuthStatus?, generation: String?): QuotaSummaryResponse? {
     val summary = projectScopedAgyQuotaSummary(status, generation, null, null) ?: return null
-    // QuotaWindowInfo historically has a default of 100%. Only real native
-    // fractions participate; an omitted window/fraction is not a full quota.
+    // Rust already verifies finite remainingFraction in [0, 1] and omits unobserved windows.
+    if (status?.canonicalMeta?.confirmedAgyQuotaSummary != null) return summary
+    // Legacy bridge fallback: QuotaWindowInfo historically has a default of 100%.
     val rawGroups = (status?.canonicalMeta?.agyQuotaSummary as? JsonObject)
         ?.get("groups") as? JsonArray ?: return null
     val confirmed = summary.copy(groups = summary.groups.mapIndexedNotNull { index, group ->
@@ -42,6 +43,12 @@ internal fun agyQuickModelWindows(
     // Resolve against all actual groups before filtering. Never reinterpret a
     // hidden Claude bucket as another model's allowance.
     val matching = AgyQuotaGroups.groupOf(model, all, overrides) ?: return emptyList()
-    if (agyQuickQuotaGroups(exact).none { it == matching }) return emptyList()
+    val rustConfirmed = status?.canonicalMeta?.confirmedAgyQuotaSummary
+    val hiddenClaudeBucket = if (rustConfirmed != null) {
+        rustConfirmed.groups.firstOrNull { it.groupId == matching.id }?.isClaudeSharedBucket == true
+    } else {
+        agyQuickQuotaGroups(exact).none { it == matching }
+    }
+    if (hiddenClaudeBucket) return emptyList()
     return matching.headerWindows.map { it.copy(observedAtMs = status?.quotaObservedAtMs ?: 0L) }
 }

@@ -43,6 +43,72 @@ data class NormalizedBalanceSummary(
 )
 
 @Serializable
+data class CanonicalQuotaWindow(
+    val id: String,
+    val label: String,
+    val slot: String = "other",
+    val remainingFraction: Double,
+    val resetsAtMs: Long? = null,
+    val observedAtMs: Long? = null,
+    val deltaUsedPercent: Double? = null,
+)
+
+@Serializable
+data class CanonicalAgyQuotaWindow(
+    val window: String = "5h",
+    val displayName: String = "",
+    val remainingFraction: Double,
+    val remainingPct: String = "",
+    val usedPct: String = "",
+    val resetTime: String? = null,
+    val countdown: String = "",
+    val description: String = "",
+) {
+    fun toQuotaWindowInfo(): com.agclio.domain.model.QuotaWindowInfo =
+        com.agclio.domain.model.QuotaWindowInfo(
+            window = window,
+            displayName = displayName,
+            remainingFraction = remainingFraction.toFloat(),
+            remainingPct = remainingPct,
+            usedPct = usedPct,
+            resetTime = resetTime,
+            countdown = countdown,
+            description = description,
+        )
+}
+
+@Serializable
+data class CanonicalAgyQuotaGroup(
+    val groupId: String = "",
+    val groupName: String = "",
+    val description: String = "",
+    val fiveHour: CanonicalAgyQuotaWindow? = null,
+    val weekly: CanonicalAgyQuotaWindow? = null,
+    val isClaudeSharedBucket: Boolean = false,
+) {
+    fun toModelQuotaGroup(): com.agclio.domain.model.ModelQuotaGroup =
+        com.agclio.domain.model.ModelQuotaGroup(
+            groupId = groupId,
+            groupName = groupName,
+            description = description,
+            fiveHour = fiveHour?.toQuotaWindowInfo(),
+            weekly = weekly?.toQuotaWindowInfo(),
+        )
+}
+
+@Serializable
+data class CanonicalAgyQuotaSummary(
+    val groups: List<CanonicalAgyQuotaGroup> = emptyList(),
+    val lastUpdated: String? = null,
+) {
+    fun toQuotaSummaryResponse(): com.agclio.domain.model.QuotaSummaryResponse =
+        com.agclio.domain.model.QuotaSummaryResponse(
+            groups = groups.map(CanonicalAgyQuotaGroup::toModelQuotaGroup),
+            lastUpdated = lastUpdated,
+        )
+}
+
+@Serializable
 data class AuthCanonicalMeta(
     val retryable: Boolean? = null,
     val accountId: String? = null,
@@ -51,6 +117,8 @@ data class AuthCanonicalMeta(
     val codexQuotaDefaultLimitId: String? = null,
     val avatarUrl: String? = null,
     val agyQuotaSummary: JsonElement? = null,
+    val displayQuotaWindows: List<CanonicalQuotaWindow>? = null,
+    val confirmedAgyQuotaSummary: CanonicalAgyQuotaSummary? = null,
 )
 
 @Serializable
