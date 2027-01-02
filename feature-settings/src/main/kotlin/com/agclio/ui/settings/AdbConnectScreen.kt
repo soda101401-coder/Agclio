@@ -475,7 +475,7 @@ private fun PairingStatus(pairing: Pairing) {
     when (pairing) {
         Pairing.Idle -> return
         Pairing.Searching -> DsLoadingRow(stringResource(R.string.adb_connect_ui_pairing_waiting))
-        is Pairing.Ready -> DsHintBanner(text = stringResource(R.string.adb_connect_ui_pairing_ready, pairing.port), icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
+        is Pairing.Ready -> DsInlineHint(text = stringResource(R.string.adb_connect_ui_pairing_ready, pairing.port), tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow(stringResource(R.string.settings_form_adb_pairing_port, pairing.port))
         Pairing.Paired -> com.agclio.ui.designsystem.DsStatusPill(label = stringResource(R.string.adb_connect_ui_pairing_completed), tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)

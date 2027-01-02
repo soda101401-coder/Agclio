@@ -130,23 +130,25 @@ fun ProjectContextSheet(
                 modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                DsSettingsRow(
-                    title = cleanWorkspace,
-                    subtitle = copiedLabel.takeIf { pathCopied },
-                    icon = DsRoundedIcons.FolderOpen,
-                    trailing = {
-                        Icon(
-                            imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
-                            contentDescription = copyPathDesc,
-                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = {
-                        clipboard.setText(AnnotatedString(cleanWorkspace))
-                        pathCopied = true
-                    }
-                )
+                DsSettingsGroup(1, dividerStartIndent = 54.dp) {
+                    DsSettingsRow(
+                        title = cleanWorkspace,
+                        subtitle = copiedLabel.takeIf { pathCopied },
+                        icon = DsRoundedIcons.FolderOpen,
+                        trailing = {
+                            Icon(
+                                imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                                contentDescription = copyPathDesc,
+                                modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        onClick = {
+                            clipboard.setText(AnnotatedString(cleanWorkspace))
+                            pathCopied = true
+                        }
+                    )
+                }
                 if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
                     // Workspaces on the remote host cannot be edited by the local app.
                     DsSectionFooter("当前连接远端环境，工作区指令文件在远端，App 暂不支持编辑。")

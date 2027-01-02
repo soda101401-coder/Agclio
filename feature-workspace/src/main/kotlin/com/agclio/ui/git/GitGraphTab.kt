@@ -240,15 +240,15 @@ internal fun GitGraphTabContent(
 
     branchFromHash?.let { targetHash ->
         var name by remember(targetHash) { mutableStateOf("") }
-        DsBottomSheet(onDismiss = { branchFromHash = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { branchFromHash = null },
+            title = "${stringResource(WorkspaceR.string.workspace_git_graph_create_branch)} · ${targetHash.take(7)}",
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "${stringResource(WorkspaceR.string.workspace_git_graph_create_branch)} · ${targetHash.take(7)}",
-                    style = AgclioDesign.typography.pageTitle,
-                )
                 DsTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -275,15 +275,15 @@ internal fun GitGraphTabContent(
     tagFromHash?.let { targetHash ->
         var tagName by remember(targetHash) { mutableStateOf("") }
         var tagMsg by remember(targetHash) { mutableStateOf("") }
-        DsBottomSheet(onDismiss = { tagFromHash = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { tagFromHash = null },
+            title = "${stringResource(WorkspaceR.string.workspace_git_graph_create_tag)} · ${targetHash.take(7)}",
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "${stringResource(WorkspaceR.string.workspace_git_graph_create_tag)} · ${targetHash.take(7)}",
-                    style = AgclioDesign.typography.pageTitle,
-                )
                 DsTextField(
                     value = tagName,
                     onValueChange = { tagName = it },
@@ -336,23 +336,19 @@ private fun GitCommitDetailSheet(
         loadingDetails = false
     }
 
-    DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = commit.shortHash,
+        subtitle = "${commit.author} · ${formatCompactCommitDate(commit.date)}",
+        animateContentSize = true,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = commit.shortHash,
-                style = AgclioDesign.typography.pageTitle.copy(fontFamily = FontFamily.Monospace),
-            )
             Text(text = commit.message, style = AgclioDesign.typography.rowTitle)
-            Text(
-                text = "${commit.author} · ${formatCompactCommitDate(commit.date)}",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             when {
                 loadingDetails -> DsLoadingRow(stringResource(WorkspaceR.string.workspace_git_graph_loading_details))
                 details != null && details!!.changedFiles.isNotEmpty() -> {

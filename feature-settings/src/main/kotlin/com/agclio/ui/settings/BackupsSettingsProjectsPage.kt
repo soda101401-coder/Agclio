@@ -675,7 +675,7 @@ internal fun ProjectsBackupRestorePage(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
+                            kind = DsButtonKind.PRIMARY,
                             enabled = restoreZipPath.isNotBlank(),
                             leadingIcon = DsRoundedIcons.BackupRestore
                         )

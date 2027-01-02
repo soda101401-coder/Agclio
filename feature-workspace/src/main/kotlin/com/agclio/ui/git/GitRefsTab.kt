@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,31 +155,12 @@ internal fun GitRefsTabContent(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = branch.name,
-                                                    style = AgclioDesign.typography.rowTitle,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (branch.isCurrent) {
-                                                    val curColor = dsStatusContentColor(DsStatusTone.SUCCESS)
-                                                    val curTint = curColor.copy(alpha = 0.14f)
-                                                    Text(
-                                                        text = stringResource(R.string.agclio_git_workbench_current),
-                                                        style = AgclioDesign.typography.monoBadge,
-                                                        color = dsReadableForeground(curTint.compositeOver(cardFill), curColor),
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                                                            .background(curTint)
-                                                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = branch.name,
+                                                style = AgclioDesign.typography.rowTitle,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                             if (branch.head.isNotBlank()) {
                                                 Text(
                                                     text = branch.head,
@@ -186,10 +169,19 @@ internal fun GitRefsTabContent(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = "···",
-                                            style = AgclioDesign.typography.rowTitle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        if (branch.isCurrent) {
+                                            Icon(
+                                                imageVector = DsRoundedIcons.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = DsRoundedIcons.More,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
                                         )
                                     }
                                 }
@@ -278,10 +270,11 @@ internal fun GitRefsTabContent(
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = "···",
-                                        style = AgclioDesign.typography.rowTitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Icon(
+                                        imageVector = DsRoundedIcons.More,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(AgclioDesign.iconSizes.md),
                                     )
                                 }
                             }
@@ -330,10 +323,11 @@ internal fun GitRefsTabContent(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Text(
-                                        text = "···",
-                                        style = AgclioDesign.typography.rowTitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Icon(
+                                        imageVector = DsRoundedIcons.More,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(AgclioDesign.iconSizes.md),
                                     )
                                 }
                             }
@@ -346,12 +340,15 @@ internal fun GitRefsTabContent(
 
     // Branch Action Sheet
     selectedBranch?.let { branch ->
-        DsBottomSheet(onDismiss = { selectedBranch = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { selectedBranch = null },
+            title = branch.name,
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(text = branch.name, style = AgclioDesign.typography.pageTitle)
                 val actions = buildList {
                     if (!branch.isCurrent) {
                         add(Triple(stringResource(WorkspaceR.string.workspace_git_refs_checkout), MaterialTheme.colorScheme.onSurface) {
@@ -393,12 +390,15 @@ internal fun GitRefsTabContent(
     // Rename Branch Sheet
     renamingBranch?.let { branch ->
         var nextName by remember(branch.name) { mutableStateOf(branch.name) }
-        DsBottomSheet(onDismiss = { renamingBranch = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { renamingBranch = null },
+            title = stringResource(WorkspaceR.string.workspace_git_refs_rename),
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = stringResource(WorkspaceR.string.workspace_git_refs_rename), style = AgclioDesign.typography.pageTitle)
                 DsTextField(
                     value = nextName,
                     onValueChange = { nextName = it },
@@ -469,19 +469,16 @@ internal fun GitRefsTabContent(
 
     // Stash Action Sheet
     selectedStash?.let { stash ->
-        DsBottomSheet(onDismiss = { selectedStash = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { selectedStash = null },
+            title = stash.stashRef,
+            subtitle = stash.message.takeIf(String::isNotBlank),
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(text = stash.stashRef, style = AgclioDesign.typography.pageTitle.copy(fontFamily = FontFamily.Monospace))
-                if (stash.message.isNotBlank()) {
-                    Text(
-                        text = stash.message,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 val actions = listOf(
                     Triple(stringResource(WorkspaceR.string.workspace_git_refs_stash_apply), MaterialTheme.colorScheme.onSurface) {
                         selectedStash = null; onApplyStash(stash.stashRef)
@@ -532,21 +529,21 @@ internal fun GitRefsTabContent(
     showCreateSheet?.let { mode ->
         var primaryText by remember(mode) { mutableStateOf("") }
         var secondaryText by remember(mode) { mutableStateOf("") }
-        DsBottomSheet(onDismiss = { showCreateSheet = null }, animateContentSize = true) {
+        DsBottomSheet(
+            onDismiss = { showCreateSheet = null },
+            title = stringResource(
+                when (mode) {
+                    GitRefsSubTab.BRANCHES -> WorkspaceR.string.workspace_git_graph_create_branch
+                    GitRefsSubTab.TAGS -> WorkspaceR.string.workspace_git_graph_create_tag
+                    GitRefsSubTab.STASHES -> WorkspaceR.string.workspace_git_refs_add_stash
+                },
+            ),
+            animateContentSize = true,
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(
-                        when (mode) {
-                            GitRefsSubTab.BRANCHES -> WorkspaceR.string.workspace_git_graph_create_branch
-                            GitRefsSubTab.TAGS -> WorkspaceR.string.workspace_git_graph_create_tag
-                            GitRefsSubTab.STASHES -> WorkspaceR.string.workspace_git_refs_add_stash
-                        },
-                    ),
-                    style = AgclioDesign.typography.pageTitle,
-                )
                 when (mode) {
                     GitRefsSubTab.BRANCHES -> {
                         DsTextField(

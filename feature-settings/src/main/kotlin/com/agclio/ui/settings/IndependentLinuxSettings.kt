@@ -110,7 +110,6 @@ internal fun IndependentLinuxSettings(
     } else allAvailable
     val canInstall = LinuxEnvironmentManager.canInstall()
     val installedLabel = stringResource(R.string.linux_catalog_installed)
-    val currentLabel = stringResource(R.string.linux_catalog_current)
     val downloadLabel = stringResource(R.string.linux_independent_install)
 
     if (installed.isNotEmpty()) {
@@ -120,7 +119,7 @@ internal fun IndependentLinuxSettings(
                 val distro = installed[index]
                 val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
                 val baseLabel = when {
-                    distro == currentDistro -> "$currentLabel · $execLabel"
+                    distro == currentDistro -> execLabel
                     distro == selectedDistro -> stringResource(R.string.agclio_server_form_runtime_pending, execLabel)
                     else -> execLabel
                 }

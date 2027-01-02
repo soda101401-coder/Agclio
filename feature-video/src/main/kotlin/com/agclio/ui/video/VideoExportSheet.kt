@@ -25,6 +25,7 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsProgress
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSlidingSelector
@@ -94,14 +95,9 @@ internal fun VideoExportSheet(
                     checked = interpolate,
                     onCheckedChange = { if (!isExporting) interpolate = it },
                 )
-                if (interpolate) {
-                    Text(
-                        text = stringResource(R.string.video_export_ai_interpolate_hint),
-                        modifier = Modifier.padding(AgclioDesign.spacing.md),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            }
+            if (interpolate) {
+                DsSectionFooter(text = stringResource(R.string.video_export_ai_interpolate_hint))
             }
 
             DsButton(

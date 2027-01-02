@@ -48,6 +48,7 @@ import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
+import com.agclio.ui.designsystem.DsInlineHint
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsLoadingRow
 import com.agclio.ui.designsystem.DsMetricBar
@@ -340,9 +341,8 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
     } else {
         stringResource(R.string.claude_chat_controls_read_only_subagent_named, typeName)
     }
-    DsHintBanner(
+    DsInlineHint(
         text = text,
-        icon = DsRoundedIcons.Branch,
         tone = DsStatusTone.NEUTRAL,
         modifier = modifier
             .fillMaxWidth()

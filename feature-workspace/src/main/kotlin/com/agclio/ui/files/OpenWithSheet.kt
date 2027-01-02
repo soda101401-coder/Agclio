@@ -107,40 +107,46 @@ internal fun OpenWithSheet(
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal).padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                visible.forEachIndexed { index, option ->
-                    if (index > 0) DsInsetDivider()
-                    DsSettingsRow(
-                        title = option.title,
-                        subtitle = if (option.warn || expanded) option.subtitle else null,
-                        leading = {
-                            Icon(
-                                option.icon,
-                                contentDescription = null,
-                                tint = if (option.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
-                                modifier = Modifier.size(DsRoundedIcons.settingsSize),
-                            )
-                        },
-                        trailingText = if (option.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
-                        onClick = { onChoose(option.choice, rememberIt && canRemember && option.choice != OpenChoice.SHARE) },
-                    )
+            val rows = buildList<@Composable () -> Unit> {
+                visible.forEach { option ->
+                    add {
+                        DsSettingsRow(
+                            title = option.title,
+                            subtitle = if (option.warn || expanded) option.subtitle else null,
+                            leading = {
+                                Icon(
+                                    option.icon,
+                                    contentDescription = null,
+                                    tint = if (option.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
+                                    modifier = Modifier.size(DsRoundedIcons.settingsSize),
+                                )
+                            },
+                            trailingText = if (option.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
+                            onClick = { onChoose(option.choice, rememberIt && canRemember && option.choice != OpenChoice.SHARE) },
+                        )
+                    }
                 }
                 onAttach?.let { attach ->
-                    if (visible.isNotEmpty()) DsInsetDivider()
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_attachment_add_to_chat),
-                        icon = DsRoundedIcons.Attachment,
-                        onClick = attach,
-                    )
+                    add {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_attachment_add_to_chat),
+                            icon = DsRoundedIcons.Attachment,
+                            onClick = attach,
+                        )
+                    }
                 }
                 if (expanded && canRemember) {
-                    DsInsetDivider()
-                    DsSettingsRow(
-                        title = stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext),
-                        trailing = { DsSwitch(checked = rememberIt, onCheckedChange = { rememberIt = it }) },
-                        onClick = { rememberIt = !rememberIt },
-                    )
+                    add {
+                        DsSettingsRow(
+                            title = stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext),
+                            trailing = { DsSwitch(checked = rememberIt, onCheckedChange = { rememberIt = it }) },
+                            onClick = { rememberIt = !rememberIt },
+                        )
+                    }
                 }
+            }
+            if (rows.isNotEmpty()) {
+                DsSheetCardGroup(count = rows.size) { index -> rows[index]() }
             }
         }
     }

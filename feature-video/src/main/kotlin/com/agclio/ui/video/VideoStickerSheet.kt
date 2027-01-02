@@ -48,8 +48,7 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSlidingSelector
-import com.agclio.ui.designsystem.DsSlidingSelectorSize
+import com.agclio.ui.designsystem.DsCategoryStrip
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRadialGridEnter
@@ -107,8 +106,8 @@ internal fun VideoStickerSheet(
                 )
             }
 
-            DsSlidingSelector(
-                options = listOf(
+            DsCategoryStrip(
+                items = listOf(
                     DsSegmentOption<StickerCategory?>(null, stringResource(R.string.video_sticker_cat_all)),
                     DsSegmentOption<StickerCategory?>(StickerCategory.FACE_COVER, stringResource(R.string.video_sticker_cat_face_cover)),
                     DsSegmentOption<StickerCategory?>(StickerCategory.NATURE, stringResource(R.string.video_sticker_cat_nature)),
@@ -118,8 +117,6 @@ internal fun VideoStickerSheet(
                 selected = selectedCategory,
                 onSelect = { selectedCategory = it },
                 modifier = Modifier.fillMaxWidth(),
-                equalWidth = false,
-                size = DsSlidingSelectorSize.Slim,
             )
 
             // 4-column visual sticker grid with lazy on-demand PNG preview & cache badge

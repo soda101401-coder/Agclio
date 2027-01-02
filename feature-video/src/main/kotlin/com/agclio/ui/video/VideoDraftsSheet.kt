@@ -29,7 +29,9 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsGroupedListRow
 import com.agclio.ui.designsystem.DsHairlineDivider
+import com.agclio.ui.designsystem.dsSheetCardColor
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSheetActionRow
 import com.agclio.ui.designsystem.DsSheetCardGroup
@@ -145,7 +147,6 @@ internal fun VideoDraftsSheet(
                         cloudTarget = cloudTarget,
                         remoteDrafts = remoteDrafts,
                         isCloudSyncing = isCloudSyncing,
-                        onRefresh = onRefreshCloud,
                         onRestore = { item ->
                             if (item.encrypted) pendingEncryptedRestore = item
                             else onRestoreFromCloud(item, charArrayOf())
@@ -396,109 +397,100 @@ private fun CloudDraftsList(
     cloudTarget: VideoDraftCloudSync.RemoteTargetInfo?,
     remoteDrafts: List<VideoDraftCloudSync.RemoteDraftItem>,
     isCloudSyncing: Boolean,
-    onRefresh: () -> Unit,
     onRestore: (VideoDraftCloudSync.RemoteDraftItem) -> Unit,
     onDelete: (VideoDraftCloudSync.RemoteDraftItem) -> Unit,
 ) {
-    if (cloudTarget == null) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-        ) {
-            Text(
-                text = stringResource(R.string.video_drafts_cloud_unconfigured_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(R.string.video_drafts_cloud_unconfigured_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        DsButton(
-            text = if (isCloudSyncing) stringResource(R.string.video_drafts_syncing) else stringResource(R.string.video_drafts_refresh_cloud),
-            onClick = onRefresh,
-            kind = DsButtonKind.SECONDARY,
-            size = DsButtonSize.COMPACT,
-            enabled = !isCloudSyncing,
-        )
-    }
-
-    if (remoteDrafts.isEmpty()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = AgclioDesign.spacing.lg),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = if (isCloudSyncing) stringResource(R.string.video_drafts_loading_cloud) else stringResource(R.string.video_drafts_empty_cloud),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
-    val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 380.dp),
-    ) {
-        itemsIndexed(
-            items = remoteDrafts,
-            key = { _, item -> item.remoteId },
-        ) { index, item ->
-            val modeLabel = if (item.mode == "full") stringResource(R.string.video_drafts_mode_full) else stringResource(R.string.video_drafts_mode_light)
-            val sizeLabel = if (item.sizeBytes >= 1024 * 1024) {
-                String.format(Locale.US, "%.1f MB", item.sizeBytes / (1024.0 * 1024.0))
-            } else {
-                String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (cloudTarget == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                Text(
+                    text = stringResource(R.string.video_drafts_cloud_unconfigured_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.video_drafts_cloud_unconfigured_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
-            val sub = listOf(modeLabel, if (item.encrypted) stringResource(R.string.video_drafts_encrypted_ext_hint) else stringResource(R.string.video_drafts_auto_format_hint), sizeLabel, timeLabel,
-                remoteDraftIdentity(item, remoteDrafts)).filter { it.isNotBlank() }.joinToString(" · ")
+            return@Column
+        }
 
-            DsSettingsRow(
-                title = item.planId,
-                subtitle = sub,
-                enabled = !isCloudSyncing,
-                onClick = { onRestore(item) },
-                trailing = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
-                    ) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.Download,
-                            label = stringResource(R.string.video_drafts_download_restore),
-                            enabled = !isCloudSyncing,
-                            onClick = { onRestore(item) },
-                        )
-                        DsIconButton(
-                            icon = DsRoundedIcons.Delete,
-                            label = stringResource(R.string.video_drafts_delete_remote_title),
-                            tint = MaterialTheme.colorScheme.error,
-                            enabled = !isCloudSyncing,
-                            onClick = { onDelete(item) },
-                        )
-                    }
-                },
-            )
+        if (remoteDrafts.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = AgclioDesign.spacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = if (isCloudSyncing) stringResource(R.string.video_drafts_loading_cloud) else stringResource(R.string.video_drafts_empty_cloud),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Column
+        }
 
-            if (index < remoteDrafts.lastIndex) {
-                DsHairlineDivider()
+        val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+        val cardColor = dsSheetCardColor()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp),
+        ) {
+            itemsIndexed(
+                items = remoteDrafts,
+                key = { _, item -> item.remoteId },
+            ) { index, item ->
+                val modeLabel = if (item.mode == "full") stringResource(R.string.video_drafts_mode_full) else stringResource(R.string.video_drafts_mode_light)
+                val sizeLabel = if (item.sizeBytes >= 1024 * 1024) {
+                    String.format(Locale.US, "%.1f MB", item.sizeBytes / (1024.0 * 1024.0))
+                } else {
+                    String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
+                }
+                val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
+                val sub = listOf(modeLabel, if (item.encrypted) stringResource(R.string.video_drafts_encrypted_ext_hint) else stringResource(R.string.video_drafts_auto_format_hint), sizeLabel, timeLabel,
+                    remoteDraftIdentity(item, remoteDrafts)).filter { it.isNotBlank() }.joinToString(" · ")
+
+                DsGroupedListRow(
+                    index = index,
+                    count = remoteDrafts.size,
+                    containerColor = cardColor,
+                ) {
+                    DsSettingsRow(
+                        title = item.planId,
+                        subtitle = sub,
+                        enabled = !isCloudSyncing,
+                        onClick = { onRestore(item) },
+                        trailing = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
+                            ) {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Download,
+                                    label = stringResource(R.string.video_drafts_download_restore),
+                                    enabled = !isCloudSyncing,
+                                    onClick = { onRestore(item) },
+                                )
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = stringResource(R.string.video_drafts_delete_remote_title),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    enabled = !isCloudSyncing,
+                                    onClick = { onDelete(item) },
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }

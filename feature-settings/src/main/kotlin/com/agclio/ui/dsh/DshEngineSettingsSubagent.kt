@@ -11,6 +11,7 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsCheckbox
 import com.agclio.ui.designsystem.DsHairlineDivider
+import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
@@ -168,27 +169,23 @@ internal fun SubagentSettingsCard(
                 else -> stringResource(R.string.agclio_dsh_engine_blank_default)
             }
             DsHairlineDivider()
-            DsSettingsGroup(2) { index ->
-                if (index == 0) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_dsh_engine_max_depth),
-                        subtitle = stringResource(R.string.agclio_dsh_engine_depth_help),
-                        trailingText = maxDepthDisplay,
-                        enabled = !disabled,
-                        showChevron = !disabled,
-                        onClick = { editingLimitField = "maxDepth" }
-                    )
-                } else {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_dsh_engine_max_active),
-                        subtitle = stringResource(R.string.agclio_dsh_engine_active_help),
-                        trailingText = maxActiveDisplay,
-                        enabled = !disabled,
-                        showChevron = !disabled,
-                        onClick = { editingLimitField = "maxActiveSubagents" }
-                    )
-                }
-            }
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_dsh_engine_max_depth),
+                subtitle = stringResource(R.string.agclio_dsh_engine_depth_help),
+                trailingText = maxDepthDisplay,
+                enabled = !disabled,
+                showChevron = !disabled,
+                onClick = { editingLimitField = "maxDepth" }
+            )
+            DsInsetDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_dsh_engine_max_active),
+                subtitle = stringResource(R.string.agclio_dsh_engine_active_help),
+                trailingText = maxActiveDisplay,
+                enabled = !disabled,
+                showChevron = !disabled,
+                onClick = { editingLimitField = "maxActiveSubagents" }
+            )
         }
 
         if (modelNs != null) {

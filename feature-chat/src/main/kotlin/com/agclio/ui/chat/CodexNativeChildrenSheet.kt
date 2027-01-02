@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 
@@ -83,15 +84,7 @@ internal fun CodexNativeChildrenSheet(
                     )
                 }
             } else null,
-            actions = {
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.chat_screen_retry),
-                    enabled = !loading,
-                    loading = loading,
-                    onClick = { revision++ },
-                )
-            },
+
         )
         DsMorphingContent(
             targetState = childId,
@@ -110,7 +103,14 @@ internal fun CodexNativeChildrenSheet(
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 ) {
                     if (shown == childId) {
-                        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                        failure?.let {
+                            DsHintBanner(
+                                text = it,
+                                tone = DsStatusTone.DANGER,
+                                actionLabel = stringResource(R.string.chat_screen_retry),
+                                onAction = { revision++ },
+                            )
+                        }
                     }
                     if (shown == null) {
                         inventory?.let { data ->
@@ -123,9 +123,9 @@ internal fun CodexNativeChildrenSheet(
                                 title = stringResource(R.string.codex_native_children_empty),
                                 kind = DsEmptyStateKind.INLINE,
                             )
-                            Column {
-                                data.children.forEachIndexed { index, entry ->
-                                    if (index > 0) DsInsetDivider()
+                            if (data.children.isNotEmpty()) {
+                                DsSheetCardGroup(count = data.children.size, dividerStartIndent = 54.dp) { index ->
+                                    val entry = data.children[index]
                                     DsSettingsRow(
                                         title = entry.title,
                                         subtitle = listOfNotNull(

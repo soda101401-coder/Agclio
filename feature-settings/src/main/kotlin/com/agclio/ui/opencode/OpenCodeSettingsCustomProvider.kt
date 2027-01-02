@@ -255,7 +255,10 @@ internal fun OpenCodeCustomProviderEditor(
     }
     val fields: @Composable (Boolean) -> Unit = { compact ->
         val detectedMark = remember(name, baseUrl) { BrandMarks.forProvider(name, baseUrl) }
-        SettingsContentCard {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
             if (detectedMark != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

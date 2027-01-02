@@ -18,6 +18,7 @@ import com.agclio.ui.designsystem.DsLogPanel
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSettingsRow
+import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsStatusPill
@@ -167,42 +168,51 @@ private fun ExecutionStatusDialog(
                         }
                     }
                 } else {
-                    DsSheetScrollColumn(
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                     ) {
                         DsSheetHeader(title = title)
-                        DsMorphingContent(
-                            targetState = isRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "backup_execution_status"
-                        ) { running ->
-                            if (running) {
-                                DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
-                            } else {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    DsStatusPill(
-                                        label = status,
-                                        tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                                    )
+                        DsSheetScrollColumn(
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                        ) {
+                            DsMorphingContent(
+                                targetState = isRunning,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = "backup_execution_status"
+                            ) { running ->
+                                if (running) {
+                                    DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        DsStatusPill(
+                                            label = status,
+                                            tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                                        )
+                                    }
                                 }
                             }
+                            DsSettingsGroup(1) {
+                                DsSettingsRow(
+                                    title = stringResource(R.string.agclio_ui_backup_logs),
+                                    enabled = logs.isNotEmpty(),
+                                    showChevron = true,
+                                    onClick = { showLogs = true }
+                                )
+                            }
                         }
-                        DsSettingsRow(
-                            title = stringResource(R.string.agclio_ui_backup_logs),
-                            enabled = logs.isNotEmpty(),
-                            showChevron = true,
-                            onClick = { showLogs = true }
-                        )
                     }
                 }
             }
-            DsButton(
-                text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
-                onClick = if (isRunning) onStop else onDismiss,
-                enabled = !isRunning || canStop,
-                modifier = Modifier.fillMaxWidth(),
-                kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
-            )
+            if (isRunning) {
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_stop_execution),
+                    onClick = onStop,
+                    enabled = canStop,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.DANGER
+                )
+            }
         }
     }
 }

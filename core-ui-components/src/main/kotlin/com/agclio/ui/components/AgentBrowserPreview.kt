@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,6 +76,7 @@ import com.agclio.theme.AppColors
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.designsystem.DsBlockScanIndicator
+import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
@@ -474,10 +474,7 @@ private fun AgentBrowserTakeoverSheet(
                     )
                 }
             }
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = scheme.outlineVariant.copy(alpha = 0.6f),
-            )
+            DsHairlineDivider()
 
             // Main content: live interactive WebView or 2-column tab switcher grid.
             Box(
