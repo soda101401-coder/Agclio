@@ -52,6 +52,15 @@ class TeamDotNotoAvatarCatalogTest {
         assertFalse(catalog.isCompleteWebpBytes(ByteArray(200)))
     }
 
+    @Test fun unicodeToCodepointRoundTripsCommonAndZwjReactions() {
+        assertEquals("1f44d", catalog.unicodeToCodepoint("\uD83D\uDC4D"))
+        assertEquals("2764_fe0f", catalog.unicodeToCodepoint("\u2764\uFE0F"))
+        assertEquals("2764", catalog.normalizeKey(catalog.unicodeToCodepoint("\u2764\uFE0F")))
+        assertEquals("2764_fe0f_200d_1f525", catalog.unicodeToCodepoint("\u2764\uFE0F\u200D\uD83D\uDD25"))
+        assertEquals("", catalog.unicodeToCodepoint("   "))
+        assertEquals("\uD83D\uDD25", catalog.codepointToUnicode(catalog.unicodeToCodepoint("\uD83D\uDD25")))
+    }
+
     @Test fun liveOfficialManifestFixtureWhenSupplied() {
         val path = System.getProperty("agclio.noto.manifest") ?: return
         val merged = requireNotNull(catalog.mergeWithOfficialManifest(File(path).readText()))

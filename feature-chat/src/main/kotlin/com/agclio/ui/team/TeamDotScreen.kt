@@ -447,6 +447,9 @@ private fun TeamDotRoomConversation(
     }
     val backBadgeCount = state.waitingApprovalNodes.size + state.activeNodes.size
     val reactionCoordinator = remember(state.activeThreadId) { TeamDotReactionFlightCoordinator() }
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) prewarmQuickReactionEmojis(context)
+    }
     val density = LocalDensity.current.density
 
     Box(modifier = modifier.fillMaxSize()) {

@@ -1,5 +1,6 @@
 package com.agclio.ui.team
 
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import com.agclio.core.resources.R
@@ -92,10 +93,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -115,6 +119,21 @@ private val QUICK_REACTION_EMOJIS = listOf(
     "\uD83D\uDC4F",
     "\uD83D\uDE01",
 )
+
+/** Pre-caches animated Noto WebP assets for the 7 quick-strip reactions off the main thread. */
+internal suspend fun prewarmQuickReactionEmojis(context: Context) {
+    val appContext = context.applicationContext
+    coroutineScope {
+        QUICK_REACTION_EMOJIS.forEach { emoji ->
+            val cp = TeamDotNotoAvatarCatalog.unicodeToCodepoint(emoji)
+            if (cp.isNotEmpty()) {
+                launch(Dispatchers.IO) {
+                    TeamDotNotoAvatarCatalog.ensureAsset(appContext, cp, animated = true)
+                }
+            }
+        }
+    }
+}
 
 private val EXPANDED_REACTION_EMOJIS = listOf(
     "\u2764\uFE0F", "\uD83D\uDC4D", "\uD83D\uDC4E", "\uD83D\uDD25", "\uD83E\uDD70", "\uD83D\uDC4F", "\uD83D\uDE01",
@@ -461,9 +480,10 @@ internal fun TeamDotReactionPickerBar(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = charge.emoji,
-                    fontSize = 24.sp,
+                ReactionAnimatedEmoji(
+                    emoji = charge.emoji,
+                    size = 30.dp,
+                    animated = !reducedMotion,
                 )
             }
         }
@@ -631,10 +651,35 @@ private fun ReactionInteractiveEmojiCell(
             },
         contentAlignment = Alignment.Center,
     ) {
+        ReactionAnimatedEmoji(
+            emoji = emoji,
+            size = 28.dp,
+            animated = !reducedMotion,
+        )
+    }
+}
+
+@Composable
+private fun ReactionAnimatedEmoji(
+    emoji: String,
+    size: Dp,
+    animated: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val codepoint = remember(emoji) { TeamDotNotoAvatarCatalog.unicodeToCodepoint(emoji) }
+    if (codepoint.isNotEmpty()) {
+        TeamDotNotoAvatarImage(
+            codepoint = codepoint,
+            animated = animated,
+            size = size,
+            modifier = modifier,
+        )
+    } else {
         Text(
             text = emoji,
-            fontSize = 23.sp,
-            lineHeight = 26.sp,
+            fontSize = (size.value * 0.82f).sp,
+            lineHeight = (size.value * 0.92f).sp,
+            modifier = modifier,
         )
     }
 }

@@ -461,6 +461,20 @@ internal object TeamDotNotoAvatarCatalog {
         sb.toString()
     }.getOrDefault("")
 
+    /** Converts a Unicode emoji string (e.g. "❤️" or "❤️‍🔥") into a lowercase underscore-delimited hex codepoint key. */
+    fun unicodeToCodepoint(emoji: String): String {
+        val trimmed = emoji.trim()
+        if (trimmed.isEmpty()) return ""
+        val parts = ArrayList<String>(4)
+        var index = 0
+        while (index < trimmed.length) {
+            val cp = trimmed.codePointAt(index)
+            parts.add(Integer.toHexString(cp).lowercase(Locale.ROOT))
+            index += Character.charCount(cp)
+        }
+        return parts.joinToString("_")
+    }
+
     suspend fun ensureAsset(
         context: Context,
         codepoint: String,
