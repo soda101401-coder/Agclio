@@ -14,7 +14,7 @@ internal class ShizukuBackgroundDisplayClient(
     context: Context,
     private val onLost: () -> Unit,
 ) {
-    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display", serviceVersion = 4)
+    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display", serviceVersion = 5)
     private val owner = DisplayAudioJournal(context)
     private val death = IBinder.DeathRecipient { onLost() }
     @Volatile private var remote: IBinder? = null
@@ -52,6 +52,35 @@ internal class ShizukuBackgroundDisplayClient(
             writeInt(displayId)
             writeInt(keyCode)
         }) { Unit }
+    }
+
+    suspend fun tap(displayId: Int, x: Float, y: Float, longPress: Boolean, doubleTap: Boolean): Boolean = withContext(Dispatchers.IO) {
+        check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
+        val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
+        call(binder, ShizukuBackgroundDisplayService.TAP, {
+            writeInt(displayId)
+            writeFloat(x)
+            writeFloat(y)
+            writeInt(if (longPress) 1 else 0)
+            writeInt(if (doubleTap) 1 else 0)
+        }) {
+            touchDispatchReceipt(if (dataAvail() == Int.SIZE_BYTES) readInt() else null)
+        }
+    }
+
+    suspend fun swipe(displayId: Int, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean = withContext(Dispatchers.IO) {
+        check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
+        val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
+        call(binder, ShizukuBackgroundDisplayService.SWIPE, {
+            writeInt(displayId)
+            writeFloat(x1)
+            writeFloat(y1)
+            writeFloat(x2)
+            writeFloat(y2)
+            writeLong(durationMs)
+        }) {
+            touchDispatchReceipt(if (dataAvail() == Int.SIZE_BYTES) readInt() else null)
+        }
     }
 
     suspend fun setMute(displayId: Int, enabled: Boolean, packageName: String = "") = withContext(Dispatchers.IO) {
@@ -111,4 +140,11 @@ internal fun taskResumeReceipt(value: Int?): Boolean = when (value) {
     0 -> false
     1 -> true
     else -> error("Missing or invalid task resume receipt. Do not replay.")
+}
+
+/** Only an explicit pre-dispatch refusal (0) permits fallback to accessibility gestures. */
+internal fun touchDispatchReceipt(value: Int?): Boolean = when (value) {
+    0 -> false
+    1 -> true
+    else -> error("Missing or invalid touch dispatch receipt. Do not replay.")
 }

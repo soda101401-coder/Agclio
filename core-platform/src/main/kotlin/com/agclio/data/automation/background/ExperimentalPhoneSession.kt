@@ -584,7 +584,8 @@ object ExperimentalPhoneSession {
                     lose(run.generation, "Phone screen locked or turned off.")
                     return
                 }
-                val bitmap = run.frameReader.copy(image, scope.width, scope.height) ?: return
+                val winGen = AutomationAccessibilityService.instance?.currentSecondaryWindowGeneration() ?: -1L
+                val bitmap = run.frameReader.copy(image, scope.width, scope.height, scope, winGen) ?: return
                 synchronized(publication) {
                     if (active !== run || run.closed.get() || run.captureScope !== scope) {
                         bitmap.recycle()
@@ -666,6 +667,67 @@ object ExperimentalPhoneSession {
         } catch (_: Exception) {
             false
         }
+    }
+
+    internal enum class DirectTouchOutcome { COMPLETED, FALLBACK, FAILED }
+
+    internal suspend fun injectTap(
+        scope: Scope, x: Float, y: Float, longPress: Boolean, doubleTap: Boolean,
+    ): DirectTouchOutcome {
+        val run = active ?: return DirectTouchOutcome.FALLBACK
+        if (!isCurrent(scope)) return DirectTouchOutcome.FALLBACK
+        return try {
+            if (run.bridge.tap(scope.displayId, x, y, longPress, doubleTap)) DirectTouchOutcome.COMPLETED
+            else DirectTouchOutcome.FALLBACK
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DirectTouchOutcome.FAILED
+        }
+    }
+
+    internal suspend fun injectSwipe(
+        scope: Scope, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long,
+    ): DirectTouchOutcome {
+        val run = active ?: return DirectTouchOutcome.FALLBACK
+        if (!isCurrent(scope)) return DirectTouchOutcome.FALLBACK
+        return try {
+            if (run.bridge.swipe(scope.displayId, x1, y1, x2, y2, durationMs)) DirectTouchOutcome.COMPLETED
+            else DirectTouchOutcome.FALLBACK
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DirectTouchOutcome.FAILED
+        }
+    }
+
+    /** Grab a fresh independent-display frame copy directly from the live ImageReader. */
+    internal suspend fun captureFrameBitmap(scope: Scope, windowGeneration: Long): Bitmap? {
+        val run = active ?: return null
+        if (!isCurrent(scope) || run.closed.get()) return null
+        val claimed = AtomicBoolean(false)
+        val deferred = CompletableDeferred<Bitmap?>()
+        val posted = run.frameHandler.post {
+            val bitmap = try {
+                if (claimed.get() || active !== run || run.closed.get() || run.captureScope !== scope ||
+                    !ShizukuBackgroundDisplayService.isUnlocked(run.context)) null
+                else run.frameReader.captureLatest(run.reader, scope, windowGeneration)
+            } catch (_: Exception) {
+                null
+            }
+            if (claimed.compareAndSet(false, true)) {
+                deferred.complete(bitmap)
+            } else {
+                bitmap?.recycle()
+                deferred.complete(null)
+            }
+        }
+        if (!posted) return null
+        val result = withTimeoutOrNull(250L) { deferred.await() }
+        if (result == null && !claimed.compareAndSet(false, true)) {
+            runCatching { deferred.await()?.recycle() }
+        }
+        return result
     }
 
     private fun interrupted(): Result<Scope> = Result.failure(IllegalStateException("Independent display changed or stopped."))

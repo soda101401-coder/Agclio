@@ -11,6 +11,8 @@ import java.nio.ByteBuffer
 internal class BackgroundPhoneFrameReader {
     private val pixels = BackgroundPhonePixels()
     private var working: Bitmap? = null
+    private var workingScope: ExperimentalPhoneSession.Scope? = null
+    private var workingWindowGeneration: Long = -1L
 
     // Owned exclusively by the ImageReader worker, including the final close.
     private var pending: Image? = null
@@ -31,7 +33,10 @@ internal class BackgroundPhoneFrameReader {
         return null
     }
 
-    fun copy(image: Image, width: Int, height: Int): Bitmap? {
+    fun copy(
+        image: Image, width: Int, height: Int,
+        scope: ExperimentalPhoneSession.Scope? = null, windowGeneration: Long = -1L,
+    ): Bitmap? {
         val plane = image.planes.singleOrNull() ?: return null
         if (image.width != width || image.height != height || plane.pixelStride != 4) return null
         val packed = pixels.pack(plane.buffer, width * 4, plane.rowStride, height) ?: return null
@@ -41,7 +46,23 @@ internal class BackgroundPhoneFrameReader {
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { working = it }
         }
         mutable.copyPixelsFromBuffer(packed)
+        workingScope = scope
+        workingWindowGeneration = windowGeneration
         return mutable.copy(Bitmap.Config.ARGB_8888, false)
+    }
+
+    /** Drain any pending ImageReader frame for [scope] and return an independent immutable copy. */
+    fun captureLatest(
+        reader: ImageReader, scope: ExperimentalPhoneSession.Scope, windowGeneration: Long,
+    ): Bitmap? {
+        drain(reader, scope)
+        take(scope)?.use { image ->
+            return copy(image, scope.width, scope.height, scope, windowGeneration)
+        }
+        val cached = working ?: return null
+        if (workingScope !== scope || workingWindowGeneration != windowGeneration ||
+            cached.width != scope.width || cached.height != scope.height) return null
+        return cached.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     /** The listener is detached first. Finish an in-flight Image read before closing its storage. */
@@ -54,6 +75,8 @@ internal class BackgroundPhoneFrameReader {
             } finally {
                 working?.recycle()
                 working = null
+                workingScope = null
+                workingWindowGeneration = -1L
                 pixels.clear()
             }
         }

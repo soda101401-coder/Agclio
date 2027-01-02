@@ -25,6 +25,7 @@ import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import java.io.File
 import java.util.concurrent.Executors
@@ -71,7 +72,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             synchronized(lock) { releaseLocked(syncRestoreAudio = true) }
             exitProcess(0)
         }
-        if (code !in CREATE..RESUME || code == CREATE + 1) return super.onTransact(code, data, reply, flags)
+        if (code !in CREATE..SWIPE || code == CREATE + 1) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         checkNotNull(reply)
         if (getCallingUid() != appUid || Process.myUid() != SHELL_UID) {
@@ -113,6 +114,29 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                             val current = requireOwned(owner, displayId)
                             injectKey(current, keyCode)
                             reply.writeNoException()
+                        }
+                        TAP -> {
+                            val displayId = data.readInt()
+                            val x = data.readFloat()
+                            val y = data.readFloat()
+                            val longPress = data.readInt() != 0
+                            val doubleTap = data.readInt() != 0
+                            val current = requireOwned(owner, displayId)
+                            val dispatched = injectTap(current, x, y, longPress, doubleTap)
+                            reply.writeNoException()
+                            reply.writeInt(if (dispatched) 1 else 0)
+                        }
+                        SWIPE -> {
+                            val displayId = data.readInt()
+                            val x1 = data.readFloat()
+                            val y1 = data.readFloat()
+                            val x2 = data.readFloat()
+                            val y2 = data.readFloat()
+                            val durationMs = data.readLong()
+                            val current = requireOwned(owner, displayId)
+                            val dispatched = injectSwipe(current, x1, y1, x2, y2, durationMs)
+                            reply.writeNoException()
+                            reply.writeInt(if (dispatched) 1 else 0)
                         }
                         FOREGROUND -> {
                             val current = requireOwned(owner, data.readInt())
@@ -251,6 +275,100 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         if (injectViaInputManager(down, displayId, 0) && injectViaInputManager(up, displayId, 1)) return
         check(runShell("/system/bin/input", "-d", displayId.toString(), "keyevent", keyCode.toString())) {
             "Android refused key event $keyCode on display #$displayId."
+        }
+    }
+
+    private fun injectTap(
+        current: OwnedDisplay, x: Float, y: Float, longPress: Boolean, doubleTap: Boolean,
+    ): Boolean {
+        verifyOwnerUnlocked(current.owner)
+        val display = current.display.display
+        check(display.isValid) { "Android removed the independent display." }
+        val displayId = display.displayId
+        val mode = display.mode
+        check(displayId != Display.DEFAULT_DISPLAY && !(longPress && doubleTap) &&
+            x.isFinite() && y.isFinite() &&
+            x >= 0f && x <= mode.physicalWidth.toFloat() &&
+            y >= 0f && y <= mode.physicalHeight.toFloat()) {
+            "Invalid independent display touch request."
+        }
+        if (inputInjector == null || setEventDisplayId == null) return false
+        val holdMs = if (longPress) 600L else 20L
+        if (!injectTouchStroke(displayId, x, y, holdMs, failIfDownRejected = false)) return false
+        if (doubleTap) {
+            SystemClock.sleep(90L)
+            injectTouchStroke(displayId, x, y, 20L, failIfDownRejected = true)
+        }
+        return true
+    }
+
+    private fun injectTouchStroke(
+        displayId: Int, x: Float, y: Float, holdMs: Long, failIfDownRejected: Boolean,
+    ): Boolean {
+        val downTime = SystemClock.uptimeMillis()
+        if (!injectMotion(displayId, downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)) {
+            if (failIfDownRejected) throw IllegalStateException("Touch injection interrupted mid-gesture.")
+            return false
+        }
+        if (holdMs > 0L) SystemClock.sleep(holdMs)
+        val upTime = SystemClock.uptimeMillis()
+        if (!injectMotion(displayId, downTime, upTime, MotionEvent.ACTION_UP, x, y, 1)) {
+            injectMotion(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x, y, 0)
+            throw IllegalStateException("Touch release unconfirmed on display #$displayId.")
+        }
+        return true
+    }
+
+    private fun injectSwipe(
+        current: OwnedDisplay, x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long,
+    ): Boolean {
+        verifyOwnerUnlocked(current.owner)
+        val display = current.display.display
+        check(display.isValid) { "Android removed the independent display." }
+        val displayId = display.displayId
+        val mode = display.mode
+        val maxW = mode.physicalWidth.toFloat()
+        val maxH = mode.physicalHeight.toFloat()
+        check(displayId != Display.DEFAULT_DISPLAY &&
+            x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite() &&
+            x1 >= 0f && x1 <= maxW && y1 >= 0f && y1 <= maxH &&
+            x2 >= 0f && x2 <= maxW && y2 >= 0f && y2 <= maxH) {
+            "Invalid independent display swipe request."
+        }
+        if (inputInjector == null || setEventDisplayId == null) return false
+        val clampedDuration = durationMs.coerceIn(50L, 5_000L)
+        val steps = (clampedDuration / 16L).coerceIn(4L, 60L).toInt()
+        val downTime = SystemClock.uptimeMillis()
+        if (!injectMotion(displayId, downTime, downTime, MotionEvent.ACTION_DOWN, x1, y1, 0)) return false
+        for (i in 1..steps) {
+            val fraction = i.toFloat() / steps.toFloat()
+            val targetTime = downTime + (clampedDuration * i) / steps
+            val wait = targetTime - SystemClock.uptimeMillis()
+            if (wait > 0L) SystemClock.sleep(wait)
+            val cx = x1 + (x2 - x1) * fraction
+            val cy = y1 + (y2 - y1) * fraction
+            if (!injectMotion(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, cx, cy, 0)) {
+                injectMotion(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, cx, cy, 0)
+                throw IllegalStateException("Swipe move unconfirmed on display #$displayId.")
+            }
+        }
+        val upTime = SystemClock.uptimeMillis()
+        if (!injectMotion(displayId, downTime, upTime, MotionEvent.ACTION_UP, x2, y2, 1)) {
+            injectMotion(displayId, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x2, y2, 0)
+            throw IllegalStateException("Swipe release unconfirmed on display #$displayId.")
+        }
+        return true
+    }
+
+    private fun injectMotion(
+        displayId: Int, downTime: Long, eventTime: Long, action: Int, x: Float, y: Float, mode: Int,
+    ): Boolean {
+        val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
+        return try {
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            injectViaInputManager(event, displayId, mode)
+        } finally {
+            event.recycle()
         }
     }
 
@@ -470,6 +588,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         const val FOREGROUND = CREATE + 5
         const val RECOVER = CREATE + 6
         const val RESUME = CREATE + 7
+        const val TAP = CREATE + 8
+        const val SWIPE = CREATE + 9
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000
         private const val SHELL_PACKAGE = "com.android.shell"

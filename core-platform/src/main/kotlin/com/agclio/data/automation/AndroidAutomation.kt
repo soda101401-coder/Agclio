@@ -42,8 +42,18 @@ object AndroidAutomation {
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
     private val elementSequence = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var previousSnapshot: UiSnapshot? = null
+    @Volatile private var cachedTreeWindowGen: Long = -1L
+    @Volatile private var cachedTreeChanges: Long = -1L
+    @Volatile private var cachedTreeEntries: List<Pair<AccessibilityNodeInfo, String>> = emptyList()
     internal val frameGuard = AutomationFrameGuard()
-    internal fun forgetElements() { elements.clear(); previousSnapshot = null; frameGuard.invalidate() }
+    internal fun forgetElements() {
+        elements.clear()
+        previousSnapshot = null
+        cachedTreeWindowGen = -1L
+        cachedTreeChanges = -1L
+        cachedTreeEntries = emptyList()
+        frameGuard.invalidate()
+    }
     private fun component(context: Context) = ComponentName(context, AutomationAccessibilityService::class.java)
 
     fun isServiceRunning(): Boolean = AutomationAccessibilityService.instance != null
@@ -255,8 +265,8 @@ object AndroidAutomation {
         return when (name) {
             "android_get_status" -> status(context, svc)
             "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-            "android_tap" -> MainDisplayActions.tap(context, svc, args)
-            "android_type_text" -> MainDisplayActions.typeText(svc, args)
+            "android_tap" -> MainDisplayActions.tap(context, svc, args, settleMotion)
+            "android_type_text" -> MainDisplayActions.typeText(svc, args, settleMotion)
             "android_scroll" -> MainDisplayActions.scroll(context, svc, args, settleMotion)
             "android_swipe" -> MainDisplayActions.swipe(context, svc, args, settleMotion)
             "android_global_action" -> globalAction(svc, args.getString("action"))
@@ -508,15 +518,57 @@ object AndroidAutomation {
         val allWindows = !compact && args.optBoolean("all_windows")
         val max = args.optInt("max_elements", if (compact) 120 else 300).coerceIn(10, 2000)
         val bounds = args.optBoolean("include_bounds")
-        val read = AndroidUiTreeRead(args.optString("tree_profile"), svc.mainDisplayChanges)
+        val profile = args.optString("tree_profile")
+        val since = args.optString("since_snapshot")
+        val read = AndroidUiTreeRead(profile, svc.mainDisplayChanges)
         val previous = previousSnapshot
-        forgetElements()
+        val prevWindowGen = cachedTreeWindowGen
+        val prevChanges = cachedTreeChanges
+        val prevEntries = cachedTreeEntries
+        val beforeWindowGen = svc.currentWindowGeneration()
+        val beforeChanges = svc.mainDisplayChanges.value
         val roots = if (allWindows) AndroidUiTreeRead.withMainWindows(svc) { windows ->
             windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
         }
         else listOfNotNull((checkedRoot ?: read.activeRoot(svc))?.let { "${it.packageName}" to it })
-        if (roots.isEmpty()) return "No window content available (the screen may be off, or showing a secure lock screen)."
+        if (roots.isEmpty()) {
+            forgetElements()
+            return "No window content available (the screen may be off, or showing a secure lock screen)."
+        }
         read.rootsReady()
+        if (compact && !allWindows) {
+            val root = roots.single().second
+            val expectedScope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
+            if (canShortCircuitTreeRead(
+                    since = since, treeProfile = profile, compact = compact, allWindows = allWindows,
+                    previous = previous, expectedScope = expectedScope,
+                    cachedWindowGeneration = prevWindowGen, currentWindowGeneration = beforeWindowGen,
+                    cachedDisplayChanges = prevChanges, currentDisplayChanges = beforeChanges,
+                    cachedElementCount = prevEntries.size,
+                ) && svc.mainDisplayChanges.value == beforeChanges && svc.currentWindowGeneration() == beforeWindowGen
+            ) {
+                elements.clear()
+                frameGuard.invalidate()
+                val shortRows = linkedMapOf<String, String>()
+                for ((node, row) in prevEntries) {
+                    val id = "e${elementSequence.incrementAndGet()}"
+                    elements[id] = node
+                    shortRows[id] = row
+                }
+                val snapshot = UiSnapshot.capture(
+                    expectedScope, shortRows, truncated = false,
+                    includeBounds = bounds, foldLabels = filter == null && !bounds,
+                )
+                previousSnapshot = snapshot
+                cachedTreeWindowGen = beforeWindowGen
+                cachedTreeChanges = beforeChanges
+                cachedTreeEntries = prevEntries
+                read.walkFinished()
+                val body = read.finish(snapshot.render(shortRows, previous, since), shortRows.size, false, cacheHit = true)
+                return PhoneAppMemory.withNotes(svc, root.packageName?.toString(), "main:${svc.foregroundPackage.orEmpty()}", body)
+            }
+        }
+        forgetElements()
         val shortRows = if (compact) linkedMapOf<String, String>() else null
         val out = StringBuilder()
         var count = 0
@@ -587,7 +639,12 @@ object AndroidAutomation {
             val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
             val snapshot = UiSnapshot.capture(scope, shortRows, truncated, includeBounds = bounds, foldLabels = filter == null && !bounds)
             previousSnapshot = snapshot
-            snapshot.render(shortRows, previous, args.optString("since_snapshot"))
+            if (!truncated && svc.mainDisplayChanges.value == beforeChanges && svc.currentWindowGeneration() == beforeWindowGen) {
+                cachedTreeWindowGen = beforeWindowGen
+                cachedTreeChanges = beforeChanges
+                cachedTreeEntries = shortRows.entries.mapNotNull { (id, row) -> elements[id]?.let { it to row } }
+            }
+            snapshot.render(shortRows, previous, since)
         } else {
             if (count == 0) out.append(if (filter != null) "No elements match \"$filter\".\n" else "No readable elements; try android_screenshot.\n")
             if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")
