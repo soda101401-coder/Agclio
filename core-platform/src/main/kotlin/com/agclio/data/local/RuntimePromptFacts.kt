@@ -28,6 +28,9 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
             displayName = if (isRootExecutor) "独立 Linux (Root)" else "独立 Linux",
             canReadAppFiles = isRootExecutor,
             executionNotes = "- Linux (${distro.libc.name.lowercase()}). Use guest paths. Mapped projects: $projectsPath when configured." +
+                "\n- Batch related short commands in the same working directory into one execution call when the tool supports it. Preserve each step's output and propagate failures." +
+                "\n- Use separate calls when a result must guide the next action, a step needs approval, or the user requests separate calls." +
+                "\n- Start long-running commands once. If the tool returns a session, use it to wait for completion and collect output." +
                 (if (isRootExecutor)
                     "\n- Running as full root (uid=0) in native kernel chroot. Android host directories are mounted under `/mnt/android/` (`/mnt/android/sdcard`, `/mnt/android/data-adb`, `/mnt/android/data`, `/mnt/android/system`, `/mnt/android/vendor`, `/mnt/android/apex`)." +
                     "\n- Run Android host commands directly in PID 1's global mount namespace (e.g. `pm`, `am`, `settings`, `getprop`, `setprop`, `dumpsys`, `magisk`, `ksud`): `android-root PROGRAM [ARG ...]` or `android-root -c 'COMMAND'`."
