@@ -182,8 +182,7 @@ internal fun ComposerQuickModelPopover(
                 modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(AgclioDesign.spacing.sm),
                 cornerRadius = AgclioDesign.radii.composer,
-                backdrop = false,
-                opaque = true
+                backdrop = true
             ) {
                 Box(
                     Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
