@@ -343,7 +343,7 @@ impl Binding{
             }
             argv.push(format!("{key}={value}"));
         }
-        argv.extend([p.git.clone(),"-C".to_owned(),dir.to_owned()]);
+        argv.extend([p.git.clone(),"-c".to_owned(),format!("safe.directory={dir}"),"-C".to_owned(),dir.to_owned()]);
         argv.extend(args.iter().map(|s|(*s).to_owned()));
         let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None).await?;
         if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
@@ -517,8 +517,14 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let project = Path::new(dir).canonicalize()?;
     let relative = project.strip_prefix(&root).map_err(|_| io::Error::other("Git project is outside shared workspace"))?;
     let guest = Path::new(&binding.plan.guest_root).join(relative);
+    let guest_dir = guest.to_string_lossy().into_owned();
     let mut argv = binding.plan.argv.clone();
-    argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
+    argv.extend([
+        "-c".to_owned(),
+        format!("safe.directory={guest_dir}"),
+        "-C".to_owned(),
+        guest_dir,
+    ]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch" | "clone")) { 600 } else { 90 };
     // Let the supervised Git process finish independently of the HTTP caller.
