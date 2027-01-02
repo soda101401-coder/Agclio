@@ -188,6 +188,9 @@ data class ProviderControlCatalogResponse(
     val snapshotRevision:Long?=null,
     val snapshotEpoch:Long?=null,
     val snapshotValues:Map<String,JsonElement>?=null,
+    /** Session-specific choices and values projected by Rust at snapshotEpoch/revision; absent on old bridges. */
+    val sessionOptions: List<ConfigOption>? = null,
+    val unsupportedSessionControls: List<String>? = null,
 )
 
 @Serializable

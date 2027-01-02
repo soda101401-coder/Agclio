@@ -84,4 +84,15 @@ class ModelBoundDraftControlsTest {
         assertEquals("true", asleep.url.queryParameter("cacheOnly"))
         assertEquals("false", asleep.url.queryParameter("wake"))
     }
+
+    @Test fun rustSessionOptionReceiptNeverCrossesControlBasisEpochOrFutureRevision() {
+        val observed = ProviderControlCatalogResponse(true, "work", ProviderControlCatalog(ProviderId.DSH), "native",
+            snapshotEpoch = 4, snapshotRevision = 12, sessionOptions = emptyList())
+        assertEquals(true, observed.canUseSessionOptions(4, 12, true))
+        assertEquals(true, observed.canUseSessionOptions(4, 99, true))
+        assertFalse(observed.canUseSessionOptions(4, 11, true))
+        assertFalse(observed.canUseSessionOptions(5, 99, true))
+        assertFalse(observed.canUseSessionOptions(4, 99, false))
+        assertFalse(observed.copy(sessionOptions = null).canUseSessionOptions(4, 99, true))
+    }
 }

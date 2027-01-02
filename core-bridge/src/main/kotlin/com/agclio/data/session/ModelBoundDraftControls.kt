@@ -144,3 +144,9 @@ internal fun ProviderControlCatalog.retainKnownModelStructure(previous: Provider
 
 fun ProviderControlCatalog.explicitlyUnsupportedControlIds(model: String): Set<String> =
     setOf("effort", "reasoningEffort", "variant", "thinking").filterTo(mutableSetOf()) { explicitlyUnsupportedControl(model, it) }
+
+/** A Rust-resolved session option receipt may survive unrelated transcript revisions,
+ * never a changed control basis, bridge generation, or a not-yet-observed revision. */
+internal fun ProviderControlCatalogResponse.canUseSessionOptions(epoch: Long, revision: Long, sameBasis: Boolean): Boolean =
+    sessionOptions != null && sameBasis && epoch != 0L && snapshotEpoch == epoch &&
+        snapshotRevision?.let { it in 1L..revision } == true

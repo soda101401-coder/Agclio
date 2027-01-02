@@ -97,4 +97,18 @@ class AgySupplementReceiptTest {
         ordinary.finish(transaction, MessageDeliveryFeedback.Accepted)
         assertEquals(null, ordinary.row().supplementDelivery)
     }
+
+    @Test fun canonicalQueueAndOwnerWinEvenWhenLegacyRawFieldsDisagree() {
+        val original = snapshot(queued = transaction)
+        val owner = original.agySupplementOwner()!!
+        fun canonical(ids: List<String>?, hub: CanonicalAgyHubOwner? = CanonicalAgyHubOwner("app:linux", "9")) =
+            original.copy(canonicalMeta = SessionCanonicalMeta(chatChrome = CanonicalChatChrome(
+                agyQueuedClientIds = ids, agyHubOwner = hub)))
+        assertEquals(SupplementDelivery.QUEUED, canonical(listOf(transaction)).agySupplementDelivery(owner, transaction))
+        assertEquals(SupplementDelivery.UNCONFIRMED, canonical(emptyList()).agySupplementDelivery(owner, transaction))
+        assertEquals(SupplementDelivery.UNCONFIRMED, canonical(null).agySupplementDelivery(owner, transaction))
+        assertEquals(null, canonical(listOf(transaction), null).agySupplementOwner())
+        assertEquals(SupplementDelivery.UNCONFIRMED,
+            canonical(listOf(transaction), CanonicalAgyHubOwner("app:linux", "10")).agySupplementDelivery(owner, transaction))
+    }
 }

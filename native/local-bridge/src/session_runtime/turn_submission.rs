@@ -67,6 +67,22 @@ impl SubmittedTurn {
 }
 
 // Exact native admission and persistence are independent facts. The current
+// Managed clients use their stable transaction ID as the native editor echo
+// for providers whose protocol accepts that exact string. Old/direct callers
+// may still supply their own explicit native ID; never replace it. Do this
+// only after the original intent fingerprint so old send receipts stay valid.
+fn native_editor_echo_defaults(provider:ProviderId, params:&mut serde_json::Map<String,Value>, txn:&str) {
+    let field=match provider {
+        ProviderId::Agy => "clientMessageId",
+        ProviderId::Codex => "clientUserMessageId",
+        ProviderId::Dsh => "requestId",
+        // Claude UUID and OpenCode's ordered message ID need a verified
+        // txn-to-native mapping before their existing client contract retires.
+        _ => return,
+    };
+    params.entry(field.to_owned()).or_insert_with(||json!(txn));
+}
+
 // Codex drivers validate these receipts before returning Ok. Expose that
 // evidence, rather than making the direct UI infer it from the journal.
 fn has_native_admission_receipt(ack: &Value) -> bool {
@@ -286,6 +302,7 @@ pub(super) async fn submit_linked(
         if let Some(obj) = params.as_object_mut() {
             if let Some(ref id) = txn_id {
                 obj.entry("clientTxnId".to_owned()).or_insert_with(|| json!(id));
+                native_editor_echo_defaults(provider,obj,id);
             }
             if let Some(mode) = delivery_mode {
                 obj.entry("deliveryMode".to_owned()).or_insert_with(|| json!(mode));
@@ -554,5 +571,27 @@ fn replay_native_shaped_admission_receipts_without_claiming_terminal() {
             "{}", row["label"]);
         let fresh = SubmittedTurn::Fresh { ack, resources_pending: false, receipt_durable: false };
         assert!(!fresh.is_durably_accepted(), "an admission receipt is not a durable journal commit");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn managed_editor_echo_is_bound_to_the_transaction_without_replacing_legacy_identity() {
+    for (provider,field) in [(ProviderId::Agy,"clientMessageId"),(ProviderId::Codex,"clientUserMessageId"),(ProviderId::Dsh,"requestId")] {
+        let mut params=serde_json::Map::new();
+        native_editor_echo_defaults(provider,&mut params,"editor-txn");
+        assert_eq!(params[field],"editor-txn");
+        params.insert(field.into(),json!("explicit-native-id"));
+        native_editor_echo_defaults(provider,&mut params,"other-txn");
+        assert_eq!(params[field],"explicit-native-id");
+        // Recovered/replayed native requests keep the same first identity.
+        let previous=params.clone();
+        native_editor_echo_defaults(provider,&mut params,"editor-txn");
+        assert_eq!(params,previous);
+    }
+    for provider in [ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp] {
+        let mut params=serde_json::Map::new();
+        native_editor_echo_defaults(provider,&mut params,"txn");
+        assert!(params.is_empty());
     }
 }
