@@ -374,6 +374,7 @@ mod tests {
             ts_ms,
             delta,
             canonical_meta: None,
+            markdown_block_patch: None,
         })
     }
 

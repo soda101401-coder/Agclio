@@ -27,6 +27,7 @@ pub mod subagent_types;
 pub mod sync;
 pub(crate) mod native_history;
 pub(crate) mod native_projection;
+pub mod markdown_blocks;
 pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;

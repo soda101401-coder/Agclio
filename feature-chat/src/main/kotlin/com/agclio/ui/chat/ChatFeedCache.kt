@@ -16,6 +16,7 @@ import com.agclio.ui.components.MarkdownBlock
 import com.agclio.ui.components.diagnosticText
 import com.agclio.ui.components.diagnosticOnlyFooterText
 import com.agclio.ui.components.parseMarkdownBlocks
+import com.agclio.ui.components.toUiMarkdownBlock
 
 private fun turnExecutionFeedKey(anchor: String) = "completed_tools_$anchor"
 
@@ -393,8 +394,10 @@ object ChatFeedCache {
                 }
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
-                    if (md.isNotBlank()) {
-                        val parsed = if (isStreaming && sb === lastBlock && sessionParser != null) {
+                    if (sb.markdownBlocks.isNotEmpty() || md.isNotBlank()) {
+                        val parsed = if (sb.markdownBlocks.isNotEmpty()) {
+                            sb.markdownBlocks.map { it.toUiMarkdownBlock() }
+                        } else if (isStreaming && sb === lastBlock && sessionParser != null) {
                             sessionParser.parseStreamingMarkdown(msg, sb.id, md)
                         } else {
                             parseProse(md, retain = !isStreaming || sb !== lastBlock)

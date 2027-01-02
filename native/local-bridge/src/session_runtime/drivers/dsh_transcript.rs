@@ -32,13 +32,13 @@ fn message_content(message:&Value)->(String,Option<String>,Vec<crate::session_ru
         for part in content {
             let Some(value)=part["text"].as_str().filter(|s|!s.is_empty()) else{continue};
             match part["type"].as_str(){
-                Some("text")=>{text.push_str(value);blocks.push(MessageBlock::Text{text:value.into()});}
+                Some("text")=>{text.push_str(value);blocks.push(MessageBlock::Text{text:value.into(),markdown_blocks:Vec::new()});}
                 Some("reasoning")=>{thought.push_str(value);blocks.push(MessageBlock::Reasoning{text:value.into()});}
                 _=>{}
             }
         }
     }else{
-        if let Some(value)=message["text"].as_str(){text.push_str(value);blocks.push(MessageBlock::Text{text:value.into()});}
+        if let Some(value)=message["text"].as_str(){text.push_str(value);blocks.push(MessageBlock::Text{text:value.into(),markdown_blocks:Vec::new()});}
     }
     if thought.is_empty(){if let Some(value)=message["reasoning"].as_str().filter(|s|!s.is_empty()){
         thought.push_str(value);blocks.insert(0,MessageBlock::Reasoning{text:value.into()});
@@ -311,7 +311,7 @@ impl FollowTranscript{
             };
             if part.is_empty(){continue}
             if reasoning{thought.push_str(&part);blocks.push(MessageBlock::Reasoning{text:part});}
-            else{text.push_str(&part);blocks.push(MessageBlock::Text{text:part});}
+            else{text.push_str(&part);blocks.push(MessageBlock::Text{text:part,markdown_blocks:Vec::new()});}
         }
         if store.inspect_snapshot(key,|s|s.messages.iter().any(|m|m.id==active.id&&m.meta.get("dshAttempt").is_none())).unwrap_or(false){self.active=None;return}
         if !text.is_empty()||!thought.is_empty(){
@@ -354,7 +354,7 @@ impl FollowTranscript{
             use crate::session_runtime::types::MessageBlock;
             store.apply_delta(key,SessionDelta::MessageUpsert{message:SessionMessage{
                 id:active.id.clone(),role:"assistant".into(),text:if reasoning{String::new()}else{text.into()},
-                thought:reasoning.then(||text.to_owned()),tool_calls:Vec::new(),blocks:vec![if reasoning{MessageBlock::Reasoning{text:text.into()}}else{MessageBlock::Text{text:text.into()}}],
+                thought:reasoning.then(||text.to_owned()),tool_calls:Vec::new(),blocks:vec![if reasoning{MessageBlock::Reasoning{text:text.into()}}else{MessageBlock::Text{text:text.into(),markdown_blocks:Vec::new()}}],
                 content_rev:0,turn_id:Some(active.turn.clone()),streaming:true,meta:json!({"dshAttempt":active.native_id}),updated_at_ms:timestamp(inner)
             }});
         }else if reasoning{store.apply_delta(key,SessionDelta::ThoughtAppend{message_id:active.id.clone(),turn_id:Some(active.turn.clone()),delta:text.into()});}

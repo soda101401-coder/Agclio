@@ -1117,12 +1117,18 @@ fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
             },
             super::types::MessageBlock::Text {
                 text: "Step 1 done. ".to_owned(),
+                markdown_blocks: vec![super::types::CanonicalMarkdownBlock::Paragraph {
+                    text: "Step 1 done.".to_owned(),
+                }],
             },
             super::types::MessageBlock::ToolCall {
                 tool_id: "tool-2".to_owned(),
             },
             super::types::MessageBlock::Text {
                 text: "All finished.".to_owned(),
+                markdown_blocks: vec![super::types::CanonicalMarkdownBlock::Paragraph {
+                    text: "All finished.".to_owned(),
+                }],
             },
         ]
     );

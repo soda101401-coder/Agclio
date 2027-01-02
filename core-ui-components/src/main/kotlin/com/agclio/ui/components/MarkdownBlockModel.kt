@@ -116,3 +116,48 @@ internal object MarkdownBlockCache {
         return patched
     }
 }
+
+fun com.agclio.domain.model.CanonicalMarkdownBlock.toUiMarkdownBlock(): MarkdownBlock = when (this) {
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Paragraph -> MarkdownBlock.Paragraph(text)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Alert -> MarkdownBlock.Alert(
+        type = when (alertType.uppercase()) {
+            "TIP" -> AlertType.TIP
+            "IMPORTANT" -> AlertType.IMPORTANT
+            "WARNING" -> AlertType.WARNING
+            "CAUTION" -> AlertType.CAUTION
+            else -> AlertType.NOTE
+        },
+        title = title,
+        text = text,
+    )
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Header -> MarkdownBlock.Header(level, text)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Bullet -> MarkdownBlock.Bullet(indent, text)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Numbered -> MarkdownBlock.Numbered(number, text, indent)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Task -> MarkdownBlock.Task(isChecked, text, indent)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Blockquote -> MarkdownBlock.Blockquote(text)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Code -> MarkdownBlock.Code(language, code)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.CopyCard -> MarkdownBlock.CopyCard(title, text)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Math -> MarkdownBlock.Math(latex, isDisplay)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Mermaid -> MarkdownBlock.Mermaid(code)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.A2Ui -> MarkdownBlock.A2Ui(json, complete)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.McpCard -> MarkdownBlock.McpCard(json, complete)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.InteractiveUi -> MarkdownBlock.InteractiveUi(htmlCode, title, complete, filePath)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.MemoryChip -> MarkdownBlock.MemoryChip(body, complete)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Image -> MarkdownBlock.Image(alt, url)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Video -> MarkdownBlock.Video(alt, url)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Audio -> MarkdownBlock.Audio(alt, url)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.YouTubeVideo -> MarkdownBlock.YouTubeVideo(videoId, originalUrl, title, customThumbnailUrl)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Details -> MarkdownBlock.Details(summary, body, defaultOpen)
+    is com.agclio.domain.model.CanonicalMarkdownBlock.Table -> MarkdownBlock.Table(
+        headers = headers,
+        rows = rows,
+        alignments = alignments.map { align ->
+            when (align.uppercase()) {
+                "CENTER" -> TableAlignment.CENTER
+                "RIGHT" -> TableAlignment.RIGHT
+                else -> TableAlignment.LEFT
+            }
+        },
+    )
+    is com.agclio.domain.model.CanonicalMarkdownBlock.HorizontalRule -> MarkdownBlock.HorizontalRule
+}

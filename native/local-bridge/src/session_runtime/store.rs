@@ -61,6 +61,7 @@ struct SessionSlot {
     unpersisted_stream_bytes: usize,
     last_persist_ms: i64,
     projection_dirty: ProjectionDirty,
+    markdown_streams: HashMap<(String, usize), super::markdown_blocks::IncrementalMarkdownState>,
 }
 
 impl SessionSlot {
@@ -81,6 +82,7 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: now,
             projection_dirty: ProjectionDirty::ALL,
+            markdown_streams: HashMap::new(),
         }
     }
 
@@ -88,6 +90,17 @@ impl SessionSlot {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         snapshot.bridge_epoch = bridge_epoch;
         sync_canonical_meta(&mut snapshot);
+        for msg in &mut snapshot.messages {
+            if msg.role == "assistant" {
+                for block in &mut msg.blocks {
+                    if let MessageBlock::Text { text, markdown_blocks } = block {
+                        if markdown_blocks.is_empty() && !text.is_empty() {
+                            *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
+                        }
+                    }
+                }
+            }
+        }
         let last_touch_ms = snapshot.updated_at_ms.max(now_ms());
         let durable_revision = snapshot.revision;
         Self {
@@ -104,6 +117,7 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: last_touch_ms,
             projection_dirty: ProjectionDirty::ALL,
+            markdown_streams: HashMap::new(),
         }
     }
 
@@ -487,6 +501,7 @@ impl SessionStore {
             slot.storage_dirty.merge(sqlite_rows::Dirty::replacement(&slot.snapshot,&snapshot));
             slot.snapshot = snapshot.clone();
             slot.projection_dirty = ProjectionDirty::default();
+            slot.markdown_streams.clear();
             if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
@@ -500,6 +515,7 @@ impl SessionStore {
                     snapshot: Box::new(snapshot.clone()),
                 },
                 canonical_meta: None,
+                markdown_block_patch: None,
             });
             slot.push_event(event);
             snapshot
@@ -598,6 +614,21 @@ impl SessionStore {
             let mut delta = prepare_wire_delta(&slot.snapshot, delta, &mut usage_inputs_changed);
             let mut usage_prices_complete = None;
             match &mut delta {
+                SessionDelta::MessageUpsert { message } => {
+                    if message.role == "assistant" {
+                        if message.blocks.is_empty() {
+                            message.blocks = synthesize_default_blocks(message);
+                        } else {
+                            for block in &mut message.blocks {
+                                if let MessageBlock::Text { text, markdown_blocks } = block {
+                                    if markdown_blocks.is_empty() && !text.is_empty() {
+                                        *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 SessionDelta::ContextUpdated { context_state } => {
                     super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
                 }
@@ -632,9 +663,11 @@ impl SessionStore {
                 .then(|| slot.snapshot.canonical_meta.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
+            let mut markdown_block_patch: Option<super::types::MarkdownBlockPatch> = None;
             if matches!(&delta,SessionDelta::SnapshotReplaced{..}){
                 // Replacement reducer owns the whole new snapshot. Move (do not
                 // clone) the former vector and compare the normalized rows once.
+                slot.markdown_streams.clear();
                 let previous=std::mem::take(&mut slot.snapshot.messages);
                 apply_delta_to_snapshot(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.merge(sqlite_rows::Dirty::replacement_messages(&previous,&slot.snapshot.messages));
@@ -642,6 +675,37 @@ impl SessionStore {
                 slot.storage_dirty.mark_delta(&slot.snapshot,&delta);
                 let folded_rows=apply_delta_to_snapshot_with_fold_rows(&mut slot.snapshot,&delta,next_rev,ts);
                 slot.storage_dirty.mark_rows(folded_rows);
+                match &delta {
+                    SessionDelta::MessageAppend { message_id, role, .. } if role == "assistant" => {
+                        if let Some(msg) = slot.snapshot.messages.iter_mut().find(|m| m.id == *message_id) {
+                            if let Some((block_idx, MessageBlock::Text { text, markdown_blocks })) =
+                                msg.blocks.iter_mut().enumerate().rev().find(|(_, b)| matches!(b, MessageBlock::Text { .. }))
+                            {
+                                let state = slot.markdown_streams.entry((message_id.clone(), block_idx)).or_default();
+                                let (parsed, patch) = state.update(message_id, block_idx, text);
+                                *markdown_blocks = parsed;
+                                markdown_block_patch = Some(patch);
+                            }
+                        }
+                    }
+                    SessionDelta::MessageFinish { message_id, .. } => {
+                        if let Some(msg) = slot.snapshot.messages.iter_mut().find(|m| m.id == *message_id && m.role == "assistant") {
+                            for (block_idx, b) in msg.blocks.iter_mut().enumerate() {
+                                if let MessageBlock::Text { text, markdown_blocks } = b {
+                                    let state = slot.markdown_streams.entry((message_id.clone(), block_idx)).or_default();
+                                    let (parsed, patch) = state.update(message_id, block_idx, text);
+                                    *markdown_blocks = parsed;
+                                    markdown_block_patch = Some(patch);
+                                }
+                            }
+                        }
+                        slot.markdown_streams.retain(|(mid, _), _| mid != message_id);
+                    }
+                    SessionDelta::MessageUpsert { message } => {
+                        slot.markdown_streams.retain(|(mid, _), _| mid != &message.id);
+                    }
+                    _ => {}
+                }
             }
             if let Some(prices_complete) = usage_prices_complete {
                 slot.snapshot.bridge_epoch = epoch;
@@ -708,6 +772,7 @@ impl SessionStore {
                 ts_ms: ts,
                 delta,
                 canonical_meta,
+                markdown_block_patch,
             });
             slot.push_event(event.clone());
             let snap = delta_is_durable.then(|| slot.snapshot.clone());
@@ -974,8 +1039,14 @@ fn synthesize_default_blocks(msg: &SessionMessage) -> Vec<MessageBlock> {
         });
     }
     if !msg.text.is_empty() {
+        let markdown_blocks = if msg.role == "assistant" {
+            super::markdown_blocks::parse_markdown_blocks(&msg.text)
+        } else {
+            Vec::new()
+        };
         blocks.push(MessageBlock::Text {
             text: msg.text.clone(),
+            markdown_blocks,
         });
     }
     blocks
@@ -985,11 +1056,12 @@ fn append_text_block(blocks: &mut Vec<MessageBlock>, chunk: &str) {
     if chunk.is_empty() {
         return;
     }
-    if let Some(MessageBlock::Text { text }) = blocks.last_mut() {
+    if let Some(MessageBlock::Text { text, .. }) = blocks.last_mut() {
         text.push_str(chunk);
     } else {
         blocks.push(MessageBlock::Text {
             text: chunk.to_owned(),
+            markdown_blocks: Vec::new(),
         });
     }
 }
@@ -1021,6 +1093,14 @@ fn ensure_tool_block(blocks: &mut Vec<MessageBlock>, tool_id: &str) {
 fn normalize_message_blocks(msg: &mut SessionMessage, prev_rev: u64) {
     if msg.blocks.is_empty() {
         msg.blocks = synthesize_default_blocks(msg);
+    } else if msg.role == "assistant" {
+        for block in &mut msg.blocks {
+            if let MessageBlock::Text { text, markdown_blocks } = block {
+                if markdown_blocks.is_empty() && !text.is_empty() {
+                    *markdown_blocks = super::markdown_blocks::parse_markdown_blocks(text);
+                }
+            }
+        }
     }
     if msg.content_rev <= prev_rev {
         msg.content_rev = prev_rev.saturating_add(1);
@@ -1550,7 +1630,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 let blocks = if chunk.is_empty() {
                     Vec::new()
                 } else {
-                    vec![MessageBlock::Text { text: chunk.clone() }]
+                    vec![MessageBlock::Text { text: chunk.clone(), markdown_blocks: Vec::new() }]
                 };
                 snapshot.messages.push(SessionMessage {
                     id: message_id.clone(),
@@ -1580,9 +1660,9 @@ fn apply_delta_to_snapshot_with_fold_rows(
                         .filter(|b| matches!(b, MessageBlock::Text { .. }))
                         .count();
                     if text_block_count == 0 && !text.is_empty() {
-                        existing.blocks.push(MessageBlock::Text { text: text.clone() });
+                        existing.blocks.push(MessageBlock::Text { text: text.clone(), markdown_blocks: Vec::new() });
                     } else if text_block_count == 1 {
-                        if let Some(MessageBlock::Text { text: slot }) = existing
+                        if let Some(MessageBlock::Text { text: slot, .. }) = existing
                             .blocks
                             .iter_mut()
                             .find(|b| matches!(b, MessageBlock::Text { .. }))

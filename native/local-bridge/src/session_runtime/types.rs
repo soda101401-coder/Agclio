@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use super::markdown_blocks::{CanonicalMarkdownBlock, MarkdownBlockPatch};
 pub use super::subagent_types::SessionSubagent;
 use std::fmt;
 
@@ -144,6 +145,8 @@ pub struct ToolRecord {
 pub enum MessageBlock {
     Text {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "markdownBlocks")]
+        markdown_blocks: Vec<CanonicalMarkdownBlock>,
     },
     Reasoning {
         text: String,
@@ -812,6 +815,9 @@ pub struct SessionEventEnvelope {
     // Projection changes share the same revision as the underlying event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canonical_meta: Option<SessionCanonicalMeta>,
+    /// Incremental Block Diff patch for streaming assistant Markdown text blocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown_block_patch: Option<MarkdownBlockPatch>,
 }
 
 /// Delivery semantics when submitting a user turn while a turn may already be active.

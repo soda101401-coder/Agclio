@@ -1,5 +1,8 @@
 package com.agclio.data.session
 
+import com.agclio.domain.model.CanonicalMarkdownBlock
+import com.agclio.domain.model.MarkdownBlockPatch
+
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -84,7 +87,10 @@ data class ToolRecord(
 sealed interface MessageBlock {
     @Serializable
     @SerialName("text")
-    data class Text(val text: String) : MessageBlock
+    data class Text(
+        val text: String,
+        val markdownBlocks: List<CanonicalMarkdownBlock> = emptyList(),
+    ) : MessageBlock
 
     @Serializable
     @SerialName("reasoning")
@@ -601,6 +607,7 @@ data class SessionEventEnvelope(
     val tsMs: Long,
     val delta: SessionDelta,
     val canonicalMeta: SessionCanonicalMeta? = null,
+    val markdownBlockPatch: MarkdownBlockPatch? = null,
 )
 
 @Serializable
@@ -701,6 +708,23 @@ private inline fun <T> List<T>.updateMatching(matches: (T) -> Boolean, update: (
  * Pure reducer that applies a single versioned [SessionEventEnvelope] onto [this] snapshot.
  * Drops foreign-key or stale/duplicate revision envelopes deterministically.
  */
+private fun applyMarkdownBlockPatch(
+    blocks: List<MessageBlock>,
+    patch: MarkdownBlockPatch?,
+    messageId: String,
+): List<MessageBlock> {
+    if (patch == null || patch.messageId != messageId) return blocks
+    val idx = patch.blockIndex
+    if (idx !in blocks.indices) return blocks
+    val target = blocks[idx] as? MessageBlock.Text ?: return blocks
+    val keep = patch.keepPrefix.coerceIn(0, target.markdownBlocks.size)
+    val nextMd = ArrayList<CanonicalMarkdownBlock>(keep + patch.tail.size).apply {
+        for (i in 0 until keep) add(target.markdownBlocks[i])
+        addAll(patch.tail)
+    }
+    return ArrayList(blocks).apply { set(idx, target.copy(markdownBlocks = nextMd)) }
+}
+
 fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapshot {
     if (envelope.key != key) return this
     val epochChanged = envelope.bridgeEpoch != 0L && bridgeEpoch != 0L && envelope.bridgeEpoch != bridgeEpoch
@@ -726,7 +750,13 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                         val last = cur.blocks.last()
                         if (last is MessageBlock.Text) {
                             ArrayList(cur.blocks).apply {
-                                set(lastIndex, MessageBlock.Text(if (last.text === cur.text) nextText else last.text + delta.delta))
+                                set(
+                                    lastIndex,
+                                    last.copy(
+                                        text = if (last.text === cur.text) nextText else last.text + delta.delta,
+                                        markdownBlocks = if (envelope.markdownBlockPatch != null) last.markdownBlocks else emptyList(),
+                                    )
+                                )
                             }
                         } else cur.blocks + MessageBlock.Text(delta.delta)
                     }
@@ -738,17 +768,18 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                 }
                 cur.copy(
                     text = nextText,
-                    blocks = updatedBlocks,
+                    blocks = applyMarkdownBlockPatch(updatedBlocks, envelope.markdownBlockPatch, delta.messageId),
                     contentRev = if (delta.delta.isNotEmpty()) cur.contentRev + 1uL else cur.contentRev,
                     streaming = true,
                     updatedAtMs = ts,
                 )
             } else {
+                val initialBlocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList()
                 SessionMessage(
                     id = delta.messageId,
                     role = delta.role,
                     text = delta.delta,
-                    blocks = if (delta.delta.isNotEmpty()) listOf(MessageBlock.Text(delta.delta)) else emptyList(),
+                    blocks = applyMarkdownBlockPatch(initialBlocks, envelope.markdownBlockPatch, delta.messageId),
                     contentRev = if (delta.delta.isNotEmpty()) 1uL else 0uL,
                     turnId = delta.turnId,
                     streaming = true,
@@ -765,15 +796,21 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     msg.blocks.isEmpty() -> if (finalText.isNotEmpty()) listOf(MessageBlock.Text(finalText)) else emptyList()
                     finalText == msg.text -> msg.blocks
                     msg.blocks.count { it is MessageBlock.Text } == 1 -> msg.blocks.map { block ->
-                        if (block is MessageBlock.Text) MessageBlock.Text(finalText) else block
+                        if (block is MessageBlock.Text) {
+                            block.copy(
+                                text = finalText,
+                                markdownBlocks = if (envelope.markdownBlockPatch != null) block.markdownBlocks else emptyList(),
+                            )
+                        } else block
                     }
                     msg.blocks.none { it is MessageBlock.Text } && finalText.isNotEmpty() ->
                         msg.blocks + MessageBlock.Text(finalText)
                     else -> msg.blocks
                 }
+                val patchedBlocks = applyMarkdownBlockPatch(updatedBlocks, envelope.markdownBlockPatch, delta.messageId)
                 msg.copy(
                     text = finalText ?: msg.text,
-                    blocks = updatedBlocks,
+                    blocks = patchedBlocks,
                     contentRev = if (updatedBlocks != msg.blocks || finalText != null) msg.contentRev + 1uL else msg.contentRev,
                     streaming = false,
                     updatedAtMs = ts,
