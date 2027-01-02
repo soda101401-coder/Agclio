@@ -48,8 +48,7 @@ class RustProviderSessionPolicyTest {
     @Test
     fun nativePoliciesAndRetiredProviderMarkerMatchExpectedContracts() {
         val claude = RustProviderSessionPolicy.forProvider(ProviderId.CLAUDE)
-        assertTrue(claude.supportsDraftOptionsMap)
-        assertTrue(claude.useDraftOptionsForTurnParams)
+        assertTrue(claude.attachTurnCwdParam)
         assertTrue(claude.resetSelectedModelOnNewDraft)
         assertEquals(ModelMutationStrategy.CLAUDE_CONFIGURE, claude.modelMutationStrategy)
 

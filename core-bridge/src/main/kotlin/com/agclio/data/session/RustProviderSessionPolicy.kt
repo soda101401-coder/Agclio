@@ -37,7 +37,6 @@ internal data class RustProviderSessionPolicy(
     val resetSelectedModelOnNewDraft: Boolean = false,
     val commitModelOnScopedDraftControl: Boolean = false,
     val clearCloudProjectOnLocalWorkspaceSelect: Boolean = false,
-    val supportsDraftOptionsMap: Boolean = false,
     val useNativeExtSelectedModel: Boolean = false,
     val modelMutationStrategy: ModelMutationStrategy = ModelMutationStrategy.DIRECT_CONFIG,
     val useAcpSessionOptions: Boolean = false,
@@ -49,7 +48,7 @@ internal data class RustProviderSessionPolicy(
     val ignoreDraftIdAsExplicitKey: Boolean = false,
     val attachComposerWorkspaceFields: Boolean = false,
     val syncCloudSnapshotFromNativeExt: Boolean = false,
-    val useDraftOptionsForTurnParams: Boolean = false,
+    val attachTurnCwdParam: Boolean = false,
     val requireFocusedSessionOnImplicitSend: Boolean = false,
     val reprojectTranscriptOnApprovalChange: Boolean = false,
     val attachAcpDraftReceiptOnCreate: Boolean = false,
@@ -68,9 +67,8 @@ internal data class RustProviderSessionPolicy(
             ),
             ProviderId.CLAUDE to RustProviderSessionPolicy(
                 resetSelectedModelOnNewDraft = true,
-                supportsDraftOptionsMap = true,
                 modelMutationStrategy = ModelMutationStrategy.CLAUDE_CONFIGURE,
-                useDraftOptionsForTurnParams = true,
+                attachTurnCwdParam = true,
             ),
             ProviderId.CODEX to RustProviderSessionPolicy(
                 attachComposerWorkspaceFields = true,

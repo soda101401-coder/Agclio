@@ -11,6 +11,7 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.session.toAgentControl
 import com.agclio.data.remote.SlashCommandItem
 import com.agclio.data.remote.dto.AskQuestionResponseItemDto
+import com.agclio.data.session.ConfigOption
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.domain.model.AiModel
 import com.agclio.domain.model.ChatMessage
@@ -78,11 +79,20 @@ class ClaudeSessionFacade(
     private val _isRefreshingModels = MutableStateFlow(false)
     val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
 
+    private fun stagedDraftChoice(
+        selection: RustAgentChatBackend.DraftControlSelection?,
+        conversationId: String?,
+        optionId: String,
+    ): String? = selection?.takeIf { it.owner.conversationId == conversationId }?.choices?.get(optionId)?.id
+
     val permissionMode: StateFlow<String> = combine(
-        currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions,
+        currentConversation, rustBackend.configOptions, rustBackend.draftControlSelection,
     ) { conversation, options, draft ->
-        if (conversation?.id?.let(rustBackend::isDraft) == true) draft["permissionMode"].orEmpty()
-        else (options.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (conversation?.id?.let(rustBackend::isDraft) == true) {
+            stagedDraftChoice(draft, conversation.id, "permission_mode").orEmpty()
+        } else {
+            (options.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull.orEmpty()
+        }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
 
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
@@ -123,30 +133,53 @@ class ClaudeSessionFacade(
         rustBackend.onAppForegrounded()
     }
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> = combine(
-        currentConversation, rustBackend.configOptions, rustBackend.claudeDraftOptions, modelInfos,
+        currentConversation, rustBackend.configOptions, rustBackend.draftControlSelection, modelInfos,
     ) { conversation, options, draft, models ->
-        if (conversation?.id?.let(rustBackend::isDraft) == true) draftOptions(modelId, draft, models)
+        if (conversation?.id?.let(rustBackend::isDraft) == true) draftOptions(modelId, draft, conversation.id, models)
         else options.map { it.toAgentControl().copy(confirmedWrite = true) }
             .filterNot { it.id == "model" || it.id == "output_style" }
     }
 
-    private fun draftOptions(modelId: String, choices: Map<String, String>, models: List<ClaudeModelInfo>): List<AgentControl> =
+    private fun draftOptions(
+        modelId: String,
+        selection: RustAgentChatBackend.DraftControlSelection?,
+        conversationId: String,
+        models: List<ClaudeModelInfo>,
+    ): List<AgentControl> =
         buildList {
-            // "Default" passes no permission override and leaves the CLI's own default intact.
-            add(AgentControl("permission_mode", "Permission Mode", choices["permissionMode"] ?: "default",
+            add(AgentControl("permission_mode", "Permission Mode",
+                stagedDraftChoice(selection, conversationId, "permission_mode") ?: "default",
                 listOf(AgentControlChoice("default", "Default"), AgentControlChoice("plan", "Plan")), category = "permission"))
             val efforts = models.firstOrNull { it.value == modelId || it.resolvedModel == modelId }
                 ?.supportedEffortLevels.orEmpty().filter { it.isNotBlank() && it != "default" }.distinct()
-            if (efforts.isNotEmpty()) add(AgentControl("effort", "Effort", choices["effort"] ?: "default",
+            if (efforts.isNotEmpty()) add(AgentControl("effort", "Effort",
+                stagedDraftChoice(selection, conversationId, "effort") ?: "default",
                 listOf(AgentControlChoice("default", "Default")) + efforts.map { AgentControlChoice(it, it) }, category = "thought_level"))
         }
+
+    private fun stageClaudeDraftOption(
+        conversationId: String,
+        modelId: String,
+        option: AgentControl,
+        choiceId: String,
+    ) {
+        val owner = rustBackend.draftControlOwner(conversationId) ?: return
+        val wireOption = ConfigOption(
+            id = option.id,
+            category = option.category,
+            label = option.label,
+            value = JsonPrimitive(option.selectedId ?: "default"),
+            choices = option.choices.map { JsonPrimitive(it.id) },
+        )
+        rustBackend.stageDraftControl(owner, wireOption, choiceId, modelId)
+    }
 
     override fun confirmedChatOptionsScope(): Any? = rustBackend.claudeInteractionOwner(currentConversation.value?.id)
     override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? {
         val conversation = currentConversation.value?.takeIf { it.id == conversationId } ?: return null
         if (selectedModelId.value != modelId) return null
         if (rustBackend.isDraft(conversation.id)) {
-            if (draftOptions(modelId, rustBackend.claudeDraftOptions.value, modelInfos.value).none { it.id == option.id }) return null
+            if (draftOptions(modelId, rustBackend.draftControlSelection.value, conversation.id, modelInfos.value).none { it.id == option.id }) return null
             return AgentControlBinding(conversation.id, option.scope, conversationId,
                 conversation.sessionId, conversation.workspaceUri, modelId)
         }
@@ -159,11 +192,10 @@ class ClaudeSessionFacade(
         if (conversationId != null && rustBackend.isDraft(conversationId) &&
             currentConversation.value?.id == conversationId && selectedModelId.value == modelId
         ) {
-            val option = draftOptions(modelId, rustBackend.claudeDraftOptions.value, modelInfos.value)
+            val option = draftOptions(modelId, rustBackend.draftControlSelection.value, conversationId, modelInfos.value)
                 .firstOrNull { it.id == optionId } ?: return
             if (option.choices.none { it.id == choiceId }) return
-            val name = if (optionId == "permission_mode") "permissionMode" else optionId
-            rustBackend.setClaudeDraftOption(conversationId, name, choiceId.takeUnless { it == "default" })
+            stageClaudeDraftOption(conversationId, modelId, option, choiceId)
             return
         }
         val option = rustBackend.configOptions.value.firstOrNull { it.id == optionId }?.toAgentControl() ?: return
@@ -224,7 +256,10 @@ class ClaudeSessionFacade(
     fun setComposerPlanMode(planning: Boolean) {
         val id = currentConversation.value?.id ?: return
         if (rustBackend.isDraft(id)) {
-            rustBackend.setClaudeDraftOption(id, "permissionMode", if (planning) "plan" else null)
+            val modelId = selectedModelId.value
+            val option = draftOptions(modelId, rustBackend.draftControlSelection.value, id, modelInfos.value)
+                .firstOrNull { it.id == "permission_mode" } ?: return
+            stageClaudeDraftOption(id, modelId, option, if (planning) "plan" else "default")
             return
         }
         val owner = rustBackend.claudeInteractionOwner(id) ?: return

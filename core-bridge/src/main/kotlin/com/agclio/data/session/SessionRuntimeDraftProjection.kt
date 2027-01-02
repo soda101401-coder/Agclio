@@ -170,12 +170,10 @@ internal fun Conversation.withDraftWorkspace(workspace: String): Conversation {
 internal fun claudeTurnParams(
     target: Conversation?,
     modelId: String?,
-    options: Map<String, String>,
 ): JsonObject = buildJsonObject {
     (target?.workingDirectory ?: target?.workspaceUri?.removePrefix("file://"))
         ?.takeIf(String::isNotBlank)?.let { put("cwd", it) }
     modelId?.takeIf(String::isNotBlank)?.let { put("model", it) }
-    options.forEach { (id, value) -> put(id, value) }
 }
 
 /** Empty project ID is a native cloud session whose project is not yet known, not a local workspace. */

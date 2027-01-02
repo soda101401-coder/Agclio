@@ -527,10 +527,14 @@ impl ProviderDriver for ClaudeDriver {
                     error
                 })?;
                 if applied["written"] != true || applied["deferred"] == true {
-                    return Err(DriverError::unavailable("Claude has not confirmed the selected first-turn controls"));
+                    let mut error = DriverError::unavailable("Claude has not confirmed the selected first-turn controls");
+                    error.outcome = Some("notDispatched");
+                    return Err(error);
                 }
                 if self.confirm_runtime_owner(ctx, key, false).await? != generation {
-                    return Err(DriverError::conflict("Claude runtime changed while confirming first-turn controls"));
+                    let mut error = DriverError::conflict("Claude runtime changed while confirming first-turn controls");
+                    error.outcome = Some("notDispatched");
+                    return Err(error);
                 }
             }
             // Register the actual local SDK MCP server once, before writing the

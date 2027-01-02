@@ -785,14 +785,6 @@ class RustAgentChatBackend(
     private fun DraftControlOwner.matchesFirstSend(other: DraftControlOwner?): Boolean =
         other != null && copy(host = host.copy(generation = host.generation ?: other.host.generation)) == other
 
-    private val _claudeDraftOptions = MutableStateFlow<Map<String, String>>(emptyMap())
-    val claudeDraftOptions: StateFlow<Map<String, String>> = _claudeDraftOptions.asStateFlow()
-
-    fun setClaudeDraftOption(draft: String, name: String, value: String?) {
-        if (!policy.supportsDraftOptionsMap || !isDraft(draft) || currentConversation.value?.id != draft) return
-        val current = _claudeDraftOptions.value
-        _claudeDraftOptions.value = if (value == null) current - name else current + (name to value)
-    }
     private val lastSnapshot = MutableStateFlow<SessionSnapshot?>(null)
     val queuedMessages: StateFlow<List<com.agclio.domain.model.QueuedMessage>> = lastSnapshot.map { snapshot ->
         val owner=focus
@@ -1404,7 +1396,7 @@ class RustAgentChatBackend(
             return false
         }
         val claudeDraft = focused?.takeIf {
-            policy.supportsDraftOptionsMap && currentKey == null && isDraft(it.id) &&
+            provider == ProviderId.CLAUDE && currentKey == null && isDraft(it.id) &&
                 (conversationId.isNullOrBlank() || it.id == conversationId)
         }
         val claudeModel = _selectedModelId.value
@@ -1414,12 +1406,11 @@ class RustAgentChatBackend(
             it.owner == firstTurnOwner && (conversationId.isNullOrBlank() || conversationId == firstTurnOwner?.conversationId)
         }
         val firstTurnValues = firstTurnSelection?.forModel(firstTurnModel).orEmpty()
-        val claudeOptions = if (policy.useDraftOptionsForTurnParams) {
+        val claudeOptions = if (policy.attachTurnCwdParam) {
             val target = if (conversationId.isNullOrBlank() || focused?.id == conversationId) focused
                 else _conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
                     ?.firstOrNull { it.id == conversationId }
-            claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused },
-                _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
+            claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused })
         } else JsonObject(emptyMap())
         if(queueOffline){
             val first = draftPanelPromotion?.takeIf { it.nativeKey == currentKey }?.firstTurn
@@ -1450,7 +1441,7 @@ class RustAgentChatBackend(
                     focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let{put("projectId",it)}
                 }
             }
-            val options=if(policy.useDraftOptionsForTurnParams)claudeOptions
+            val options=if(policy.attachTurnCwdParam)claudeOptions
                 else turnConfigParams(_selectedModelId.value)
             val params=JsonObject(options+("agclioComposer" to composer)+
                 (memoryExtraction?.let{mapOf("agclioMemoryExtraction" to it)}.orEmpty()))
@@ -1710,7 +1701,6 @@ class RustAgentChatBackend(
                         reportNotSent("Claude returned a different native conversation")
                         return@launch
                     }
-                    _claudeDraftOptions.value = emptyMap()
                 }
                 draftId = null
                 agyCloudDraftOwner = null
@@ -1773,7 +1763,7 @@ class RustAgentChatBackend(
                     key = key,
                     input = JsonPrimitive(text),
                     attachments = sessionAttachments,
-                    params = (if (policy.useDraftOptionsForTurnParams) claudeOptions
+                    params = (if (policy.attachTurnCwdParam) claudeOptions
                         else turnConfigParams(turnModel))
                         .withDraftNativeControls(controlsToSend).withNativeDeliveryId(provider, echoId,
                             rustOwnedClientTxnId = clientTxnId.takeUnless { AuthPreferences.isRemoteEndpoint() || policy.isDirectRoute(route.scope) })
@@ -1915,7 +1905,7 @@ class RustAgentChatBackend(
     )
 
     fun claudeInteractionOwner(conversationId: String?): Any? =
-        if (policy.supportsDraftOptionsMap && conversationId != null) focusedSessionToken(conversationId, requireCurrentConversation = true) else null
+        if (provider == ProviderId.CLAUDE && conversationId != null) focusedSessionToken(conversationId, requireCurrentConversation = true) else null
 
     fun ownsPendingApproval(conversationId: String, approval: ApprovalItem): Boolean {
         val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
@@ -1948,7 +1938,6 @@ class RustAgentChatBackend(
         focus = null
         draftId = null
         agyCloudDraftOwner = null
-        if (policy.supportsDraftOptionsMap) _claudeDraftOptions.value = emptyMap()
         // The store is shared by other providers; never clear their transcript on detach.
         if(offlineControllerDelegate.isInitialized())offlineController?.clearView()
         lastSnapshot.value = null
