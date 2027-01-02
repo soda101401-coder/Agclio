@@ -180,7 +180,7 @@ pub(crate) fn sync_native_receipt(
     let key=catalog_key(&incoming);
     {
         let _guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-        let mut conn=app_db::open_write(profile_dir(&path)?)?;
+        let mut conn=app_db::checkout_write(profile_dir(&path)?)?;
         let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite::sql)?;
         if let Some((_updated,revision))=sqlite::metadata(&tx,profile)? {
             if sqlite::point_deleted(&tx,provider,&incoming.id)? {

@@ -11,6 +11,7 @@ import com.agclio.data.automation.GuiBatchStop
 import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.UiSnapshot
 import com.agclio.data.automation.canShortCircuitTreeRead
+import com.agclio.data.automation.canUseFilterTextFastPath
 import kotlinx.coroutines.flow.StateFlow
 import com.agclio.data.automation.refusalMessage
 import com.agclio.data.automation.buttonLabel
@@ -142,6 +143,47 @@ internal class ExperimentalPhoneElements(
             return timing.finish(body, rows.size, false, scope.displayId, cacheHit = true)
         }
         clear()
+        if (canUseFilterTextFastPath(filter, profile, compact, allWindows) && roots.size == 1) {
+            val root = roots.first()
+            val matches = runCatching { root.findAccessibilityNodeInfosByText(filter!!) }.getOrNull().orEmpty()
+            if (matches.isNotEmpty()) {
+                val fastNext = linkedMapOf<String, AccessibilityNodeInfo>()
+                val fastRows = linkedMapOf<String, String>()
+                val fastRect = Rect()
+                var fastTruncated = false
+                for (node in matches) {
+                    if (!node.isVisibleToUser || node.windowId != root.windowId) continue
+                    val sensitive = node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType)
+                    val label = if (sensitive) "" else node.text?.toString()?.trim().orEmpty()
+                    val desc = if (sensitive) "" else node.contentDescription?.toString()?.trim().orEmpty()
+                    val relevant = isUiRow(node, label, desc)
+                    val hint = if (relevant && !sensitive) node.hintText?.toString()?.trim().orEmpty() else ""
+                    val resId = if (relevant) node.viewIdResourceName?.substringAfter(":id/").orEmpty() else ""
+                    if (!relevant || !matchesUiFilter(filter, label, desc, hint, resId)) continue
+                    if (fastRows.size >= max) { fastTruncated = true; break }
+                    val id = "bg${scope.generation}e${sequence.incrementAndGet()}"
+                    fastNext[id] = node
+                    node.getBoundsInScreen(fastRect)
+                    fastRows[id] = compactRow(node, fastRect, label, desc, hint, resId, bounds)
+                }
+                if (fastRows.isNotEmpty()) {
+                    timing.walkFinished()
+                    check(ExperimentalPhoneWindows.owns(root, scope.displayId)) { "Target window moved. Read again." }
+                    val snapshot = UiSnapshot.capture(expectedScope, fastRows, fastTruncated, includeBounds = bounds, foldLabels = false)
+                    elements = fastNext
+                    previous = snapshot
+                    previousCompact = true
+                    if (!fastTruncated && windowGeneration >= 0L && beforeChanges >= 0L && displayChanges?.value == beforeChanges) {
+                        cachedWindowGen = windowGeneration
+                        cachedDisplayChanges = beforeChanges
+                        cachedEntries = fastRows.entries.mapNotNull { (id, row) -> fastNext[id]?.let { it to row } }
+                    }
+                    val body = "Secondary display #${scope.displayId}: ${root.packageName}\n" +
+                        snapshot.render(fastRows, old, since)
+                    return timing.finish(body, fastRows.size, fastTruncated, scope.displayId, filterFastPath = true)
+                }
+            }
+        }
         val next = linkedMapOf<String, AccessibilityNodeInfo>()
         val rows = linkedMapOf<String, String>()
         var truncated = false

@@ -9,6 +9,7 @@ mod control_projection;
 mod chat_chrome_projection;
 mod sqlite_rows;
 mod snapshot_backend;
+mod persist_actor;
 mod connection_challenge;
 mod usage_projection;
 pub(crate) mod feed_projection;
@@ -87,6 +88,8 @@ struct SessionSlot {
     unpersisted_stream_bytes: usize,
     last_persist_ms: i64,
     projection_dirty: ProjectionDirty,
+    sync_pending: bool,
+    sync_scan_receipts: bool,
     markdown_streams: HashMap<(String, usize), super::markdown_blocks::IncrementalMarkdownState>,
 }
 
@@ -109,6 +112,8 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: now,
             projection_dirty: ProjectionDirty::ALL,
+            sync_pending: false,
+            sync_scan_receipts: false,
             markdown_streams: HashMap::new(),
         }
     }
@@ -136,6 +141,8 @@ impl SessionSlot {
             unpersisted_stream_bytes: 0,
             last_persist_ms: last_touch_ms,
             projection_dirty: ProjectionDirty::ALL,
+            sync_pending: false,
+            sync_scan_receipts: false,
             markdown_streams: HashMap::new(),
         }
     }
@@ -198,6 +205,7 @@ pub struct SessionStore {
     bridge_epoch: u64,
     persist_dir: Option<PathBuf>,
     persistence_shards: Arc<Vec<Mutex<()>>>,
+    persist_actor: Option<Arc<persist_actor::PersistActor>>,
     sync: Option<SessionSync>,
     run_changes: watch::Sender<u64>,
     pub(super) voice_worker_accounts: super::voice_worker::AccountEpoch,
@@ -220,6 +228,7 @@ impl SessionStore {
             bridge_epoch: next_bridge_epoch(),
             persist_dir: None,
             persistence_shards: new_persistence_shards(),
+            persist_actor: None,
             sync: None,
             run_changes: watch::channel(0).0,
             voice_worker_accounts: Default::default(),
@@ -269,6 +278,7 @@ impl SessionStore {
             bridge_epoch,
             persist_dir: Some(persist_dir),
             persistence_shards: new_persistence_shards(),
+            persist_actor: None,
             sync: Some(SessionSync::new(home_dir)),
             run_changes: watch::channel(0).0,
             voice_worker_accounts: Default::default(),
@@ -276,6 +286,22 @@ impl SessionStore {
             auth_catalog: None,
             quota_tracker: Arc::new(super::turn_telemetry::TurnQuotaTracker::default()),
         }
+    }
+
+    /// Enables the dedicated single-writer background persistence actor so live
+    /// `apply_delta` calls never block Tokio workers on SQLite or secondary sync.
+    pub fn with_async_persistence(mut self) -> Self {
+        if let (Some(persist_dir), None) = (self.persist_dir.clone(), &self.persist_actor) {
+            let actor = persist_actor::PersistActor::spawn(persist_actor::PersistContext {
+                inner: self.inner.clone(),
+                persist_dir,
+                persistence_shards: self.persistence_shards.clone(),
+                sync: self.sync.clone(),
+                run_changes: self.run_changes.clone(),
+            });
+            self.persist_actor = Some(Arc::new(actor));
+        }
+        self
     }
 
     pub(crate) fn subscribe_run_changes(&self) -> watch::Receiver<u64> {
@@ -469,7 +495,11 @@ impl SessionStore {
         &self, mut snapshot: SessionSnapshot, expected: Option<u64>,
     ) -> Option<SessionSnapshot> {
         let key = snapshot.key.clone();
-        let persistence = self.lock_persistence(&key);
+        let persistence = if self.persist_actor.is_none() {
+            self.lock_persistence(&key)
+        } else {
+            None
+        };
         let epoch = self.bridge_epoch;
         let stored = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -520,6 +550,9 @@ impl SessionStore {
             slot.storage_dirty.merge(sqlite_rows::Dirty::replacement(&slot.snapshot,&snapshot));
             slot.snapshot = snapshot.clone();
             slot.projection_dirty = ProjectionDirty::default();
+            if self.persist_actor.is_some() {
+                slot.sync_pending = true;
+            }
             slot.markdown_streams.clear();
             if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
@@ -543,10 +576,14 @@ impl SessionStore {
             slot.push_event(event);
             snapshot
         };
-        self.persist_current_checkpoint(&stored.key);
-        if let Some(sync) = &self.sync {
-            let failed = sync.sync_snapshot(&stored, expected.is_some());
-            self.retry_projection(&stored.key, failed);
+        if let Some(actor) = &self.persist_actor {
+            actor.flush_key(stored.key.clone(), Some(expected.is_some()));
+        } else {
+            self.persist_current_checkpoint(&stored.key);
+            if let Some(sync) = &self.sync {
+                let failed = sync.sync_snapshot(&stored, expected.is_some());
+                self.retry_projection(&stored.key, failed);
+            }
         }
         drop(persistence);
         Some(stored)
@@ -615,7 +652,8 @@ impl SessionStore {
     ) -> Option<Arc<SessionEventEnvelope>> {
         let delta_is_durable = should_persist_delta(&delta);
         let stream_bytes = stream_delta_bytes(&delta);
-        let mut persistence = if delta_is_durable { self.lock_persistence(key) } else { None };
+        let async_persist = self.persist_actor.is_some();
+        let mut persistence = if delta_is_durable && !async_persist { self.lock_persistence(key) } else { None };
         let epoch = self.bridge_epoch;
         let (event, persisted_snap, checkpoint_needed, dirty, quota_hook, context_refresh) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -828,6 +866,12 @@ impl SessionStore {
             let mut checkpoint_needed = false;
             if delta_is_durable {
                 slot.last_persist_ms = ts;
+                if async_persist {
+                    slot.sync_pending = true;
+                    if super::sync::delta_needs_receipt_scan(&delta) {
+                        slot.sync_scan_receipts = true;
+                    }
+                }
             } else if stream_bytes > 0 {
                 slot.unpersisted_stream_bytes = slot.unpersisted_stream_bytes.saturating_add(stream_bytes);
                 if self.persist_dir.is_some()
@@ -852,12 +896,16 @@ impl SessionStore {
                 folded_children,
             });
             slot.push_event(event.clone());
-            let snap = (delta_is_durable && self.sync.is_some()).then(|| slot.snapshot.clone());
-            let dirty = if delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
+            let snap = (!async_persist && delta_is_durable && self.sync.is_some()).then(|| slot.snapshot.clone());
+            let dirty = if !async_persist && delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
                 else { ProjectionDirty::default() };
             (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh)
         };
-        if delta_is_durable {
+        if let Some(actor) = &self.persist_actor {
+            if delta_is_durable || checkpoint_needed {
+                actor.enqueue(key.clone());
+            }
+        } else if delta_is_durable {
             self.persist_current_checkpoint(key);
             if let (Some(sync), Some(snap)) = (&self.sync, persisted_snap) {
                 let failed = sync.sync_delta(&snap, &event.delta, dirty);
@@ -917,6 +965,9 @@ impl SessionStore {
     }
 
     pub fn remove_session(&self, key: &SessionKey) -> std::io::Result<()> {
+        if let Some(actor) = &self.persist_actor {
+            return actor.remove_session(key.clone());
+        }
         let persistence = self.lock_persistence(key);
         {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -1010,6 +1061,9 @@ impl SessionStore {
     pub fn flush_dirty(&self) -> usize {
         if self.persist_dir.is_none() {
             return 0;
+        }
+        if let Some(actor) = &self.persist_actor {
+            return actor.flush_all();
         }
         let dirty_keys: Vec<SessionKey> = {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
@@ -1513,7 +1567,7 @@ fn evict_if_needed(index: &mut SessionIndex, incoming: &SessionKey, durable: boo
             .filter(|(key, slot)| {
                 *key != incoming
                     && slot.tx.receiver_count() == 0
-                    && (!durable || (slot.snapshot.revision == slot.durable_revision && !slot.projection_dirty.replace_empty))
+                    && (!durable || (slot.snapshot.revision == slot.durable_revision && !slot.projection_dirty.replace_empty && !slot.sync_pending))
                     && !cold_history::evidence_requires_recovery(&slot.snapshot)
             })
             .min_by_key(|(_, slot)| slot.last_touch_ms)

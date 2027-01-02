@@ -39,12 +39,14 @@ pub(super) fn open_read(dir: &Path) -> io::Result<Connection> {
         if initialized(&conn)? { return Ok(conn); }
     }
     // First access is the only time reading requires an import transaction.
-    open(dir)
+    let conn = open(dir)?;
+    drop(conn);
+    app_db::open_read(root)?.ok_or_else(|| invalid("missing initialized usage database"))
 }
 
-pub(super) fn open(dir: &Path) -> io::Result<Connection> {
+pub(super) fn open(dir: &Path) -> io::Result<app_db::PooledWriteConn> {
     let root = dir.parent().ok_or_else(|| invalid("missing usage profile root"))?;
-    let mut conn = app_db::open_write(root)?;
+    let mut conn = app_db::checkout_write(root)?;
     if initialized(&conn)? {
         return Ok(conn);
     }

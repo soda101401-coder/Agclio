@@ -65,6 +65,15 @@ impl ProjectionDirty {
     }
 }
 
+pub(super) fn delta_needs_receipt_scan(delta: &SessionDelta) -> bool {
+    matches!(
+        delta,
+        SessionDelta::ToolRecordUpsert { .. }
+            | SessionDelta::MessageUpsert { .. }
+            | SessionDelta::SnapshotReplaced { .. }
+    )
+}
+
 #[derive(Clone)]
 pub struct SessionSync {
     home_dir: PathBuf,
@@ -135,6 +144,15 @@ impl SessionSync {
 
     pub(super) fn sync_delta(&self, snapshot: &SessionSnapshot, delta: &SessionDelta, dirty: ProjectionDirty) -> ProjectionDirty {
         let project_refs = project_receipts::organization_refs(&self.home_dir, snapshot, Some(delta));
+        self.sync_snapshot_with_refs(snapshot, dirty.replace_empty, project_refs, dirty)
+    }
+
+    pub(super) fn sync_coalesced(&self, snapshot: &SessionSnapshot, dirty: ProjectionDirty, scan_receipts: bool) -> ProjectionDirty {
+        let project_refs = if scan_receipts {
+            project_receipts::organization_refs(&self.home_dir, snapshot, None)
+        } else {
+            Vec::new()
+        };
         self.sync_snapshot_with_refs(snapshot, dirty.replace_empty, project_refs, dirty)
     }
 

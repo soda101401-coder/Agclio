@@ -23,6 +23,11 @@ internal fun wantsActionTree(args: JSONObject): Boolean {
         (args.optString("expected_text").isBlank() || args.optString("since_snapshot").isNotBlank())
 }
 
+internal const val DEFAULT_SCROLL_SWIPE_DURATION_MS = 220L
+
+internal fun scrollSwipeDurationMs(args: JSONObject): Long =
+    args.optLong("duration_ms", DEFAULT_SCROLL_SWIPE_DURATION_MS).coerceIn(80L, 2_000L)
+
 internal object AutomationTools {
     val verifiable = setOf("android_tap", "android_type_text", "android_scroll", "android_swipe",
         "android_launch_app", "android_open_intent", "android_global_action", "android_press_key")
@@ -158,6 +163,7 @@ internal object AutomationTools {
             "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
             elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
             "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)"),
+            "duration_ms" to prop("integer", "When swiping: swipe duration in ms, 80-2000 (default 220)"),
             "frame_id" to prop("string", "Optional frame id from android_screenshot to guard against stale or duplicate blind scrolls")
         ))
         put(tool("android_swipe", "Swipe between two points in screen pixels (drag, pull to refresh, sliders). Returns the updated compact snapshot by default.",

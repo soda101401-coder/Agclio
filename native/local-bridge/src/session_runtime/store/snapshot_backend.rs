@@ -38,8 +38,12 @@ pub(super) fn persist(dir:&Path,batch:&Checkpoint,ready:bool)->io::Result<()> {
     else if regular(&backup)?{fs::File::open(dir)?.sync_all()?;if batch.expected.is_none(){return Err(invalid("runtime retired legacy owner not loaded"));}}
     }
     let root=sqlite_rows::profile_root(home(dir),&batch.key)?;
-    let mut conn=app_db::open_write(&root)?;
+    let mut conn=app_db::checkout_write(&root)?;
     if ready{sqlite_rows::commit_existing(&mut conn,batch)}else{sqlite_rows::commit_batch(&mut conn,batch)}.map(|_|())
+}
+pub(super) fn persist_ready_batch(root:&Path,batches:&[&Checkpoint])->io::Result<()> {
+    let mut conn=app_db::checkout_write(root)?;
+    sqlite_rows::commit_existing_many(&mut conn,batches)
 }
 
 // One exact read transaction for SQL search. Decoding into the caller's
@@ -130,7 +134,7 @@ pub(super) fn remove(dir:&Path,key:&SessionKey)->io::Result<()> {
         let current=sqlite_rows::revision(&conn,key)?;drop(conn);
         for file in [&path,&backup]{if regular(file)?{fs::remove_file(file)?;fs::File::open(dir)?.sync_all()?;}}
         let root=sqlite_rows::profile_root(home(dir),key)?;
-        let mut conn=app_db::open_write(&root)?;
+        let mut conn=app_db::checkout_write(&root)?;
         return sqlite_rows::remove(&mut conn,key,current.map(|(r,_)|r));
     }
     if regular(&backup)?{return Err(invalid("runtime SQL missing retired legacy owner"));}

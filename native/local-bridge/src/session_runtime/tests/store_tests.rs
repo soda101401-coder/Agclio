@@ -776,3 +776,94 @@ fn saturated_native_device_login_preserves_challenge_and_terminal_record() {
     assert!(settled.meta.get("externalConnectionRequest").is_none());
     assert_eq!(settled.meta["retained"],true);
 }
+
+#[test]
+fn async_persistence_actor_coalesces_batches_and_honors_flush_and_remove_barriers() {
+    use super::super::types::{ToolRecord, UsageSummary};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_path_buf()).with_async_persistence();
+    let k1 = SessionKey::validated("default", ProviderId::Codex, "async-s1").unwrap();
+    let k2 = SessionKey::validated("default", ProviderId::Claude, "async-s2").unwrap();
+    let victim = SessionKey::validated("default", ProviderId::Acp, "async-victim").unwrap();
+
+    // Seed all three sessions through the replace barrier.
+    for key in [&k1, &k2, &victim] {
+        store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+    }
+
+    // Rapid burst of durable deltas across multiple sessions in the same profile.
+    let mut last_k1_rev = 0;
+    let mut last_k2_rev = 0;
+    for i in 1..=12u64 {
+        let ev1 = store.apply_delta(&k1, SessionDelta::ToolRecordUpsert {
+            message_id: "m1".into(),
+            turn_id: Some("t1".into()),
+            tool: ToolRecord {
+                id: format!("tool-{i}"),
+                kind: "bash".into(),
+                name: "bash".into(),
+                status: "SUCCESS".into(),
+                command: Some(format!("echo {i}")),
+                output: format!("out-{i}"),
+                exit_code: Some(0),
+                meta: Value::Null,
+            },
+        });
+        last_k1_rev = ev1.revision;
+        let ev2 = store.apply_delta(&k2, SessionDelta::UsageUpdated {
+            usage: UsageSummary {
+                input_tokens: i * 10,
+                output_tokens: i * 5,
+                total_tokens: i * 15,
+                ..Default::default()
+            },
+        });
+        last_k2_rev = ev2.revision;
+    }
+    let final_k1 = store.apply_delta(&k1, SessionDelta::MessageUpsert {
+        message: serde_json::from_value(json!({
+            "id": "m-final", "role": "assistant", "text": "coalesced final reply", "updatedAtMs": 999
+        })).unwrap(),
+    });
+    assert!(final_k1.revision > last_k1_rev);
+
+    // Flush barrier guarantees all queued writes + secondary projections are durable.
+    let _ = store.flush_dirty();
+    let reloaded = SessionStore::with_home_dir(home.path().to_path_buf());
+    let r1 = reloaded.snapshot(&k1).unwrap();
+    let r2 = reloaded.snapshot(&k2).unwrap();
+    assert_eq!(r1.revision, final_k1.revision);
+    assert_eq!(r1.messages.last().unwrap().text, "coalesced final reply");
+    assert_eq!(r2.revision, last_k2_rev);
+    assert_eq!(r2.usage.total_tokens, 180);
+
+    // Verify secondary projections (unified_history + usage_ledger) synced via actor.
+    let db = rusqlite::Connection::open(home.path().join("agent-data/profiles/default/app.sqlite3")).unwrap();
+    let usage_payload: String = db.query_row(
+        "SELECT payload FROM usage_summaries WHERE provider='claude' AND conversation_id='async-s2'",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&usage_payload).unwrap()["totalInputTokens"], 120);
+
+    // Enqueue rapid writes on victim, then immediately remove via barrier: must never resurrect.
+    for i in 0..8 {
+        store.apply_delta(&victim, SessionDelta::NativeExtPatched {
+            patch: json!({"step": i}),
+        });
+    }
+    store.remove_session(&victim).unwrap();
+    assert!(store.snapshot(&victim).is_none());
+    let after_remove = SessionStore::with_home_dir(home.path().to_path_buf());
+    assert!(after_remove.snapshot(&victim).is_none(), "queued async writes must not resurrect removed session");
+
+    // Verify Drop drains pending writes cleanly without explicit flush_dirty().
+    let drop_ev = store.apply_delta(&k2, SessionDelta::NativeExtPatched {
+        patch: json!({"title": "drained on drop"}),
+    });
+    drop(store);
+    let after_drop = SessionStore::with_home_dir(home.path().to_path_buf());
+    let r2_drop = after_drop.snapshot(&k2).unwrap();
+    assert_eq!(r2_drop.revision, drop_ev.revision);
+    assert_eq!(r2_drop.canonical_meta.title.as_deref(), Some("drained on drop"));
+}

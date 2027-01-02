@@ -32,7 +32,7 @@ object AndroidAutomation {
 
     const val INSTRUCTIONS = "Phone control workflow:\n" +
         "- Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n" +
-        "- Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll; pass include_final_screenshot=true on supported actions for one-turn visual feedback), android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
+        "- Read: use android_get_ui_tree(compact=true, filter=\"...\") to locate known text fast without a full-tree walk; use android_screenshot (or include_final_screenshot=true on scroll/tap/swipe to skip heavy UI tree reads on dynamic visual feeds, passing frame_id with image_coordinates=true for pixel actions), android_get_status for screen state, android_list_apps for package names.\n" +
         "- Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
         "- Continue: reuse the latest compact snapshot and fresh element ids for the next step or batch. For continuous drag on the selected display, pass the gesture_id from down to move, up or cancel.\n" +
         "- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n" +
@@ -569,6 +569,42 @@ object AndroidAutomation {
             }
         }
         forgetElements()
+        if (canUseFilterTextFastPath(filter, profile, compact, allWindows)) {
+            val root = roots.single().second
+            val matches = runCatching { root.findAccessibilityNodeInfosByText(filter!!) }.getOrNull().orEmpty()
+            if (matches.isNotEmpty()) {
+                val fastRows = linkedMapOf<String, String>()
+                val fastRect = Rect()
+                var fastTruncated = false
+                for (node in matches) {
+                    if (!node.isVisibleToUser || node.windowId != root.windowId) continue
+                    val label = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
+                    val desc = if (node.isPassword) "" else node.contentDescription?.toString()?.trim().orEmpty()
+                    val relevant = isUiRow(node, label, desc)
+                    val hint = if (relevant && !node.isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+                    val resId = if (relevant) node.viewIdResourceName?.substringAfter(":id/").orEmpty() else ""
+                    if (!relevant || !matchesUiFilter(filter, label, desc, hint, resId)) continue
+                    if (fastRows.size >= max) { fastTruncated = true; break }
+                    val id = "e${elementSequence.incrementAndGet()}"
+                    elements[id] = node
+                    node.getBoundsInScreen(fastRect)
+                    fastRows[id] = compactRow(node, fastRect, label, desc, hint, resId, bounds)
+                }
+                if (fastRows.isNotEmpty()) {
+                    read.walkFinished()
+                    val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
+                    val snapshot = UiSnapshot.capture(scope, fastRows, fastTruncated, includeBounds = bounds, foldLabels = false)
+                    previousSnapshot = snapshot
+                    if (!fastTruncated && svc.mainDisplayChanges.value == beforeChanges && svc.currentWindowGeneration() == beforeWindowGen) {
+                        cachedTreeWindowGen = beforeWindowGen
+                        cachedTreeChanges = beforeChanges
+                        cachedTreeEntries = fastRows.entries.mapNotNull { (id, row) -> elements[id]?.let { it to row } }
+                    }
+                    val body = read.finish(snapshot.render(fastRows, previous, since), fastRows.size, fastTruncated, filterFastPath = true)
+                    return PhoneAppMemory.withNotes(svc, root.packageName?.toString(), "main:${svc.foregroundPackage.orEmpty()}", body)
+                }
+            }
+        }
         val shortRows = if (compact) linkedMapOf<String, String>() else null
         val out = StringBuilder()
         var count = 0
