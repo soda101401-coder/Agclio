@@ -95,7 +95,7 @@ pub(super) fn approval_from_step(
         request_id: format!("step:{step_idx}"),
         kind: kind.to_owned(),
         title,
-        preview: mcp_approval_preview(step),
+        preview: approval_preview(step),
         options,
         payload: json!({
             "cascadeId": cascade_id,
@@ -109,23 +109,39 @@ pub(super) fn approval_from_step(
 }
 
 
-fn mcp_approval_preview(step: &Value) -> Option<String> {
+fn approval_preview(step: &Value) -> Option<String> {
     let mcp = &step["mcpTool"];
-    let requested = &step["requestedInteraction"]["mcp"];
+    let ri = &step["requestedInteraction"];
+    let requested_mcp = &ri["mcp"];
     let metadata = &step["metadata"]["toolCall"];
-    if !mcp.is_object() && !requested.is_object() {
-        return None;
-    }
-    let name = identifier(&mcp["toolCall"]["name"])
-        .or_else(|| identifier(&requested["toolCall"]["name"]))
-        .or_else(|| identifier(&metadata["name"]))?;
     let server = identifier(&mcp["serverName"])
-        .or_else(|| identifier(&requested["serverName"]));
-    let args = [&mcp["toolCall"], &requested["toolCall"], metadata].into_iter()
-        .find_map(|call| call["argumentsJson"].as_str().filter(|raw| raw.len() <= 4096)
-            .and_then(|raw| serde_json::from_str::<Value>(raw).ok()))
-        .unwrap_or(Value::Null);
-    Some(tool_summary(server, name, &args))
+        .or_else(|| identifier(&requested_mcp["serverName"]));
+    if let Some(name) = identifier(&mcp["toolCall"]["name"])
+        .or_else(|| identifier(&requested_mcp["toolCall"]["name"]))
+        .or_else(|| identifier(&metadata["name"]))
+    {
+        let args = [&mcp["toolCall"], &requested_mcp["toolCall"], metadata]
+            .into_iter()
+            .find_map(|call| {
+                call["argumentsJson"]
+                    .as_str()
+                    .filter(|raw| raw.len() <= 4096)
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            })
+            .unwrap_or(Value::Null);
+        return Some(tool_summary(server, name, &args));
+    }
+    if let Some(server_name) = server {
+        return Some(server_name.to_owned());
+    }
+    step["readUrlContent"]["url"]
+        .as_str()
+        .or_else(|| ri["readUrlContent"]["url"].as_str())
+        .or_else(|| step["openBrowserUrl"]["url"].as_str())
+        .or_else(|| ri["openBrowserUrl"]["url"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -148,5 +164,32 @@ mod tests {
         assert_eq!(approval.options.iter().map(|v|v.id.as_str()).collect::<Vec<_>>(),
             vec!["scope:PERMISSION_SCOPE_ONCE", "scope:PERMISSION_SCOPE_CONVERSATION", "deny"]);
         assert_eq!(approval.preview.as_deref(), Some("agclio-video / video_session (action: list)"));
+    }
+
+    #[test]
+    fn generic_permission_step_extracts_metadata_tool_preview() {
+        let raw = json!({
+            "metadata": {
+                "toolCall": {
+                    "name": "video_probe",
+                    "argumentsJson": "{\"path\":\"143880.mp4\"}"
+                }
+            },
+            "requestedInteraction": { "permission": {} }
+        });
+        let approval = approval_from_step(7, &raw, "c", "t");
+        assert_eq!(approval.kind, "permission");
+        assert_eq!(approval.preview.as_deref(), Some("video_probe (path: 143880.mp4)"));
+    }
+
+    #[test]
+    fn url_approval_step_falls_back_to_target_url_preview() {
+        let raw = json!({
+            "readUrlContent": { "url": "https://example.com/spec" },
+            "requestedInteraction": { "readUrlContent": {} }
+        });
+        let approval = approval_from_step(9, &raw, "c", "t");
+        assert_eq!(approval.kind, "read_url_content");
+        assert_eq!(approval.preview.as_deref(), Some("https://example.com/spec"));
     }
 }

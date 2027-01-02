@@ -332,6 +332,26 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 }.getOrDefault(false)
             }
 
+        override suspend fun queueAndObserveTurn(
+            text: String,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? = queueAndObserveTurnWithAttachments(text, emptyList(), onText)
+
+        override suspend fun queueAndObserveTurnWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? = withContext(Dispatchers.IO + pinned) {
+            if (canceled) return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            check(binding.isLive()) { "The original runtime is unavailable." }
+            pinned.verify()
+            if (!started || nativeOwner == null) return@withContext NativeTeamOutcome(TeamSessionStatus.FAILED, "AGY native owner changed")
+            turnObservation.observe(update = {}, onText = onText, begin = {
+                sendNative(formatTeamPromptWithAttachments(text, attachments), attachments, DELIVERY_WHEN_IDLE).getOrThrow()
+                null
+            })
+        }
+
         override suspend fun awaitNextTurn(
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,

@@ -7,6 +7,7 @@ import com.agclio.data.session.StreamDisconnect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -90,7 +91,8 @@ internal class TeamTurnFeed(
         consume: suspend (Frame) -> Decision,
     ): NativeTeamOutcome? = coroutineScope {
         val binding = dotExecution()
-        repeat(2) { attempt ->
+        repeat(4) { attempt ->
+            if (attempt > 0) delay(150L * attempt)
             client.openStream(key, extraHeaders = streamHeaders).use { stream ->
                 val resync = MutableStateFlow(false)
                 val watch = launch(start = CoroutineStart.UNDISPATCHED) {

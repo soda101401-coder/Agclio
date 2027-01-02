@@ -451,6 +451,37 @@ private fun CommandsSubScreen(
 
                 com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
+                val activeMcpPolicy = when {
+                    grants.allow.any { it.equals("mcp(*)", ignoreCase = true) } -> "ALLOW"
+                    grants.deny.any { it.equals("mcp(*)", ignoreCase = true) } -> "DENY"
+                    else -> "ASK"
+                }
+                DsOptionRow(
+                    title = "MCP 工具权限",
+                    subtitle = when (activeMcpPolicy) {
+                        "ALLOW" -> "自动放行所有 MCP 工具调用（已启用 mcp(*)）"
+                        "DENY" -> "拒绝所有 MCP 工具调用（已启用 mcp(*)）"
+                        else -> "调用 MCP 工具前逐次询问确认"
+                    },
+                    options = listOf(
+                        DsSegmentOption("ASK", stringResource(R.string.settings_dialog_ask)),
+                        DsSegmentOption("ALLOW", "自动放行"),
+                        DsSegmentOption("DENY", stringResource(R.string.settings_dialog_deny))
+                    ),
+                    selected = activeMcpPolicy,
+                    onSelect = { policy ->
+                        if (policy != activeMcpPolicy) {
+                            when (policy) {
+                                "ALLOW" -> onAddPermissionRule("mcp", "*", "ALLOW")
+                                "DENY" -> onAddPermissionRule("mcp", "*", "DENY")
+                                else -> onRemovePermissionRule("mcp(*)")
+                            }
+                        }
+                    }
+                )
+
+                com.agclio.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+
                 DsOptionRow(
                     title = stringResource(R.string.settings_dialog_default_approval_scope),
                     subtitle = "在工具审批弹窗中点击“批准”时的默认记住范围。",
