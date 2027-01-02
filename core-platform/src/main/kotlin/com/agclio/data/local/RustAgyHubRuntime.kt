@@ -172,10 +172,10 @@ internal object RustAgyHubRuntime {
         executableWithElf(runtime, name).first
 
     /** Resolve the CLI in the selected environment. Rust prepares the Hub image. */
-    fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
+    fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int, freshCliView: Boolean = false): Plan {
         require(port in 1..65535)
         val profile = AgentPersistentStorage.configuredProfile(context)
-        if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port, profile)
+        if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port, profile, freshCliView)
         check(runtime is RuntimeEnvironment.Termux)
         check(profile == AgentPersistentStorage.DEFAULT_PROFILE) { "Termux AGY Hub uses the default profile" }
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
@@ -251,7 +251,7 @@ internal object RustAgyHubRuntime {
     }
 
     private fun linuxPlan(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
-                          name: String, port: Int, profile: String): Plan {
+                          name: String, port: Int, profile: String, freshCliView: Boolean): Plan {
         check(runtime.isInstalled && runtime.supportsStdio)
         val resolveStart = SystemClock.elapsedRealtime()
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
@@ -300,7 +300,10 @@ internal object RustAgyHubRuntime {
                 ticket = ticket,
                 guestSource = source,
                 guestDestination = guestDestination,
-                componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", guestSource),
+                componentVersion = agyHubComponentVersion(
+                    if (freshCliView && name == "agy" && installedSource != null) runtime.sharedToolView else null,
+                    runtime.id, installedSource, guestSource, source,
+                ) { SharedTools.versionForResolvedCli(runtime, "agy", guestSource) },
                 cliPath = guestSource,
                 executor = executor,
                 cliResolveMs = cliResolveMs,

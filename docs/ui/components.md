@@ -15,7 +15,7 @@
 | 单选控件（三场景收口） | **2–5 项设置枚举**：`DsOptionRow`（整行触发 `DsAnchoredPopup`，右显当前值与下箭头）；**2–3 项平级视图/Tab 或 2 项面板模式头**：`DsAdaptiveSlidingSelector`；**≥6 项 / 分组 / 需搜索**：`DsSelectionSheet`（`≥10` 项自动开搜索） |
 | 分类与多维筛选（36dp 体系） | **4+ 项平级分类横滑**：`DsCategoryStrip` / `DsCategoryChip`（`36.dp` 无描边中性底 + 唯一主色选中态，超宽自动出 `24.dp` 渐隐与 `36.dp` 溢出菜单）；**多维条件 / 状态 / 排序筛选**：`DsFilterPickerButton`（`36.dp` 中性胶囊 `PILL` 或行内 `BARE` 裸锚点 + `DsAnchoredPopup`） |
 
-`DsSlider` 默认使用半透明主题色轨道和滑钮，主题色盘可传入渐变画刷展示数值对应的颜色范围。
+`DsSlider` 默认采用实底断轨（`12→14dp`）配竖条游标（`5×26→3.5×30dp`）与停靠指示点（`≤10` 档逐档显示、连续模式仅留终点），不套玻璃折射；主题色盘可传入渐变画刷保持连续渐变轨与纯白柔影游标。
 
 - **整卡分组与单层纪律（严禁卡套卡）**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一渲染为单张无描边整卡（几何与 `DsInsetDivider` 见 [结构与排版](geometry.md#分组卡片几何)），**严禁在分组卡内部再套第二层带底色/圆角的卡片**；一般说明放卡外 `DsSectionFooter` / `SettingsSection(footer = ...)`，操作前必读风险用组内无框 `DsInlineHint`。含折叠项的纵向列改用 `DsSpacedColumn` + `Modifier.dsCollapsibleGap()` 避免间距跳动。
 - **动态分组身份**：会因异步清单、筛选、安装或删除而换序的 `DsSettingsGroup` 通过 `itemKey` 传入真实对象 ID；普通 `Column` / `LazyColumn` 的动态行同样使用稳定对象 key。非该对象的刷新或重排不得触发开关动效；静态固定行无需额外 key。

@@ -73,6 +73,7 @@ internal fun TeamDotHubSheet(
     onOpenBuiltInPrompt: () -> Unit,
     onSelectChatStyle: (DotChatStyle) -> Unit,
     onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
+    onSelectEmojiAnimationMode: (DotEmojiAnimationMode) -> Unit = {},
     onUpdateCustomInstructions: (String) -> Unit,
     onUpdateDotProfile: (String, String) -> Unit = { _, _ -> },
     onOpenDotMemory: () -> Unit = {},
@@ -97,13 +98,29 @@ internal fun TeamDotHubSheet(
     }
     var modelQuery by remember { mutableStateOf("") }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var personaReturnToSettings by remember { mutableStateOf(false) }
+    var memoryReturnToSettings by remember { mutableStateOf(false) }
     val navigateBack: () -> Unit = {
         when (route.page) {
             DotHubPage.PROFILE -> onDismiss()
-            DotHubPage.PERSONA, DotHubPage.SETTINGS ->
-                if (initialPage == route.page) onDismiss() else route = DotHubRoute(DotHubPage.PROFILE)
-            DotHubPage.MEMORY ->
-                if (initialPage == DotHubPage.MEMORY) onDismiss() else route = DotHubRoute(DotHubPage.PERSONA)
+            DotHubPage.PERSONA -> when {
+                initialPage == DotHubPage.PERSONA -> onDismiss()
+                personaReturnToSettings -> {
+                    personaReturnToSettings = false
+                    route = DotHubRoute(DotHubPage.SETTINGS)
+                }
+                else -> route = DotHubRoute(DotHubPage.PROFILE)
+            }
+            DotHubPage.SETTINGS ->
+                if (initialPage == DotHubPage.SETTINGS) onDismiss() else route = DotHubRoute(DotHubPage.PROFILE)
+            DotHubPage.MEMORY -> when {
+                initialPage == DotHubPage.MEMORY -> onDismiss()
+                memoryReturnToSettings -> {
+                    memoryReturnToSettings = false
+                    route = DotHubRoute(DotHubPage.SETTINGS)
+                }
+                else -> route = DotHubRoute(DotHubPage.PERSONA)
+            }
             DotHubPage.MODEL_PROVIDERS ->
                 if (initialPage == DotHubPage.MODEL_PROVIDERS) onDismiss() else route = DotHubRoute(DotHubPage.SETTINGS)
             DotHubPage.PROVIDER_MODELS -> route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
@@ -123,7 +140,10 @@ internal fun TeamDotHubSheet(
                         state = state,
                         active = isActive && shown == route,
                         onClose = onDismiss,
-                        onOpenPersona = { route = DotHubRoute(DotHubPage.PERSONA) },
+                        onOpenPersona = {
+                            personaReturnToSettings = false
+                            route = DotHubRoute(DotHubPage.PERSONA)
+                        },
                         onOpenModels = {
                             modelQuery = ""
                             route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
@@ -182,10 +202,20 @@ internal fun TeamDotHubSheet(
                             modelQuery = ""
                             route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
                         },
+                        onOpenPersona = {
+                            personaReturnToSettings = true
+                            route = DotHubRoute(DotHubPage.PERSONA)
+                        },
+                        onOpenMemory = {
+                            memoryReturnToSettings = true
+                            onOpenDotMemory()
+                            route = DotHubRoute(DotHubPage.MEMORY)
+                        },
                         onSetRoutingPolicy = onSetRoutingPolicy,
                         onSetMaxRelayRounds = onSetMaxRelayRounds,
                         onSetWorkProfile = onSetWorkProfile,
                         onSelectBubbleStyle = onSelectBubbleStyle,
+                        onSelectEmojiAnimationMode = onSelectEmojiAnimationMode,
                         onStartNewTopic = {
                             onStartNewTopic()
                             onDismiss()

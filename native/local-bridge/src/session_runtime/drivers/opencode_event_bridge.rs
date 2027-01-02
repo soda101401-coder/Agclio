@@ -2,6 +2,36 @@
 use super::*;
 use std::io::Write as _;
 
+
+// Compute only the voice cycle that the durable event can extend.
+fn advance_voice_scope(prior:&Value,kind:&str,generation:&str,seq:u64,event_id:&str,props:&Value)->Option<Value>{
+    let mut cycle=if kind=="session.execution.started"{
+        json!({"generation":generation,"seq":seq,"executionId":event_id,"prompts":[],"assistants":[]})
+    }else if prior["generation"]==generation&&prior["seq"].as_u64().is_some_and(|old|seq>old)&&prior["executionId"].is_string(){
+        prior.clone()
+    }else{Value::Null};
+    if !cycle.is_object() || (kind=="session.execution.started"&&prior["generation"]==generation&&prior["seq"].as_u64().is_some_and(|old|seq<=old)){
+        return None;
+    }
+    let (field,id)=if kind=="session.inbox.delivered"{("prompts",props["inboxID"].as_str())}else{("assistants",props["assistantMessageID"].as_str())};
+    if let Some(id)=id.filter(|s|!s.is_empty()){if let Some(rows)=cycle[field].as_array_mut(){if !rows.iter().any(|v|v.as_str()==Some(id)){rows.push(json!(id));}}}
+    cycle["seq"]=json!(seq);
+    Some(cycle)
+}
+
+fn observe_voice_terminal(snapshot:&SessionSnapshot,generation:&str,seq:u64)->Option<(u64,Value,Option<String>,Option<String>)>{
+    let last=&snapshot.native_ext["openCodeTerminal"];
+    if last["generation"]==generation&&last["seq"].as_u64().is_some_and(|old|seq<=old){return None;}
+    let counter=last["counter"].as_u64().unwrap_or(0).saturating_add(1);
+    let cycle=&snapshot.native_ext["openCodeVoiceScope"];
+    let (prompt_id,summary)=if cycle["generation"]==generation&&cycle["seq"].as_u64().is_some_and(|old|old<seq)&&cycle["prompts"].as_array().is_some_and(|a|a.len()==1){
+        let ids=cycle["assistants"].as_array();
+        let text=snapshot.messages.iter().filter(|m|m.role=="assistant"&&ids.is_some_and(|a|a.iter().any(|v|v.as_str()==Some(m.id.as_str())))).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");
+        (cycle["prompts"][0].as_str().map(str::to_owned),Some(text))
+    }else{(None,None)};
+    Some((counter,cycle.clone(),prompt_id,summary))
+}
+
 impl OpenCodeDriver {
     /// The native stream belongs to an exact runtime generation and profile.
     pub(super) fn ensure_sse_bridge(&self, port: u16, auth: &OpenCodeAuth, client: &Client, profile: &str, generation: Option<&str>) -> tokio::sync::watch::Receiver<bool> {
@@ -49,34 +79,30 @@ impl OpenCodeDriver {
                     let Some(event_id)=event["id"].as_str().filter(|id|!id.is_empty()) else{return};
                     let Some(seq)=event["durable"]["seq"].as_u64() else{return};
                     if event["durable"]["aggregateID"].as_str()!=Some(key.conversation_id.as_str()){return}
-                    let owns=|s:&SessionSnapshot|s.native_ext["openCodeRuntimeId"].as_str()==Some(runtime)&&owners.lock().unwrap().get(key).is_some_and(|o|o.generation==owner.generation&&o.runtime_id==owner.runtime_id);
+                    let runtime_matches=|s:&SessionSnapshot|s.native_ext["openCodeRuntimeId"].as_str()==Some(runtime);
+                    let owner_current=||owners.lock().unwrap().get(key).is_some_and(|o|o.generation==owner.generation&&o.runtime_id==owner.runtime_id);
+                    let owns=|s:&SessionSnapshot|runtime_matches(s)&&owner_current();
                     let props=event.get("data").or_else(||event.get("properties")).unwrap_or(event);
                     let kind=event["type"].as_str().unwrap_or("");
                     if matches!(kind,"session.execution.started"|"session.inbox.delivered"|"session.step.started"){
-                        if let Some(snapshot)=store.snapshot(key).filter(&owns){
-                            let prior=&snapshot.native_ext["openCodeVoiceScope"];
-                            let mut cycle=if kind=="session.execution.started"{json!({"generation":owner.generation,"seq":seq,"executionId":event_id,"prompts":[],"assistants":[]})}else if prior["generation"]==owner.generation.as_str()&&prior["seq"].as_u64().is_some_and(|old|seq>old)&&prior["executionId"].is_string(){prior.clone()}else{Value::Null};
-                            if cycle.is_object()&&(kind!="session.execution.started"||prior["generation"]!=owner.generation.as_str()||prior["seq"].as_u64().is_none_or(|old|seq>old)){
-                                let (field,id)=if kind=="session.inbox.delivered"{("prompts",props["inboxID"].as_str())}else{("assistants",props["assistantMessageID"].as_str())};
-                                if let Some(id)=id.filter(|s|!s.is_empty()){if let Some(rows)=cycle[field].as_array_mut(){if !rows.iter().any(|v|v.as_str()==Some(id)){rows.push(json!(id));}}}
-                                cycle["seq"]=json!(seq);
-                                let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeVoiceScope":cycle})},|s|s.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==*prior));
+                        // The owner map is checked after the snapshot read, as before;
+                        // do not take that mutex while holding a store read lock.
+                        if let Some(prior)=store.inspect_snapshot(key,|s|runtime_matches(s).then(||s.native_ext["openCodeVoiceScope"].clone())).flatten().filter(|_|owner_current()){
+                            if let Some(cycle)=advance_voice_scope(&prior,kind,&owner.generation,seq,event_id,props){
+                                let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeVoiceScope":cycle})},|s|s.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==prior));
                             }
                         }
                         return;
                     }
                     let (kind,status)=match kind{"session.execution.succeeded"=>("completed","COMPLETED"),"session.execution.failed"=>("failed","FAILED"),"session.execution.interrupted"=>("cancelled","CANCELLED"),_=>return};
-                    let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
-                    let last=&snapshot.native_ext["openCodeTerminal"];if last["generation"]==owner.generation.as_str()&&last["seq"].as_u64().is_some_and(|old|seq<=old){return;}
-                    let counter=last["counter"].as_u64().unwrap_or(0).saturating_add(1);
-                    let cycle=&snapshot.native_ext["openCodeVoiceScope"];
-                    let (prompt_id,summary)=if cycle["generation"]==owner.generation.as_str()&&cycle["seq"].as_u64().is_some_and(|old|old<seq)&&cycle["prompts"].as_array().is_some_and(|a|a.len()==1){
-                        let ids=cycle["assistants"].as_array();
-                        let text=snapshot.messages.iter().filter(|m|m.role=="assistant"&&ids.is_some_and(|a|a.iter().any(|v|v.as_str()==Some(m.id.as_str())))).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");
-                        (cycle["prompts"][0].as_str(),Some(text))
-                    }else{(None,None)};
+                    // Read terminal sequence/cycle and selected summary together.
+                    // No native event or unrelated message data leaves the lock.
+                    let Some((counter,cycle,prompt_id,summary))=store.inspect_snapshot(key,|s|{
+                        runtime_matches(s).then(||observe_voice_terminal(s,&owner.generation,seq)).flatten()
+                    }).flatten().filter(|_|owner_current())else{return};
                     let receipt=json!({"turnId":event_id,"status":status,"summary":summary,"runtimeId":runtime,"generation":owner.generation,"voicePromptId":prompt_id,"voiceExecutionId":cycle["executionId"]});
-                    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeTerminal":{"kind":kind,"counter":counter,"executionId":event_id,"generation":owner.generation,"seq":seq},"openCodeVoiceScope":Value::Null,"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==*cycle&&!(s.native_ext["openCodeTerminal"]["generation"]==owner.generation.as_str()&&s.native_ext["openCodeTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
+                    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"openCodeTerminal":{"kind":kind,"counter":counter,"executionId":event_id,"generation":owner.generation,"seq":seq},"openCodeVoiceScope":Value::Null,"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["openCodeVoiceScope"]==cycle&&!(s.native_ext["openCodeTerminal"]["generation"]==owner.generation.as_str()&&s.native_ext["openCodeTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
+
                 }
             };
             let url = format!("http://127.0.0.1:{port}/api/event");
@@ -218,5 +244,43 @@ impl OpenCodeDriver {
             attached.lock().unwrap().remove(&key);
         });
         ready_rx
+    }
+}
+
+#[cfg(test)]
+mod voice_observation_tests {
+    use super::*;
+
+    #[test]
+    fn durable_voice_cycle_replay_and_single_prompt_summary() {
+        let mut cycle=advance_voice_scope(&Value::Null,"session.execution.started","g",1,"exec",&json!({})).unwrap();
+        assert!(advance_voice_scope(&cycle,"session.execution.started","g",1,"duplicate",&json!({})).is_none());
+        assert!(advance_voice_scope(&cycle,"session.step.started","old",2,"step",&json!({"assistantMessageID":"wrong"})).is_none());
+        cycle=advance_voice_scope(&cycle,"session.inbox.delivered","g",2,"prompt-event",&json!({"inboxID":"prompt"})).unwrap();
+        cycle=advance_voice_scope(&cycle,"session.step.started","g",3,"step-event",&json!({"assistantMessageID":"reply-a"})).unwrap();
+        assert!(advance_voice_scope(&cycle,"session.step.started","g",3,"replay",&json!({"assistantMessageID":"wrong"})).is_none());
+        cycle=advance_voice_scope(&cycle,"session.step.started","g",4,"step-event",&json!({"assistantMessageID":"reply-a"})).unwrap();
+        cycle=advance_voice_scope(&cycle,"session.step.started","g",5,"step-event",&json!({"assistantMessageID":"reply-b"})).unwrap();
+        assert_eq!(cycle["assistants"],json!(["reply-a","reply-b"]));
+        let key=SessionKey::validated("default",ProviderId::Opencode,"voice").unwrap();
+        let mut snapshot=SessionSnapshot::empty(key);
+        snapshot.messages=(0..10_000).map(|i|serde_json::from_value(json!({
+            "id":format!("old-{i}"),"role":"assistant","text":"not part of voice cycle"
+        })).unwrap()).collect();
+        for (id,text) in [("reply-b","second in ids, first in history"),("reply-a","first in ids, second in history")] {
+            snapshot.messages.push(serde_json::from_value(json!({"id":id,"role":"assistant","text":text})).unwrap());
+        }
+        snapshot.native_ext=json!({"openCodeVoiceScope":cycle,"openCodeTerminal":{"generation":"g","seq":3,"counter":4}});
+        let (counter, observed, prompt, summary)=observe_voice_terminal(&snapshot,"g",6).unwrap();
+        assert_eq!(counter,5);
+        assert_eq!(observed,cycle);
+        assert_eq!(prompt.as_deref(),Some("prompt"));
+        assert_eq!(summary.as_deref(),Some("second in ids, first in history\n\nfirst in ids, second in history"));
+        assert!(observe_voice_terminal(&snapshot,"g",3).is_none());
+        let (_,_,prompt,summary)=observe_voice_terminal(&snapshot,"old",6).unwrap();
+        assert!(prompt.is_none()&&summary.is_none());
+        snapshot.native_ext["openCodeVoiceScope"]["prompts"]=json!(["prompt","another"]);
+        let (_,_,prompt,summary)=observe_voice_terminal(&snapshot,"g",6).unwrap();
+        assert!(prompt.is_none()&&summary.is_none());
     }
 }

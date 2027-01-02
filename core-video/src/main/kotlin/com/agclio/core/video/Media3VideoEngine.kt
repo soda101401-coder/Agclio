@@ -205,6 +205,34 @@ object Media3VideoEngine {
     )
 
     /**
+     * Builds a live-updatable 720p WYSIWYG [LivePreviewComposition] for `CompositionPlayer`,
+     * attaching per-segment [BeautyAndColorGlEffect] and global [CaptionBitmapOverlay] handles
+     * so pro-color/beauty sliders and caption edits hot-update without calling `prepare()`.
+     */
+    fun buildLivePreviewComposition(
+        sourceUri: Uri,
+        plan: EditPlan,
+        context: Context,
+        assetUris: Map<String, Uri> = emptyMap(),
+    ): LivePreviewComposition {
+        val collector = LivePreviewCollector()
+        val composition = buildCompositionInternal(
+            sourceUri = sourceUri,
+            plan = plan,
+            resolution = ExportResolution.P720,
+            assetUris = assetUris,
+            context = context,
+            interpolationModel = null,
+            previewDurations = true,
+            livePreviewCollector = collector,
+        )
+        return LivePreviewComposition(
+            composition = composition,
+            liveHandle = collector.buildHandle(plan),
+        )
+    }
+
+    /**
      * Builds a Media3 `1.11.2` [Composition] representing [plan] for single-pass hardware export
      * (and WYSIWYG `CompositionPlayer` preview).
      */
@@ -219,6 +247,32 @@ object Media3VideoEngine {
         interpolatedFrames: AtomicInteger = AtomicInteger(),
         previewDurations: Boolean = false,
         onCaptionOverlay: ((CaptionBitmapOverlay) -> Unit)? = null,
+    ): Composition = buildCompositionInternal(
+        sourceUri = sourceUri,
+        plan = plan,
+        resolution = resolution,
+        hdrModeOverride = hdrModeOverride,
+        assetUris = assetUris,
+        context = context,
+        interpolationModel = interpolationModel,
+        interpolatedFrames = interpolatedFrames,
+        previewDurations = previewDurations,
+        onCaptionOverlay = onCaptionOverlay,
+        livePreviewCollector = null,
+    )
+
+    private fun buildCompositionInternal(
+        sourceUri: Uri,
+        plan: EditPlan,
+        resolution: ExportResolution = ExportResolution.P1080,
+        hdrModeOverride: Int? = null,
+        assetUris: Map<String, Uri> = emptyMap(),
+        context: Context? = null,
+        interpolationModel: File? = null,
+        interpolatedFrames: AtomicInteger = AtomicInteger(),
+        previewDurations: Boolean = false,
+        onCaptionOverlay: ((CaptionBitmapOverlay) -> Unit)? = null,
+        livePreviewCollector: LivePreviewCollector? = null,
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
@@ -352,7 +406,12 @@ object Media3VideoEngine {
             } else {
                 null
             }
-            appendClipVisualLookEffects(seg, videoEffects, sharpWindowForBlurBg)
+            appendClipVisualLookEffects(
+                seg = seg,
+                videoEffects = videoEffects,
+                sharpWindowForBlurBg = sharpWindowForBlurBg,
+                liveBeautyCollector = livePreviewCollector?.segmentBeautyEffects,
+            )
 
             // Per-clip dip-to-black & flash-white transitions
             val clipDurUs = seg.outputDurationMs.coerceAtLeast(1L) * 1000L
@@ -586,6 +645,7 @@ object Media3VideoEngine {
         } else {
             null
         }
+        livePreviewCollector?.initialTypeface = customTypeface
         overlays.addAll(titleTracks(plan, outW, outH, customTypeface))
         val stickerOverlays = plan.overlays.filter { it.kind == OverlayKind.STICKER || it.kind == OverlayKind.IMAGE }
         if (context != null) {
@@ -626,8 +686,8 @@ object Media3VideoEngine {
                 )
             }
         }
-        if (plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()) {
-            overlays += CaptionBitmapOverlay(
+        if (livePreviewCollector != null || (plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty())) {
+            val captionOverlay = CaptionBitmapOverlay(
                 frameWidth = outW,
                 frameHeight = outH,
                 preset = plan.captionPreset,
@@ -635,7 +695,10 @@ object Media3VideoEngine {
                 captions = plan.captions,
                 customTypeface = customTypeface,
                 captionStyle = plan.spokenStyle(),
-            ).also { onCaptionOverlay?.invoke(it) }
+            )
+            overlays += captionOverlay
+            onCaptionOverlay?.invoke(captionOverlay)
+            livePreviewCollector?.captionOverlay = captionOverlay
         }
         // Leave sampler headroom for the background and HDR conversion on mobile GLES.
         overlays.chunked(7).forEach { globalVideoEffects += OverlayEffect(it) }
@@ -671,6 +734,7 @@ object Media3VideoEngine {
         seg: KeptSegment,
         videoEffects: MutableList<Effect>,
         sharpWindowForBlurBg: CropRect?,
+        liveBeautyCollector: MutableList<BeautyAndColorGlEffect>? = null,
     ) {
         fun fxIntensity(kind: VisualEffectKind): Float =
             seg.effects.firstOrNull { it.kind == kind }?.intensity ?: 0f
@@ -725,7 +789,8 @@ object Media3VideoEngine {
         }
 
         // Per-clip GPU color grading, pure-GLSL beauty, and 3D LUT
-        seg.colorGrade?.takeIf { !it.isIdentity() }?.let { grade ->
+        val grade = seg.colorGrade
+        if (grade != null && !grade.isIdentity()) {
             val (b, c, s) = grade.resolved()
             if (abs(b) > 1e-3f) videoEffects += Brightness(b)
             if (abs(c) > 1e-3f) videoEffects += Contrast(c)
@@ -734,17 +799,15 @@ object Media3VideoEngine {
                     .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
                     .build()
             }
-            if (grade.hasProOrBeauty()) {
-                videoEffects += BeautyAndColorGlEffect(
-                    temperature = grade.temperature,
-                    highlights = grade.highlights,
-                    shadows = grade.shadows,
-                    sharpen = grade.sharpen,
-                    skinSmooth = grade.skinSmooth,
-                    skinWhiten = grade.skinWhiten,
-                    skinRosy = grade.skinRosy,
-                )
-            }
+        }
+        if (liveBeautyCollector != null) {
+            val effect = BeautyAndColorGlEffect(BeautyAndColorGlEffect.Params.from(grade))
+            videoEffects += effect
+            liveBeautyCollector += effect
+        } else if (grade != null && grade.hasProOrBeauty()) {
+            videoEffects += BeautyAndColorGlEffect(BeautyAndColorGlEffect.Params.from(grade))
+        }
+        if (grade != null) {
             grade.lutPath?.takeIf { it.isNotBlank() && grade.lutIntensity > 1e-3f }?.let { path ->
                 CubeLutParser.parseFile(path)?.let { parsedLut ->
                     videoEffects += CubeLutGlEffect(parsedLut, grade.lutIntensity)

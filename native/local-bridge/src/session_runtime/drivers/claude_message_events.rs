@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn project_stream_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let inner = &ev["event"];
@@ -92,22 +93,19 @@ pub(super) fn accumulate_input_json_delta(
     partial: &str,
     parent_id: Option<&str>,
 ) {
-    let Some(snapshot) = store.snapshot(key) else {
-        return;
-    };
-    let found = snapshot
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.id == msg_id)
-        .and_then(|m| {
-            find_tool_for_block(&m.tool_calls, block_index).map(|t| (m.id.clone(), t.clone()))
-        })
-        .or_else(|| {
-            snapshot.messages.iter().rev().find_map(|m| {
+    // Resolve against one owner-checked snapshot; only the selected record leaves
+    // the read lock. Keep exact message priority and the native block fallback.
+    let found = store.inspect_snapshot(key, |snapshot| {
+        snapshot.messages.iter().rev().find(|m| m.id == msg_id)
+            .and_then(|m| {
                 find_tool_for_block(&m.tool_calls, block_index).map(|t| (m.id.clone(), t.clone()))
             })
-        });
+            .or_else(|| {
+                snapshot.messages.iter().rev().find_map(|m| {
+                    find_tool_for_block(&m.tool_calls, block_index).map(|t| (m.id.clone(), t.clone()))
+                })
+            })
+    }).flatten();
     let Some((target_msg_id, mut tool)) = found else {
         return;
     };
@@ -162,6 +160,26 @@ pub(super) fn find_tool_for_block<'a>(
     tools.iter().rev().find(|t| t.status == "RUNNING")
 }
 
+// Preserve find_tool_by_id's latest-message / first-matching-tool precedence
+// while collecting only this event's observations in one reverse pass.
+fn collect_tool_observations<'a, T>(
+    messages: &[SessionMessage],
+    wanted: &HashSet<&'a str>,
+    mut capture: impl FnMut(&SessionMessage, &ToolRecord) -> T,
+) -> HashMap<&'a str, T> {
+    let mut found = HashMap::with_capacity(wanted.len());
+    if wanted.is_empty() { return found; }
+    for message in messages.iter().rev() {
+        for tool in &message.tool_calls {
+            if let Some(&id) = wanted.get(tool.id.as_str()) {
+                found.entry(id).or_insert_with(|| capture(message, tool));
+                if found.len() == wanted.len() { return found; }
+            }
+        }
+    }
+    found
+}
+
 pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let parent_id = extract_parent_tool_use_id(ev);
     let msg = &ev["message"];
@@ -170,7 +188,17 @@ pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &Sess
         .or_else(|| ev["uuid"].as_str())
         .unwrap_or("claude-assistant")
         .to_owned();
-    let existing_snapshot = store.snapshot(key);
+    let wanted: HashSet<_> = msg["content"].as_array().into_iter().flatten()
+        .filter(|block| block["type"] == "tool_use")
+        .filter_map(|block| block["id"].as_str().filter(|id| !id.is_empty()))
+        .collect();
+    let (active_turn, prior_raw) = store.inspect_snapshot(key, |snap| {
+        let turn = snap.run_state.active_turn_id.clone();
+        let raw = collect_tool_observations(&snap.messages, &wanted, |_, tool| {
+            tool.meta.get("inputRaw").cloned()
+        });
+        (turn, raw)
+    }).unwrap_or_default();
     let mut texts = Vec::new();
     let mut thoughts = Vec::new();
     let mut tools = Vec::new();
@@ -189,14 +217,10 @@ pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &Sess
                 }
                 Some("tool_use") => {
                     if let Some(mut tool) = parse_claude_tool_use(block, parent_id) {
-                        if let Some(snap) = &existing_snapshot {
-                            if let Some((_, prev)) = find_tool_by_id(&snap.messages, &tool.id) {
-                                if let Some(raw) = prev.meta.get("inputRaw") {
-                                    ensure_meta_object(&mut tool.meta)
-                                        .entry("inputRaw".to_owned())
-                                        .or_insert_with(|| raw.clone());
-                                }
-                            }
+                        if let Some(Some(raw)) = prior_raw.get(tool.id.as_str()) {
+                            ensure_meta_object(&mut tool.meta)
+                                .entry("inputRaw".to_owned())
+                                .or_insert_with(|| raw.clone());
                         }
                         plan_projection::project_tool_use_plan(
                             store,
@@ -245,7 +269,7 @@ pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &Sess
         if let Some(native_id) = msg["id"].as_str().filter(|id| !id.is_empty()) {
             obj.insert("nativeMessageId".to_owned(), json!(native_id));
         }
-        if let Some(turn) = existing_snapshot.as_ref().and_then(|snap| snap.run_state.active_turn_id.as_deref()) {
+        if let Some(turn) = active_turn.as_deref() {
             obj.insert("nativeTurnId".to_owned(), json!(turn));
         }
         if msg["stop_reason"] == "tool_use" || !tools.is_empty() {
@@ -282,7 +306,14 @@ pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
     let content = &ev["message"]["content"];
     let mut saw_tool_result = false;
     if let Some(blocks) = content.as_array() {
-        let snapshot = store.snapshot(key);
+        let wanted: HashSet<_> = blocks.iter().filter(|block| block["type"] == "tool_result")
+            .filter_map(|block| block["tool_use_id"].as_str().filter(|id| !id.is_empty()))
+            .collect();
+        let prior_tools = store.inspect_snapshot(key, |snap| {
+            collect_tool_observations(&snap.messages, &wanted, |message, tool| {
+                (message.id.clone(), tool.clone())
+            })
+        }).unwrap_or_default();
         // The SDK puts tool_use_result on the event, not on each content block.
         // Without a unique result block its attribution is unconfirmed.
         let single_result = blocks.iter().filter(|b| b["type"] == "tool_result").count() == 1;
@@ -304,35 +335,33 @@ pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
                 &ev["tool_use_result"],
                 &output,
             );
-            if let Some(snap) = &snapshot {
-                if let Some((msg_id, mut updated)) = find_tool_by_id(&snap.messages, tool_id) {
-                    let lower = output.to_ascii_lowercase();
-                    updated.status = if !is_error {
-                        "SUCCESS".to_owned()
-                    } else if lower.contains("rejected")
-                        || lower.contains("denied")
-                        || lower.contains("doesn't want to proceed")
-                    {
-                        "REJECTED".to_owned()
-                    } else {
-                        "FAILED".to_owned()
-                    };
-                    updated.output = output;
-                    if single_result && !is_error && updated.kind == "edit_file" {
-                        if let Some(diffs) = super::tool_diff::native_file_diff(&ev["tool_use_result"]) {
-                            ensure_meta_object(&mut updated.meta).insert("diffs".to_owned(), diffs);
-                        }
+            if let Some((msg_id, mut updated)) = prior_tools.get(tool_id).cloned() {
+                let lower = output.to_ascii_lowercase();
+                updated.status = if !is_error {
+                    "SUCCESS".to_owned()
+                } else if lower.contains("rejected")
+                    || lower.contains("denied")
+                    || lower.contains("doesn't want to proceed")
+                {
+                    "REJECTED".to_owned()
+                } else {
+                    "FAILED".to_owned()
+                };
+                updated.output = output;
+                if single_result && !is_error && updated.kind == "edit_file" {
+                    if let Some(diffs) = super::tool_diff::native_file_diff(&ev["tool_use_result"]) {
+                        ensure_meta_object(&mut updated.meta).insert("diffs".to_owned(), diffs);
                     }
-                    attach_parent_meta(&mut updated.meta, parent_id);
-                    store.apply_delta(
-                        key,
-                        SessionDelta::ToolRecordUpsert {
-                            message_id: msg_id,
-                            turn_id: None,
-                            tool: updated,
-                        },
-                    );
                 }
+                attach_parent_meta(&mut updated.meta, parent_id);
+                store.apply_delta(
+                    key,
+                    SessionDelta::ToolRecordUpsert {
+                        message_id: msg_id,
+                        turn_id: None,
+                        tool: updated,
+                    },
+                );
             }
         }
     }

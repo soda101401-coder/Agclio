@@ -25,6 +25,17 @@ internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<Sh
     }?.hostPath?.let(::File)?.takeIf { it.isFile && it.canExecute() }
 }
 
+/** A cold Hub plan can reuse only the installed path receipt already read under its lease. */
+internal fun agyHubComponentVersion(
+    freshView: SharedEnvironmentView?, runtimeId: String, installedSource: String?,
+    guestSource: String, resolvedSource: File, verifyVersion: () -> String?,
+): String? {
+    val pinned = freshView?.takeIf { installedSource == guestSource }
+        ?.exactManagedVersion(runtimeId, "agy", guestSource)
+    if (pinned != null && freshView?.executableHostFile(guestSource) == resolvedSource) return pinned
+    return verifyVersion()
+}
+
 /**
  * Null means the selected environment could not be inspected. An empty map means
  * successful inspection found none of the requested executables.

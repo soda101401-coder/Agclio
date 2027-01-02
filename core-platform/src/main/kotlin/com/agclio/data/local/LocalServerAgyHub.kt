@@ -123,6 +123,9 @@ internal fun LocalServerManager.launchAgyHubStart(
                     LocalAgentLifecycleSignal.isStopped(app, com.agclio.domain.model.AgentKind.AGY, runtimeId)) return@withLock
                 val runtime = preparedRuntime ?: RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                 selectHub(app, runtimeId)
+                val freshCliView = preparedRuntime == null && !restart &&
+                    instance.binding == null && instance.pending == null &&
+                    instance.status.phase == AgyHubPreviewPhase.STOPPED && instance.status.generation == null
                 if (!restart && recoverPendingHub(instance)) {
                     warmupHost?.invoke()
                     return@withLock
@@ -161,7 +164,7 @@ internal fun LocalServerManager.launchAgyHubStart(
                     }
                 }
                 if (supportsAgyHub(app, runtime)) {
-                    restartStandaloneHubLocked(app, runtime, restart, warmupHost)
+                    restartStandaloneHubLocked(app, runtime, restart, warmupHost, freshCliView)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -247,6 +250,7 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
     runtime: RuntimeEnvironment,
     restart: Boolean = true,
     warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
+    freshCliView: Boolean = false,
 ) {
     val instance = hubInstance(runtime.id)
     selectHub(context, runtime.id)
@@ -272,7 +276,7 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
                 runCatching { ensureRustHost(context) }
             }
             val cliName = RustAgyHubRuntime.cliName(context, runtime)
-            val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
+            val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port, freshCliView)
             val hostWaitStart = android.os.SystemClock.elapsedRealtime()
             val prepareMs = hostWaitStart - launchStart
             val host = try {

@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | **完整悬浮玻璃** | 悬浮按钮（顶栏圆钮、回到底部 `↓`）、悬浮胶囊（引擎胶囊、工作区胶囊、搜索胶囊）、悬浮弹出卡片与菜单 | `dsFloatingSurfaceChrome` / `dsMaterialBackdrop` | 随三档走完整 `SOLID` / `FROSTED` / `LIQUID_GLASS`（含液态透镜折射与无黑框 Kyant SDF 法线高光边），浮层基色统一 `dsElevatedFloatingSurfaceColor()` |
 | **高可读磨砂浮层** | 悬浮主聊天输入框、下拉上下文遥测 HUD 等高文字密度悬浮卡片 | `dsReadableFloatingBackground` | `SOLID` 走纯实色；`FROSTED` 与 `LIQUID_GLASS` 统一锁定**无透镜畸变的高可读磨砂背板**，外圈保留各自档位光学边，确保打字、光标与密集数据清晰可读 |
-| **按压浮起交互件** | 分段滑动选择器、开关、数值滑杆 | `DsSlidingSelector` / `DsSwitch` / `DsSlider` | 静止态保持清晰实底易读，仅在按压或拖动浮起时按当前档位切换磨砂柔雾或液态玻璃折射 |
+| **按压浮起交互件** | 分段滑动选择器、开关 | `DsSlidingSelector` / `DsSwitch` | 静止态保持清晰实底易读，仅在按压或拖动浮起时按当前档位切换磨砂柔雾或液态玻璃折射 |
 | **严禁玻璃（贴底内嵌）** | 页面画布、常规分组卡片、内嵌块、聊天正文/代码/终端、嵌在卡片内的实底按钮、无背景及 `TEXT` 按钮 | `DsGroupedCard` / `DsCard` / `DsButton`（`dsButtonInnerBevel`） | 严禁加模糊或玻璃光环；仅靠 4 级表面色阶（浅色画布三档统一 `surfaceContainerLow` `#F5F6F8`）与实底细边微棱表达层次，透明与 `TEXT` 按钮不加边框 |
 
 ## 表面角色与色度
@@ -44,7 +44,7 @@
 | **实底卡片/表单按钮（`dsButtonInnerBevel`）** | 三档统一：不透明实底按钮不跟切玻璃光环；无背景与 `TEXT` 跳过，主色实底走克制顶光微棱，中性次级实底走 `0.8.dp` 柔灰细边 + 轻顶光 | 同左侧统一实底键帽微棱规范 | 同左侧统一实底键帽微棱规范；交互悬浮胶囊（`dsDrawInteractiveLiquidGlass`、`DsSlidingPillGlassOverlay`）按压保留纯高光折射；高文字密度浮层（`dsReadableFloatingBackground`）固定无透镜畸变高可读磨砂背板 + 液态 SDF 法线高光边 |
 
 - **顶栏按钮与统一悬浮表面**：悬浮圆钮（`DsCircleIconButton(separatedSurface = true)`）、浮动顶栏胶囊（`DsTopBarCapsuleSurface`）与浮窗统一通过 `dsFloatingSurfaceChrome` 组合阴影、背板材质与对应档位光学边（严禁在业务层重复手拼描边、阴影或高光）。外阴影由 `dsFloatingControlElevation` 与 `dsSoftPopoverShadow`（默认高程 `DsMaterialPreset.popoverShadowElevation`：深 `14.dp` / 浅 `16.dp`）以 `ClipOp.Difference` 纯外部双层绘制：实色与液态保持全向柔晕，磨砂采用下沉方向性柔影。悬浮玻璃搜索栏启用 `adaptiveLuminance = true` 与轻面纱；缺源无感退回实色，前景文字与图标不淡化。
-- **边缘材质与按压浮起玻璃**：磨砂档顶/底边缘由 `dsEdgeMaterial` / `dsTopEdgeMaterial` 路由至 `dsDrawFrostedProgressiveEdge`（Android 13+ 2-pass 可分离 AGSL 可变半径渐进高斯模糊 + 轻透顶幕，旧系统回退渐隐），实色与液态保持顺滑渐隐。分段选择器（`DsSlidingPillGlassOverlay`）与液态玻璃开关/滑杆（`DsLiquidGlassControls`：`DsSwitch`、`DsSlider`）在液态档按压/拖动时经 `AppMotion.LiquidGlassControls` 浮起并切换实时折射。
+- **边缘材质与按压浮起玻璃**：磨砂档顶/底边缘由 `dsEdgeMaterial` / `dsTopEdgeMaterial` 路由至 `dsDrawFrostedProgressiveEdge`（Android 13+ 2-pass 可分离 AGSL 可变半径渐进高斯模糊 + 轻透顶幕，旧系统回退渐隐），实色与液态保持顺滑渐隐。分段选择器（`DsSlidingPillGlassOverlay`）与液态玻璃开关（`DsLiquidGlassControls`：`DsSwitch`）在液态档按压/拖动时经 `AppMotion.LiquidGlassControls` 浮起并切换实时折射；数值滑杆（`DsSlider`）统一采用纯实底断轨竖游标与几何弹簧形变，不套玻璃折射。
 
 ## 面板、悬浮菜单与 Sheet 运用规范
 

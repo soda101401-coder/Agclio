@@ -99,29 +99,35 @@ impl AcpDriver {
     }
 
     pub(super) fn require_adopted_draft_before_prompt(&self, ctx: &DriverContext, key: &SessionKey, execution_hint: Option<&str>) -> Result<(), DriverError> {
-        let Some(snapshot) = self.store.snapshot(key) else { return Ok(()); };
-        if snapshot.native_ext[ALIAS].is_object() || snapshot.native_ext[OPTIONS].is_object() {
-            return Err(DriverError::conflict("ACP draft alias cannot receive a prompt"));
-        }
-        if let Some(state) = snapshot.native_ext[DRAFT]["state"].as_str() {
-            if !matches!(state, "adopted" | "sent") {
-                return Err(DriverError::conflict("ACP draft has not been adopted by its scope"));
+        // Normal prompts and rejected drafts only inspect their lifecycle. Copy
+        // owner fields for the adopted case, then release the store read lock
+        // before the existing native host and execution validation.
+        let adopted = self.store.inspect_snapshot(key, |snapshot| {
+            let native = &snapshot.native_ext;
+            if native[ALIAS].is_object() || native[OPTIONS].is_object() {
+                return Err(DriverError::conflict("ACP draft alias cannot receive a prompt"));
             }
-            if state == "adopted" {
-                let execution = snapshot.native_ext["executionId"].as_str()
-                    .ok_or_else(|| DriverError::conflict("ACP draft execution is missing"))?;
-                let host = self.require_host()?;
-                let native = &snapshot.native_ext;
-                let runtime = native["runtimeId"].as_str().unwrap_or("");
-                if key.profile != ctx.profile
-                    || ctx.runtime_id.as_deref().is_some_and(|id| id != runtime)
-                    || ctx.instance_id.as_deref().or(execution_hint).is_some_and(|id| id != execution)
-                    || execution_hint.is_some_and(|id| id != execution)
-                    || !host.owns_live_session(&ctx.profile, &key.conversation_id, execution)
-                    || host.verify_native_owner(&ctx.profile, runtime, native["acpProvider"].as_str().unwrap_or(""),
-                        native["cwd"].as_str().unwrap_or(""), execution).is_err() {
-                    return Err(DriverError::unavailable("ACP draft execution changed before its first prompt"));
+            match native[DRAFT]["state"].as_str() {
+                None | Some("sent") => Ok(None),
+                Some("adopted") => {
+                    let execution = native["executionId"].as_str()
+                        .ok_or_else(|| DriverError::conflict("ACP draft execution is missing"))?;
+                    Ok(Some((execution.to_owned(), native["runtimeId"].as_str().unwrap_or("").to_owned(),
+                        native["acpProvider"].as_str().unwrap_or("").to_owned(),
+                        native["cwd"].as_str().unwrap_or("").to_owned())))
                 }
+                Some(_) => Err(DriverError::conflict("ACP draft has not been adopted by its scope")),
+            }
+        }).transpose()?.flatten();
+        if let Some((execution, runtime, provider, cwd)) = adopted {
+            let host = self.require_host()?;
+            if key.profile != ctx.profile
+                || ctx.runtime_id.as_deref().is_some_and(|id| id != runtime.as_str())
+                || ctx.instance_id.as_deref().or(execution_hint).is_some_and(|id| id != execution.as_str())
+                || execution_hint.is_some_and(|id| id != execution.as_str())
+                || !host.owns_live_session(&ctx.profile, &key.conversation_id, &execution)
+                || host.verify_native_owner(&ctx.profile, &runtime, &provider, &cwd, &execution).is_err() {
+                return Err(DriverError::unavailable("ACP draft execution changed before its first prompt"));
             }
         }
         Ok(())

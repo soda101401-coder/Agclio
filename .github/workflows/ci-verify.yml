@@ -17,7 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - cli-wave3
+          - cli-wave4
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -107,21 +107,22 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: CLI wave 3 targeted Kotlin regressions
-        if: ${{ inputs.profile == 'cli-wave3' }}
+      - name: CLI wave 4 targeted Kotlin regressions
+        if: ${{ inputs.profile == 'cli-wave4' }}
         run: |
           set -euo pipefail
-          ./gradlew :core-bridge:compileReleaseKotlin :core-bridge:testReleaseUnitTest \
-            --tests 'com.agclio.data.session.NativeSendDeliveryTest' \
-            --tests 'com.agclio.data.session.NativeOutboxAvailabilityTest' \
-            --tests 'com.agclio.data.session.CodexCloudSendGuardTest' \
-            --tests 'com.agclio.data.files.InlineAttachmentTest' \
-            --tests 'com.agclio.data.files.CacheJanitorAndAttachmentsTest' \
+          ./gradlew :core-platform:compileReleaseKotlin :core-platform:testReleaseUnitTest \
+            --tests 'com.agclio.data.local.RuntimeCleanupAttestationTest' \
+            --tests 'com.agclio.data.local.RuntimeExecutionRegistryTest' \
+            --tests 'com.agclio.data.local.RuntimeExitLeaseTest' \
+            --tests 'com.agclio.data.local.RuntimeBridgeWakeTest' \
+            --tests 'com.agclio.data.local.RuntimeBridgeOwnerExitTest' \
+            --tests 'com.agclio.data.local.SharedToolBindingTest' \
             -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
-          expected = {'NativeSendDeliveryTest','NativeOutboxAvailabilityTest','CodexCloudSendGuardTest','InlineAttachmentTest','CacheJanitorAndAttachmentsTest'}
-          for p in glob.glob('core-bridge/build/test-results/testReleaseUnitTest/TEST-*.xml'):
+          expected = {'RuntimeCleanupAttestationTest','RuntimeExecutionRegistryTest','RuntimeExitLeaseTest','RuntimeBridgeWakeTest','RuntimeBridgeOwnerExitTest','SharedToolBindingTest'}
+          for p in glob.glob('core-platform/build/test-results/testReleaseUnitTest/TEST-*.xml'):
               r = E.parse(p).getroot()
               n = r.attrib['name'].rsplit('.',1)[-1]
               if n not in expected: continue
@@ -186,7 +187,7 @@ jobs:
 
   rust-check:
     needs: kotlin-check
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit"]'), inputs.profile || 'normal') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","cli-wave4"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -206,19 +207,19 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
 
-      - name: CLI wave 3 targeted Rust regressions
-        if: ${{ inputs.profile == 'cli-wave3' }}
+      - name: CLI wave 4 targeted Rust regressions
+        if: ${{ inputs.profile == 'cli-wave4' }}
         working-directory: native
         run: |
           set -euo pipefail
           CARGO_BUILD_JOBS=4 cargo check --locked -p agclio-local-bridge --all-targets
-          for filter in resume_ acp_list_summary_preserves_scope_drafts_and_first_user_title session_runtime::drivers::claude::tests same_read authoritative_projection_backpressures_without_holding_native_mutex_or_losing_frames; do
+          for filter in claude_projection claude_retry draft_prompt_gate_long_history native_acp_draft_preview_reuses durable_voice_cycle_replay reasoning_ended_long_history attachment_upload_shares_owned_bytes_and_preserves_native_fallback; do
             CARGO_BUILD_JOBS=4 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge "$filter" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/cli-tests.log"
             grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$RUNNER_TEMP/cli-tests.log"
           done
 
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'cli-wave3' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'cli-wave4' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
       - name: Run Rust workspace + Android NDK validation

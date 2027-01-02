@@ -10,7 +10,8 @@ import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScopeUpdatedState
 import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
@@ -59,12 +60,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -243,153 +247,235 @@ internal fun DotSettingsPage(
     onBack: () -> Unit,
     onSetMode: (TeamDotMode) -> Unit,
     onOpenProviders: () -> Unit,
+    onOpenPersona: () -> Unit,
+    onOpenMemory: () -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
     onSetMaxRelayRounds: (Int) -> Unit,
     onSetWorkProfile: (DotWorkProfile) -> Unit,
     onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
+    onSelectEmojiAnimationMode: (DotEmojiAnimationMode) -> Unit,
     onStartNewTopic: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-    DsSheetHeader(
-        title = stringResource(R.string.team_dot_hub_title),
-        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-        leading = {
-            DsIconButton(
-                icon = DsRoundedIcons.Back,
-                label = stringResource(R.string.team_dot_hub_back_cd),
-                onClick = onBack,
-            )
-        },
-    )
+        DsSheetHeader(
+            title = stringResource(R.string.team_dot_settings_title),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+            leading = {
+                DsIconButton(
+                    icon = DsRoundedIcons.Back,
+                    label = stringResource(R.string.team_dot_hub_back_cd),
+                    onClick = onBack,
+                )
+            },
+        )
 
-    DsSheetScrollColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
-        contentPadding = PaddingValues(
-            horizontal = AgclioDesign.spacing.screenHorizontal,
-            vertical = AgclioDesign.spacing.sm,
-        ),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-    ) {
-        TeamDotModeSelector(state.mode, onSetMode)
+        DsSheetScrollColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.screenHorizontal,
+                vertical = AgclioDesign.spacing.sm,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            TeamDotModeSelector(state.mode, onSetMode)
 
-        if (state.mode == TeamDotMode.GROUP_CHAT) {
-            val showMaxRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
-                (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT)
-            DsSettingsGroup(count = if (showMaxRounds) 3 else 2) { index ->
+            // 1. Model & Routing
+            DsSectionHeader(title = stringResource(R.string.team_dot_settings_section_model))
+            val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
+            if (state.mode == TeamDotMode.GROUP_CHAT) {
+                val showMaxRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
+                    (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT)
+                val baseCount = if (showMaxRounds) 3 else 2
+                DsSettingsGroup(count = if (fastTarget != null) baseCount + 1 else baseCount) { index ->
+                    when {
+                        index == 0 -> DsSettingsRow(
+                            title = stringResource(R.string.team_dot_group_members_section),
+                            subtitle = if (state.groupMembers.isNotEmpty()) {
+                                stringResource(R.string.team_dot_hub_members_count, state.groupMembers.size)
+                            } else {
+                                stringResource(R.string.team_dot_group_members_hint)
+                            },
+                            icon = DsRoundedIcons.Model,
+                            showChevron = true,
+                            onClick = onOpenProviders,
+                        )
+                        index == 1 -> DsOptionRow(
+                            title = stringResource(R.string.team_dot_group_routing_section),
+                            options = listOf(
+                                DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
+                                DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
+                                DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
+                                DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
+                            ),
+                            selected = state.groupRoutingPolicy,
+                            onSelect = onSetRoutingPolicy,
+                        )
+                        showMaxRounds && index == 2 -> DsOptionRow(
+                            title = stringResource(R.string.team_dot_group_max_rounds_section),
+                            options = (3..5).map { DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it)) },
+                            selected = state.maxRelayRounds,
+                            onSelect = onSetMaxRelayRounds,
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.team_dot_voice_fast_section),
+                            subtitle = fastTarget?.displayName.orEmpty(),
+                            trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
+                        )
+                    }
+                }
+            } else {
+                val reasoningSuffix = state.reasoningOption?.let { opt ->
+                    val tier = if (state.isAutoReasoning) {
+                        stringResource(R.string.team_dot_reasoning_auto)
+                    } else {
+                        opt.choices.firstOrNull { it.id == opt.selectedChoiceId }?.let { it.label.ifBlank { it.id } }
+                            ?: stringResource(R.string.composer_control_unconfirmed)
+                    }
+                    " · $tier"
+                }.orEmpty()
+                DsSettingsGroup(count = if (fastTarget != null) 2 else 1) { index ->
+                    if (index == 0) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.team_dot_models_title),
+                            subtitle = "${providerDisplayName(state.coordinatorAgent)} · ${state.coordinatorDisplayName}$reasoningSuffix",
+                            leading = {
+                                AgentBrandLogo(
+                                    agent = state.coordinatorAgent,
+                                    size = 20.dp,
+                                )
+                            },
+                            showChevron = true,
+                            onClick = onOpenProviders,
+                        )
+                    } else {
+                        DsSettingsRow(
+                            title = stringResource(R.string.team_dot_voice_fast_section),
+                            subtitle = fastTarget?.displayName.orEmpty(),
+                            trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
+                        )
+                    }
+                }
+            }
+
+            if (state.mode != TeamDotMode.GROUP_CHAT ||
+                TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.GENERAL
+            ) {
+                DsSettingsGroup(count = 1) {
+                    DsOptionRow(
+                        title = stringResource(R.string.team_dot_work_profile_section),
+                        options = listOf(
+                            DsSegmentOption(DotWorkProfile.PURE_CHAT, stringResource(R.string.team_dot_work_profile_pure_chat)),
+                            DsSegmentOption(DotWorkProfile.WORK, stringResource(R.string.team_dot_work_profile_work)),
+                        ),
+                        selected = state.dotWorkProfile,
+                        onSelect = onSetWorkProfile,
+                    )
+                }
+                DsSectionFooter(
+                    text = stringResource(
+                        if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat_hint
+                        else R.string.team_dot_work_profile_work_hint
+                    ),
+                )
+            }
+
+            // 2. Persona & Memory
+            DsSectionHeader(title = stringResource(R.string.team_dot_settings_section_persona))
+            val currentStyleLabel = when (state.dotChatStyle) {
+                DotChatStyle.NATURAL_CHAT -> stringResource(R.string.team_dot_style_natural)
+                DotChatStyle.CONCISE_DIRECT -> stringResource(R.string.team_dot_style_concise)
+                DotChatStyle.PLAYFUL_BUDDY -> stringResource(R.string.team_dot_style_playful)
+            }
+            val dotNameLabel = state.dotNickname.trim().ifBlank { "Dot" }
+            DsSettingsGroup(count = 2) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
-                        title = stringResource(R.string.team_dot_group_members_section),
-                        subtitle = if (state.groupMembers.isNotEmpty()) {
-                            stringResource(R.string.team_dot_hub_members_count, state.groupMembers.size)
-                        } else {
-                            stringResource(R.string.team_dot_group_members_hint)
-                        },
-                        icon = DsRoundedIcons.Model,
+                        title = stringResource(R.string.team_dot_profile_persona_title),
+                        subtitle = "$dotNameLabel · $currentStyleLabel",
+                        icon = DsRoundedIcons.Context,
                         showChevron = true,
-                        onClick = onOpenProviders,
+                        onClick = onOpenPersona,
                     )
-                    1 -> DsOptionRow(
-                        title = stringResource(R.string.team_dot_group_routing_section),
-                        options = listOf(
-                            DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
-                            DsSegmentOption(GroupRoutingPolicy.ROUND_ROBIN, stringResource(R.string.team_dot_routing_round_robin)),
-                            DsSegmentOption(GroupRoutingPolicy.MENTION_ONLY, stringResource(R.string.team_dot_routing_mention)),
-                            DsSegmentOption(GroupRoutingPolicy.AUTO_RELAY, stringResource(R.string.team_dot_routing_auto_relay)),
-                        ),
-                        selected = state.groupRoutingPolicy,
-                        onSelect = onSetRoutingPolicy,
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.settings_section_agent_memory_title),
+                        icon = DsRoundedIcons.Memory,
+                        showChevron = true,
+                        onClick = onOpenMemory,
+                    )
+                }
+            }
+
+            // 3. Appearance & Motion
+            DsSectionHeader(title = stringResource(R.string.team_dot_settings_section_appearance))
+            DsSettingsGroup(count = 2) { index ->
+                when (index) {
+                    0 -> DotBubbleStylePickerRow(
+                        selected = state.dotBubbleStyle,
+                        onSelect = onSelectBubbleStyle,
                     )
                     else -> DsOptionRow(
-                        title = stringResource(R.string.team_dot_group_max_rounds_section),
-                        options = (3..5).map { DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it)) },
-                        selected = state.maxRelayRounds,
-                        onSelect = onSetMaxRelayRounds,
+                        title = stringResource(R.string.team_dot_emoji_motion_section),
+                        options = listOf(
+                            DsSegmentOption(DotEmojiAnimationMode.PLAY_ONCE, stringResource(R.string.team_dot_emoji_motion_once)),
+                            DsSegmentOption(DotEmojiAnimationMode.LOOP, stringResource(R.string.team_dot_emoji_motion_loop)),
+                            DsSegmentOption(DotEmojiAnimationMode.OFF, stringResource(R.string.team_dot_emoji_motion_off)),
+                        ),
+                        selected = state.dotEmojiAnimationMode,
+                        onSelect = onSelectEmojiAnimationMode,
                     )
                 }
             }
-        } else {
-            val reasoningSuffix = state.reasoningOption?.let { opt ->
-                val tier = if (state.isAutoReasoning) {
-                    stringResource(R.string.team_dot_reasoning_auto)
-                } else {
-                    opt.choices.firstOrNull { it.id == opt.selectedChoiceId }?.let { it.label.ifBlank { it.id } }
-                        ?: stringResource(R.string.composer_control_unconfirmed)
+            DsSectionFooter(text = stringResource(R.string.team_dot_bubble_style_hint))
+
+            // 4. Conversation & Storage
+            DsSectionHeader(title = stringResource(R.string.team_dot_settings_section_storage))
+            val context = LocalContext.current
+            val cacheScope = rememberCoroutineScope()
+            var emojiCacheBytes by remember { mutableLongStateOf(0L) }
+            var emojiCacheJustCleared by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                emojiCacheBytes = TeamDotNotoAvatarCatalog.cacheSizeBytes(context)
+            }
+            val emojiCacheSubtitle = when {
+                emojiCacheJustCleared -> stringResource(R.string.team_dot_emoji_cache_cleared)
+                emojiCacheBytes <= 0L -> stringResource(R.string.team_dot_emoji_cache_empty)
+                else -> stringResource(R.string.team_dot_emoji_cache_size, formatDotCacheSize(emojiCacheBytes))
+            }
+            DsSettingsGroup(count = 2) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = stringResource(R.string.team_dot_new_topic),
+                        subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = onStartNewTopic,
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.team_dot_emoji_cache_title),
+                        subtitle = emojiCacheSubtitle,
+                        icon = DsRoundedIcons.Delete,
+                        enabled = emojiCacheBytes > 0L,
+                        onClick = {
+                            cacheScope.launch {
+                                TeamDotNotoAvatarCatalog.clearAssetCache(context)
+                                emojiCacheBytes = 0L
+                                emojiCacheJustCleared = true
+                            }
+                        },
+                    )
                 }
-                " · $tier"
-            }.orEmpty()
-            DsSettingsGroup(count = 1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.team_dot_models_title),
-                    subtitle = "${providerDisplayName(state.coordinatorAgent)} · ${state.coordinatorDisplayName}$reasoningSuffix",
-                    leading = {
-                        AgentBrandLogo(
-                            agent = state.coordinatorAgent,
-                            size = 20.dp,
-                        )
-                    },
-                    showChevron = true,
-                    onClick = onOpenProviders,
-                )
             }
-        }
-
-        if (state.mode != TeamDotMode.GROUP_CHAT ||
-            TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.GENERAL) {
-            DsSettingsGroup(count = 1) {
-                DsOptionRow(
-                    title = stringResource(R.string.team_dot_work_profile_section),
-                    options = listOf(
-                        DsSegmentOption(DotWorkProfile.PURE_CHAT, stringResource(R.string.team_dot_work_profile_pure_chat)),
-                        DsSegmentOption(DotWorkProfile.WORK, stringResource(R.string.team_dot_work_profile_work)),
-                    ),
-                    selected = state.dotWorkProfile,
-                    onSelect = onSetWorkProfile,
-                )
-            }
-            DsSectionFooter(
-                text = stringResource(
-                    if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat_hint
-                    else R.string.team_dot_work_profile_work_hint
-                ),
+            DsDangerRow(
+                label = stringResource(R.string.team_dot_clear_history),
+                detail = stringResource(R.string.team_dot_clear_history_subtitle),
+                icon = DsRoundedIcons.Delete,
+                enabled = state.timeline.isNotEmpty(),
+                onClick = onClearHistory,
             )
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
         }
-
-        DsSettingsGroup(count = 1) {
-            DotBubbleStylePickerRow(
-                selected = state.dotBubbleStyle,
-                onSelect = onSelectBubbleStyle,
-            )
-        }
-        DsSectionFooter(text = stringResource(R.string.team_dot_bubble_style_hint))
-
-        val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
-        DsSettingsGroup(count = if (fastTarget == null) 1 else 2) { index ->
-            when {
-                fastTarget != null && index == 0 -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_voice_fast_section),
-                    subtitle = fastTarget.displayName,
-                    trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
-                )
-                else -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_new_topic),
-                    subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
-                    icon = DsRoundedIcons.Refresh,
-                    onClick = onStartNewTopic,
-                )
-            }
-        }
-        DsDangerRow(
-            label = stringResource(R.string.team_dot_clear_history),
-            detail = stringResource(R.string.team_dot_clear_history_subtitle),
-            icon = DsRoundedIcons.Delete,
-            enabled = state.timeline.isNotEmpty(),
-            onClick = onClearHistory,
-        )
-        Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
-    }
     }
 }
 
@@ -624,4 +710,12 @@ internal fun TeamDotBuiltInPromptSheet(
             }
         }
     }
+}
+
+private fun formatDotCacheSize(bytes: Long): String {
+    if (bytes < 1024L) return "${bytes} B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb)
+    val mb = kb / 1024.0
+    return String.format(java.util.Locale.US, "%.1f MB", mb)
 }

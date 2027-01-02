@@ -379,4 +379,19 @@
     <string name="team_dot_view_browser">View browser</string>
     <string name="team_dot_browser_start_hint">No current work browser is available. Start a work session or open its live preview.</string>
     <string name="team_dot_browser_choose_hint">More than one browser is open. Use the matching live preview.</string>
+    <string name="team_dot_group_pins_unpin_cd">Unpin message</string>
+    <string name="team_dot_group_pins_copy_cd">Copy pinned message</string>
+    <string name="team_dot_emoji_cache_title">Emoji cache</string>
+    <string name="team_dot_emoji_cache_empty">No cached emojis</string>
+    <string name="team_dot_emoji_cache_size">%1$s cached · Tap to clear</string>
+    <string name="team_dot_emoji_cache_cleared">Emoji cache cleared</string>
+    <string name="team_dot_settings_title">Dot Settings</string>
+    <string name="team_dot_settings_section_model">Model &amp; Routing</string>
+    <string name="team_dot_settings_section_persona">Persona &amp; Memory</string>
+    <string name="team_dot_settings_section_appearance">Appearance &amp; Motion</string>
+    <string name="team_dot_settings_section_storage">Conversation &amp; Storage</string>
+    <string name="team_dot_emoji_motion_section">Animated emojis</string>
+    <string name="team_dot_emoji_motion_once">Play once</string>
+    <string name="team_dot_emoji_motion_loop">Loop</string>
+    <string name="team_dot_emoji_motion_off">Off</string>
 </resources>

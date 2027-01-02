@@ -408,6 +408,7 @@ private fun TeamDotController.projectUiState(
         dotBuiltInTemplate = config.dotBuiltInTemplate,
         dotChatStyle = config.dotChatStyle,
         dotBubbleStyle = config.dotBubbleStyle,
+        dotEmojiAnimationMode = config.dotEmojiAnimationMode,
         dotCustomInstructions = config.dotCustomInstructions,
         pinnedModelKeys = config.pinnedModelKeys,
         fastVoiceTarget = TeamDotModelRouter.resolveFastVoiceTarget(
