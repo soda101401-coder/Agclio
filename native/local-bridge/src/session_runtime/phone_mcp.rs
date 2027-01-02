@@ -23,7 +23,7 @@ use std::{
 use tokio::sync::watch;
 
 pub(crate) const PHONE_MCP_INSTRUCTIONS: &str = "Phone control workflow:\n\
-- Discover: if the Android tools are not listed, use the advertised agclio_phone discovery/call tool or native tool search. The host selects the display. Use the UI tools for screen reading and actions; never substitute Shizuku, ADB or shell commands.\n\
+- Discover: if the Android tools are not listed, use the advertised agclio_phone discovery/call tool or native tool search. For background phone work, use android_display(action=start) yourself when advertised, launch the app there, then stop your display when done unless asked to keep it. Never fall back to main on failure. Use the UI tools for screen reading and actions; never substitute Shizuku, ADB or shell commands.\n\
 - Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n\
 - Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll; pass include_final_screenshot=true on supported actions for one-turn visual feedback), android_get_status for display mode and screen state, android_list_apps to find package names.\n\
 - Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags on the selected display, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n\

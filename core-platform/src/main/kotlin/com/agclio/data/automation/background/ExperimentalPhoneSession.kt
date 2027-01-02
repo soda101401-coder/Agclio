@@ -93,6 +93,9 @@ object ExperimentalPhoneSession {
     internal val hasUnconfirmedDisplay: Boolean get() = unconfirmedDisplay?.isValid == true
     @Volatile private var active: Run? = null
 
+    @Volatile internal var agentLease: AgentDisplayLease? = null
+        private set
+
     private class Run(
         val context: Context,
         val generation: Long,
@@ -204,6 +207,31 @@ object ExperimentalPhoneSession {
         val app = context.applicationContext
         lifecycle.launch {
             if (enabled) exit() else start(app)
+        }
+    }
+
+    // The caller checks ownership and the observed mode on Main before entering. An
+    // intervening manual toggle clears the lease, so cleanup cannot close its replacement.
+    internal suspend fun startAgent(context: Context, lease: AgentDisplayLease): Result<Scope> {
+        check(Looper.myLooper() == Looper.getMainLooper() && !enabled && agentLease == null)
+        agentLease = lease
+        var ready = false
+        try {
+            return start(context).also { ready = it.isSuccess }
+        } finally {
+            if (!ready && agentLease === lease) withContext(NonCancellable) { exit() }
+        }
+    }
+
+    internal suspend fun stopAgent(lease: AgentDisplayLease) {
+        check(Looper.myLooper() == Looper.getMainLooper() && agentLease === lease)
+        exit()
+    }
+
+    internal suspend fun disconnectAgent(socket: PhoneDisplayTurnBinding) {
+        if (agentLease?.socket !== socket) return
+        withContext(NonCancellable + Dispatchers.Main.immediate) {
+            if (agentLease?.socket === socket) exit()
         }
     }
 
@@ -390,6 +418,7 @@ object ExperimentalPhoneSession {
     }
 
     suspend fun stop() = withContext(Dispatchers.Main.immediate) {
+        if (agentLease != null) return@withContext exit()
         epoch.incrementAndGet()
         detach(State.Idle)?.let { release(it) }
         releaseFence.withLock { }
@@ -410,6 +439,7 @@ object ExperimentalPhoneSession {
 
     private suspend fun exit() = withContext(Dispatchers.Main.immediate) {
         val next = epoch.incrementAndGet()
+        agentLease = null
         val old = detach(State.Idle)
         // User selection and system release are separate. Revoke the old scope
         // and return to main-screen mode even if Android cannot confirm cleanup.
@@ -454,6 +484,10 @@ object ExperimentalPhoneSession {
         if (active === run) {
             epoch.incrementAndGet()
             detach(State.Failed(errorMessage(failure)))
+            if (agentLease != null) {
+                agentLease = null
+                mutableEnabled.value = false
+            }
         }
         release(run)
         return Result.failure(failure)

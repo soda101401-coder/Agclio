@@ -93,7 +93,7 @@ internal object ExperimentalPhoneAutomation {
     fun unavailable(): JSONObject {
         val reason = (ExperimentalPhoneSession.state.value as? ExperimentalPhoneSession.State.Failed)?.message
         return error((reason ?: "Secondary display is not ready.") +
-            " Turn off Background phone control in Settings to return to the main screen. No action was dispatched.")
+            " No action was dispatched. Do not retry on the main display.")
     }
 
     suspend fun call(

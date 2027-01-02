@@ -126,6 +126,7 @@ object AndroidAutomation {
         for (i in 0 until functions.length()) put(functions.getJSONObject(i).apply {
             put("description", "Main display mode only. " + getString("description"))
         })
+        put(AutomationTools.displayTool())
         for (i in 0 until length()) {
             val spec = getJSONObject(i)
             val name = spec.getString("name")

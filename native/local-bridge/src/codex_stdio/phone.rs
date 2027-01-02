@@ -1,7 +1,7 @@
 //! Local Codex device tools. Native server requests own phone and browser actions.
 use super::{Codex, Duration, Value, json, timeout};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability, HostRequest, HostRequests, PHONE_DISCOVERY as DISCOVERY, phone_discovery_spec, resolve_phone_discovery, PhoneDiscoveryRequest, BROWSER_DISCOVERY, browser_discovery_spec, resolve_browser_discovery},
+    host_requests::{DeviceCapability, HostRequest, HostRequests, PHONE_DISCOVERY as DISCOVERY, resolve_phone_discovery, PhoneDiscoveryRequest, BROWSER_DISCOVERY, browser_discovery_spec, resolve_browser_discovery},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -10,6 +10,9 @@ use std::{collections::{HashMap, HashSet}, sync::Mutex};
 
 const BROWSER_PREFIX: &str = "agclio_browser_";
 const PHONE_NAMESPACE: &str = "agclio_android";
+#[path = "phone_registration.rs"]
+mod registration;
+use registration::PhoneRegistration;
 
 pub(super) struct PhoneHost {
     pub(super) runtime: String,
@@ -17,7 +20,7 @@ pub(super) struct PhoneHost {
     pub(super) owners: SessionStore,
     pub(super) extension_threads: Mutex<HashMap<String,bool>>,
     browser_tools: Mutex<HashMap<String, HashSet<String>>>,
-    phone_discoveries: Mutex<HashMap<String, bool>>,
+    phone_discoveries: Mutex<HashMap<String, PhoneRegistration>>,
 }
 
 impl Codex {
@@ -61,57 +64,6 @@ impl Codex {
                 intent,
             })
             .await
-    }
-
-    /// One small native entry is independent of accessibility readiness. A
-    /// model discovers the currently advertised schemas only when it needs them.
-    pub(crate) fn register_phone_tools(&self, params: &mut Value) -> (bool, bool) {
-        let Some(host) = self.phone.get() else { return (false, false); };
-        let discover = append_tools(params, json!([phone_discovery_spec()])).contains(DISCOVERY);
-        let direct = discover && host.broker.phone_catalog_now(self.profile()).and_then(phone_namespace)
-            .is_some_and(|namespace| {
-                let Some(tools) = params["dynamicTools"].as_array_mut() else { return false; };
-                if tools.iter().any(|tool| tool["name"] == PHONE_NAMESPACE || tool["namespace"] == PHONE_NAMESPACE) {
-                    return false;
-                }
-                tools.push(namespace);
-                true
-            });
-        (discover, direct)
-    }
-
-    pub(crate) fn remember_phone_discovery(&self, thread: &str, registration: (bool, bool)) {
-        if let Some(host) = self.phone.get().filter(|_| registration.0) {
-            host.phone_discoveries.lock().unwrap_or_else(|e| e.into_inner()).insert(thread.into(), registration.1);
-        }
-    }
-
-    async fn ensure_phone_discovery(&self, thread: &str) -> Option<bool> {
-        let host = self.phone.get()?;
-        if let Some(direct) = host.phone_discoveries.lock().unwrap_or_else(|e| e.into_inner()).get(thread).copied() {
-            return Some(direct);
-        }
-        let key = SessionKey::validated(self.profile(), ProviderId::Codex, thread).ok()?;
-        let path = host.owners.inspect_snapshot(&key, |snapshot| {
-            let native = &snapshot.native_ext["thread"];
-            (native["id"].as_str() == Some(thread)).then(|| native["path"].as_str().map(str::to_owned)).flatten()
-        })??;
-        let paths = self.rollout_paths()?;
-        let owner = thread.to_owned();
-        let saved = tokio::task::spawn_blocking(move || paths.read_dynamic_tools(std::path::Path::new(&path), &owner))
-            .await.ok()?.ok()??;
-        let mut expected = json!({});
-        let (discover, direct) = self.register_phone_tools(&mut expected);
-        if !discover || !self.phone_session_owned(thread)
-            || !saved.iter().any(|spec| same_browser_spec(spec, &expected["dynamicTools"][0])) { return None; }
-        let direct = direct && saved.iter().any(|spec| same_phone_namespace(spec, &expected["dynamicTools"][1]));
-        // If the current catalog was absent at resume, don't cache a negative
-        // direct-registration result. The discovery tool remains usable now;
-        // a later direct call can recover its genuine saved namespace.
-        if direct || host.broker.phone_catalog_now(self.profile()).is_some() {
-            self.remember_phone_discovery(thread, (true, direct));
-        }
-        Some(direct)
     }
 
     /// A newly created native thread may advertise owner-routed browser tools.
@@ -227,13 +179,14 @@ impl Codex {
             }
         }
         if tool == DISCOVERY || direct_namespace {
-            let direct = tokio::select! {
+            let direct = direct_namespace.then_some(tool);
+            let command = !direct_namespace && p["arguments"]["action"] == "command";
+            tokio::select! {
                 biased;
                 _ = stopped.wait_for(|stop| *stop) => return None,
                 _ = lease.changed() => return None,
-                registered = self.ensure_phone_discovery(thread) => registered?,
+                registered = self.ensure_phone_discovery(thread, direct, command) => registered?,
             };
-            if direct_namespace && !direct { return None; }
         }
         let mut args = p["arguments"].clone();
         let mut discovery_result = None;
@@ -348,29 +301,6 @@ pub(super) fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String
     inserted
 }
 
-fn phone_namespace(catalog: Value) -> Option<Value> {
-    let mut tools = catalog.as_array()?.clone();
-    tools.retain(|spec| spec["name"].is_string() && spec["description"].is_string() && spec["inputSchema"].is_object());
-    if tools.is_empty() { return None; }
-    for spec in &mut tools {
-        spec["type"] = json!("function");
-        // Upstream supports deferred function tools *within* a namespace.
-        // Flat deferred tools are rejected by thread/start.
-        spec["deferLoading"] = json!(true);
-    }
-    Some(json!({"type":"namespace","name":PHONE_NAMESPACE,"description":"Android phone operation tools; discover their schemas as needed.","tools":tools}))
-}
-
-fn same_phone_namespace(saved: &Value, current: &Value) -> bool {
-    saved["type"] == "namespace" && saved["name"] == PHONE_NAMESPACE && saved["description"] == current["description"]
-        && saved["tools"].as_array().zip(current["tools"].as_array()).is_some_and(|(a,b)| {
-            a.len()==b.len() && b.iter().all(|expected| a.iter().any(|actual|
-                actual["name"]==expected["name"] && actual["description"]==expected["description"]
-                && actual["inputSchema"]==expected["inputSchema"] && actual["outputSchema"]==expected["outputSchema"]
-                && actual["deferLoading"]==true))
-        })
-}
-
 fn dynamic_result(mut result: Value) -> Option<Value> {
     let Value::Array(mut items) = result["content"].take() else {
         return None;
@@ -409,18 +339,6 @@ mod tests {
         let details: Value = serde_json::from_str(exact["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(details["tools"], json!([catalog[0]]));
         assert_eq!(discover_phone(Some(catalog),Some("unknown"))["isError"], true);
-    }
-
-    #[test]
-    fn deferred_phone_namespace_has_exact_native_schema() {
-        let spec = phone_namespace(json!([{"name":"android_type_text","description":"Type","inputSchema":{"type":"object"}}])).unwrap();
-        assert_eq!(spec["name"], PHONE_NAMESPACE);
-        assert_eq!(spec["type"], "namespace");
-        assert_eq!(spec["tools"][0]["deferLoading"], true);
-        assert!(same_phone_namespace(&spec,&spec));
-        let mut changed = spec.clone();
-        changed["tools"][0]["deferLoading"] = json!(false);
-        assert!(!same_phone_namespace(&changed,&spec));
     }
 
     #[test]

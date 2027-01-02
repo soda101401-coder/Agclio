@@ -2,7 +2,7 @@
 //! No shell, environment token, temporary screenshot or separate listener.
 use serde_json::{Value, json};
 
-pub(super) const HELP: &str = "Use argv strings: tree [--filter text] [--since token] [--profile hybrid|siblings], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. Use action=call for full schemas.";
+pub(super) const HELP: &str = "Use argv strings: display status|start|stop, tree [--filter text] [--since token] [--profile hybrid|siblings], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. Use action=call for full schemas.";
 
 fn number(s: &str) -> Option<i32> {
     s.parse::<i32>().ok().filter(|v| *v >= 0)
@@ -18,6 +18,8 @@ pub(super) fn parse(argv: &Value) -> Option<(&'static str, Value)> {
     let mut args = json!({});
     let mut tail = rest;
     let tool = match (cmd, rest) {
+        ("display", [action]) if matches!(*action, "start" | "stop" | "status") =>
+            return Some(("android_display", json!({"action":action}))),
         ("status", []) => "android_get_status",
         ("tree", _) => {
             args["compact"] = json!(true);
@@ -123,6 +125,15 @@ mod tests {
             Some(("android_type_text", json!({"text":"a b $c","element_id":"e9","append":true}))));
         assert_eq!(parse(&json!(["shot","--region","7","8","300","200"])),
             Some(("android_screenshot", json!({"region":[7,8,300,200]}))));
+    }
+
+    #[test]
+    fn display_commands_are_explicit_and_never_toggle() {
+        for action in ["start", "stop", "status"] {
+            assert_eq!(parse(&json!(["display",action])), Some(("android_display", json!({"action":action}))));
+        }
+        assert!(parse(&json!(["display","toggle"])).is_none());
+        assert!(parse(&json!(["display"])).is_none());
     }
 
     #[test]
