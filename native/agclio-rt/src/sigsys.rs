@@ -1520,7 +1520,10 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         flags,
                     );
                     if r == 0 && !follow_last && kind == MountKind::Rootfs && x[2] != 0 {
-                        let mode = (*(x[2] as *const Kstat)).st_mode;
+                        let mode = core::ptr::read_unaligned(
+                            (x[2] as *const u8).add(core::mem::offset_of!(Kstat, st_mode))
+                                as *const u32,
+                        );
                         if (mode & S_IFMT) == S_IFLNK {
                             if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
                                 hlen = rewritten_len;
@@ -1536,7 +1539,11 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     }
                     if r == 0 && kind == MountKind::Rootfs && x[2] != 0 {
                         if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
-                            (*(x[2] as *mut Kstat)).st_nlink = cnt as u32;
+                            core::ptr::write_unaligned(
+                                (x[2] as *mut u8).add(core::mem::offset_of!(Kstat, st_nlink))
+                                    as *mut u32,
+                                cnt as u32,
+                            );
                         }
                     }
                     r
@@ -1568,8 +1575,9 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     );
                     if r == 0 && !follow_last && kind == MountKind::Rootfs && x[4] != 0 {
                         let stx_ptr = x[4] as *const u8;
-                        let stx_mask = *(stx_ptr as *const u32);
-                        let stx_mode = *(stx_ptr.add(28) as *const u16) as u32;
+                        let stx_mask = core::ptr::read_unaligned(stx_ptr as *const u32);
+                        let stx_mode =
+                            core::ptr::read_unaligned(stx_ptr.add(28) as *const u16) as u32;
                         if (stx_mask & STATX_TYPE) == 0 || (stx_mode & S_IFMT) == S_IFLNK {
                             if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
                                 hlen = rewritten_len;
@@ -1586,7 +1594,10 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     }
                     if r == 0 && kind == MountKind::Rootfs && x[4] != 0 {
                         if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
-                            *((x[4] as *mut u8).add(16) as *mut u32) = cnt as u32;
+                            core::ptr::write_unaligned(
+                                (x[4] as *mut u8).add(16) as *mut u32,
+                                cnt as u32,
+                            );
                         }
                     }
                     r
@@ -2752,6 +2763,110 @@ unsafe fn try_bounce_blocking(
             mctx.regs[8] = SYS_OPENAT as u64;
             true
         }
+        SYS_OPENAT2 => {
+            const HOW_SIZE: usize = 24;
+            if (mctx.regs[3] as usize) != HOW_SIZE {
+                return false;
+            }
+            let mut how = [0u64; 3];
+            let raw_how = core::slice::from_raw_parts_mut(how.as_mut_ptr().cast::<u8>(), HOW_SIZE);
+            if crate::guest_memory::read_exact(mctx.regs[2] as usize, raw_how).is_err() {
+                return false;
+            }
+            if how[2] != 0 {
+                return false;
+            }
+            let flags = how[0] as usize;
+            if (flags & (O_NONBLOCK | O_PATH | O_DIRECTORY | O_TMPFILE_BIT)) != 0
+                || (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)
+            {
+                return false;
+            }
+            let mut guard = match ScratchGuard::acquire() {
+                Ok(g) => g,
+                Err(_) => return false,
+            };
+            let slot = guard.slot_mut();
+            let raw = &mut slot.path.raw;
+            let rlen = match crate::guest_memory::read_cstr(
+                mctx.regs[1] as usize,
+                raw,
+                cfg.pagesz as usize,
+            ) {
+                Ok(n) if n > 0 => n,
+                _ => return false,
+            };
+            if raw[rlen - 1] == b'/' {
+                return false;
+            }
+            let dirfd = mctx.regs[0] as i32 as isize;
+            let base = &mut slot.path.base;
+            let baselen = if raw[0] == b'/' {
+                base[0] = b'/';
+                1
+            } else {
+                match resolve_dirfd_base(cfg, dirfd, base, &mut slot.path.rem, &mut slot.path.link) {
+                    Ok(n) => n,
+                    Err(_) => return false,
+                }
+            };
+            let follow_last = (flags & O_NOFOLLOW) == 0;
+            let (_, hlen, kind) = match resolve_guest_path_with_work(
+                cfg,
+                &base[..baselen],
+                &raw[..rlen],
+                follow_last,
+                &mut slot.g,
+                &mut slot.h,
+                &mut slot.path.rem,
+                &mut slot.path.link,
+            ) {
+                Ok(v) => v,
+                Err(_) => return false,
+            };
+            if hlen == 0 || hlen >= slot.h.len() {
+                return false;
+            }
+            if kind == MountKind::ReadOnlyBind
+                && ((flags & 3) != 0 || (flags & (O_CREAT | crate::sys::O_TRUNC)) != 0)
+            {
+                return false;
+            }
+            if kind == MountKind::Rootfs && (flags & O_NOFOLLOW) != 0 {
+                return false;
+            }
+            let path_len_nul = hlen + 1;
+            let total = hdr_size.saturating_add(HOW_SIZE).saturating_add(path_len_nul);
+            let Some(raw_rec) = (mctx.sp as usize).checked_sub(total) else {
+                return false;
+            };
+            let rec = raw_rec & !15usize;
+            if rec == 0 {
+                return false;
+            }
+            let how_dst = rec + hdr_size;
+            let path_dst = how_dst + HOW_SIZE;
+            if crate::guest_memory::write_exact(rec, hdr_bytes).is_err() {
+                return false;
+            }
+            if crate::guest_memory::write_exact(how_dst, raw_how).is_err()
+                || crate::guest_memory::write_exact(path_dst, &slot.h[..path_len_nul]).is_err()
+            {
+                let zero = 0u64.to_ne_bytes();
+                let _ = crate::guest_memory::write_exact(rec, &zero);
+                return false;
+            }
+            drop(guard);
+
+            mctx.sp = rec as u64;
+            mctx.pc = (&agclio_bounce_wait as *const u8) as usize as u64;
+            mctx.regs[0] = (AT_FDCWD as isize) as u64;
+            mctx.regs[1] = path_dst as u64;
+            mctx.regs[2] = how_dst as u64;
+            mctx.regs[3] = HOW_SIZE as u64;
+            mctx.regs[8] = SYS_OPENAT2 as u64;
+            true
+        }
         SYS_ACCEPT => {
             let Some(raw_rec) = (mctx.sp as usize).checked_sub(hdr_size) else {
                 return false;
@@ -2801,7 +2916,7 @@ pub unsafe extern "C" fn agclio_sigsys_entry(
     }
     let nr = si.syscall as usize;
     if is_small_altstack_from_normal_stack(&(*uc).stack)
-        && (nr == SYS_OPENAT || nr == SYS_ACCEPT)
+        && (nr == SYS_OPENAT || nr == SYS_OPENAT2 || nr == SYS_ACCEPT)
         && try_bounce_blocking(&*(&raw const RUNTIME_CFG), nr, mctx)
     {
         return;
@@ -3152,5 +3267,57 @@ mod tests {
             let n3 = unix_bind_lookup_by_bound_path(b"/proc/self/fd/9/a.sock", &mut out).unwrap();
             assert_eq!(&out[..n3], b"/tmp/other/a.sock");
         }
+    }
+
+    #[test]
+    fn small_altstack_gate_matches_only_inactive_small_altstack() {
+        let disabled = Kstack { sp: 0x1000, flags: SS_DISABLE, _pad: 0, size: 8192 };
+        let onstack = Kstack { sp: 0x1000, flags: SS_ONSTACK, _pad: 0, size: 8192 };
+        let zero = Kstack { sp: 0x1000, flags: 0, _pad: 0, size: 0 };
+        let small = Kstack { sp: 0x1000, flags: 0, _pad: 0, size: 8192 };
+        let boundary = Kstack { sp: 0x1000, flags: 0, _pad: 0, size: 16 * 1024 };
+        let large = Kstack { sp: 0x1000, flags: 0, _pad: 0, size: 64 * 1024 };
+        assert!(!is_small_altstack_from_normal_stack(&disabled));
+        assert!(!is_small_altstack_from_normal_stack(&onstack));
+        assert!(!is_small_altstack_from_normal_stack(&zero));
+        assert!(is_small_altstack_from_normal_stack(&small));
+        assert!(!is_small_altstack_from_normal_stack(&boundary));
+        assert!(!is_small_altstack_from_normal_stack(&large));
+    }
+
+    #[test]
+    fn complete_bounce_restores_context_preserves_x0_and_clears_magic() {
+        let mut saved_regs = [0u64; 31];
+        for (idx, slot) in saved_regs.iter_mut().enumerate() {
+            *slot = 0x1000 + idx as u64;
+        }
+        let hdr = BounceHeader {
+            magic: BOUNCE_MAGIC,
+            _pad: 0,
+            regs: saved_regs,
+            sp: 0x7fff_1230,
+            pc: 0x5555_0040,
+            pstate: 0x6000_0000,
+        };
+        let (info, mut context) =
+            synthetic_trap(SYS_SECCOMP_CODE, TRAP_DATA, SYS_OPENAT as i32, (-crate::sys::EINTR) as u64);
+        context.mcontext.sp = (&hdr as *const BounceHeader) as usize as u64;
+        context.mcontext.pc = unsafe { (&agclio_bounce_complete_ret as *const u8) as usize as u64 };
+        context.mcontext.regs[8] = SYS_OPENAT as u64;
+
+        unsafe { agclio_sigsys_entry(0, &info, &mut context) };
+
+        assert_eq!(context.mcontext.regs[0], (-crate::sys::EINTR) as u64);
+        assert_eq!(&context.mcontext.regs[1..], &saved_regs[1..]);
+        assert_eq!(context.mcontext.sp, 0x7fff_1230);
+        assert_eq!(context.mcontext.pc, 0x5555_0040);
+        assert_eq!(context.mcontext.pstate, 0x6000_0000);
+        assert_eq!(unsafe { core::ptr::read_volatile(&hdr.magic) }, 0);
+
+        // Replaying the cleared header must fail safely with -EFAULT.
+        context.mcontext.sp = (&hdr as *const BounceHeader) as usize as u64;
+        context.mcontext.pc = unsafe { (&agclio_bounce_complete_ret as *const u8) as usize as u64 };
+        unsafe { agclio_sigsys_entry(0, &info, &mut context) };
+        assert_eq!(context.mcontext.regs[0], (-EFAULT) as u64);
     }
 }
