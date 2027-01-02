@@ -15,9 +15,7 @@
     <string name="onboarding_executor_section">Linux Executor</string>
     <string name="onboarding_executor_recommended">Recommended</string>
     <string name="onboarding_executor_root_desc">Native kernel execution with best performance</string>
-    <string name="onboarding_executor_crest_desc">Default rootless, balanced stability</string>
     <string name="onboarding_executor_agclio_rt_desc">Native AArch64 seccomp-SIGSYS runtime</string>
-    <string name="onboarding_executor_burrow_desc">Experimental userspace compatibility executor</string>
     <string name="onboarding_executor_auto_desc">Use Agclio-RT automatically</string>
 
     <string name="onboarding_mirror_section">Linux Image Source</string>

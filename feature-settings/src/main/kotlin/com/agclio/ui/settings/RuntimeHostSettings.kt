@@ -161,7 +161,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 if (AndroidHostRuntime.available() && AndroidHostRuntime.rustAvailable(context))
                     add(BackgroundTarget(null, LinuxExecPolicy.DEFAULT))
                 LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }.forEach { distro ->
-                    LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.forEach { policy ->
+                    LinuxExecPolicy.selectable.filter { LinuxEnvironmentManager.canExecute(context, it) }.forEach { policy ->
                         add(BackgroundTarget(distro, policy))
                     }
                 }

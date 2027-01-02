@@ -389,14 +389,11 @@ internal fun LocalTerminalFloatingTabPill(
                     DsHairlineDivider()
 
                     val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
-                    val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+                    val policies = LinuxExecPolicy.selectable.filter { LinuxEnvironmentManager.canExecute(context, it) }
                     val hasIndependent = independent.isNotEmpty() && policies.isNotEmpty()
                     val hasTermux = LocalEnvironmentManager.isTermuxInstalled(context)
                     val hasAndroidShell = AndroidHostRuntime.available()
-                    val legacy = if (!activeSession.isSsh && hasTermux &&
-                        android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
-                        LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
-                    } else emptyList()
+
 
                     if (hasIndependent) {
                         independent.forEach { distro ->
@@ -418,7 +415,7 @@ internal fun LocalTerminalFloatingTabPill(
                         )
                     }
 
-                    val hasExtraOptions = hasIndependent || hasAndroidShell || (hasIndependent && hasTermux) || legacy.isNotEmpty()
+                    val hasExtraOptions = hasIndependent || hasAndroidShell
                     if (hasExtraOptions) {
                         DsActionItem(
                             text = {
@@ -452,8 +449,7 @@ internal fun LocalTerminalFloatingTabPill(
                                 policies.forEach { policy ->
                                     val executorName = when (policy) {
                                         LinuxExecPolicy.AGCLIO_RT -> LinuxExecutor.AGCLIO_RT.title
-                                        LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
-                                        LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
+                                        LinuxExecPolicy.DEFAULT, LinuxExecPolicy.BURROW -> error("Retired executor")
                                         LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT.title
                                     }
                                     DsActionItem(
@@ -478,23 +474,7 @@ internal fun LocalTerminalFloatingTabPill(
                                     }
                                 }
                             }
-                            if (legacy.isNotEmpty()) {
-                                legacy.forEach { distro ->
-                                    LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
-                                        DsActionItem(
-                                            text = {
-                                                Text(stringResource(
-                                                    R.string.local_terminal_dialog_legacy_environment, distro.title, executor.title
-                                                ))
-                                            },
-                                            onClick = {
-                                                isTabsMenuExpanded = false
-                                                LocalTerminalManager.openLinuxTerminal(context, distro, executor)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+
                         }
                     }
                     DsHairlineDivider()

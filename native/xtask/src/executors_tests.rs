@@ -14,19 +14,9 @@ fn computes_stable_fingerprint_from_repo() {
 }
 
 #[test]
-fn locks_burrow_revision_and_manifest_archive() {
+fn locks_retained_rt_and_manifest_archive() {
     let root = repo_root().unwrap();
     let lock = read_lock(&root).unwrap();
-    assert_eq!(
-        lock.burrow.repository,
-        "https://github.com/RickyTr99/burrow.git"
-    );
-    assert_eq!(
-        lock.burrow.revision,
-        "a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce"
-    );
-    assert_eq!(lock.burrow.binary_name, "libburrow.so");
-
     assert_eq!(lock.agclio_rt.binary_name, "libagclio_rt.so");
     assert_eq!(lock.agclio_rt.target, "aarch64-unknown-none-softfloat");
 
@@ -41,24 +31,6 @@ fn locks_burrow_revision_and_manifest_archive() {
         host_git_tar_sha256: "g".repeat(64),
     };
     assert_eq!(manifest.agclio_rt_tar_sha256, "a".repeat(64));
-}
-
-#[test]
-fn burrow_verification_rejects_unlocked_source_identity() {
-    let root = repo_root().unwrap();
-    let lock = read_lock(&root).unwrap();
-    let dir = std::env::temp_dir().join(format!("agclio-burrow-test-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("source.txt"),
-        "https://example.invalid/burrow.git\nwrong\n",
-    )
-    .unwrap();
-    let result = verify_burrow_dir(&lock, &dir);
-    let _ = fs::remove_dir_all(&dir);
-    let error = result.expect_err("unlocked Burrow source must be rejected");
-    assert!(error.contains("source.txt"));
 }
 
 #[test]

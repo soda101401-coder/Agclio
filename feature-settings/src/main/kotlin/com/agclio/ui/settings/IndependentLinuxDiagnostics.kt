@@ -67,7 +67,7 @@ internal fun IndependentLinuxDiagnostics(
                 } else {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         if (LinuxEnvironmentManager.installed(context, selected)) {
-                            LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+                            LinuxExecPolicy.selectable.filter { LinuxEnvironmentManager.canExecute(context, it) }
                         } else emptyList()
                     }
                 }

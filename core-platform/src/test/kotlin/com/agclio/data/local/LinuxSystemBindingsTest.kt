@@ -327,7 +327,7 @@ class LinuxSystemBindingsTest {
             LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             LinuxSystemBindings.ensureL2sStore(root)
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
-            assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", "PROOT", LinuxExecutor.CREST))
+            assertFalse(LinuxExecutorSelector.acceptsFormat("CLEAR", "PROOT", LinuxExecutor.CREST))
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
             assertEquals(LinuxExecutor.CREST.name, LinuxSystemBindings.executorOwner(root))
         } finally { parent.deleteRecursively() }

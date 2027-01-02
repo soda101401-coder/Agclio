@@ -338,8 +338,7 @@ internal fun LinuxExecutorSection(
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.AGCLIO_RT -> "Agclio-RT"
-                LinuxExecutorPreference.CREST -> "Crest"
-                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                LinuxExecutorPreference.CREST, LinuxExecutorPreference.BURROW -> error("Retired executor")
                 LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_title)
             }
             DsSegmentOption(
@@ -365,7 +364,6 @@ internal fun LinuxExecutorSection(
                 )
             else stringResource(R.string.linux_executor_auto_description)
             preference == LinuxExecutorPreference.AGCLIO_RT -> stringResource(R.string.linux_executor_agclio_rt_description)
-            preference == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
             preference == LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_description)
             else -> stringResource(R.string.linux_executor_explicit_description)
         }

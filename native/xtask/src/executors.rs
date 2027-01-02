@@ -18,9 +18,7 @@ use crate::util::{
 pub struct ExecutorsLock {
     pub abi: String,
     pub ndk: String,
-    pub crest: SourceBinaryLock,
     pub termux_jni: TermuxJniLock,
-    pub burrow: SourceBinaryLock,
     pub agclio_rt: AgclioRtLock,
     pub host_git: SourceBinaryLock,
     pub release_tag_prefix: String,
@@ -240,45 +238,6 @@ pub fn apply_locked_patches(
     Ok(())
 }
 
-pub fn verify_crest_dir(lock: &ExecutorsLock, crest_dir: &Path) -> Result<()> {
-    let expected_source = format_source_txt(
-        &lock.crest.repository,
-        &lock.crest.revision,
-        &lock.crest.patches,
-    );
-    let actual_source = fs::read_to_string(crest_dir.join("source.txt"))
-        .map_err(|e| format!("Missing crest source.txt: {e}"))?;
-    if actual_source != expected_source {
-        return Err("Crest source.txt does not match locked repository/revision".to_string());
-    }
-
-    let binary_rel = format!("jniLibs/{}/{}", lock.abi, lock.crest.binary_name);
-    let binary_path = crest_dir.join(&binary_rel);
-    verify_elf_file(&binary_path, ElfRole::Loader, None, None)?;
-
-    let mut expected_sums = String::new();
-    for rel in [binary_rel.as_str(), "LICENSE", "NOTICE", "source.txt"] {
-        let digest = sha256_file(&crest_dir.join(rel))?;
-        expected_sums.push_str(&format!("{digest}  {rel}\n"));
-    }
-    let actual_sums = fs::read_to_string(crest_dir.join("SHA256SUMS"))
-        .map_err(|e| format!("Missing crest SHA256SUMS: {e}"))?;
-    if actual_sums != expected_sums {
-        return Err("Crest SHA256SUMS mismatch".to_string());
-    }
-
-    for name in ["LICENSE", "NOTICE", "source.txt"] {
-        let top = fs::read(crest_dir.join(name))
-            .map_err(|e| format!("Missing crest {name}: {e}"))?;
-        let asset = fs::read(crest_dir.join("assets/crest").join(name))
-            .map_err(|e| format!("Missing crest assets/crest/{name}: {e}"))?;
-        if top != asset {
-            return Err(format!("Crest asset assets/crest/{name} differs from {name}"));
-        }
-    }
-    Ok(())
-}
-
 pub fn verify_termux_jni_dir(lock: &ExecutorsLock, termux_dir: &Path) -> Result<()> {
     let so_path = termux_dir
         .join("jniLibs")
@@ -287,48 +246,9 @@ pub fn verify_termux_jni_dir(lock: &ExecutorsLock, termux_dir: &Path) -> Result<
     verify_elf_file(&so_path, ElfRole::Shared, Some(&lock.termux_jni.soname), None)
 }
 
-pub fn verify_burrow_dir(lock: &ExecutorsLock, burrow_dir: &Path) -> Result<()> {
-    let expected_source = format_source_txt(
-        &lock.burrow.repository,
-        &lock.burrow.revision,
-        &lock.burrow.patches,
-    );
-    let actual_source = fs::read_to_string(burrow_dir.join("source.txt"))
-        .map_err(|e| format!("Missing burrow source.txt: {e}"))?;
-    if actual_source != expected_source {
-        return Err("Burrow source.txt does not match locked repository/revision".to_string());
-    }
-
-    let binary_rel = format!("jniLibs/{}/{}", lock.abi, lock.burrow.binary_name);
-    let binary_path = burrow_dir.join(&binary_rel);
-    verify_elf_file(&binary_path, ElfRole::Loader, None, None)?;
-
-    let mut expected_sums = String::new();
-    for rel in [binary_rel.as_str(), "LICENSE", "source.txt"] {
-        let digest = sha256_file(&burrow_dir.join(rel))?;
-        expected_sums.push_str(&format!("{digest}  {rel}\n"));
-    }
-    let actual_sums = fs::read_to_string(burrow_dir.join("SHA256SUMS"))
-        .map_err(|e| format!("Missing burrow SHA256SUMS: {e}"))?;
-    if actual_sums != expected_sums {
-        return Err("Burrow SHA256SUMS mismatch".to_string());
-    }
-
-    for name in ["LICENSE", "source.txt"] {
-        let top = fs::read(burrow_dir.join(name))
-            .map_err(|e| format!("Missing burrow {name}: {e}"))?;
-        let asset = fs::read(burrow_dir.join("assets/burrow").join(name))
-            .map_err(|e| format!("Missing burrow assets/burrow/{name}: {e}"))?;
-        if top != asset {
-            return Err(format!("Burrow asset assets/burrow/{name} differs from {name}"));
-        }
-    }
-    Ok(())
-}
-
 #[path = "executors_build.rs"]
 mod build;
-use build::{build_burrow, build_crest, build_termux_jni};
+use build::build_termux_jni;
 #[path = "executors_agclio_rt.rs"]
 mod agclio_rt;
 use agclio_rt::{agclio_rt_source_files, build_agclio_rt};
@@ -388,9 +308,7 @@ fn cmd_fingerprint(root: &Path, args: &[String]) -> Result<()> {
 
 fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
     let mut component = "all".to_string();
-    let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
-    let mut burrow_dir = root.join("app/build/burrow");
     let mut agclio_rt_dir = root.join("app/build/agclio-rt");
     let mut host_git_dir = root.join("app/build/host-git");
     let mut ndk_dir: Option<PathBuf> = env::var("ANDROID_NDK_HOME")
@@ -405,17 +323,9 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
                 i += 1;
                 component = args.get(i).ok_or("--component requires a value")?.clone();
             }
-            "--crest-dir" => {
-                i += 1;
-                crest_dir = PathBuf::from(args.get(i).ok_or("--crest-dir requires a path")?);
-            }
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
-            }
-            "--burrow-dir" => {
-                i += 1;
-                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--agclio-rt-dir" => {
                 i += 1;
@@ -436,14 +346,9 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
 
     let lock = read_lock(root)?;
     match component.as_str() {
-        "crest" => build_crest(root, &lock, &crest_dir)?,
         "termux-jni" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
-        }
-        "burrow" => {
-            let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
-            build_burrow(root, &lock, &ndk, &burrow_dir)?;
         }
         "agclio-rt" => build_agclio_rt(root, &lock, &agclio_rt_dir)?,
         "host-git" => {
@@ -456,7 +361,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
             build_agclio_rt(root, &lock, &agclio_rt_dir)?;
             build_host_git(root, &lock, &ndk, &host_git_dir)?;
         }
-        other => return Err(format!("Unknown component: {other} (expected all|crest|termux-jni|burrow|agclio-rt|host-git)")),
+        other => return Err(format!("Unknown component: {other} (expected all|termux-jni|agclio-rt|host-git)")),
     }
     Ok(())
 }
