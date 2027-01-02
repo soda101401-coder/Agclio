@@ -28,7 +28,7 @@ use crate::sys::{
     SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
     SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_SIGALTSTACK, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
-    SYS_TRUNCATE, SYS_UNLINKAT, SYS_UTIMENSAT, SYS_WRITE, S_IFDIR, S_IFMT,
+    SYS_TRUNCATE, SYS_UNLINKAT, SYS_UTIMENSAT, SYS_WRITE, S_IFDIR, S_IFLNK, S_IFMT,
 };
 
 pub static mut RUNTIME_CFG: RuntimeConfig = RuntimeConfig::new();
@@ -122,8 +122,8 @@ impl Drop for ScratchGuard {
     }
 }
 
-/// Lock-free 256-slot negative-symlink cache in `.bss` (2 KiB).
-const NONLINK_SLOTS: usize = 256;
+/// Lock-free 2048-slot negative-symlink cache in `.bss` (16 KiB).
+const NONLINK_SLOTS: usize = 2048;
 static NONLINK_GEN: AtomicU64 = AtomicU64::new(1);
 static NONLINK_CACHE: [AtomicU64; NONLINK_SLOTS] = [const { AtomicU64::new(0) }; NONLINK_SLOTS];
 
@@ -1502,18 +1502,28 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     flags,
                 ),
                 Ok((_, mut hlen, kind)) => {
-                    if !follow_last && kind == MountKind::Rootfs {
-                        if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
-                            hlen = rewritten_len;
-                        }
-                    }
-                    let r = syscall4(
+                    let mut r = syscall4(
                         SYS_NEWFSTATAT,
                         AT_FDCWD as usize,
                         h.as_ptr() as usize,
                         x[2] as usize,
                         flags,
                     );
+                    if r == 0 && !follow_last && kind == MountKind::Rootfs && x[2] != 0 {
+                        let mode = (*(x[2] as *const Kstat)).st_mode;
+                        if (mode & S_IFMT) == S_IFLNK {
+                            if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
+                                hlen = rewritten_len;
+                                r = syscall4(
+                                    SYS_NEWFSTATAT,
+                                    AT_FDCWD as usize,
+                                    h.as_ptr() as usize,
+                                    x[2] as usize,
+                                    flags,
+                                );
+                            }
+                        }
+                    }
                     if r == 0 && kind == MountKind::Rootfs && x[2] != 0 {
                         if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
                             (*(x[2] as *mut Kstat)).st_nlink = cnt as u32;
@@ -1525,6 +1535,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             }
         }
         SYS_STATX => {
+            const STATX_TYPE: u32 = 0x0001;
             let flags = x[2] as usize;
             let follow_last = (flags & AT_SYMLINK_NOFOLLOW) == 0;
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
@@ -1537,12 +1548,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     x[4] as usize,
                 ),
                 Ok((_, mut hlen, kind)) => {
-                    if !follow_last && kind == MountKind::Rootfs {
-                        if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
-                            hlen = rewritten_len;
-                        }
-                    }
-                    let r = syscall5(
+                    let mut r = syscall5(
                         SYS_STATX,
                         AT_FDCWD as usize,
                         h.as_ptr() as usize,
@@ -1550,6 +1556,24 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         x[3] as usize,
                         x[4] as usize,
                     );
+                    if r == 0 && !follow_last && kind == MountKind::Rootfs && x[4] != 0 {
+                        let stx_ptr = x[4] as *const u8;
+                        let stx_mask = *(stx_ptr as *const u32);
+                        let stx_mode = *(stx_ptr.add(28) as *const u16) as u32;
+                        if (stx_mask & STATX_TYPE) == 0 || (stx_mode & S_IFMT) == S_IFLNK {
+                            if let Some(rewritten_len) = maybe_deref_l2s_host(cfg, h) {
+                                hlen = rewritten_len;
+                                r = syscall5(
+                                    SYS_STATX,
+                                    AT_FDCWD as usize,
+                                    h.as_ptr() as usize,
+                                    flags,
+                                    x[3] as usize,
+                                    x[4] as usize,
+                                );
+                            }
+                        }
+                    }
                     if r == 0 && kind == MountKind::Rootfs && x[4] != 0 {
                         if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
                             *((x[4] as *mut u8).add(16) as *mut u32) = cnt as u32;
