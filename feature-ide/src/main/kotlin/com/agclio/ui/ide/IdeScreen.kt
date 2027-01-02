@@ -11,29 +11,44 @@ import com.agclio.data.ide.RunConfiguration
 import com.agclio.data.local.LocalPtySession
 import com.agclio.domain.model.Conversation
 import com.agclio.theme.AppColors
+import com.agclio.ui.designsystem.DsEdge
+import com.agclio.ui.designsystem.dsDockCollapseLowerLayer
+import com.agclio.ui.designsystem.dsEdgeMaterial
 import com.agclio.ui.designsystem.dsMaterialSource
-import com.agclio.ui.designsystem.DsExpandableContent
+import com.agclio.ui.designsystem.rememberDsScrollDockCollapseState
+import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +80,7 @@ import kotlinx.coroutines.launch
 
 private val EmptyConversationsFlow: StateFlow<List<Conversation>> = MutableStateFlow(emptyList())
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IdeScreen(
     conversations: StateFlow<List<Conversation>> = EmptyConversationsFlow,
@@ -123,7 +138,6 @@ fun IdeScreen(
     var isCaseSensitive by remember { mutableStateOf(false) }
     var searchMatchCount by remember { mutableIntStateOf(0) }
     var currentMatchIndex by remember { mutableIntStateOf(-1) }
-    val tabListState = rememberLazyListState()
 
     var showAddProfileDialog by remember { mutableStateOf(false) }
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
@@ -257,16 +271,6 @@ fun IdeScreen(
         closeIdeRun()
     }
 
-    // Auto-scroll active tab into view when activeTabPath or tabs change
-    LaunchedEffect(activeTabPath, openTabs.size) {
-        if (activeTabPath != null) {
-            val idx = openTabs.indexOfFirst { it.path == activeTabPath }
-            if (idx >= 0) {
-                tabListState.animateScrollToItem(idx)
-            }
-        }
-    }
-
     fun refreshProjects() {
         coroutineScope.launch {
             IdeDaemonManager.loadProjects(conversations.value)
@@ -370,19 +374,163 @@ fun IdeScreen(
             )
         }
     ) {
-        Scaffold(
-            topBar = {
-                IdeScreenTopBar(
+        val density = LocalDensity.current
+        val dockCollapse = rememberDsScrollDockCollapseState(
+            collapseThreshold = 44.dp,
+            expandThreshold = 20.dp,
+            lockedExpanded = findBarVisible || activeTab == null
+        )
+        LaunchedEffect(activeTabPath) {
+            dockCollapse.expand()
+        }
+        val imeTargetBottomPx = if (isVisible) WindowInsets.imeAnimationTarget.getBottom(density) else 0
+        val hideDockForCodeIme = imeTargetBottomPx > 0 && !findBarVisible
+        val imeDockHideProgress by animateFloatAsState(
+            targetValue = if (hideDockForCodeIme) 1f else 0f,
+            animationSpec = AppMotion.Springs.scrollCollapse(AgclioDesign.reducedMotion),
+            label = "ide_dock_ime_hide"
+        )
+        val statusTopDp = with(density) {
+            WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(density).toDp()
+        }
+
+        // ui-native: Full-bleed IDE editor with zero top-bar controls; controls live in the floating bottom thumb island.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AppColors.current.editorBg)
+        ) {
+            // Full-bleed Code Editor Layer (captured by DsMaterialHost for bottom glass dock & soft edge fades)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dsMaterialSource(visible = isVisible)
+                    .background(AppColors.current.editorBg)
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
+                    .padding(top = 4.dp)
+                    .then(if (isVisible) Modifier.imePadding() else Modifier)
+            ) {
+                IdeEditorContentArea(
                     activeTab = activeTab,
                     activeProject = activeProject,
-                    hasMultipleTabs = openTabs.size > 1,
+                    isImageFile = isImageFile,
+                    isSvgFile = isSvgFile,
+                    showSvgSource = showSvgSource,
+                    onShowSvgSource = { showSvgSource = true },
+                    isWordWrap = isWordWrap,
+                    isVisible = isVisible,
+                    sourceLocation = sourceLocation,
+                    showFindBar = showFindBar,
+                    findQuery = findQuery,
+                    isCaseSensitive = isCaseSensitive,
+                    autoUpdateNotification = autoUpdateNotification,
+                    currentEditorView = currentEditorView,
+                    onEditorViewChange = { currentEditorView = it },
+                    onUndoRedoStateChange = { u, r ->
+                        canUndo = u
+                        canRedo = r
+                    },
+                    onSearchResultChange = { count, idx ->
+                        searchMatchCount = count
+                        currentMatchIndex = idx
+                    },
+                    onOpenConflictDialog = { conflictDialogTab = it },
+                    onScrollDelta = { dy, scrollY ->
+                        if (scrollY <= 4) {
+                            dockCollapse.expand()
+                        } else if (dy != 0) {
+                            dockCollapse.connection.onPreScroll(
+                                Offset(0f, -dy.toFloat()),
+                                NestedScrollSource.UserInput
+                            )
+                        }
+                    },
+                    coroutineScope = coroutineScope,
+                    openTabs = openTabs
+                )
+            }
+
+            // Soft progressive fade under the status bar (zero top controls)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(statusTopDp + 16.dp)
+                    .dsEdgeMaterial(
+                        base = AppColors.current.editorBg,
+                        edge = DsEdge.Top,
+                        backdrop = true,
+                        solidFraction = 0.52f
+                    )
+            )
+
+            // Soft bottom edge scrim behind the floating thumb island
+            if (imeDockHideProgress < 0.99f && runnerSession == null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(82.dp)
+                        .dsEdgeMaterial(
+                            base = AppColors.current.editorBg,
+                            edge = DsEdge.Bottom,
+                            backdrop = true
+                        )
+                )
+            }
+
+            // Bottom Floating Thumb Island: [Folder] [< active file > / Find] [Save | More]
+            if (imeDockHideProgress < 0.99f && runnerSession == null) {
+                IdeBottomDock(
+                    openTabs = openTabs,
+                    activeTab = activeTab,
+                    activeTabPath = activeTabPath,
+                    activeProject = activeProject,
                     isImageFile = isImageFile,
                     isSvgFile = isSvgFile,
                     showSvgSource = showSvgSource,
                     onToggleSvgSource = { showSvgSource = !showSvgSource },
                     isWordWrap = isWordWrap,
                     onToggleWordWrap = { isWordWrap = !isWordWrap },
-                    onOpenFindBar = { showFindBar = true },
+                    findBarVisible = findBarVisible,
+                    findQuery = findQuery,
+                    onFindQueryChange = { findQuery = it },
+                    isCaseSensitive = isCaseSensitive,
+                    onCaseSensitiveChange = { isCaseSensitive = it },
+                    searchMatchCount = searchMatchCount,
+                    currentMatchIndex = currentMatchIndex,
+                    findFocusRequester = findFocusRequester,
+                    onOpenFindBar = {
+                        dockCollapse.expand()
+                        showFindBar = true
+                    },
+                    onResetSearchCounts = {
+                        searchMatchCount = 0
+                        currentMatchIndex = -1
+                    },
+                    onCloseFindBar = {
+                        showFindBar = false
+                        findQuery = ""
+                        currentEditorView?.stopSearch()
+                        searchMatchCount = 0
+                        currentMatchIndex = -1
+                    },
+                    onCloseTab = { tab ->
+                        if (currentEditorView?.currentFilePath() == tab.path) {
+                            currentEditorView?.flushPendingContent()?.let { live ->
+                                IdeDaemonManager.updateTabContentImmediate(tab.path, live)
+                            }
+                        }
+                        val latest = IdeDaemonManager.openTabs.value.find { it.path == tab.path } ?: tab
+                        if (latest.isModified) {
+                            tabToClose = latest
+                        } else {
+                            IdeDaemonManager.closeTab(tab.path)
+                        }
+                    },
                     currentEditorView = currentEditorView,
                     onRequestSaveAs = { tab ->
                         closeAfterSaveAs = false
@@ -394,105 +542,18 @@ fun IdeScreen(
                             if (drawerState.isClosed) drawerState.open() else drawerState.close()
                         }
                     },
-                    coroutineScope = coroutineScope
-                )
-            },
-            containerColor = AppColors.current.editorBg,
-            // Navigation bars + IME, so the dark editor extends behind the gesture pill and the soft keyboard doesn't cover it
-            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.displayCutout).let { base -> if (isVisible) base.union(WindowInsets.ime) else base }
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    // The run terminal pads navigation bars/IME itself; don't let it add the bar twice
-                    .consumeWindowInsets(paddingValues)
-            ) {
-                // Code Editor & Tabs Area
-                Column(
+                    dockCollapse = dockCollapse,
+                    coroutineScope = coroutineScope,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .dsMaterialSource(visible = isVisible)
-                        .background(com.agclio.theme.AppColors.current.editorBg)
-                ) {
-                    // Open File Tabs Bar
-                    DsExpandableContent(expanded = openTabs.size > 1) {
-                        IdeOpenTabsBar(
-                            openTabs = openTabs,
-                            activeTabPath = activeTabPath,
-                            tabListState = tabListState,
-                            onCloseTab = { tab ->
-                                if (currentEditorView?.currentFilePath() == tab.path) {
-                                    currentEditorView?.flushPendingContent()?.let { live ->
-                                        IdeDaemonManager.updateTabContentImmediate(tab.path, live)
-                                    }
-                                }
-                                val latest = IdeDaemonManager.openTabs.value.find { it.path == tab.path } ?: tab
-                                if (latest.isModified) {
-                                    tabToClose = latest
-                                } else {
-                                    IdeDaemonManager.closeTab(tab.path)
-                                }
-                            }
-                        )
-                    }
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .then(if (findBarVisible && isVisible) Modifier.imePadding() else Modifier)
+                        .padding(bottom = 12.dp)
+                        .dsDockCollapseLowerLayer(progress = { imeDockHideProgress }, slideDistanceDp = 72.dp)
+                )
+            }
 
-                    // Interactive Find in File Bar
-                    DsExpandableContent(expanded = findBarVisible) {
-                        IdeFindInFileBar(
-                            findQuery = findQuery,
-                            onFindQueryChange = { findQuery = it },
-                            isCaseSensitive = isCaseSensitive,
-                            onCaseSensitiveChange = { isCaseSensitive = it },
-                            searchMatchCount = searchMatchCount,
-                            currentMatchIndex = currentMatchIndex,
-                            findFocusRequester = findFocusRequester,
-                            currentEditorView = currentEditorView,
-                            onResetSearchCounts = {
-                                searchMatchCount = 0
-                                currentMatchIndex = -1
-                            },
-                            onClose = {
-                                showFindBar = false
-                                findQuery = ""
-                                currentEditorView?.stopSearch()
-                                searchMatchCount = 0
-                                currentMatchIndex = -1
-                            }
-                        )
-                    }
-
-                    IdeEditorContentArea(
-                        activeTab = activeTab,
-                        activeProject = activeProject,
-                        isImageFile = isImageFile,
-                        isSvgFile = isSvgFile,
-                        showSvgSource = showSvgSource,
-                        onShowSvgSource = { showSvgSource = true },
-                        isWordWrap = isWordWrap,
-                        isVisible = isVisible,
-                        sourceLocation = sourceLocation,
-                        showFindBar = showFindBar,
-                        findQuery = findQuery,
-                        isCaseSensitive = isCaseSensitive,
-                        autoUpdateNotification = autoUpdateNotification,
-                        currentEditorView = currentEditorView,
-                        onEditorViewChange = { currentEditorView = it },
-                        onUndoRedoStateChange = { u, r ->
-                            canUndo = u
-                            canRedo = r
-                        },
-                        onSearchResultChange = { count, idx ->
-                            searchMatchCount = count
-                            currentMatchIndex = idx
-                        },
-                        onOpenConflictDialog = { conflictDialogTab = it },
-                        coroutineScope = coroutineScope,
-                        openTabs = openTabs
-                    )
-                }
-
-                IdeScreenDialogs(
+            IdeScreenDialogs(
                     tabToClose = tabToClose,
                     onDismissTabToClose = { tabToClose = null },
                     onRequestSaveAsForClose = { target ->
@@ -539,7 +600,6 @@ fun IdeScreen(
                 }
             }
         }
-    }
     }
     }
 }

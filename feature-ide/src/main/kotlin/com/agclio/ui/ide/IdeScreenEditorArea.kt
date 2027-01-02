@@ -96,238 +96,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
-internal fun IdeOpenTabsBar(
-    openTabs: List<OpenTab>,
-    activeTabPath: String?,
-    tabListState: LazyListState,
-    onCloseTab: (OpenTab) -> Unit
-) {
-    com.agclio.theme.DarkWorkspaceTheme {
-        LazyRow(
-            state = tabListState,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 42.dp)
-                .background(com.agclio.theme.AppColors.current.editorPanel)
-        ) {
-            items(openTabs, key = { it.path }) { tab ->
-                val isSelected = tab.path == activeTabPath
-                val tabShape = DsSquircleShape(AgclioDesign.radii.md)
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 34.dp)
-                        .clip(tabShape)
-                        .background(if (isSelected) dsSoftSelectedFill() else Color.Transparent)
-                        .then(
-                            if (isSelected) Modifier.border(
-                                AgclioDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                tabShape
-                            ) else Modifier
-                        )
-                        .clickable { IdeDaemonManager.setActiveTabPath(tab.path) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (tab.isDiff) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Diff,
-                                contentDescription = null,
-                                tint = AppColors.current.editorInfoText,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                        } else if (tab.isReadOnly) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Lock,
-                                contentDescription = stringResource(R.string.ide_screen_read_only),
-                                tint = com.agclio.theme.AppColors.current.warning.copy(alpha = 0.85f),
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = tab.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (tab.isModified) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        DsIconButton(
-                            icon = DsRoundedIcons.Close,
-                            label = stringResource(R.string.floating_terminal_inspector_close_tab),
-                            onClick = {
-                                onCloseTab(tab)
-                            },
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            iconSize = DsRoundedIcons.fileTreeSize
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun IdeFindInFileBar(
-    findQuery: String,
-    onFindQueryChange: (String) -> Unit,
-    isCaseSensitive: Boolean,
-    onCaseSensitiveChange: (Boolean) -> Unit,
-    searchMatchCount: Int,
-    currentMatchIndex: Int,
-    findFocusRequester: FocusRequester,
-    currentEditorView: CodeEditorView?,
-    onResetSearchCounts: () -> Unit,
-    onClose: () -> Unit
-) {
-    val context = LocalContext.current
-    val composeView = LocalView.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    LaunchedEffect(Unit) {
-        currentEditorView?.editor?.clearFocus()
-        currentEditorView?.clearFocus()
-        composeView.requestFocus()
-        for (i in 0 until 5) {
-            delay(50)
-            try {
-                findFocusRequester.requestFocus()
-                keyboardController?.show()
-                break
-            } catch (_: Exception) {}
-        }
-        try {
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(composeView, InputMethodManager.SHOW_IMPLICIT)
-        } catch (_: Exception) {}
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .dsFloatingControlElevation(shape = RectangleShape, isDark = isAppInDarkTheme())
-            .background(com.agclio.theme.AppColors.current.editorPanel)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DsCompactSearchField(
-                value = findQuery,
-                onValueChange = { newQuery ->
-                    onFindQueryChange(newQuery)
-                    currentEditorView?.search(newQuery, isCaseSensitive)
-                },
-                placeholder = stringResource(R.string.ide_screen_find_in_file_2),
-                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.weight(1f),
-                inputModifier = Modifier.focusRequester(findFocusRequester),
-                onRequestFocus = {
-                    findFocusRequester.requestFocus()
-                    keyboardController?.show()
-                },
-                onClear = {
-                    onFindQueryChange("")
-                    currentEditorView?.stopSearch()
-                    onResetSearchCounts()
-                },
-                onSearch = { currentEditorView?.findNext() },
-                containerColor = AppColors.current.editorLine,
-                textColor = AppColors.current.editorText,
-                mutedColor = AppColors.current.editorMuted,
-                cursorColor = AppColors.current.editorText,
-                textStyle = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-            )
-
-            // Match Count Indicator
-            if (findQuery.isNotEmpty()) {
-                val matchText = if (searchMatchCount > 0) {
-                    "${if (currentMatchIndex >= 0) currentMatchIndex + 1 else 0}/$searchMatchCount"
-                } else {
-                    stringResource(R.string.ide_screen_no_matches)
-                }
-                Text(
-                    text = matchText,
-                    color = if (searchMatchCount > 0) AppColors.current.editorMuted else com.agclio.theme.AppColors.current.danger,
-                    fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            // Previous Match
-            DsIconButton(
-                icon = DsRoundedIcons.Up,
-                label = stringResource(R.string.ide_screen_previous_match),
-                onClick = { currentEditorView?.findPrevious() },
-                modifier = Modifier.size(32.dp),
-                tint = if (searchMatchCount > 0) AppColors.current.editorText else AppColors.current.editorMuted.copy(alpha = 0.5f),
-                iconSize = 18.dp,
-                enabled = searchMatchCount > 0
-            )
-
-            // Next Match
-            DsIconButton(
-                icon = DsRoundedIcons.Down,
-                label = stringResource(R.string.ide_screen_next_match),
-                onClick = { currentEditorView?.findNext() },
-                modifier = Modifier.size(32.dp),
-                tint = if (searchMatchCount > 0) AppColors.current.editorText else AppColors.current.editorMuted.copy(alpha = 0.5f),
-                iconSize = 18.dp,
-                enabled = searchMatchCount > 0
-            )
-
-            DsIconButton(
-                icon = DsRoundedIcons.CaseSensitive,
-                label = stringResource(R.string.ide_screen_match_case),
-                onClick = {
-                    val newCase = !isCaseSensitive
-                    onCaseSensitiveChange(newCase)
-                    currentEditorView?.search(findQuery, newCase)
-                },
-                modifier = Modifier.size(32.dp).semantics { selected = isCaseSensitive },
-                tint = if (isCaseSensitive) AppColors.current.editorInfoText else AppColors.current.editorMuted,
-                iconSize = 20.dp
-            )
-
-            // Close Find Bar
-            DsIconButton(
-                icon = DsRoundedIcons.Close,
-                label = stringResource(R.string.ide_screen_close_find),
-                onClick = {
-                    onClose()
-                    keyboardController?.hide()
-                },
-                modifier = Modifier.size(32.dp),
-                tint = AppColors.current.editorMuted,
-                iconSize = DsRoundedIcons.fileTreeSize
-            )
-        }
-    }
-}
-
-@Composable
 internal fun ColumnScope.IdeEditorContentArea(
     activeTab: OpenTab?,
     activeProject: ProjectItem?,
@@ -347,6 +115,7 @@ internal fun ColumnScope.IdeEditorContentArea(
     onUndoRedoStateChange: (Boolean, Boolean) -> Unit,
     onSearchResultChange: (Int, Int) -> Unit,
     onOpenConflictDialog: (OpenTab) -> Unit,
+    onScrollDelta: (dy: Int, scrollY: Int) -> Unit = { _, _ -> },
     coroutineScope: CoroutineScope,
     openTabs: List<OpenTab> = emptyList()
 ) {
@@ -512,6 +281,7 @@ internal fun ColumnScope.IdeEditorContentArea(
             val latestOnEditorViewChange by rememberUpdatedState(onEditorViewChange)
             val latestOnUndoRedoStateChange by rememberUpdatedState(onUndoRedoStateChange)
             val latestOnSearchResultChange by rememberUpdatedState(onSearchResultChange)
+            val latestOnScrollDelta by rememberUpdatedState(onScrollDelta)
             val latestCurrentEditorView by rememberUpdatedState(currentEditorView)
             val editorPool = remember { CodeEditorViewPool(maxSize = 3) }
 
@@ -541,6 +311,9 @@ internal fun ColumnScope.IdeEditorContentArea(
                         }
                         created.onSearchResultListener = { count, idx ->
                             latestOnSearchResultChange(count, idx)
+                        }
+                        created.onScrollDeltaListener = { dy, scrollY ->
+                            latestOnScrollDelta(dy, scrollY)
                         }
                     }
 

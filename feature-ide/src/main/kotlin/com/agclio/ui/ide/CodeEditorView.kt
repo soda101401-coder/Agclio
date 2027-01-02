@@ -85,6 +85,7 @@ class CodeEditorView(
     fun applyThemeColors(theme: EditorThemeColors) {
         if (theme == appliedTheme) return
         appliedTheme = theme
+        setBackgroundColor(theme.background or 0xFF000000.toInt())
         editor.colorScheme = buildColorScheme(theme)
     }
 
@@ -160,6 +161,7 @@ class CodeEditorView(
     internal var onFileContentChangeListener: ((path: String, content: String) -> Unit)? = null
     var onUndoRedoStateListener: ((canUndo: Boolean, canRedo: Boolean) -> Unit)? = null
     var onSearchResultListener: ((matchCount: Int, currentIndex: Int) -> Unit)? = null
+    var onScrollDeltaListener: ((dy: Int, scrollY: Int) -> Unit)? = null
 
     var isWordWrapEnabled: Boolean
         get() = editor.isWordwrap
@@ -175,7 +177,16 @@ class CodeEditorView(
 
 
     init {
+        val leftGutterPadPx = (8f * resources.displayMetrics.density).toInt()
+        setPadding(leftGutterPadPx, 0, 0, 0)
+        setBackgroundColor(initialTheme.background or 0xFF000000.toInt())
         addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        editor.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            val dy = scrollY - oldScrollY
+            if (dy != 0 || scrollY == 0) {
+                onScrollDeltaListener?.invoke(dy, scrollY)
+            }
+        }
         editor.registerDiagnosticProvider(lspDiagnosticProvider)
 
         // Disable auto-completion popup hints
@@ -362,6 +373,7 @@ class CodeEditorView(
         onContentChangeListener = null
         onUndoRedoStateListener = null
         onSearchResultListener = null
+        onScrollDeltaListener = null
         searchKey = null
         editor.release()
     }
