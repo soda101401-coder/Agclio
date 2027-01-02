@@ -7,15 +7,11 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
-import com.agclio.ui.designsystem.DsFormFieldRow
-import com.agclio.ui.designsystem.DsFormGroup
 import com.agclio.ui.designsystem.DsHintBanner
-import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsOptionRow
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionFooter
-import com.agclio.ui.designsystem.DsSelectionSheet
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
@@ -29,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,14 +59,9 @@ internal fun AgentMemoryAdvancedSection(
     val opencodeModel by AgentMemory.opencodeModel.collectAsStateWithLifecycle()
     val opencodeFallback by AgentMemory.opencodeFallback.collectAsStateWithLifecycle()
     val extractInterval by AgentMemory.extractIntervalTurns.collectAsStateWithLifecycle()
-    val extractFormat by AgentMemory.extractFormat.collectAsStateWithLifecycle()
-    val extractBaseUrl by AgentMemory.extractBaseUrl.collectAsStateWithLifecycle()
-    val extractApiKey by AgentMemory.extractApiKey.collectAsStateWithLifecycle()
-    val extractModel by AgentMemory.extractModel.collectAsStateWithLifecycle()
     val lastExtractStatus by AgentMemory.lastExtractStatus.collectAsStateWithLifecycle()
     var testingExtract by remember { mutableStateOf(false) }
     var testExtractResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    var showCustomCloudEndpoint by remember { mutableStateOf(false) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
     LaunchedEffect(showAdvanced, extractMode, remoteEndpoint) {
@@ -85,10 +75,6 @@ internal fun AgentMemoryAdvancedSection(
 
     val extractModeSummary = when (extractMode) {
         "opencode" -> stringResource(R.string.memory_manage_extract_opencode)
-        "cloud" -> stringResource(
-            R.string.memory_manage_extract_cloud_model,
-            extractModel.ifBlank { stringResource(R.string.memory_manage_not_configured) }
-        )
         "local" -> stringResource(R.string.memory_manage_extract_local)
         else -> stringResource(R.string.memory_manage_extract_off)
     }
@@ -104,21 +90,19 @@ internal fun AgentMemoryAdvancedSection(
     if (showAdvanced) {
         SettingsSubPage(
             title = stringResource(R.string.memory_manage_advanced),
-            onBack = { showCustomCloudEndpoint = false; showAdvanced = false },
+            onBack = { showAdvanced = false },
         ) {
-                // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
-                val extractModeOrder = listOf("off", "opencode", "cloud", "local")
+                // --- Background Auto-Extraction (OpenCode / Local) ---
+                val extractModeOrder = listOf("off", "opencode", "local")
                 DsOptionRow(
                     title = stringResource(R.string.memory_manage_extract_mode),
                     options = listOf(
                         DsSegmentOption("off", stringResource(R.string.memory_manage_extract_off)),
                         DsSegmentOption("opencode", stringResource(R.string.memory_manage_extract_opencode)),
-                        DsSegmentOption("cloud", stringResource(R.string.memory_manage_extract_cloud)),
                         DsSegmentOption("local", stringResource(R.string.memory_manage_extract_local))
                     ),
                     selected = extractMode,
                     onSelect = {
-                        showCustomCloudEndpoint = false
                         AgentMemory.setExtractMode(it)
                         testExtractResult = null
                     },
@@ -203,147 +187,6 @@ internal fun AgentMemoryAdvancedSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
                         )
-
-                        "cloud" -> {
-                            Column(Modifier.padding(top = 10.dp)) {
-                        val cloudPresets = listOf(
-                            Triple("Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
-                            Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
-                            Triple("智谱 GLM-4.7-Flash", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
-                            Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
-                            Triple(stringResource(R.string.agclio_memory_advanced_groq_free), "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
-                            Triple(stringResource(R.string.agclio_memory_advanced_openrouter_free), "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
-                        )
-                        val matchedPreset = cloudPresets.firstOrNull { (_, url, model) ->
-                            extractBaseUrl.trimEnd('/') == url && extractModel == model
-                        }
-                        var showCloudPresets by remember { mutableStateOf(false) }
-                        val presetsTitle = stringResource(R.string.agclio_memory_advanced_presets)
-                        DsSettingsGroup(1) {
-                            DsSettingsRow(
-                                title = presetsTitle,
-                                trailingText = matchedPreset?.first,
-                                showChevron = true,
-                                onClick = { showCloudPresets = true },
-                            )
-                        }
-                        if (showCloudPresets) {
-                            DsSelectionSheet(
-                                title = presetsTitle,
-                                items = cloudPresets,
-                                selectedItem = matchedPreset,
-                                itemLabel = { it.first },
-                                onSelect = { (_, url, model) ->
-                                    AgentMemory.setExtractFormat("openai")
-                                    AgentMemory.setExtractBaseUrl(url)
-                                    AgentMemory.setExtractModel(model)
-                                    testExtractResult = null
-                                },
-                                onDismiss = { showCloudPresets = false },
-                                searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
-                                clearSearchDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
-                            )
-                        }
-                        var showApiKeyDialog by remember { mutableStateOf(false) }
-                        Spacer(Modifier.height(10.dp))
-                        DsSettingsGroup(1) {
-                            DsSettingsRow(
-                                title = stringResource(R.string.memory_manage_api_key),
-                                subtitle = stringResource(R.string.memory_manage_api_key_optional),
-                                trailingText = if (extractApiKey.isNotBlank()) "••••••••" else stringResource(R.string.memory_manage_not_configured),
-                                showChevron = true,
-                                onClick = { showApiKeyDialog = true }
-                            )
-                        }
-                        if (showApiKeyDialog) {
-                            DsInputDialog(
-                                title = stringResource(R.string.memory_manage_api_key),
-                                initialValue = extractApiKey,
-                                confirmLabel = stringResource(android.R.string.ok),
-                                dismissLabel = stringResource(android.R.string.cancel),
-                                label = stringResource(R.string.memory_manage_api_key),
-                                showFieldLabel = false,
-                                supportingText = stringResource(R.string.memory_manage_api_key_optional),
-                                secret = true,
-                                showPasswordDescription = stringResource(R.string.memory_manage_api_key_show),
-                                hidePasswordDescription = stringResource(R.string.memory_manage_api_key_hide),
-                                resetValue = "",
-                                resetLabel = stringResource(R.string.codex_fx_reset),
-                                onDismiss = { showApiKeyDialog = false },
-                                onConfirm = { key ->
-                                    AgentMemory.setExtractApiKey(key.trim())
-                                    showApiKeyDialog = false
-                                }
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        MemoryExtractIntervalRow(extractInterval = extractInterval)
-                        Spacer(Modifier.height(8.dp))
-                        val customTitle = stringResource(R.string.agclio_memory_advanced_custom_endpoint)
-                        DsSettingsGroup(1) {
-                            DsSettingsRow(
-                                title = customTitle,
-                                trailingText = extractModel.ifBlank { null },
-                                showChevron = true,
-                                onClick = { showCustomCloudEndpoint = true },
-                            )
-                        }
-                        if (showCustomCloudEndpoint) {
-                            SettingsSheet(
-                                title = customTitle,
-                                onDismiss = { showCustomCloudEndpoint = false },
-                            ) {
-                                DsOptionRow(
-                                    title = customTitle,
-                                    options = listOf(
-                                        DsSegmentOption("openai", stringResource(R.string.agclio_memory_advanced_openai_compatible)),
-                                        DsSegmentOption("anthropic", stringResource(R.string.agclio_memory_advanced_anthropic_compatible)),
-                                    ),
-                                    selected = extractFormat,
-                                    onSelect = { AgentMemory.setExtractFormat(it) },
-                                )
-                                DsFormGroup {
-                                    DsFormFieldRow(
-                                        label = "API Base URL",
-                                        value = extractBaseUrl,
-                                        onValueChange = { AgentMemory.setExtractBaseUrl(it) },
-                                        placeholder = if (extractFormat == "anthropic") "https://api.anthropic.com/v1" else "https://generativelanguage.googleapis.com/v1beta/openai",
-                                        isUrl = true,
-                                        imeAction = ImeAction.Next
-                                    )
-                                    DsFormFieldRow(
-                                        label = stringResource(R.string.agclio_memory_advanced_model_name),
-                                        value = extractModel,
-                                        onValueChange = { AgentMemory.setExtractModel(it) },
-                                        placeholder = if (extractFormat == "anthropic") "claude-haiku-4-5" else "gemini-4-hydrogen / glm-4.7-flash",
-                                        showDivider = false,
-                                        imeAction = ImeAction.Done
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        MemoryExtractTestSection(
-                            testLabel = stringResource(R.string.agclio_memory_advanced_test_connection),
-                            testing = testingExtract,
-                            testResult = testExtractResult,
-                            lastExtractStatus = lastExtractStatus,
-                            onTest = {
-                                testingExtract = true
-                                testExtractResult = null
-                                uiScope.launch {
-                                    val r = com.agclio.data.memory.MemoryAutoExtractor.testConnection()
-                                    testExtractResult = r.fold(
-                                        onSuccess = { true to it },
-                                        onFailure = { false to (it.message ?: resources.getString(R.string.agclio_memory_advanced_connection_failed)) }
-                                    )
-                                    testingExtract = false
-                                }
-                            }
-                        )
-                    }
-                        }
                     }
                 }
 

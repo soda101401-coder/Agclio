@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="paseo_hosts_title">Paseo Desktop Hosts</string>
     <string name="paseo_hosts_add">Add host</string>
     <string name="paseo_hosts_section_paired">Paired hosts</string>
     <string name="paseo_hosts_loading">Loading desktop hosts…</string>

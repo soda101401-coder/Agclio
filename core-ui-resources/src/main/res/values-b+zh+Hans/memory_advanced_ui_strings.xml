@@ -10,14 +10,6 @@
     <string name="agclio_memory_advanced_testing">测试中…</string>
     <string name="agclio_memory_advanced_opencode_test">测试 OpenCode 连接</string>
     <string name="agclio_memory_advanced_local_gpu">端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM），当前自动回退至基础记忆模式。</string>
-    <string name="agclio_memory_advanced_presets">选择一个免费或低价预设，填好 API Key 即可使用</string>
-    <string name="agclio_memory_advanced_groq_free">Groq 免费</string>
-    <string name="agclio_memory_advanced_openrouter_free">OpenRouter 免费</string>
-    <string name="agclio_memory_advanced_custom_endpoint">自定义接口地址与模型名</string>
-    <string name="agclio_memory_advanced_openai_compatible">OpenAI 兼容</string>
-    <string name="agclio_memory_advanced_anthropic_compatible">Anthropic 兼容</string>
-    <string name="agclio_memory_advanced_model_name">模型名称</string>
-    <string name="agclio_memory_advanced_test_connection">测试连接</string>
     <string name="agclio_memory_advanced_memory_limit">新对话记忆上限</string>
     <string name="agclio_memory_advanced_memory_mcp_paused">总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。</string>
     <string name="agclio_memory_advanced_claude_native_title">Claude Code 原生记忆</string>

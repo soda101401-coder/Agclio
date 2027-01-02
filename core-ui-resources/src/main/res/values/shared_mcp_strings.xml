@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_mcp_add">Add server</string>
-    <string name="shared_mcp_presets">Device tools</string>
     <string name="shared_mcp_loading">Checking configurations…</string>
     <string name="shared_mcp_failure">The operation could not be verified. Check the selected runtime and native MCP configuration.</string>
     <string name="shared_mcp_empty">No shared MCP servers</string>
@@ -14,7 +13,6 @@
     <string name="shared_mcp_pending_sync">%1$s (sync needed)</string>
     <string name="shared_mcp_next_session">%1$s (next session)</string>
     <string name="shared_mcp_clear_pending">Clear %1$s pending assignment</string>
-    <string name="shared_mcp_web_preview">Web Preview</string>
     <string name="shared_mcp_add_enable">Add and enable</string>
     <string name="shared_mcp_enable">Enable</string>
     <string name="shared_mcp_apply_scope">Use with</string>
@@ -31,7 +29,6 @@
     <string name="shared_mcp_conflict">Configuration conflict</string>
     <string name="shared_mcp_unavailable">Unavailable</string>
     <string name="shared_mcp_advanced">Advanced settings</string>
-    <string name="shared_mcp_search_extensions">Search extensions</string>
     <string name="shared_mcp_show_all">Show all</string>
     <string name="shared_mcp_show_less">Show less</string>
     <string name="agent_mcp_subtitle">Manage MCP servers connected to this agent</string>

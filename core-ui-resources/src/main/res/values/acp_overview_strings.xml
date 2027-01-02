@@ -2,12 +2,6 @@
 <resources>
     <string name="agclio_acp_overview_native">Native</string>
     <string name="agclio_acp_overview_transport">Connection mode</string>
-    <string name="agclio_acp_overview_probe_failed">ACP check failed</string>
-    <string name="agclio_acp_overview_registry_count">Official: %1$d</string>
-    <string name="agclio_acp_overview_offline_catalog">Offline catalog</string>
-    <string name="agclio_acp_overview_local_count">Local: %1$d</string>
-    <string name="agclio_acp_overview_local_unavailable">Local check unavailable</string>
-    <string name="agclio_acp_overview_refreshed">Refreshed: %1$s · %2$s</string>
     <string name="agclio_acp_overview_title">ACP agents</string>
     <string name="agclio_acp_overview_counts">Installed: %1$d · Official: %2$d</string>
     <string name="agclio_acp_overview_install_linux">Install Linux in System &amp; environment first.</string>

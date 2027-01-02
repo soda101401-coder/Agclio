@@ -8,6 +8,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentMemoryPermissionTest {
+    @Test fun retiredCloudSelectionCannotRunExtractionAndRetainsExplicitMemoryAccess() {
+        val previousMode = AgentMemory.extractMode.value
+        val previousEnabled = AgentMemory.enabled.value
+        val agent = AgentKind.AGY
+        val previousAccess = when {
+            agent !in AgentMemory.agents.value -> Permission.OFF
+            agent in AgentMemory.writeAgents.value -> Permission.READ_WRITE
+            else -> Permission.READ_ONLY
+        }
+        try {
+            AgentMemory.setEnabled(true)
+            AgentMemory.setAgentPermission(agent, Permission.READ_WRITE)
+            AgentMemory.setExtractMode("cloud")
+            assertEquals("off", AgentMemory.extractMode.value)
+            assertTrue(AgentMemory.canRecall(agent))
+            assertTrue(AgentMemory.canWrite(agent))
+            assertTrue(AgentMemory.writePrompt(agent).orEmpty().contains("```agclio-memory"))
+            // Off mode must fail before touching transport even after refresh/reconnect.
+            kotlinx.coroutines.runBlocking {
+                MemoryAutoExtractor.refreshRustStatus()
+                assertTrue(MemoryAutoExtractor.testConnection().isFailure)
+            }
+            AgentMemory.setExtractMode("opencode")
+            assertEquals("opencode", AgentMemory.extractMode.value)
+            val explicit = MemoryAutoExtractor.rustTurnIntent("app:linux:debian", "default", agent, null)
+            assertEquals("true", explicit?.get("explicitWrite").toString())
+        } finally {
+            AgentMemory.setExtractMode(previousMode)
+            AgentMemory.setAgentPermission(agent, previousAccess)
+            AgentMemory.setEnabled(previousEnabled)
+        }
+    }
+
     @Test fun recallReceiptOnlySuppressesIdenticalContextInTheSameStorage() {
         val chatId = "recall-test"
         try {

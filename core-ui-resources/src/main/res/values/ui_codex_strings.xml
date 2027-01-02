@@ -43,7 +43,6 @@
     <string name="codex_chat_ui_saves_this_rule">"Codex saves this rule"</string>
     <string name="codex_chat_ui_deny_placeholder">"Tell Codex what to do instead (optional)"</string>
     <string name="codex_chat_ui_write_access_to">"Write access to %1$s"</string>
-    <string name="codex_chat_ui_allow_edits_for_session">"Allow edits for this session"</string>
     <string name="codex_chat_ui_allow_for_turn">"Allow for this turn"</string>
     <string name="codex_hooks_title">Hooks</string>
     <string name="codex_hooks_subtitle">Native lifecycle hooks and trust</string>

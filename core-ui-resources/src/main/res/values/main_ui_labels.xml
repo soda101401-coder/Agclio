@@ -30,7 +30,6 @@
     <string name="main_ui_custom_commands">"Custom commands"</string>
     <string name="main_ui_d">"%1$sd"</string>
     <string name="main_ui_don_t_ask_again_anywhere">"Don't ask again anywhere"</string>
-    <string name="main_ui_don_t_ask_again_in_this_chat">"Don't ask again in this chat"</string>
     <string name="main_ui_don_t_ask_again_in_this_project">"Don't ask again in this project"</string>
     <string name="main_ui_edit_a_file">"Edit a file?"</string>
     <string name="main_ui_everywhere">"Everywhere"</string>
@@ -43,7 +42,6 @@
     <string name="main_ui_finish_signing_in_in_your_browser">"Finish signing in in your browser."</string>
     <string name="main_ui_finish_signing_in_with_google_in_your">"Finish signing in with Google in your browser."</string>
     <string name="main_ui_finished_exit">"finished (exit %1$s)"</string>
-    <string name="main_ui_for_this_conversation">"For this conversation"</string>
     <string name="main_ui_generate_an_image">"Generate an image?"</string>
     <string name="main_ui_getting_a_session_token_from_the_hub">"Getting a session token from the hub."</string>
     <string name="main_ui_h">"%1$sh"</string>
@@ -51,13 +49,10 @@
     <string name="main_ui_in_this_workspace">"In this workspace"</string>
     <string name="main_ui_installed_version_unknown">"Installed (version unknown)"</string>
     <string name="main_ui_loaded_shared_chat">"Loaded shared chat: %1$s"</string>
-    <string name="main_ui_loading_models">"Loading models…"</string>
     <string name="main_ui_looking_for_the_claude_code_cli_and">"Looking for the Claude Code CLI and its sign-in."</string>
     <string name="main_ui_m">"%1$sm"</string>
     <string name="main_ui_mo">"%1$smo"</string>
     <string name="main_ui_models">"%1$s models"</string>
-    <string name="main_ui_models_unavailable">"Models unavailable"</string>
-    <string name="main_ui_no_models">"No models"</string>
     <string name="main_ui_no_models_loaded">"no models loaded"</string>
     <string name="main_ui_not_signed_in">"Not signed in"</string>
     <string name="main_ui_now">"now"</string>
@@ -108,7 +103,6 @@
     <string name="main_ui_the_server_is_not_running">"The server is not running."</string>
     <string name="main_ui_the_server_was_started_with_codex_off">"The server was started with Codex off."</string>
     <string name="main_ui_the_server_was_started_with_opencode_off">"The server was started with OpenCode off."</string>
-    <string name="main_ui_this_conversation">"this conversation"</string>
     <string name="main_ui_this_conversation_doesn_t_exist">"This conversation doesn't exist"</string>
     <string name="main_ui_this_device">"this device"</string>
     <string name="main_ui_this_server_has_no_codex_support_yet">"This server has no Codex support yet. Update it."</string>

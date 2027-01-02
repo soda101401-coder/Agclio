@@ -19,7 +19,6 @@
     <string name="chat_telemetry_turn_current">Current turn</string>
     <string name="chat_telemetry_context_and_usage">Context &amp; Usage</string>
     <string name="chat_telemetry_cumulative">Total</string>
-    <string name="chat_telemetry_no_session_usage">No cumulative session usage yet</string>
     <string name="chat_telemetry_unknown">Unknown</string>
     <string name="chat_telemetry_current_context">Current context</string>
     <string name="chat_telemetry_compacting_context">Compacting context…</string>
@@ -30,12 +29,7 @@
     <string name="chat_telemetry_estimated_suffix"> (est.)</string>
     <string name="chat_telemetry_compaction_count">Compactions</string>
     <string name="chat_telemetry_count_times">%1$d</string>
-    <string name="chat_telemetry_cache_read">Cache read</string>
-    <string name="chat_telemetry_total_cache_hit_rate">Total cache hit rate</string>
-    <string name="chat_telemetry_total_cache_read">Total cache read</string>
     <string name="chat_telemetry_total">Total tokens</string>
-    <string name="chat_telemetry_total_reasoning">Total reasoning</string>
-    <string name="chat_telemetry_total_cache_write">Total cache write</string>
     <string name="chat_telemetry_total_duration">Total duration</string>
     <string name="chat_telemetry_total_requests">Total model requests</string>
     <string name="chat_telemetry_total_cost">Total actual cost</string>
@@ -45,7 +39,6 @@
     <string name="chat_telemetry_quota_hours">%1$d hours</string>
     <string name="chat_telemetry_quota_minutes">%1$d minutes</string>
     <string name="chat_telemetry_current_model">Current model</string>
-    <string name="chat_telemetry_default_model">Default</string>
     <string name="chat_telemetry_user_assistant">User / Assistant</string>
     <string name="chat_telemetry_tool_calls">Tool calls</string>
     <string name="chat_telemetry_records_header">Model &amp; Compaction Records · %1$d</string>
@@ -359,8 +352,6 @@
     <string name="video_drafts_action_rename">Rename</string>
     <string name="video_drafts_cloud_unconfigured_title">Cloud storage not configured</string>
     <string name="video_drafts_cloud_unconfigured_desc">Go to Settings -&gt; Backup &amp; Cloud to configure Cloudflare R2 / S3 or WebDAV to sync video drafts across devices.</string>
-    <string name="video_drafts_syncing">Syncing…</string>
-    <string name="video_drafts_refresh_cloud">Refresh cloud</string>
     <string name="video_drafts_loading_cloud">Loading cloud drafts…</string>
     <string name="video_drafts_empty_cloud">No cloud drafts yet. Upload from Local Drafts to sync.</string>
     <string name="video_drafts_encrypted_ext_hint">Encrypted (verified on restore)</string>

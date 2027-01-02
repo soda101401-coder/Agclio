@@ -408,11 +408,6 @@ fun localizedQuotaWindowLabel(label: String): String = when (label.trim()) {
     else -> label
 }
 
-/** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
-@Composable
-fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) =
-    QuotaMeters(listOf(window), modifier)
-
 private data class QuotaMeterText(
     val window: QuotaWindowUi, val label: String, val percent: String, val reset: String,
 )

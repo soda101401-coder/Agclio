@@ -13,7 +13,6 @@
     <string name="settings_section_shared_mcp_title">MCP</string>
     <string name="settings_section_shared_mcp_subtitle">管理各智能体可共用的 MCP 服务器</string>
     <string name="settings_section_shared_skills_subtitle">安装和管理各智能体可共用的技能</string>
-    <string name="settings_section_extensions_subtitle">发现 MCP 服务器、技能和插件</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">数据卡片与图表、流程图、交互演示与化学方程式</string>
     <string name="settings_section_servers_title">"运行环境"</string>

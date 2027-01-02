@@ -111,9 +111,6 @@ internal object ActiveAudio {
     }
 }
 
-fun formatAudioDuration(seconds: Int): String =
-    formatPlaybackClock(seconds.coerceAtLeast(0).toLong() * 1000L)
-
 fun formatAudioMs(ms: Int): String = formatPlaybackClock(ms.toLong())
 
 @Composable

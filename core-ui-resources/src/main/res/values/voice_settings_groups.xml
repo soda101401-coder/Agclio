@@ -18,7 +18,6 @@
     <string name="voice_service_unavailable">Current service unavailable</string>
     <string name="voice_service_choose">Choose another service</string>
     <string name="voice_service_account">Account status</string>
-    <string name="voice_service_native_unavailable">Native voice is unavailable on this connection</string>
     <string name="voice_service_changed">The service changed. Please try again.</string>
     <string name="voice_service_test_failed">Connection test failed. Check the service configuration.</string>
     <string name="voice_read_preview_sample">Hello, this is a sample of your selected reading voice.</string>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ext_plaza_tab_title">发现广场</string>
 
     <string name="ext_plaza_filter_all">全部</string>
     <string name="ext_plaza_filter_free">免密直连</string>
@@ -10,7 +9,6 @@
     <string name="ext_plaza_badge_api_key">需密钥</string>
     <string name="ext_plaza_badge_oauth">OAuth 授权</string>
     <string name="ext_plaza_badge_hosted_personal">需魔搭个人链接</string>
-    <string name="ext_plaza_action_open_docs">文档</string>
     <string name="ext_plaza_action_load_more">加载更多</string>
     <string name="ext_plaza_api_key_label">API Key / 访问密钥</string>
     <string name="ext_plaza_modelscope_hint">魔搭云托管 MCP 需登录后生成个人专属地址，请前往页面复制 URL 后导入。</string>
@@ -24,33 +22,16 @@
     <string name="ext_plaza_skills_installs_count">%1$s 次安装</string>
     <string name="ext_plaza_skills_installed_toast">已安装 %1$d 个 Skill 到共享目录</string>
 
-    <string name="ext_plaza_plugins_section_sources">Agclio 推荐的插件来源</string>
-    <string name="ext_plaza_plugins_section_catalog">可安装插件</string>
-    <string name="ext_plaza_plugins_section_opencode_npm">OpenCode 社区插件（npm）</string>
-    <string name="ext_plaza_plugins_add_source">添加市场</string>
-    <string name="ext_plaza_plugins_source_added_toast">已添加插件市场 %1$s</string>
-    <string name="ext_plaza_plugins_installed_toast">已安装插件 %1$s</string>
-    <string name="ext_plaza_plugins_opencode_copy_name">复制包名</string>
-    <string name="ext_plaza_plugins_opencode_copy_toast">已复制插件包名 %1$s</string>
     <string name="ext_plaza_empty_results">未找到匹配项</string>
     <string name="ext_plaza_retry">重试</string>
     <string name="ext_plaza_cancel">取消</string>
     <string name="ext_plaza_confirm_add">确认添加</string>
 
-    <string name="ext_plaza_add_repo_example">owner/repo，如 %1$s</string>
-    <string name="ext_plaza_add_marketplace_repo">插件市场仓库</string>
     <string name="ext_plaza_installed_configure">管理</string>
     <string name="ext_plaza_type_mcp">MCP</string>
     <string name="ext_plaza_type_skill">技能</string>
-    <string name="ext_plaza_type_plugin">插件</string>
-    <string name="ext_plaza_native_plugin_pages">各模型的插件管理</string>
-    <string name="ext_plaza_native_plugin_catalog">%1$s 插件</string>
-    <string name="ext_plaza_open_in_codex">在 Codex 中打开</string>
-    <string name="ext_plaza_plugin_hint">Agclio 提供来源推荐。插件清单、设置和授权由各模型独立管理。</string>
-    <string name="ext_plaza_unavailable">插件列表读取失败：%1$s</string>
     <string name="ext_plaza_unconfirmed">暂未确认安装结果，请到插件页核实。</string>
     <string name="ext_plaza_action_failed">操作失败，请检查当前环境。</string>
-    <string name="ext_plaza_restart">更改已应用，请重启 DSH 后确认是否加载。</string>
     <string name="ext_plaza_transport">暂不支持该传输</string>
     <string name="ext_plaza_source_curated">精选</string>
     <string name="ext_plaza_source_section">来源</string>
@@ -58,8 +39,6 @@
     <string name="ext_plaza_category_section">场景分类</string>
     <string name="ext_plaza_category_all">全部场景</string>
     <string name="ext_plaza_attr_all">全部属性</string>
-    <string name="ext_plaza_agent_section">适配智能体</string>
-    <string name="ext_plaza_agent_all">来源推荐</string>
     <string name="ext_plaza_skills_filter_official">官方精选</string>
     <string name="ext_plaza_region_cn">国内</string>
     <string name="ext_plaza_region_global">海外</string>
@@ -72,7 +51,6 @@
     <string name="ext_plaza_detail_auth">鉴权方式</string>
     <string name="ext_plaza_detail_endpoint">服务地址</string>
     <string name="ext_plaza_detail_repo">仓库 / 包名</string>
-    <string name="ext_plaza_detail_agent">适用智能体</string>
     <string name="ext_plaza_frontend">设计网页布局、字体和配色。</string>
     <string name="ext_plaza_verify">完成前核对测试结果和代码改动。</string>
     <string name="ext_plaza_astro">查询 Astro 官方文档与示例</string>
@@ -83,16 +61,5 @@
     <string name="ext_plaza_poster_generator">74 套中英文与节日海报视觉构图规范，可配生图或 HTML 分层排版。MIT 许可。</string>
     <string name="ext_plaza_ui_ux_pro_max">含 Compose 与 HTML 配色、字体及交互规范；可选本地检索需 Python。MIT 许可。</string>
     <string name="ext_plaza_aihot">中文 AI 资讯、专题与日报检索</string>
-    <string name="ext_plaza_setup">读取项目并推荐工具，使用 Claude 账号和模型额度。</string>
-    <string name="ext_plaza_simplify">使用 Opus 精简代码，可修改文件，消耗 Claude 额度。</string>
-    <string name="ext_plaza_official_plugins">添加此来源即可查找 Claude Code Setup 和 Code Simplifier。</string>
     <string name="ext_plaza_skill_mismatch">下载的技能与所选版本不符。</string>
-    <string name="ext_plaza_claude_library">Claude 官方整库</string>
-    <string name="ext_plaza_claude_count">Claude · 匹配 %1$d / 共 %2$d 项</string>
-    <string name="ext_plaza_catalog_failed">官方目录加载失败，不影响已安装的插件。</string>
-    <string name="ext_plaza_claude_conditions">含第三方插件。安装前请确认权限、收费和 Linux ARM64 兼容性。</string>
-    <string name="ext_plaza_claude_browse_only">可浏览全部条目。启用 Claude Code 后可安装兼容插件。</string>
-    <string name="ext_plaza_claude_reload">刷新 Claude 插件列表</string>
-    <string name="ext_plaza_not_offered">仅供浏览。当前环境暂不支持直接安装此项。</string>
-    <string name="ext_plaza_details">详情</string>
 </resources>
