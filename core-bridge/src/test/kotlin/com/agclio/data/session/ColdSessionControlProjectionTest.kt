@@ -8,8 +8,14 @@ import org.junit.Test
 
 class ColdSessionControlProjectionTest {
     @Test fun dshNativeReceiptSurvivesCachedDirectoryAndSessionChanges() {
-        val first = Json.parseToJsonElement("""{"modelSelection":{"next":{"provider":"p","model":"a","reasoningEffort":"high"}},"permissions":{"currentValue":"read"},"plan":{"active":true},"agentPreset":"a"}""")
-        val second = Json.parseToJsonElement("""{"modelSelection":{"next":{"provider":"p","model":"b"}},"permissions":{"currentValue":"write"},"plan":{"active":false},"agentPresetSelectable":false}""")
+        val first = CanonicalDshControls(
+            selectedModel = "p:a", reasoningEffort = "high", permissionPreset = "read",
+            planActive = true, agentPreset = "a",
+        )
+        val second = CanonicalDshControls(
+            selectedModel = "p:b", permissionPreset = "write", planActive = false,
+            agentPresetSelectable = false,
+        )
         assertEquals(JsonPrimitive("p:a"), dshObservedControlValue(first, "model"))
         assertEquals(JsonPrimitive("high"), dshObservedControlValue(first, "reasoningEffort"))
         assertEquals(JsonPrimitive("read"), dshObservedControlValue(first, "permissionPreset"))
@@ -20,7 +26,7 @@ class ColdSessionControlProjectionTest {
         assertEquals(JsonPrimitive("write"), dshObservedControlValue(second, "permissionPreset"))
         assertEquals(JsonPrimitive("normal"), dshObservedControlValue(second, "mode"))
         assertNull(dshObservedControlValue(second, "agentPreset"))
-        assertNull(dshObservedControlValue(JsonNull, "reasoningEffort"))
+        assertNull(dshObservedControlValue(null, "reasoningEffort"))
         assertEquals(JsonPrimitive("high"), dshObservedControlValue(first, "reasoningEffort"))
     }
 

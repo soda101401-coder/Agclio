@@ -29,29 +29,18 @@ class AcpSessionControlWireTest {
 
     @Test
     fun onlyModernOwnedFormalAcpSnapshotsCanRetireTheCatalogRead() {
-        val ext = buildJsonObject {
-            put("acpProvider", "fixture")
-            put("executionId", "native-owner")
-            put("runtimeId", "runtime")
-        }
-        val old = snapshot(emptyList(), ext)
+        val old = snapshot(emptyList())
         val modern = old.copy(canonicalMeta = SessionCanonicalMeta(
-            runtimeId = "runtime", controlTransitions = emptyList(), chatChrome = CanonicalChatChrome(),
+            runtimeId = "runtime",
+            controlTransitions = emptyList(),
+            chatChrome = CanonicalChatChrome(),
+            providerPresentation = SessionProviderPresentation(acpOwnsSessionControls = true),
         ))
         assertTrue(modern.ownsAcpSessionControls()) // confirmed empty options are still authoritative
         assertFalse(old.ownsAcpSessionControls())
         assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(chatChrome = null)).ownsAcpSessionControls())
-        assertFalse(modern.copy(nativeExt = buildJsonObject { put("acpProvider", "fixture") }).ownsAcpSessionControls())
-        assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(runtimeId = "other")).ownsAcpSessionControls())
-        for (state in listOf("prepared", "adopted", "sent")) {
-            val draft = buildJsonObject { put("state", state) }
-            assertEquals(state == "sent", modern.copy(nativeExt = kotlinx.serialization.json.JsonObject(
-                ext + ("acpDraftLifecycle" to draft))).ownsAcpSessionControls())
-        }
-        for (kind in listOf("acpNativeDraftAlias", "acpOptionsPreview")) {
-            assertFalse(modern.copy(nativeExt = kotlinx.serialization.json.JsonObject(
-                ext + (kind to buildJsonObject { put("draftId", "draft") }))).ownsAcpSessionControls())
-        }
+        assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(controlTransitions = null)).ownsAcpSessionControls())
+        assertFalse(modern.copy(canonicalMeta = modern.canonicalMeta.copy(providerPresentation = SessionProviderPresentation(acpOwnsSessionControls = false))).ownsAcpSessionControls())
     }
 
     @Test
@@ -89,6 +78,7 @@ class AcpSessionControlWireTest {
         }
         val native = snapshot(listOf(raw), ext).copy(canonicalMeta = SessionCanonicalMeta(
             controlTransitions = emptyList(), chatChrome = CanonicalChatChrome(),
+            providerPresentation = SessionProviderPresentation(acpOwnsSessionControls = true),
         ))
         assertTrue(native.ownsAcpSessionControls())
         val options = native.acpSessionOptions().associateBy { it.control.id }

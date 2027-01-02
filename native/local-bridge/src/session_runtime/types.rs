@@ -469,6 +469,30 @@ pub struct SessionProviderPresentation {
     pub session_notice_is_toast: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub acp_options_preview: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acp_owns_session_controls: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsh_controls: Option<CanonicalDshControls>,
+}
+
+/// Strongly-typed DSH control observation promoted out of `native_ext`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalDshControls {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_preset_selectable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_kind: Option<String>,
 }
 
 /// Strongly-typed cross-platform session metadata promoted out of untyped `native_ext`

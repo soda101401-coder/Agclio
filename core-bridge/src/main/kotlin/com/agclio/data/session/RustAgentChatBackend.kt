@@ -140,7 +140,7 @@ class RustAgentChatBackend(
     private data class CatalogAuthority(val owner:Focus,val epoch:Long,val runtime:String?,val cwd:String?,val nativeOwners:List<JsonElement?>,val model:JsonElement?)
     private fun catalogAuthority(snap:SessionSnapshot,owner:Focus):CatalogAuthority{
         val ext=snap.nativeExt as? JsonObject
-        val model=(if(policy.useNativeExtSelectedModel)dshNativeSelectedModel(snap.nativeExt)?.let(::JsonPrimitive) else null)
+        val model=(if(policy.useNativeExtSelectedModel)dshNativeSelectedModel(snap.canonicalMeta.providerPresentation?.dshControls)?.let(::JsonPrimitive) else null)
             ?:snap.configOptions.firstOrNull{it.id=="model"||it.category=="model"}?.value?:ext?.get("modelId")
         return CatalogAuthority(owner,snap.bridgeEpoch,snap.canonicalMeta.runtimeId,snap.canonicalMeta.cwd,
             listOf("codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId","provider").map{ext?.get(it)},model)
@@ -297,10 +297,11 @@ class RustAgentChatBackend(
         val model = (observation.authority.model as? JsonPrimitive)?.contentOrNull.orEmpty()
         val catalogOptions = projectModelBoundDraftControls(response.catalog, model, draftDefaults = false)
         val dsh = snap.key.provider == ProviderId.DSH
-        val dshAgentPresetHidden = dsh && (((snap.nativeExt as? JsonObject)?.get("agentPresetSelectable")) as? JsonPrimitive)?.booleanOrNull == false
+        val dshControls = snap.canonicalMeta.providerPresentation?.dshControls
+        val dshAgentPresetHidden = dsh && dshControls?.agentPresetSelectable == false
         val options=catalogOptions.filterNot { dshAgentPresetHidden && it.id == "agentPreset" }.map { candidate ->
             val actual=native[candidate.id]
-            val observed = if (dsh) dshObservedControlValue(snap.nativeExt, candidate.id) else actual?.value
+            val observed = if (dsh) dshObservedControlValue(dshControls, candidate.id) else actual?.value
             val value = if (dsh && candidate.id == "reasoningEffort" && observed == JsonNull)
                 response.catalog.modelControlMeta[model]?.defaultEffort?.let(::JsonPrimitive) ?: observed else observed
             val nullDefault = (dsh && candidate.id == "reasoningEffort") ||
@@ -1068,7 +1069,7 @@ class RustAgentChatBackend(
         val owner = focus?.takeIf { it.key.conversationId == chat.id && isCurrentFocus(it) } ?: return
         val key = owner.key
         val useDshOwner = policy.modelMutationStrategy == ModelMutationStrategy.DSH_OWNER
-        fun dshOwner() = lastSnapshot.value?.takeIf { it.key == key }?.nativeExt?.let { dshObject(it, "dshOwner") }
+        fun dshOwner() = lastSnapshot.value?.takeIf { it.key == key }?.dshControlOwner()
         val nativeDshOwner = if (useDshOwner) dshOwner() else null
         val patch = if (useDshOwner) dshModelMutation(modelId, nativeDshOwner) ?: return
             else buildJsonObject { put("model", modelId) }
@@ -2097,7 +2098,7 @@ class RustAgentChatBackend(
             ?.configOptions?.firstOrNull{it.id==request.optionId}?.nativeComposerChoiceValue(request.choiceId)}
         val rawValue=nativeChoice()
         val dshReasoning = policy.guardReasoningEffortWithObservedModel && request.optionId == "reasoningEffort"
-        fun observedDshModel():String?=owner?.let{bound->lastSnapshot.value?.takeIf{it.key==bound.key}?.let{dshNativeSelectedModel(it.nativeExt)}}
+        fun observedDshModel():String?=owner?.let{bound->lastSnapshot.value?.takeIf{it.key==bound.key}?.let{dshNativeSelectedModel(it.canonicalMeta.providerPresentation?.dshControls)}}
         val expectedDshModel=observedDshModel().takeIf{dshReasoning}
         fun current(): Boolean = owner != null && isCurrentFocus(owner) && option != null && rawValue!=null &&
             (!dshReasoning||(expectedDshModel!=null&&expectedDshModel==observedDshModel())) &&
@@ -2722,7 +2723,7 @@ class RustAgentChatBackend(
         _acpControls.value = activeKey?.conversationId?.let(::controls)
     }
     private fun extractModels(snap: SessionSnapshot) {
-        if (policy.useNativeExtSelectedModel) dshNativeSelectedModel(snap.nativeExt)?.let { _selectedModelId.value = it }
+        if (policy.useNativeExtSelectedModel) dshNativeSelectedModel(snap.canonicalMeta.providerPresentation?.dshControls)?.let { _selectedModelId.value = it }
         val (models, selectedModelId) = snapshotWithCatalog(snap).projectChatModels()
         models?.let { _availableModels.value = it }
         // Preserve an explicitly queued model for the next send; control rows still show native observations.

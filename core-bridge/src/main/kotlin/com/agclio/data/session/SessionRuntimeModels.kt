@@ -278,6 +278,19 @@ data class SessionProviderPresentation(
     val acpProvider: String? = null,
     val acpProviderName: String? = null,
     val acpOptionsPreview: Boolean = false,
+    val acpOwnsSessionControls: Boolean = false,
+    val dshControls: CanonicalDshControls? = null,
+)
+
+@Serializable
+data class CanonicalDshControls(
+    val selectedModel: String? = null,
+    val reasoningEffort: String? = null,
+    val permissionPreset: String? = null,
+    val planActive: Boolean? = null,
+    val agentPreset: String? = null,
+    val agentPresetSelectable: Boolean? = null,
+    val ownerKind: String? = null,
 )
 
 /** Authoritative run-phase and blocking-attention projection from Rust; absent means old bridge. */

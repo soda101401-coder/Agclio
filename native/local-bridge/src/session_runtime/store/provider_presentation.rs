@@ -1,6 +1,6 @@
 //! Pure UI projection; native provider records remain authoritative. No scan
 //! of messages, no new state machine, and no synthesized terminal receipts.
-use crate::session_runtime::types::{ProviderId,SessionProviderPresentation,SessionSnapshot};
+use crate::session_runtime::types::{CanonicalDshControls,ProviderId,SessionProviderPresentation,SessionSnapshot};
 use serde_json::Value;
 
 // Keep the old JsonPrimitive string compatibility, including numeric/bool
@@ -23,6 +23,15 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
             projection.acp_provider=trimmed(&ext["acpProvider"]).or_else(||trimmed(&ext["providerId"]));
             projection.acp_provider_name=trimmed(&ext["acpProviderName"]).or_else(||trimmed(&ext["providerName"]));
             projection.acp_options_preview=ext["acpOptionsPreview"].is_object();
+            let has_acp_provider=ext.get("acpProvider").and_then(Value::as_str).is_some_and(|s|!s.trim().is_empty());
+            let has_execution_id=ext.get("executionId").and_then(Value::as_str).is_some_and(|s|!s.trim().is_empty());
+            let has_draft_alias=ext.get("acpNativeDraftAlias").is_some_and(|v|!v.is_null());
+            let has_preview=ext.get("acpOptionsPreview").is_some_and(|v|!v.is_null());
+            let draft_ok=match ext.get("acpDraftLifecycle"){
+                None|Some(Value::Null)=>true,
+                Some(v)=>v.get("state").and_then(Value::as_str)==Some("sent"),
+            };
+            projection.acp_owns_session_controls=has_acp_provider&&has_execution_id&&!has_draft_alias&&!has_preview&&draft_ok;
             let notice=&ext["lastNotice"];
             projection.session_notice=if notice.is_object(){nonblank(&notice["message"]).or_else(||nonblank(&notice["text"])).or_else(||nonblank(&notice["title"]))}else{trimmed(notice)};
             if notice.is_object() {
@@ -64,7 +73,36 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
             }
             projection.cloud_account=trimmed(&ext["cloudAccount"]);
         }
-        _=>return None,
+        ProviderId::Dsh=>{
+            let next=ext.get("modelSelection").and_then(|v|v.get("next"));
+            let selected_model=next.and_then(|n|{
+                let p=trimmed(&n["provider"])?;
+                let m=trimmed(&n["model"])?;
+                Some(format!("{p}:{m}"))
+            });
+            let reasoning_effort=if selected_model.is_some(){
+                next.and_then(|n|n.get("reasoningEffort").or_else(||n.get("reasoning_effort")))
+                    .and_then(primitive)
+            }else{None};
+            let agent_preset_selectable=ext.get("agentPresetSelectable").and_then(Value::as_bool);
+            let agent_preset=if agent_preset_selectable==Some(false){None}else{
+                trimmed(&ext["agentPreset"])
+                    .or_else(||trimmed(&ext["agentPreset"]["id"]))
+                    .or_else(||trimmed(&ext["agentPreset"]["currentValue"]))
+            };
+            let dsh=CanonicalDshControls{
+                selected_model,
+                reasoning_effort,
+                permission_preset:trimmed(&ext["permissions"]["currentValue"]),
+                plan_active:ext.get("plan").and_then(|p|p.get("active")).and_then(Value::as_bool),
+                agent_preset,
+                agent_preset_selectable,
+                owner_kind:trimmed(&ext["dshOwner"]["kind"]),
+            };
+            if dsh!=CanonicalDshControls::default(){
+                projection.dsh_controls=Some(dsh);
+            }
+        }
     }
     // Presence distinguishes a new projection cleared to false/null/[] from
     // an old wire snapshot that does not support these fields.
@@ -136,5 +174,31 @@ mod tests{
         let op=store.snapshot(&oc).unwrap().canonical_meta.provider_presentation.unwrap();
         assert_eq!(op.last_error_code,Some(-32003));
         assert!(op.quota_exhausted);
+    }
+    #[test]
+    fn dsh_controls_and_acp_control_ownership_project_strictly(){
+        let store=SessionStore::new();
+        let dsh=key(ProviderId::Dsh);
+        store.apply_delta(&dsh,SessionDelta::NativeExtPatched{patch:json!({
+            "modelSelection":{"next":{"provider":"deepseek","model":"r1","reasoningEffort":"high"}},
+            "permissions":{"currentValue":"read"},
+            "plan":{"active":true},
+            "agentPreset":{"id":"coder"},
+            "agentPresetSelectable":true,
+            "dshOwner":{"kind":"hosted","runtimeId":"debian","generation":"7"}
+        })});
+        let c=store.snapshot(&dsh).unwrap().canonical_meta.provider_presentation.unwrap().dsh_controls.unwrap();
+        assert_eq!(c.selected_model.as_deref(),Some("deepseek:r1"));
+        assert_eq!(c.reasoning_effort.as_deref(),Some("high"));
+        assert_eq!(c.permission_preset.as_deref(),Some("read"));
+        assert_eq!(c.plan_active,Some(true));
+        assert_eq!(c.agent_preset.as_deref(),Some("coder"));
+        assert_eq!(c.agent_preset_selectable,Some(true));
+        assert_eq!(c.owner_kind.as_deref(),Some("hosted"));
+        let acp=key(ProviderId::Acp);
+        store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"acpProvider":"codex","executionId":"exec-1","runtimeId":"rt-1"})});
+        assert!(store.snapshot(&acp).unwrap().canonical_meta.provider_presentation.unwrap().acp_owns_session_controls);
+        store.apply_delta(&acp,SessionDelta::NativeExtPatched{patch:json!({"acpOptionsPreview":{"cwd":"/tmp"}})});
+        assert!(!store.snapshot(&acp).unwrap().canonical_meta.provider_presentation.unwrap().acp_owns_session_controls);
     }
 }
