@@ -11,7 +11,7 @@ use crate::session_runtime::{
     store::SessionStore,
     types::{
         now_ms, ApprovalItem, ApprovalOption, ConfigOption, ContextWindowState, RunPhase, RunState, SessionDelta,
-        SessionKey, SessionMessage, ToolRecord, UsageSummary,
+        SessionKey, SessionMessage, ToolRecord,
     },
 };
 use serde_json::{json, Map, Value};

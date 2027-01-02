@@ -275,13 +275,13 @@ pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool, he
 
 #[path = "fs_mutation.rs"]
 mod mutation;
-pub use mutation::{FileCreateReq, FileDeleteReq, FilePatchReq, FileRenameReq, FileSaveReq, file_copy, file_create, file_delete, file_patch, file_rename, file_save};
+pub use mutation::{FilePatchReq, FileSaveReq, file_copy, file_create, file_delete, file_patch, file_rename, file_save};
 pub(super) use mutation::{atomic_save, file_copy_under, file_create_under, file_patch_under, file_rename_under, file_save_under};
 use mutation::digest;
 
 #[path = "fs_search.rs"]
 mod search;
-pub use search::{ContentSearchQuery, SearchQuery, content_search, file_search};
+pub use search::{content_search, file_search};
 pub(super) use search::content_search_under;
 
 #[derive(Deserialize)]

@@ -22,7 +22,7 @@ mod remote;
 pub(crate) use control::{Plan as ControlPlan, supervised_status_payload};
 pub(crate) use native_history as history;
 pub(crate) use remote::{
-    routes as remote_routes, routes_with_handle as remote_routes_with_handle, RemoteHandle,
+    routes_with_handle as remote_routes_with_handle, RemoteHandle,
 };
 use crate::runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate};
 use axum::{
@@ -84,7 +84,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 fn generation() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
         .as_micros().min((i64::MAX - 1) as u128) as u64;
-    let previous = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+    let previous = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed,
         |v| Some(now.max(v.saturating_add(1)))).unwrap_or(0);
     now.max(previous.saturating_add(1))
 }

@@ -736,7 +736,7 @@ pub async fn git_stash_pop(Json(req): Json<GitActionReq>) -> Response {
 
 #[path = "git_history.rs"]
 mod history;
-pub use history::{GitCommitQuery, GitDiffQuery, GitLogQuery, git_commit_content, git_commit_details, git_commit_diff, git_diff, git_log};
+pub use history::{git_commit_content, git_commit_details, git_commit_diff, git_diff, git_log};
 
 #[path = "git_refs.rs"]
 mod refs;

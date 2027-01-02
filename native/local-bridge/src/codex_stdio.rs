@@ -69,7 +69,7 @@ fn next_generation() -> u64 {
     // Keep the sequence distinct after a host restart as well as a CLI rebind.
     let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_micros()
         .min((i64::MAX - 1) as u128) as u64;
-    let previous = NEXT_GENERATION.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+    let previous = NEXT_GENERATION.try_update(Ordering::Relaxed, Ordering::Relaxed,
         |previous| Some(clock.max(previous.saturating_add(1)))).expect("generation update");
     clock.max(previous.saturating_add(1))
 }

@@ -1,7 +1,7 @@
 //! Codex ProviderDriver backed directly by the native Rust Codex stdio host.
 
 use super::codex_projection::{
-    build_codex_snapshot_with_store, extract_config_options, merge_config_options, parse_codex_text_item_with_store, project_owned_codex_frame,
+    build_codex_snapshot_with_store, extract_config_options, merge_config_options, project_owned_codex_frame,
     publish_codex_resume, project_codex_owner_exit,
 };
 use crate::{

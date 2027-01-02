@@ -1,6 +1,7 @@
 //! Common safe queue rows from the owning adapter's actually observed native data.
-use super::types::{ProviderId, RunPhase, SessionQueueEntry, SessionSnapshot};
+#[cfg(test)]
 use serde_json::Value;
+use super::types::{ProviderId, RunPhase, SessionQueueEntry, SessionSnapshot};
 use std::collections::HashSet;
 fn row(id:&str,text:&str,count:u64,send:bool,delete:bool,interrupts:bool,delivery:&str)->Option<SessionQueueEntry>{
     if id.is_empty(){return None}
@@ -80,7 +81,7 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
      assert!(!store.any_active_work());
  }
  #[test]fn native_queue_shapes_and_delivery_are_exact(){
-  let mut make=|p:ProviderId,ext:Value|{let mut s=SessionSnapshot::empty(SessionKey::validated("work",p,"s").unwrap());s.bridge_epoch=7;s.native_ext=ext;s};
+  let make=|p:ProviderId,ext:Value|{let mut s=SessionSnapshot::empty(SessionKey::validated("work",p,"s").unwrap());s.bridge_epoch=7;s.native_ext=ext;s};
   let c=make(ProviderId::Claude,json!({"queuedMessages":{"x":{"state":"queued","text":"A","attachmentCount":1},"y":{"state":"finished","text":"B"}}}));let (q,complete)=project(&c);assert!(complete&&q.len()==1&&q[0].interrupts_current_turn);
   let d=make(ProviderId::Dsh,json!({"dshQueue":[{"id":"s","placement":"steering","text":"B"}]}));let(q,_)=project(&d);assert!(!q[0].can_send_now&&q[0].delivery=="NEXT_MODEL_CALL");
   let agy=make(ProviderId::Agy,json!({"agyQueueObservedEpoch":6,"agyQueuedSlots":[{"id":"old","text":"stale"}]}));assert!(project(&agy).0.is_empty());

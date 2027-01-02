@@ -172,7 +172,7 @@ impl ProviderDriver for CodexDriver {
         Box::pin(self.ready_provider_context(ctx,true))
     }
 
-    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,_params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();
         if ctx.voice_pinned && crate::session_runtime::voice_worker::is_worker(&self.store,key) {
             if !crate::session_runtime::voice_worker::pinned_worker(&self.store,key,ctx) {

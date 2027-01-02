@@ -69,7 +69,7 @@ impl ProviderDriver for OpenCodeDriver {
         Box::pin(async move{self.install_plugin(ctx,directory,spec).await})
     }
 
-    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
+    fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,_params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=self.resolved_context_with_host(ctx,Some(key)).await?;
         if !self.proxy.requires_generation(){self.upstream(&pinned,Some(key))?;pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;return Ok(pinned);}
         let runtime=self.store.inspect_snapshot(key,|s|s.native_ext["openCodeRuntimeId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("OpenCode voice owner unavailable"))?;

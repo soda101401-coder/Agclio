@@ -58,7 +58,7 @@ pub(super) fn enqueue_native(plane:&TeamControlPlane,caller:String,target:String
 
 fn mutate_with_claim(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>,caller_owner:Option<&NativeOwner>,direct_owner:Option<&NativeOwner>,resume_completed:bool)->Result<Value,Failure>{
  let _save=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());let mut inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());let before=inner.state.clone();let ts=now_ms();let state=&mut inner.state;
- let mut event=None;
+ let event;
  let value=match action {
   Action::RegisterRoot{mut node,owner,receipt_scope}=>{
    let profile=owner.profile.clone();let runtime_id=owner.runtime_id.clone().ok_or_else(||bad("Root runtime is required"))?;

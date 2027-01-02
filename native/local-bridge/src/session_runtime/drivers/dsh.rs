@@ -41,7 +41,7 @@ fn next_id(prefix: &str) -> String {
 }
 
 #[derive(Clone)]
-struct DshEndpoint {
+pub(super) struct DshEndpoint {
     base_url: String,
     authority: String,
     launch_token: Option<String>,

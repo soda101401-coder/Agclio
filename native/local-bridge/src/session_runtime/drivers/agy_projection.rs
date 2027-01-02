@@ -981,7 +981,7 @@ fn agy_terminal_seals_tool_rows_but_partial_idle_does_not() {
     let store=SessionStore::new();
     let key=SessionKey::validated("default", ProviderId::Agy, "cascade").unwrap();
     store.replace_snapshot(SessionSnapshot::empty(key.clone()));
-    let mut frame=json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory",
+    let frame=json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory",
         "status":"CASCADE_RUN_STATUS_IDLE","fullyIdle":false,
         "mainTrajectoryUpdate":{"stepsUpdate":{"totalLength":3,"indices":[0,1,2],"steps":[
             {"userInput":{"clientMessageId":"native","items":[{"text":"question"}]},"status":"CORTEX_STEP_STATUS_DONE"},

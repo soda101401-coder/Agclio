@@ -10,8 +10,7 @@ use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks
 mod marketplace;
 #[path = "extensions_dsh_pricing.rs"]
 mod dsh_pricing;
-pub use dsh_pricing::{DshPricingEstimate, DshPricingWindow, PerMillionRates};
-pub(crate) use dsh_pricing::{evaluate_pricing_window, evaluate_pricing_window_checked, normalize_pricing_currency, resolve_model_pricing, ModelPricingTable};
+pub(crate) use dsh_pricing::{evaluate_pricing_window_checked, normalize_pricing_currency, resolve_model_pricing};
 use dsh_pricing::get_dsh_pricing;
 use axum::{
     extract::{DefaultBodyLimit, Query, State},

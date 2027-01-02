@@ -1,6 +1,6 @@
 //! AGY native history summaries. The queried backend, not a workspace path, identifies cloud sessions.
 use super::projection::{parse_run_phase, parse_timestamp_ms};
-use crate::session_runtime::types::{ProviderId, RunPhase, SessionKey, SessionSummary, now_ms};
+use crate::session_runtime::types::{ProviderId, RunPhase, SessionKey, SessionSummary};
 use serde_json::{Value, json};
 
 /// Maps `GetAllCascadeTrajectories` (`trajectorySummaries`) or `JetboxSubscribeToSummaries`

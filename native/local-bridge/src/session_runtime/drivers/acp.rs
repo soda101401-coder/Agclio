@@ -889,7 +889,7 @@ impl ProviderDriver for AcpDriver {
             if !resumed_live && !loaded_hist && self.store.inspect_snapshot(key, |_| ()).is_none() {
                 return Err(DriverError::unavailable("No live ACP channel or local history for session"));
             }
-            let mut snap = self.store.snapshot_or_empty(key);
+            let snap = self.store.snapshot_or_empty(key);
             if !resumed_live {
                 // Never fill this session from another ACP agent's panel.
             }

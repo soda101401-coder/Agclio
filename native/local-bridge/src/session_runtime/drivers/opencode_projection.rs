@@ -8,7 +8,7 @@ use super::opencode_approvals::pending_approval;
 use crate::session_runtime::{
     store::SessionStore,
     types::{
-        now_ms, ContextWindowState, PlanEntry, ProviderId, RunPhase, RunState,
+        now_ms, PlanEntry, ProviderId, RunPhase, RunState,
         SessionDelta, SessionKey, SessionMessage, SessionPlan, SessionSnapshot, ToolRecord, UsageSummary,
     },
 };

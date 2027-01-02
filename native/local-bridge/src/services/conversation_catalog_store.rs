@@ -637,7 +637,7 @@ pub(super) fn mutate_in_path(
     let matches = |r:&ConversationCatalogRow|r.id==id && req.provider.is_none_or(|p|inferred_provider(r)==Some(p));
     if snapshot.rows.iter().filter(|r|matches(r)).count()>1 {return Err(io::Error::new(io::ErrorKind::InvalidInput,"ambiguous conversation; select provider"));}
     let mut deleted = false;
-    let mut changed = false;
+    let mut changed;
 
     match req.mutation {
         ConversationMutation::Delete => {

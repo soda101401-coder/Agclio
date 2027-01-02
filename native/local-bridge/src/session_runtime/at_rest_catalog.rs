@@ -9,7 +9,7 @@
 //! binary fingerprints for targeted invalidation.
 
 use super::inventory_receipt::{self, Revision};
-use super::types::{now_ms, valid_profile, ConfigOption, ModelControlMeta, ProviderControlCatalog, ProviderId};
+use super::types::{now_ms, ConfigOption, ModelControlMeta, ProviderControlCatalog, ProviderId};
 use serde_json::Value;
 #[path = "at_rest_db.rs"]
 pub(super) mod db;

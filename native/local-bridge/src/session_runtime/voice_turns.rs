@@ -79,7 +79,6 @@ fn receipt_matches_owner(s:&SessionSnapshot,r:&Value,ctx:Option<&DriverContext>)
   Claude|Agy=>ctx.team_generation.is_some()&&generation==ctx.team_generation.map(|n|n.to_string()),
   Opencode=>ctx.opencode_generation.is_some()&&generation==ctx.opencode_generation,
   Dsh=>ctx.instance_id.is_some()&&generation==ctx.instance_id,
-  _=>false,
  }
 }
 fn same_pin(a:&DriverContext,b:&DriverContext)->bool{a.profile==b.profile&&a.runtime_id==b.runtime_id&&a.instance_id==b.instance_id&&a.codex_generation==b.codex_generation&&a.opencode_generation==b.opencode_generation&&a.team_generation==b.team_generation}

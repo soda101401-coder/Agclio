@@ -1,6 +1,6 @@
 use super::*;
 use axum::{Json, Router, extract::ws::{Message, WebSocketUpgrade}, routing::{get, post}};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use tokio::net::TcpListener;
 
 #[tokio::test]

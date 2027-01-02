@@ -459,20 +459,23 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, targe
         snapshot = Some(before);
         stage = Some(prepared);
     }
-    match result {
+    let out = match result {
         Ok(()) => {
             if let Some(before) = &snapshot {
                 // Sync the published directory before removing the only
                 // original. On failure, report both copies, never delete.
                 let retired = dest.sync_all().and_then(|_| retire_source(&parent, &shown, &name, before, progress));
                 if let Err(error) = retired {
+                    drop(stage);
                     return Err(io::Error::other(format!("copied to {}; source not removed: {error}", target.display())));
                 }
             }
             Ok(json!({"source": source, "target": target.to_string_lossy()}))
         }
         Err(e) => Err(e),
-    }
+    };
+    drop(stage);
+    out
 }
 
 // The existing JSON contract remains available to clone publication and older clients.
