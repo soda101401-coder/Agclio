@@ -183,8 +183,9 @@ fun SettingsDialog(
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
     val activationContext = androidx.compose.ui.platform.LocalContext.current
+    val initialActivationRuntime = remember(activationContext) { com.agclio.data.local.RuntimeEnvironments.current(activationContext) }
     val activationRuntime by remember(activationContext) { com.agclio.data.local.RuntimeEnvironments.observeCurrent(activationContext) }
-        .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.RuntimeEnvironments.current(activationContext))
+        .collectAsStateWithLifecycle(initialValue = initialActivationRuntime)
     val localRuntimeReady = activationRuntime.isInstalled && activationRuntime.supportsStdio
     val agentRuntimeReady = localRuntimeReady || com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     val dshRemote = com.agclio.data.local.DshLocalRuntime.usesRemoteEndpoint(activationContext)
@@ -294,6 +295,7 @@ fun SettingsDialog(
                     section == SettingsSection.GITHUB ||
                     section == SettingsSection.SHARED_MCP ||
                     section == SettingsSection.SHARED_SKILLS ||
+                    section == SettingsSection.SERVERS ||
                     section == SettingsSection.SERVICE_CONNECTION
                 val brandAgent = when (section) {
                     SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,

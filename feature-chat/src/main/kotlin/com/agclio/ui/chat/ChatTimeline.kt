@@ -141,8 +141,6 @@ internal fun ChatTimeline(
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val conversationError = state.conversationError
-    val isAtBottom = state.isAtBottom
-    val showScrollButton = state.showScrollButton
     val standardMode = LocalChatDisplayMode.current == ChatDisplayMode.STANDARD
     val workingSnapshot = state.workingSnapshot
     val activeTraceKey = remember(feedItems, workingSnapshot) {
@@ -279,10 +277,10 @@ internal fun ChatTimeline(
                             (if (hasBrowserPreviewItem) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         val currentDensity = LocalDensity.current
-                        val shouldAutoScroll = state.shouldAutoScroll
+                        val shouldAutoScrollState = state.shouldAutoScrollState
                         val isUserDraggingState = state.isUserDraggingState
                         SideEffect {
-                            val following = shouldAutoScroll && !isUserDraggingState.value
+                            val following = shouldAutoScrollState.value && !isUserDraggingState.value
                             if (tailAnchor.shouldRequest(
                                     feedItems, bottomIndex, chatFontScale,
                                     following && !listState.isScrollInProgress,
@@ -294,13 +292,13 @@ internal fun ChatTimeline(
                         val timelinePadding = remember(bottomOverlayPadding, topOverlayPadding) {
                             bottomOverlayPadding.withChatOffsets(top = 8.dp + topOverlayPadding, bottom = 8.dp)
                         }
-                        val tailResize = remember(listState, timelinePadding, bottomIndex, shouldAutoScroll, isUserDraggingState) {
+                        val tailResize = remember(listState, timelinePadding, bottomIndex, shouldAutoScrollState, isUserDraggingState) {
                             chatTailResize(
                                 list = listState,
                                 padding = timelinePadding,
                                 bottomIndex = bottomIndex,
-                                following = shouldAutoScroll,
-                                shouldFollow = { shouldAutoScroll && !isUserDraggingState.value },
+                                following = true,
+                                shouldFollow = { shouldAutoScrollState.value && !isUserDraggingState.value },
                             )
                         }
                         val customDensity = remember(currentDensity, chatFontScale) {

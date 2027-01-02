@@ -176,7 +176,7 @@ internal fun ChatComposerArea(
     var workspaceExpanded by remember { mutableStateOf(false) }
     var workspaceTab by remember { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
     val workspaceAnchorState = remember { mutableStateOf<IntRect?>(null) }
-    var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
+    val composerSpanState = remember { mutableStateOf(IntRange.EMPTY) }
     val modelAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { mutableStateOf(false) }
     val quickDrag = remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { QuickModelDragState() }
@@ -631,7 +631,7 @@ internal fun ChatComposerArea(
         swipeQuote = state.swipeQuote,
         onUpdateSwipeQuote = callbacks.onUpdateSwipeQuote,
         onComposerWidthChanged = onComposerWidthChanged,
-        onComposerBoundsChanged = { composerSpan = it.left until it.right },
+        onComposerBoundsChanged = { val next = it.left until it.right; if (composerSpanState.value != next) composerSpanState.value = next },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
         onModelAnchorChanged = { bounds ->
             val validBounds = bounds.takeIf { it.width > 0 && it.height > 0 }
@@ -953,7 +953,7 @@ internal fun ChatComposerArea(
         inputState = inputState,
         state = state,
         callbacks = callbacks,
-        composerSpan = composerSpan,
+        composerSpanState = composerSpanState,
         activeModelAnchorState = modelAnchorState,
         modelMenuTrigger = modelMenuTrigger,
         activeControls = activeControls,

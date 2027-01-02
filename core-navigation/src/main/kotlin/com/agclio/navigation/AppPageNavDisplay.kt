@@ -5,9 +5,11 @@ import com.agclio.theme.BackTransitionStylePrefs
 import com.agclio.theme.LocalReducedMotion
 import com.agclio.ui.designsystem.DsKeyboardInsetHold
 import com.agclio.ui.designsystem.DsRouteMotionHold
+import com.agclio.ui.designsystem.LocalMaterialPageActive
 import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -78,12 +80,14 @@ fun <T : Any> AppPageNavDisplay(
                 val isTopRoute = latestTopRoute == route
                 // Plan C: avoid per-frame rounded-corner offscreen clipping during horizontal slide transitions.
                 // Pause decorative loops during active transitions or while covered, and hold background IME insets.
-                DsRouteMotionHold(isMoving = routeTransitionActive || !isTopRoute) {
-                    DsKeyboardInsetHold(
-                        isActive = isTopRoute,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        latestContent(route)
+                CompositionLocalProvider(LocalMaterialPageActive provides isTopRoute) {
+                    DsRouteMotionHold(isMoving = routeTransitionActive || !isTopRoute) {
+                        DsKeyboardInsetHold(
+                            isActive = isTopRoute,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            latestContent(route)
+                        }
                     }
                 }
             }

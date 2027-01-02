@@ -50,7 +50,21 @@ internal object RustProcessRuntime {
         }
     }
 
-    fun packaged(context: Context): Boolean = executable(context)?.canExecute() == true
+    @Volatile
+    private var cachedPackagedDir: String? = null
+    @Volatile
+    private var cachedPackagedResult: Boolean = false
+
+    fun packaged(context: Context): Boolean {
+        val dir = context.applicationInfo.nativeLibraryDir
+        if (dir != null && dir == cachedPackagedDir) return cachedPackagedResult
+        val result = executable(context)?.canExecute() == true
+        if (dir != null) {
+            cachedPackagedResult = result
+            cachedPackagedDir = dir
+        }
+        return result
+    }
 
     fun start(
         context: Context,

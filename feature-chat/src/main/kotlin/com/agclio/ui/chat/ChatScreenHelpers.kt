@@ -163,9 +163,9 @@ internal fun rememberChatDraftState(
         }
         com.agclio.data.run.RunPanel.designHandoff.compareAndSet(handoff,null)
     }
-    val slashTrigger by remember { derivedStateOf { findSlashTrigger(inputState.text) } }
+    val slashTrigger by remember { computedStateOf { findSlashTrigger(inputState.text) } }
     val mentionTrigger by remember {
-        derivedStateOf {
+        computedStateOf {
             val text = inputState.text
             val index = text.lastIndexOf('@')
             if (index >= 0 && !text.subSequence(index + 1, text.length).contains(' ')) {
@@ -238,16 +238,22 @@ internal class ChatListScrollState(
     val listState: LazyListState,
     val emptyScrollState: androidx.compose.foundation.ScrollState,
     val chatInputFocusRequester: androidx.compose.ui.focus.FocusRequester,
-    val isAtBottom: Boolean,
-    val showScrollButton: Boolean,
+    val isAtBottomState: State<Boolean>,
+    val showScrollButtonState: State<Boolean>,
     val showWorkspaceCapsuleState: State<Boolean>,
-    val shouldAutoScroll: Boolean,
+    val shouldAutoScrollState: State<Boolean>,
     val isUserDraggingState: State<Boolean>,
     val onResumeFollowTail: () -> Unit,
     val onExpandComposer: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onUserSentMessage: () -> Unit,
 ) {
+    val isAtBottom: Boolean
+        get() = isAtBottomState.value
+    val showScrollButton: Boolean
+        get() = showScrollButtonState.value
+    val shouldAutoScroll: Boolean
+        get() = shouldAutoScrollState.value
     val showWorkspaceCapsule: Boolean
         get() = showWorkspaceCapsuleState.value
     val isUserDragging: Boolean
@@ -257,7 +263,7 @@ internal class ChatListScrollState(
 @Composable
 private fun ChatScrollMotionToken(listState: LazyListState) {
     val isScrollInProgress by remember(listState) {
-        derivedStateOf { listState.isScrollInProgress }
+        computedStateOf { listState.isScrollInProgress }
     }
     com.agclio.ui.designsystem.DsRouteMotionToken(
         active = isScrollInProgress,
@@ -297,10 +303,10 @@ internal fun rememberChatListScrollState(
     ChatScrollMotionToken(listState)
     val density = LocalDensity.current
     val scrollAwayThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
-    val isAtBottom by remember(listState) {
+    val isAtBottomState = remember(listState) {
         computedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
     }
-    val isAwayFromBottom by remember(listState, scrollAwayThresholdPx) {
+    val isAwayFromBottomState = remember(listState, scrollAwayThresholdPx) {
         computedStateOf {
             val info = listState.layoutInfo
             val total = info.totalItemsCount
@@ -313,7 +319,7 @@ internal fun rememberChatListScrollState(
         }
     }
     val showWorkspaceCapsuleState = remember(listState) { mutableStateOf(true) }
-    var shouldAutoScroll by remember(listState) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
+    val shouldAutoScrollRawState = remember(listState) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
     val isUserDraggingState = remember(listState) { mutableStateOf(false) }
@@ -321,12 +327,18 @@ internal fun rememberChatListScrollState(
         ComposerScrollMotion(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
             hideWorkspaceThresholdPx, showWorkspaceThresholdPx)
     }
-    var pendingSendFeed by remember(listState) {
+    val pendingSendFeedState = remember(listState) {
         mutableStateOf<List<ChatFeedItem>?>(null, referentialEqualityPolicy())
     }
-    val latestFeed by rememberUpdatedState(feedItems)
+    val latestFeedState = rememberUpdatedState(feedItems)
     LaunchedEffect(feedItems) {
-        if (pendingSendFeed !== feedItems) pendingSendFeed = null
+        if (pendingSendFeedState.value !== feedItems) pendingSendFeedState.value = null
+    }
+    val showScrollButtonState = remember(isAwayFromBottomState, shouldAutoScrollRawState) {
+        computedStateOf { isAwayFromBottomState.value && !shouldAutoScrollRawState.value }
+    }
+    val effectiveShouldAutoScrollState = remember(shouldAutoScrollRawState, pendingSendFeedState, latestFeedState) {
+        computedStateOf { shouldAutoScrollRawState.value && pendingSendFeedState.value !== latestFeedState.value }
     }
 
     val focusCoordinator = com.agclio.ui.components.LocalAppFocusCoordinator.current
@@ -356,8 +368,8 @@ internal fun rememberChatListScrollState(
                 is DragInteraction.Start -> {
                     composerMotion.onDragStarted()
                     isUserDraggingState.value = true
-                    shouldAutoScroll = false
-                    pendingSendFeed = null
+                    shouldAutoScrollRawState.value = false
+                    pendingSendFeedState.value = null
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDraggingState.value = false
             }
@@ -365,8 +377,14 @@ internal fun rememberChatListScrollState(
     }
     LaunchedEffect(listState, composerMotion) {
         snapshotFlow {
-            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
-        }.collect { (index, offset, canScrollForward) ->
+            val index = listState.firstVisibleItemIndex.toLong()
+            val offset = (listState.firstVisibleItemScrollOffset and 0x7FFFFFFF).toLong()
+            val canForward = if (listState.canScrollForward) 1L else 0L
+            (index shl 33) or (offset shl 1) or canForward
+        }.collect { packed ->
+            val index = (packed ushr 33).toInt()
+            val offset = ((packed ushr 1) and 0x7FFFFFFFL).toInt()
+            val canScrollForward = (packed and 1L) != 0L
             composerMotion.update(index, offset, canScrollForward, listState.isScrollInProgress, isUserDraggingState.value)
                 ?.let { showWorkspaceCapsuleState.value = it }
         }
@@ -382,13 +400,12 @@ internal fun rememberChatListScrollState(
                 }
             }
     }
-    val latestIsAtBottom by rememberUpdatedState(isAtBottom)
     LaunchedEffect(listState) {
-        snapshotFlow { latestIsAtBottom && !isUserDraggingState.value && !listState.isScrollInProgress }
+        snapshotFlow { isAtBottomState.value && !isUserDraggingState.value && !listState.isScrollInProgress }
             .distinctUntilChanged()
             .collect { settledAtBottom ->
                 if (settledAtBottom) {
-                    shouldAutoScroll = true
+                    shouldAutoScrollRawState.value = true
                     showWorkspaceCapsuleState.value = true
                 }
             }
@@ -397,35 +414,37 @@ internal fun rememberChatListScrollState(
     SideEffect { if (hasFeedItems) hadFeedItems = true }
     DisposableEffect(convKey, listState) {
         onDispose {
-            if (convKey != "empty") saveVisibleConversationScroll(convKey, hadFeedItems, listState, isAtBottom)
+            if (convKey != "empty") saveVisibleConversationScroll(convKey, hadFeedItems, listState, isAtBottomState.value)
         }
     }
     return ChatListScrollState(
         listState = listState,
         emptyScrollState = emptyScrollState,
         chatInputFocusRequester = chatInputFocusRequester,
-        isAtBottom = isAtBottom,
-        showScrollButton = isAwayFromBottom && !shouldAutoScroll,
+        isAtBottomState = isAtBottomState,
+        showScrollButtonState = showScrollButtonState,
         showWorkspaceCapsuleState = showWorkspaceCapsuleState,
-        shouldAutoScroll = shouldAutoScroll && pendingSendFeed !== feedItems,
+        shouldAutoScrollState = effectiveShouldAutoScrollState,
         isUserDraggingState = isUserDraggingState,
         onResumeFollowTail = {
-            pendingSendFeed = null
-            shouldAutoScroll = true
+            pendingSendFeedState.value = null
+            shouldAutoScrollRawState.value = true
             expandComposer()
         },
         // Tapping the input capsule expands it in place. It is not a request
         // to jump over the entire historical transcript to the live tail.
         onExpandComposer = expandComposer,
         onPauseFollowTail = {
-            pendingSendFeed = null
-            shouldAutoScroll = false
+            pendingSendFeedState.value = null
+            shouldAutoScrollRawState.value = false
         },
         // When sending from history, wait for the projected message rather than jumping
         // to the old tail first. Already-following and empty chats need no extra request.
         onUserSentMessage = {
-            if (!shouldAutoScroll && latestFeed.isNotEmpty()) pendingSendFeed = latestFeed
-            shouldAutoScroll = true
+            if (!shouldAutoScrollRawState.value && latestFeedState.value.isNotEmpty()) {
+                pendingSendFeedState.value = latestFeedState.value
+            }
+            shouldAutoScrollRawState.value = true
             expandComposer()
         },
     )

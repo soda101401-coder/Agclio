@@ -2,6 +2,7 @@ package com.agclio.ui.designsystem
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.util.LruCache
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.Modifier
@@ -94,6 +95,19 @@ private fun extractCornerRadiiPx(
     )
 }
 
+private data class SdfNormalBrushKey(
+    val widthPx: Int,
+    val heightPx: Int,
+    val r0: Int,
+    val r1: Int,
+    val r2: Int,
+    val r3: Int,
+    val alphaBits: Int,
+    val falloffBits: Int,
+)
+
+private val sdfNormalBrushCache = LruCache<SdfNormalBrushKey, Brush>(48)
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun createSdfNormalBrush(
     size: Size,
@@ -101,14 +115,26 @@ private fun createSdfNormalBrush(
     alpha: Float,
     falloff: Float,
 ): Brush {
+    val clampedAlpha = alpha.coerceIn(0f, 1f)
+    val key = SdfNormalBrushKey(
+        widthPx = size.width.toInt(),
+        heightPx = size.height.toInt(),
+        r0 = radii[0].toInt(),
+        r1 = radii[1].toInt(),
+        r2 = radii[2].toInt(),
+        r3 = radii[3].toInt(),
+        alphaBits = clampedAlpha.toRawBits(),
+        falloffBits = falloff.toRawBits(),
+    )
+    sdfNormalBrushCache.get(key)?.let { return it }
     val shader = RuntimeShader(KyantSdfNormalHighlightShader).apply {
         setFloatUniform("uHalfSize", size.width * 0.5f, size.height * 0.5f)
         setFloatUniform("uCornerRadii", radii[0], radii[1], radii[2], radii[3])
         setFloatUniform("uNormal", LIQUID_HIGHLIGHT_NORMAL_X, LIQUID_HIGHLIGHT_NORMAL_Y)
         setFloatUniform("uFalloff", falloff)
-        setFloatUniform("uAlpha", alpha.coerceIn(0f, 1f))
+        setFloatUniform("uAlpha", clampedAlpha)
     }
-    return ShaderBrush(shader)
+    return ShaderBrush(shader).also { sdfNormalBrushCache.put(key, it) }
 }
 
 /**

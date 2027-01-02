@@ -83,12 +83,24 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         File(context.applicationInfo.nativeLibraryDir, "libcrest_chroot.so")
 
     companion object {
+        private val packagedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
         /** APK payload only, not rootfs readiness or supervisor health. */
-        fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean =
-            LinuxEnvironmentManager.executorFiles(context, executor).let { files ->
+        fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean {
+            val dir = context.applicationInfo.nativeLibraryDir
+            val cacheKey = if (dir != null) "$dir:${executor.name}" else null
+            if (cacheKey != null) {
+                packagedCache[cacheKey]?.let { return it }
+            }
+            val result = LinuxEnvironmentManager.executorFiles(context, executor).let { files ->
                 files.all { it.isFile && it.canRead() && it.length() > 0 } &&
                     files.first().canExecute()
             }
+            if (cacheKey != null) {
+                packagedCache[cacheKey] = result
+            }
+            return result
+        }
 
         fun isLegacyExecutorAvailable(context: Context, executor: LinuxExecutor): Boolean =
             LocalEnvironmentManager.isTermuxInstalled(context) && when (executor) {

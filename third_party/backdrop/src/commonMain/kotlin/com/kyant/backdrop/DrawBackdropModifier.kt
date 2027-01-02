@@ -175,7 +175,11 @@ private class DrawBackdropElement(
     override fun update(node: DrawBackdropNode) {
         val shapeChanged = node.shapeProvider != shapeProvider
         val effectsChanged = node.effects != effects
-        node.backdrop = backdrop
+        if (node.backdrop != backdrop) {
+            if (node.isAttached) node.backdrop.onConsumerDetached()
+            node.backdrop = backdrop
+            if (node.isAttached) backdrop.onConsumerAttached()
+        }
         if (shapeChanged) {
             node.shapeProvider = shapeProvider
         }
@@ -377,6 +381,7 @@ private class DrawBackdropNode(
     }
 
     override fun onAttach() {
+        backdrop.onConsumerAttached()
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
 
@@ -384,6 +389,7 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
+        backdrop.onConsumerDetached()
         val graphicsContext = requireGraphicsContext()
         graphicsLayer?.let { layer ->
             graphicsContext.releaseGraphicsLayer(layer)

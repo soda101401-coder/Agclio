@@ -86,7 +86,8 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val observed = LocalServerManager.nativeServiceInventory()
-                nativeInventory = observed.takeIf { it.hostGeneration == hostGeneration }
+                val nextInventory = observed.takeIf { it.hostGeneration == hostGeneration }
+                if (nextInventory != nativeInventory) nativeInventory = nextInventory
                 delay(5000)
             }
         }
@@ -114,7 +115,8 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         // Never open protocol streams or probe a CLI merely to render a list.
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                localExecutions = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot() }
+                val nextExecutions = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot() }
+                if (nextExecutions != localExecutions) localExecutions = nextExecutions
                 delay(1000)
             }
         }
@@ -150,12 +152,19 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     if (connected) error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AgclioDesign.typography.rowSubtitle) }
 
-    val targets = buildList {
-        if (AndroidHostRuntime.available() && AndroidHostRuntime.rustAvailable(context))
-            add(BackgroundTarget(null, LinuxExecPolicy.DEFAULT))
-        LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }.forEach { distro ->
-            LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.forEach { policy ->
-                add(BackgroundTarget(distro, policy))
+    val targets by androidx.compose.runtime.produceState<List<BackgroundTarget>>(
+        initialValue = emptyList(),
+        key1 = context,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            buildList {
+                if (AndroidHostRuntime.available() && AndroidHostRuntime.rustAvailable(context))
+                    add(BackgroundTarget(null, LinuxExecPolicy.DEFAULT))
+                LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }.forEach { distro ->
+                    LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.forEach { policy ->
+                        add(BackgroundTarget(distro, policy))
+                    }
+                }
             }
         }
     }

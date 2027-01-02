@@ -60,15 +60,24 @@ internal fun ServersRuntimePageHost(
     hubText: String,
     cardBg: Color,
     subtle: Color,
+    fullScreenDialog: Boolean = true,
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     if (page == RuntimePage.HOST_TASKS) {
-        SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = onBack) {
+        SettingsSubPage(
+            title = stringResource(R.string.linux_settings_host_tasks),
+            onBack = onBack,
+            fullScreenDialog = fullScreenDialog,
+        ) {
             RuntimeHostSettings(cardBg)
         }
     } else if (page == RuntimePage.CONNECTION && !remote) {
-        SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = onBack) {
+        SettingsSubPage(
+            title = stringResource(R.string.rust_host_title),
+            onBack = onBack,
+            fullScreenDialog = fullScreenDialog,
+        ) {
             RustHostControls()
         }
     } else if (page == RuntimePage.FORWARDS) {
@@ -83,6 +92,7 @@ internal fun ServersRuntimePageHost(
         SettingsSubPage(
             title = stringResource(R.string.forward_title),
             onBack = onBack,
+            fullScreenDialog = fullScreenDialog,
             actions = {
                 DsTopBarIconButton(
                     icon = DsRoundedIcons.Add,
@@ -101,7 +111,8 @@ internal fun ServersRuntimePageHost(
         }
     } else SettingsSubPage(
         title = stringResource(page.titleRes),
-        onBack = onBack
+        onBack = onBack,
+        fullScreenDialog = fullScreenDialog,
     ) {
         content()
     }

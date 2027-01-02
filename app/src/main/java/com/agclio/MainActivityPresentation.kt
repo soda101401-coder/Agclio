@@ -191,7 +191,7 @@ internal fun RetainedTerminalRouteHost(
             .collectAsStateWithLifecycle(initialValue = sessions.value.isNotEmpty()).value
     } else false
     if (keepForNavigation || hasHiddenSessions) {
-        CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || isPreview)) {
+        CompositionLocalProvider(LocalMaterialPageActive provides isTerminalVisible) {
             com.agclio.ui.components.LocalTerminalContent(
                 onInstallRuntime = installRuntime,
                 isVisible = isTerminalVisible,

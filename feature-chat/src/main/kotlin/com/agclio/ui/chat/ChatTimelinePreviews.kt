@@ -33,11 +33,10 @@ internal class ChatTimelinePreviews(private val list: LazyListState, private val
 
     fun item(index: Int) = derivedStateOf {
         if (!active) return@derivedStateOf hidden
+        val window = settled.value
         if (list.isScrollInProgress) {
-            val layout = list.layoutInfo
-            scrollingPreviewWindow(index, layout.visibleItemsInfo, layout.viewportStartOffset, layout.viewportEndOffset)
+            if (index in window.visible) keepVisible else hidden
         } else {
-            val window = settled.value
             previewWindow(index, window.minIndex, window.maxIndex, window.visible, scrolling = false)
         }
     }

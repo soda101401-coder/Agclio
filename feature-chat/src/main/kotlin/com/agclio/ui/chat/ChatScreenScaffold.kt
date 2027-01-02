@@ -419,23 +419,19 @@ internal fun ChatScreenScaffold(
                     // Reserve actual composer content plus the live, unconsumed keyboard/navigation
                     // edge. Only content is measured; keyboard geometry is shared directly in layout.
                     val capsuleVisible = scrollState.showWorkspaceCapsuleState
-                    val overlayPadding = remember(density, capsuleVisible, unconsumedDockInsets) {
+                    val overlayPadding = remember(density, unconsumedDockInsets) {
                         ChatDockPadding(bottom = {
-                            val height = chatDockBottomPx(
-                                composerContentHeight, expandedComposerContentHeight,
-                                capsuleVisible.value, unconsumedDockInsets.getBottom(density)
-                            )
+                            // Read only the stabilized expanded composer reserve when available so
+                            // scroll-collapse/expand spring frames never re-measure LazyColumn.
+                            val expanded = expandedComposerContentHeight
+                            val contentHeight = if (expanded > 0) expanded else composerContentHeight
+                            val height = contentHeight + unconsumedDockInsets.getBottom(density)
                             with(density) { height.toDp() }
                         })
                     }
                     val hasSeparateWorkspaceRow = showProjectCapsule && composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = latestPlan != null
-                    val scrollButtonPadding = remember(density) {
-                        ChatDockPadding(bottom = {
-                            with(density) { (composerContentHeight.toDp() + 10.dp).coerceAtLeast(0.dp) }
-                        })
-                    }
                     val alignScrollButtonWithWorkspace = hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled
                     // The composer height already moves with its layout. Animate only changes in button alignment.
                     val scrollButtonWorkspaceFractionState = animateFloatAsState(
@@ -488,71 +484,26 @@ internal fun ChatScreenScaffold(
                                 )
                             }
                         }
-                        val showScrollToBottom = scrollState.showScrollButton &&
-                            !scrollState.isAtBottom &&
-                            messages.isNotEmpty() &&
-                            timelineUiState.feedItems.size > 2
-                        DsOverlayVisibility(
-                            visible = showScrollToBottom,
-                            enter = fadeIn(
-                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
-                            ) + scaleIn(
-                                initialScale = 0.78f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reduced)
-                            ) + slideInVertically(
-                                animationSpec = AppMotion.Springs.snappy(reduced)
-                            ) { it / 2 },
-                            exit = fadeOut(
-                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
-                            ) + scaleOut(
-                                targetScale = 0.78f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = AppMotion.Springs.snappy(reduced)
-                            ) + slideOutVertically(
-                                animationSpec = AppMotion.Springs.snappy(reduced)
-                            ) { it / 2 },
+                        ChatScrollToBottomOverlay(
+                            showScrollButtonState = scrollState.showScrollButtonState,
+                            isAtBottomState = scrollState.isAtBottomState,
+                            hasEnoughItems = messages.isNotEmpty() && timelineUiState.feedItems.size > 2,
+                            reduced = reduced,
+                            isActivelyRunning = isActivelyRunning,
+                            onResumeFollowTail = timelineCallbacks.onResumeFollowTail,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .zIndex(2f)
                                 .windowInsetsPadding(dockInsets)
                                 .padding(end = 16.dp)
-                                .padding(scrollButtonPadding)
                                 .graphicsLayer {
                                     val composerPadding = composerContentHeight.toDp()
                                     val baseBottom = (composerPadding + 10.dp).coerceAtLeast(0.dp)
                                     val alignedBottom = (composerPadding - 38.dp).coerceAtLeast(12.dp)
-                                    translationY = (baseBottom - alignedBottom).toPx() * scrollButtonWorkspaceFractionState.value
+                                    val effectiveBottom = baseBottom - (baseBottom - alignedBottom) * scrollButtonWorkspaceFractionState.value
+                                    translationY = -effectiveBottom.toPx()
                                 }
-                        ) {
-                            Box {
-                                val runningLabel = if (isActivelyRunning) {
-                                    stringResource(R.string.agclio_execution_state_running)
-                                } else null
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.ArrowDown,
-                                    modifier = if (runningLabel == null) Modifier else Modifier.semantics {
-                                        stateDescription = runningLabel
-                                    },
-                                    contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
-                                    onClick = { timelineCallbacks.onResumeFollowTail() },
-                                    size = 36.dp,
-                                    iconSize = 18.dp,
-                                    containerColor = dsElevatedFloatingSurfaceColor(),
-                                    separatedSurface = true
-                                )
-                                if (isActivelyRunning) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 1.dp, end = 1.dp)
-                                            .size(8.dp)
-                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
-                                    )
-                                }
-                            }
-                        }
+                        )
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -581,13 +532,19 @@ internal fun ChatScreenScaffold(
                                     .onSizeChanged {
                                         // This callback is inside the inset padding, so an ordinary IME
                                         // animation does not change the measured content height.
-                                        if (composerContentHeight == 0 || kotlin.math.abs(it.height - composerContentHeight) >= 4) {
+                                        val prevHeight = composerContentHeight
+                                        if (prevHeight == 0 || kotlin.math.abs(it.height - prevHeight) >= 4) {
                                             composerContentHeight = it.height
                                         }
-                                        if (capsuleVisible.value &&
-                                            (expandedComposerContentHeight == 0 || kotlin.math.abs(it.height - expandedComposerContentHeight) >= 4)
-                                        ) {
-                                            expandedComposerContentHeight = it.height
+                                        if (capsuleVisible.value) {
+                                            val curExpanded = expandedComposerContentHeight
+                                            val grew = it.height > curExpanded + 3
+                                            val shrankWhileSettled = curExpanded > 0 &&
+                                                prevHeight >= curExpanded - 4 &&
+                                                it.height < curExpanded - 3
+                                            if (curExpanded == 0 || grew || shrankWhileSettled) {
+                                                expandedComposerContentHeight = it.height
+                                            }
                                         }
                                     }
                             ) {
@@ -644,5 +601,69 @@ internal fun ChatScreenScaffold(
                 state = contextHudState,
                 modifier = Modifier.zIndex(10f),
             )
+    }
+}
+
+
+@Composable
+private fun ChatScrollToBottomOverlay(
+    showScrollButtonState: androidx.compose.runtime.State<Boolean>,
+    isAtBottomState: androidx.compose.runtime.State<Boolean>,
+    hasEnoughItems: Boolean,
+    reduced: Boolean,
+    isActivelyRunning: Boolean,
+    onResumeFollowTail: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visible = hasEnoughItems && showScrollButtonState.value && !isAtBottomState.value
+    DsOverlayVisibility(
+        visible = visible,
+        enter = fadeIn(
+            AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+        ) + scaleIn(
+            initialScale = 0.78f,
+            transformOrigin = TransformOrigin(0.5f, 1f),
+            animationSpec = AppMotion.Springs.snappy(reduced)
+        ) + slideInVertically(
+            animationSpec = AppMotion.Springs.snappy(reduced)
+        ) { it / 2 },
+        exit = fadeOut(
+            AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+        ) + scaleOut(
+            targetScale = 0.78f,
+            transformOrigin = TransformOrigin(0.5f, 1f),
+            animationSpec = AppMotion.Springs.snappy(reduced)
+        ) + slideOutVertically(
+            animationSpec = AppMotion.Springs.snappy(reduced)
+        ) { it / 2 },
+        modifier = modifier,
+    ) {
+        Box {
+            val runningLabel = if (isActivelyRunning) {
+                stringResource(R.string.agclio_execution_state_running)
+            } else null
+            DsCircleIconButton(
+                icon = DsRoundedIcons.ArrowDown,
+                modifier = if (runningLabel == null) Modifier else Modifier.semantics {
+                    stateDescription = runningLabel
+                },
+                contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
+                onClick = onResumeFollowTail,
+                size = 36.dp,
+                iconSize = 18.dp,
+                containerColor = dsElevatedFloatingSurfaceColor(),
+                separatedSurface = true
+            )
+            if (isActivelyRunning) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 1.dp, end = 1.dp)
+                        .size(8.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                )
+            }
+        }
     }
 }

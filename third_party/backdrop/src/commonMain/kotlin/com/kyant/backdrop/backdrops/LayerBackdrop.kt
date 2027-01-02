@@ -44,6 +44,24 @@ class LayerBackdrop internal constructor(
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
+    internal var consumerCount: Int = 0
+        private set
+
+    internal var onConsumersChanged: (() -> Unit)? = null
+
+    internal val hasConsumers: Boolean
+        get() = consumerCount > 0
+
+    override fun onConsumerAttached() {
+        val wasZero = consumerCount == 0
+        consumerCount++
+        if (wasZero) onConsumersChanged?.invoke()
+    }
+
+    override fun onConsumerDetached() {
+        if (consumerCount > 0) consumerCount--
+    }
+
     private var inverseLayerScope: InverseLayerScope? = null
 
     override fun DrawScope.drawBackdrop(
@@ -73,6 +91,14 @@ class LayerBackdrop internal constructor(
     /** Shared capture for a consumer hosted in a separate Android window. */
     fun inScreenSpace(): Backdrop = object : Backdrop {
         override val isCoordinatesDependent: Boolean = true
+
+        override fun onConsumerAttached() {
+            this@LayerBackdrop.onConsumerAttached()
+        }
+
+        override fun onConsumerDetached() {
+            this@LayerBackdrop.onConsumerDetached()
+        }
 
         override fun DrawScope.drawBackdrop(
             density: Density,

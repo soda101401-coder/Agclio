@@ -21,8 +21,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -184,11 +187,47 @@ fun DsGestureMenuActionItem(
     )
 }
 
-/** Report the actual trigger's bounds, in the coordinate space used by Popup. */
+/** Report the actual trigger's bounds, in the coordinate space used by Popup, deduplicated by IntRect. */
 fun Modifier.dsReportButtonAnchor(onBounds: ((IntRect) -> Unit)?): Modifier =
-    if (onBounds == null) this else onGloballyPositioned { coordinates ->
+    if (onBounds == null) this else this then DsReportButtonAnchorElement(onBounds)
+
+private class DsReportButtonAnchorElement(
+    val onBounds: (IntRect) -> Unit,
+) : ModifierNodeElement<DsReportButtonAnchorNode>() {
+    override fun create(): DsReportButtonAnchorNode = DsReportButtonAnchorNode(onBounds)
+
+    override fun update(node: DsReportButtonAnchorNode) {
+        node.onBounds = onBounds
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "dsReportButtonAnchor"
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is DsReportButtonAnchorElement && onBounds === other.onBounds)
+
+    override fun hashCode(): Int = onBounds.hashCode()
+}
+
+private class DsReportButtonAnchorNode(
+    var onBounds: (IntRect) -> Unit,
+) : GlobalPositionAwareModifierNode, Modifier.Node() {
+    private var lastReported: IntRect? = null
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (!coordinates.isAttached) return
         val position = coordinates.positionInWindow()
         val left = position.x.roundToInt()
         val top = position.y.roundToInt()
-        onBounds(IntRect(left, top, left + coordinates.size.width, top + coordinates.size.height))
+        val rect = IntRect(left, top, left + coordinates.size.width, top + coordinates.size.height)
+        if (rect != lastReported) {
+            lastReported = rect
+            onBounds(rect)
+        }
     }
+
+    override fun onDetach() {
+        lastReported = null
+    }
+}

@@ -35,7 +35,6 @@ internal fun rememberChatLinkHandlers(
     drawerState: DrawerState,
     listState: LazyListState,
     feedSize: Int,
-    isAtBottom: Boolean,
     conversationBackStack: MutableList<String>,
     onNavigateToIde: () -> Unit,
     onNavigateToFiles: (() -> Unit)?,

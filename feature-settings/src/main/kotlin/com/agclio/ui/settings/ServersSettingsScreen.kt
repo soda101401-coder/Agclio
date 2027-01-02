@@ -33,9 +33,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
@@ -62,7 +69,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 internal fun ServersSubScreen(
     currentHubUrl: String,
     currentBridgeUrl: String,
@@ -259,6 +266,7 @@ internal fun ServersSubScreen(
             requestLeave()
         }
     }
+    androidx.activity.compose.BackHandler(enabled = !lockToInitialPage && runtimePage != null) { runtimePage = null }
     androidx.activity.compose.BackHandler(enabled = (hasUnsavedChanges || applying) && runtimePage == null) { requestLeave() }
 
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -353,8 +361,14 @@ internal fun ServersSubScreen(
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
     val linuxStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
-    val installedDistros = remember(context, linuxStates) {
-        LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+    val installedDistros by androidx.compose.runtime.produceState<List<LinuxTerminalRuntime>>(
+        initialValue = emptyList(),
+        key1 = context,
+        key2 = linuxStates,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+        }
     }
     val executorRefreshTick by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
     val runtimeModes = listOf(
@@ -386,10 +400,26 @@ internal fun ServersSubScreen(
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
     val liveHub = remote && hubAddressApplied && isServerOnline
     val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
-    val setupRuntime = RuntimeEnvironments.current(context)
+    val initialSetupRuntime = remember(context) { RuntimeEnvironments.current(context) }
+    val setupRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = initialSetupRuntime)
     val firstLocalInstall = !remote && installedDistros.isEmpty() && !(setupRuntime.isInstalled && setupRuntime.supportsStdio)
     var showSetupOptions by remember { mutableStateOf(false) }
     val fullRuntimeOptions = !firstLocalInstall || showSetupOptions
+    val mainServersPage: @Composable () -> Unit = {
+    com.agclio.ui.designsystem.DsPageFrame(
+        overlayHeader = true,
+        containerColor = com.agclio.ui.designsystem.dsGroupedCanvasColor(),
+        insets = WindowInsets.safeDrawing
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+            .union(WindowInsets.imeAnimationTarget),
+        header = {
+            SettingsTopBar(
+                title = stringResource(SettingsSection.SERVERS.titleRes),
+                onBack = ::requestLeave,
+            )
+        },
+    ) {
     DsSettingsSubPage {
         if (fullRuntimeOptions) {
             ServersRuntimeStatusCard(
@@ -656,9 +686,21 @@ internal fun ServersSubScreen(
             )
         }
     }
+    }
+    }
 
-    runtimePage?.let { page ->
-        ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { if (lockToInitialPage) onNavigateBack() else runtimePage = null }) {
+    val renderRuntimePage: @Composable (RuntimePage) -> Unit = { page ->
+        ServersRuntimePageHost(
+            page = page,
+            remote = remote,
+            tunnel = tunnel,
+            bridgeText = bridgeText,
+            hubText = hubText,
+            cardBg = cardBg,
+            subtle = subtle,
+            fullScreenDialog = false,
+            onBack = { if (lockToInitialPage) onNavigateBack() else runtimePage = null },
+        ) {
             when (page) {
                 RuntimePage.HOST_TASKS -> Unit // Dedicated pages handled by ServersRuntimePageHost.
                 RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
@@ -788,6 +830,21 @@ internal fun ServersSubScreen(
             }
         }
     }
-    if (showServerLog) ServerLogDialog(context) { showServerLog = false }
 
+    if (lockToInitialPage && runtimePage != null) {
+        renderRuntimePage(runtimePage!!)
+    } else {
+        com.agclio.ui.designsystem.DsPagePushContent(
+            targetState = runtimePage,
+            forward = { initial, target -> initial == null && target != null },
+            label = "servers_runtime_page",
+        ) { page ->
+            if (page == null) {
+                mainServersPage()
+            } else {
+                renderRuntimePage(page)
+            }
+        }
+    }
+    if (showServerLog) ServerLogDialog(context) { showServerLog = false }
 }

@@ -51,7 +51,7 @@ internal fun ChatHistoryDrawerHost(
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToFiles: (() -> Unit)? = null,
     onNavigateToVideo: (() -> Unit)? = null,
-    isAtBottom: Boolean,
+    isAtBottomState: androidx.compose.runtime.State<Boolean>,
     onClearConversationBackStack: () -> Unit,
     onRemoveConversationFromBackStack: (String) -> Unit,
     isVisible: Boolean,
@@ -107,7 +107,7 @@ internal fun ChatHistoryDrawerHost(
         )
     }
     fun prepareHistoryNavigation() {
-        saveVisibleConversationScroll(currentConv?.id, feedItems.isNotEmpty(), listState, isAtBottom)
+        saveVisibleConversationScroll(currentConv?.id, feedItems.isNotEmpty(), listState, isAtBottomState.value)
         onClearConversationBackStack()
     }
 

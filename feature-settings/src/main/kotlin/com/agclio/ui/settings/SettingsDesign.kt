@@ -250,6 +250,7 @@ fun SettingsSubPage(
     onSave: (() -> Unit)? = null,
     canSave: Boolean = true,
     scrollContent: Boolean = true,
+    fullScreenDialog: Boolean = true,
     titleLeading: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -259,6 +260,7 @@ fun SettingsSubPage(
         onBack = onBack,
         navigationIcon = DsIconKind.Back.vector,
         navigationDescription = stringResource(R.string.agent_approval_panel_back),
+        fullScreenDialog = fullScreenDialog,
         scrollContent = scrollContent,
         titleLeading = titleLeading,
         actions = {

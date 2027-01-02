@@ -10,28 +10,42 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import com.kyant.backdrop.internal.recordLayer
 
-fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier =
-    this then LayerBackdropElement(backdrop)
+fun Modifier.layerBackdrop(
+    backdrop: LayerBackdrop,
+    recordEnabled: Boolean = true,
+): Modifier =
+    this then LayerBackdropElement(backdrop, recordEnabled)
 
 private class LayerBackdropElement(
-    val backdrop: LayerBackdrop
+    val backdrop: LayerBackdrop,
+    val recordEnabled: Boolean,
 ) : ModifierNodeElement<LayerBackdropNode>() {
 
     override fun create(): LayerBackdropNode {
-        return LayerBackdropNode(backdrop)
+        return LayerBackdropNode(backdrop, recordEnabled)
     }
 
     override fun update(node: LayerBackdropNode) {
-        if (node.backdrop != backdrop) {
+        val backdropChanged = node.backdrop != backdrop
+        val recordChanged = node.recordEnabled != recordEnabled
+        if (backdropChanged) {
+            node.detachBackdropListener()
             node.backdrop.layerCoordinates = null
             node.backdrop = backdrop
+            if (node.isAttached) {
+                node.attachBackdropListener()
+            }
         }
-        node.invalidateDraw()
+        node.recordEnabled = recordEnabled
+        if (backdropChanged || recordChanged) {
+            node.invalidateDraw()
+        }
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "layerBackdrop"
         properties["backdrop"] = backdrop
+        properties["recordEnabled"] = recordEnabled
     }
 
     override fun equals(other: Any?): Boolean {
@@ -39,22 +53,42 @@ private class LayerBackdropElement(
         if (other !is LayerBackdropElement) return false
 
         if (backdrop != other.backdrop) return false
+        if (recordEnabled != other.recordEnabled) return false
 
         return true
     }
 
     override fun hashCode(): Int {
-        return backdrop.hashCode()
+        var result = backdrop.hashCode()
+        result = 31 * result + recordEnabled.hashCode()
+        return result
     }
 }
 
 private class LayerBackdropNode(
-    var backdrop: LayerBackdrop
+    var backdrop: LayerBackdrop,
+    var recordEnabled: Boolean,
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
+
+    private val consumerChangedCallback: () -> Unit = {
+        if (isAttached) invalidateDraw()
+    }
+
+    internal fun attachBackdropListener() {
+        backdrop.onConsumersChanged = consumerChangedCallback
+    }
+
+    internal fun detachBackdropListener() {
+        if (backdrop.onConsumersChanged === consumerChangedCallback) {
+            backdrop.onConsumersChanged = null
+        }
+    }
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        if (recordEnabled && backdrop.hasConsumers) {
+            recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -63,7 +97,12 @@ private class LayerBackdropNode(
         }
     }
 
+    override fun onAttach() {
+        attachBackdropListener()
+    }
+
     override fun onDetach() {
+        detachBackdropListener()
         backdrop.layerCoordinates = null
     }
 }

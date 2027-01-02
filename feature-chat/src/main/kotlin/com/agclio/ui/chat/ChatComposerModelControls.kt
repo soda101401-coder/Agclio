@@ -148,7 +148,7 @@ internal fun ChatComposerModelControls(
     inputState: TextFieldState,
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
-    composerSpan: IntRange,
+    composerSpanState: State<IntRange>,
     activeModelAnchorState: State<IntRect?>,
     modelMenuTrigger: DsPopupTriggerState,
     activeControls: AgentChatControls?,
@@ -160,6 +160,7 @@ internal fun ChatComposerModelControls(
     val backend = viewModel.backendRegistry.rustBackend(provider)
     // Keep the same owner-scoped presentation mounted before the first popup
     // and during draft-to-native promotion; its cached reads do not wake a CLI.
+    val composerSpan = if (state.isModelPopoverOpen && !state.isReadOnlyChat) composerSpanState.value else IntRange.EMPTY
     val panelRequested = state.isModelPopoverOpen && !state.isReadOnlyChat && !composerSpan.isEmpty()
     val activeModelAnchor = if (panelRequested) activeModelAnchorState.value else null
     val panelOpen = panelRequested && activeModelAnchor != null

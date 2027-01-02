@@ -165,7 +165,7 @@ fun DsPageFrame(
                             }
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth().dsFocusOverlayLayer(focusOverlayMotion.takeIf { focusOverlayBodyEnabled }, DsFocusOverlayLayer.BODY).dsMaterialSource(visible = true)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().dsFocusOverlayLayer(focusOverlayMotion.takeIf { focusOverlayBodyEnabled }, DsFocusOverlayLayer.BODY).dsMaterialSource(visible = deepChroma)) {
                         DsClearMaterialBackdrop {
                             content()
                         }
@@ -331,7 +331,6 @@ fun DsSubPageScaffold(
 ) {
     val body: @Composable () -> Unit = {
         val scrollState = rememberScrollState()
-        val scrolled by remember { derivedStateOf { scrollState.value > 0 } }
         DsPageFrame(
             containerColor = containerColor,
             insets = WindowInsets.safeDrawing,
@@ -343,7 +342,7 @@ fun DsSubPageScaffold(
                     navigationIcon = navigationIcon,
                     navigationDescription = navigationDescription,
                     onNavigateBack = onBack,
-                    scrolled = scrolled,
+                    scrolled = false,
                     titleLeading = titleLeading,
                     containerColor = containerColor,
                     actions = { actions?.invoke(this) }

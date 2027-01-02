@@ -56,9 +56,22 @@ internal fun IndependentLinuxDiagnostics(
                 )
                 (ticketDiagnostics ?: info.tickets).forEach { DsSectionFooter(it) }
             }
-            val policies = if (!busy && LinuxEnvironmentManager.installed(context, selected)) {
-                LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
-            } else emptyList()
+            val policies by androidx.compose.runtime.produceState<List<LinuxExecPolicy>>(
+                initialValue = emptyList(),
+                key1 = context,
+                key2 = selected,
+                key3 = busy,
+            ) {
+                value = if (busy) {
+                    emptyList()
+                } else {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (LinuxEnvironmentManager.installed(context, selected)) {
+                            LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+                        } else emptyList()
+                    }
+                }
+            }
             if (policies.isNotEmpty()) {
                 DsSectionHeader(title = stringResource(R.string.linux_tool_probe_title))
                 policies.forEachIndexed { index, policy ->

@@ -156,13 +156,38 @@ object MarkdownTextCache {
         // Fast path for plain text without markdown tokens, link/path references, or semantic emoji:
         // emoji substitution lives in the rich builder, so skipping it here would leave
         // status emoji as raw glyphs in plain sentences.
-        if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
-            !text.contains('[') && !text.contains('<') && !text.contains('$') &&
-            !text.contains('\\') && !text.contains('~') &&
-            !text.contains("file://", true) && !text.contains("conversation://", true) &&
-            !ARTIFACT_PATH.containsMatchIn(text) && !WEB_LINK.containsMatchIn(text) &&
-            !PROJECT_REFERENCE.containsMatchIn(text) && !GIT_HASH.containsMatchIn(text) &&
-            !SEMANTIC_EMOJI_REGEX.containsMatchIn(text)
+        var hasSlash = false
+        var hasDot = false
+        var hasColon = false
+        var hasHexRun = false
+        var hexRun = 0
+        var hasEmojiCandidate = false
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            when (ch) {
+                '*', '_', '`', '[', '<', '$', '\\', '~' -> return null
+                '/' -> { hasSlash = true; hexRun = 0 }
+                '.' -> { hasDot = true; hexRun = 0 }
+                ':' -> { hasColon = true; hexRun = 0 }
+                in '0'..'9', in 'a'..'f', in 'A'..'F' -> {
+                    hexRun++
+                    if (hexRun >= 7) hasHexRun = true
+                }
+                else -> {
+                    hexRun = 0
+                    val code = ch.code
+                    if (code in 0x2190..0x2BFF || code == 0xFE0F || Character.isHighSurrogate(ch)) {
+                        hasEmojiCandidate = true
+                    }
+                }
+            }
+        }
+        if ((!hasColon || (!text.contains("file://", true) && !text.contains("conversation://", true))) &&
+            (!hasSlash || !ARTIFACT_PATH.containsMatchIn(text)) &&
+            (!(hasDot || hasColon) || !WEB_LINK.containsMatchIn(text)) &&
+            (!(hasDot || hasSlash || hasColon) || !PROJECT_REFERENCE.containsMatchIn(text)) &&
+            (!hasHexRun || !GIT_HASH.containsMatchIn(text)) &&
+            (!hasEmojiCandidate || !SEMANTIC_EMOJI_REGEX.containsMatchIn(text))
         ) {
             val clean = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
             val str = if (isStrikethrough) {

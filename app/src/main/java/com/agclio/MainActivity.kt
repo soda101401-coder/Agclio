@@ -488,7 +488,7 @@ class MainActivity : ComponentActivity() {
                                                 isActive = isChatVisible,
                                                 modifier = Modifier.fillMaxSize(),
                                             ) {
-                                                CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides isChatVisible) {
                                                     ChatScreen(
                                                         viewModel = chatViewModel,
                                                         terminalDraftBinding = terminalDraftBinding,
@@ -533,7 +533,7 @@ class MainActivity : ComponentActivity() {
                                             com.agclio.ui.designsystem.DsRouteMotionHold(
                                                 isMoving = isRouteMotionActive
                                             ) {
-                                                CompositionLocalProvider(LocalMaterialPageActive provides (isIdeVisible || previewMode == AppViewMode.IDE)) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides isIdeVisible) {
                                                     IdeScreen(
                                                         conversations = chatViewModel.conversations,
                                                         onProjectChanged = chatViewModel::onProjectChanged,
@@ -603,7 +603,7 @@ class MainActivity : ComponentActivity() {
                                             com.agclio.ui.designsystem.DsRouteMotionHold(
                                                 isMoving = isRouteMotionActive
                                             ) {
-                                                CompositionLocalProvider(LocalMaterialPageActive provides (isFilesVisible || previewMode == AppViewMode.FILES)) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides isFilesVisible) {
                                                     com.agclio.ui.files.FileExplorer(
                                                         stateKey = "screen",
                                                         // server / PC: a "This phone" tab too, to copy and move files between them
@@ -655,7 +655,7 @@ class MainActivity : ComponentActivity() {
                                             com.agclio.ui.designsystem.DsRouteMotionHold(
                                                 isMoving = isRouteMotionActive
                                             ) {
-                                                CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN)) {
                                                     com.agclio.ui.run.RunScreen(
                                                         designTarget = { chatViewModel.designTarget() },
                                                         designTargetStillSelected = chatViewModel::designTargetStillSelected,
@@ -692,7 +692,7 @@ class MainActivity : ComponentActivity() {
                                             com.agclio.ui.designsystem.DsRouteMotionHold(
                                                 isMoving = isRouteMotionActive
                                             ) {
-                                                CompositionLocalProvider(LocalMaterialPageActive provides (isVideoVisible || previewMode == AppViewMode.VIDEO)) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides isVideoVisible) {
                                                     com.agclio.ui.video.VideoStudioScreen(
                                                         isVisible = isVideoVisible,
                                                         onNavigateBack = {

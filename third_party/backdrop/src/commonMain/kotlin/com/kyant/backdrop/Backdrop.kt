@@ -14,4 +14,8 @@ interface Backdrop {
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)? = null
     )
+
+    fun onConsumerAttached() {}
+
+    fun onConsumerDetached() {}
 }

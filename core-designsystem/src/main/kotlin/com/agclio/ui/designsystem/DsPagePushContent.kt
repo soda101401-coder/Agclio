@@ -3,6 +3,7 @@ package com.agclio.ui.designsystem
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import com.agclio.theme.AgclioDesign
@@ -34,8 +35,14 @@ fun <T> DsPagePushContent(
         },
         label = label,
     ) { shown ->
-        DsPageFrame(modifier = Modifier.fillMaxSize()) {
-            content(shown)
+        val isTarget = shown == targetState
+        val isMoving = transition.currentState != transition.targetState
+        CompositionLocalProvider(LocalMaterialPageActive provides isTarget) {
+            DsRouteMotionHold(isMoving = isMoving || !isTarget) {
+                DsPageFrame(modifier = Modifier.fillMaxSize()) {
+                    content(shown)
+                }
+            }
         }
     }
 }

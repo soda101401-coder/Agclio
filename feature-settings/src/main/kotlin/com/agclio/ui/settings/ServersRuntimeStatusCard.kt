@@ -46,7 +46,15 @@ internal fun ServersRuntimeStatusCard(
         } else null
     }
     val localForwards by RemoteServerManager.localForwards.collectAsStateWithLifecycle()
-    val configuredForwardsCount = remember(context, runtimePage) { authPrefs.getPortForwardsSync().size }
+    val configuredForwardsCount by androidx.compose.runtime.produceState(
+        initialValue = 0,
+        key1 = context,
+        key2 = runtimePage,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            authPrefs.getPortForwardsSync().size
+        }
+    }
     val activeForwardsCount = localForwards.values.count { it.opened }
     val hostVisual = rustHostStatus.toVisualStatus()
     val heroTitle = when {

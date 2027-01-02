@@ -90,10 +90,19 @@ internal fun IndependentLinuxSettings(
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<LinuxTerminalRuntime?>(null) }
-    val currentRuntime = RuntimeEnvironments.current(context)
+    val initialRuntime = remember(context) { RuntimeEnvironments.current(context) }
+    val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = initialRuntime)
     val currentDistro = RuntimeEnvironments.independentDistro(currentRuntime)
-    val installed = remember(context, states, detail) {
-        LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installedImage(context, it) != null }
+    val installed by androidx.compose.runtime.produceState<List<LinuxTerminalRuntime>>(
+        initialValue = emptyList(),
+        key1 = context,
+        key2 = states,
+        key3 = detail,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installedImage(context, it) != null }
+        }
     }
     val allAvailable = runtimeCatalogChoices(currentDistro ?: LinuxTerminalRuntime.DEBIAN).filterNot { it in installed }
     val available = if (compactFirstInstall && installed.isEmpty()) {

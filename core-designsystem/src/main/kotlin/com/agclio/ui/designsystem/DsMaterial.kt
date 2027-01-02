@@ -165,7 +165,8 @@ fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
     if (!visible || LocalMaterialPageActive.current == false) return this
     val liquidBackdrop = LocalLiquidBackdrop.current
-    return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop) else this
+    val recordEnabled = !LocalRouteMotionActive.current
+    return if (liquidBackdrop != null) layerBackdrop(liquidBackdrop, recordEnabled = recordEnabled) else this
 }
 
 @Composable
@@ -698,7 +699,7 @@ fun Modifier.dsEdgeMaterial(
             )
         }
     }
-    val liveBackdrop = if (backdrop && material == GlassMaterialStyle.FROSTED) LocalLiquidBackdrop.current else null
+    val liveBackdrop = if (backdrop && material == GlassMaterialStyle.FROSTED && !LocalRouteMotionActive.current) LocalLiquidBackdrop.current else null
     if (liveBackdrop != null) {
         return dsDrawFrostedProgressiveEdge(
             backdrop = liveBackdrop,
