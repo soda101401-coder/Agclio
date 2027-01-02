@@ -84,6 +84,8 @@ internal fun ChatTimeline(
     bottomOverlayPadding: PaddingValues = PaddingValues(0.dp),
     topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
     previewRouteVisible: Boolean = true,
+    browserPreviewVisible: Boolean = false,
+    browserOwnerMatches: ((com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner) -> Boolean)? = null,
     onPullUpNewChat: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -745,6 +747,18 @@ internal fun ChatTimeline(
                                         item(key = "linked-operation:${operation.worker.conversationId}:${operation.transactionId}",
                                             contentType = "linked-operation") {
                                             ChatLinkedOperationCard(viewModel, operation, Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+
+                                    if (browserPreviewVisible && browserOwnerMatches != null) {
+                                        item(key = "agent_browser_inline_preview", contentType = "agent_browser_inline_preview") {
+                                            com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                                                visible = true,
+                                                includeSharedPreview = true,
+                                                ownerMatches = browserOwnerMatches,
+                                                renderTakeoverSheet = false,
+                                                cardPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                            )
                                         }
                                     }
 

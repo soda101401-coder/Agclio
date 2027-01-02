@@ -172,6 +172,8 @@ internal fun TeamDotTimelineHost(
     activeVideoProject: DotVideoProjectRef? = null,
     videoLive: com.agclio.core.video.VideoLivePreviewState? = null,
     onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
+    browserPreviewVisible: Boolean = false,
+    browserOwnerMatches: ((com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner) -> Boolean)? = null,
     reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
     onToggleReaction: ((String, String) -> Unit)? = null,
     hiddenMessage: TeamDotMessageMenuTarget? = null,
@@ -209,7 +211,8 @@ internal fun TeamDotTimelineHost(
         (videoLive.running || videoLive.version > 0 && videoLive.updatedAtMs >= latestUserTime) }
     val visibleItemCount = timeline.size +
         (if (hasPendingNativeRequests) 1 else 0) +
-        (if (visibleVideoProject != null) 1 else 0)
+        (if (visibleVideoProject != null) 1 else 0) +
+        (if (browserPreviewVisible && browserOwnerMatches != null) 1 else 0)
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
@@ -471,6 +474,17 @@ internal fun TeamDotTimelineHost(
                         project = visibleVideoProject,
                         liveState = videoLive,
                         onTakeOver = onTakeOverVideoStudio,
+                        modifier = dsObjectItemMotion().padding(top = 10.dp),
+                    )
+                }
+            }
+            if (browserPreviewVisible && browserOwnerMatches != null) {
+                item(key = "dot_agent_browser_inline_preview") {
+                    com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                        visible = true,
+                        ownerMatches = browserOwnerMatches,
+                        renderTakeoverSheet = false,
+                        cardPadding = PaddingValues(vertical = 4.dp),
                         modifier = dsObjectItemMotion().padding(top = 10.dp),
                     )
                 }

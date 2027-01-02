@@ -246,6 +246,21 @@ open class WebPreviewSession {
         }
     }
 
+    fun closePreviewByAgent(): JSONObject = synchronized(handoffLock) {
+        val cur = _state.value
+        if (cur.handoff != null || cur.takeoverSheetOpen) {
+            return@synchronized JSONObject().put("ok", true).put("closed", false)
+                .put("note", "User is currently interacting with the browser sheet.")
+        }
+        _state.update {
+            it.copy(
+                agentDriving = false,
+                agentAction = null,
+            )
+        }
+        JSONObject().put("ok", true).put("closed", true)
+    }
+
     fun updateTabs(tabs: List<WebPreviewTabSummary>, activeTabId: String) {
         val active = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull { it.active }
         val selected = active?.id ?: activeTabId
@@ -475,6 +490,7 @@ open class WebPreviewSession {
         includeSnapshot: Boolean = true,
         maxElements: Int = 80,
         viewport: String? = null,
+        showPreview: Boolean = true,
     ): JSONObject {
         val normalized = normalizeUrl(url)
         if (normalized.isBlank()) return errorJson("Invalid or empty URL")
@@ -482,7 +498,12 @@ open class WebPreviewSession {
             parseWebPreviewViewport(viewport) ?: return errorJson("Unsupported viewport '$viewport'. Use mobile, tablet, or desktop.")
         }
         val desiredViewport = requestedViewport ?: if (!viewportExplicitlySet) defaultViewportForUrl(normalized) else null
-        markAgentActivity()
+        if (showPreview) {
+            markAgentActivity()
+        } else {
+            val now = System.currentTimeMillis()
+            _state.update { it.copy(lastAgentActivityTs = now) }
+        }
         val host = ensureHost()
         if (host != null) {
             val target = desiredViewport ?: _state.value.viewport

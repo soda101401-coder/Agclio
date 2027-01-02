@@ -130,6 +130,7 @@ fun AgentBrowserHostBridge() {
 fun AgentBrowserInlinePreviewHost(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    cardPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
 ) {
     val state = WebPreviewBridge.browserPresentation(visible = visible)
     val host = BackgroundWebPreviewHostRegistry.current
@@ -154,7 +155,7 @@ fun AgentBrowserInlinePreviewHost(
                 onOpenTakeover = { WebPreviewBridge.openTakeoverSheet(host, state.activeTabId) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(cardPadding),
             )
         }
     }
@@ -168,6 +169,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
     modifier: Modifier = Modifier,
     renderTakeoverSheet: Boolean = true,
     includeSharedPreview: Boolean = false,
+    cardPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
 ) {
     val selected = if (!visible) null else {
         val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
@@ -180,7 +182,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
                 { it.second.agentDriving }, { it.second.lastAgentActivityTs }))
     }
     val presenting = selected?.second?.let { it.agentDriving || it.handoff != null || it.takeoverSheetOpen } == true
-    if (includeSharedPreview) AgentBrowserInlinePreviewHost(visible = visible && !presenting)
+    if (includeSharedPreview) AgentBrowserInlinePreviewHost(visible = visible && !presenting, cardPadding = cardPadding)
     val (entry, state) = selected ?: return
     val reduced = AgclioDesign.reducedMotion
     key(entry.owner) {
@@ -201,7 +203,7 @@ fun OwnedAgentBrowserInlinePreviewHost(
                     state = state,
                     host = entry.host,
                     onOpenTakeover = { entry.session.openTakeoverSheet(entry.host, state.activeTabId) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(cardPadding),
                 )
             }
         }
