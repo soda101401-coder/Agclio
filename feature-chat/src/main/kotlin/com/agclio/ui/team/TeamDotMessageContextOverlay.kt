@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.runtime.DisposableEffect
@@ -73,6 +74,11 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+private val DOT_CONTEXT_SCRIM_LIGHT_COLOR = Color(0xFF0A111D)
+private val DOT_CONTEXT_SCRIM_DARK_COLOR = Color.Black
+private const val DOT_CONTEXT_SCRIM_MAX_ALPHA_LIGHT = 0.22f
+private const val DOT_CONTEXT_SCRIM_MAX_ALPHA_DARK = 0.42f
+
 @Composable
 internal fun TeamDotMessageContextOverlay(
     target: TeamDotMessageMenuTarget?,
@@ -94,8 +100,10 @@ internal fun TeamDotMessageContextOverlay(
     var liftMatchesSource by remember { mutableStateOf(false) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
     var reactionGridExpanded by remember { mutableStateOf(false) }
+    var exitingViaReaction by remember { mutableStateOf(false) }
     fun close(action: () -> Unit) {
         if (expanded && target?.messageId == activeTarget?.messageId && afterClose == null) {
+            exitingViaReaction = false
             afterClose = action
             onDismiss()
         }
@@ -105,6 +113,7 @@ internal fun TeamDotMessageContextOverlay(
     val menuSlidePx = with(density) { 10.dp.toPx() }
     val bubbleProgress = remember { Animatable(0f) }
     val menuProgress = remember { Animatable(0f) }
+    val scrimProgress = remember { Animatable(0f) }
 
     val currentOnLiftedChanged by rememberUpdatedState(onLiftedMessageChanged)
     DisposableEffect(Unit) {
@@ -117,12 +126,14 @@ internal fun TeamDotMessageContextOverlay(
             activeTarget = target
             activeIsPinned = isPinned
             reactionGridExpanded = false
+            exitingViaReaction = false
             afterClose = null
             if (!mounted) {
                 liftedBoundsReady = false
                 liftMatchesSource = false
                 bubbleProgress.snapTo(if (reduced) 1f else 0f)
                 menuProgress.snapTo(if (reduced) 1f else 0f)
+                scrimProgress.snapTo(if (reduced) 1f else 0f)
                 mounted = true
             } else if (switchedMessage) {
                 currentOnLiftedChanged(null)
@@ -147,8 +158,15 @@ internal fun TeamDotMessageContextOverlay(
             if (reduced) {
                 bubbleProgress.snapTo(1f)
                 menuProgress.snapTo(1f)
+                scrimProgress.snapTo(1f)
             } else {
                 coroutineScope {
+                    launch {
+                        scrimProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        )
+                    }
                     launch {
                         bubbleProgress.animateTo(
                             targetValue = 1f,
@@ -165,17 +183,28 @@ internal fun TeamDotMessageContextOverlay(
             }
         } else {
             if (reduced) {
+                scrimProgress.snapTo(0f)
                 menuProgress.snapTo(0f)
                 bubbleProgress.snapTo(0f)
             } else {
+                val reactionExit = exitingViaReaction
                 coroutineScope {
-                    // Layered exit: menu card & sender header fade out cleanly first (115ms),
-                    // while the real bubble glides back home uniformly without X/Y squash.
+                    // Dedicated scrim exit curve (FastOutSlowIn) so dim lifts smoothly from frame 0
+                    // instead of holding heavy until the tail; faster on emoji reaction so the flight reads clearly.
+                    launch {
+                        scrimProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(
+                                durationMillis = if (reactionExit) 125 else 165,
+                                easing = FastOutSlowInEasing,
+                            ),
+                        )
+                    }
                     launch {
                         menuProgress.animateTo(
                             targetValue = 0f,
                             animationSpec = tween(
-                                durationMillis = AppMotion.Durations.FOCUS_OPTICAL_ENTER,
+                                durationMillis = if (reactionExit) 95 else AppMotion.Durations.FOCUS_OPTICAL_ENTER,
                                 easing = FastOutLinearInEasing,
                             ),
                         )
@@ -196,6 +225,7 @@ internal fun TeamDotMessageContextOverlay(
             mounted = false
             activeTarget = null
             reactionGridExpanded = false
+            exitingViaReaction = false
             val action = afterClose
             afterClose = null
             action?.invoke()
@@ -243,14 +273,27 @@ internal fun TeamDotMessageContextOverlay(
         ),
         useModalWindowMotion = false,
     ) {
+        // Clear Android Dialog's default 0.6 FLAG_DIM_BEHIND so Compose owns 100% of scrim opacity and exit fade.
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(dialogView) {
+            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.apply {
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                setWindowAnimations(0)
+                setDimAmount(0f)
+                clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                decorView.elevation = 0f
+            }
+            onDispose {}
+        }
+        val scrimColor = if (dark) DOT_CONTEXT_SCRIM_DARK_COLOR else DOT_CONTEXT_SCRIM_LIGHT_COLOR
+        val scrimMaxAlpha = if (dark) DOT_CONTEXT_SCRIM_MAX_ALPHA_DARK else DOT_CONTEXT_SCRIM_MAX_ALPHA_LIGHT
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    // Same progress-coupled scrim dimming engine as DsSnapBottomSheet (zero desync / zero recomposition)
-                    val a = AppMotion.Sheet.scrimAlpha(bubbleProgress.value, dark)
-                    if (a > 0f) {
-                        drawRect(Color.Black.copy(alpha = a))
+                    val a = scrimMaxAlpha * scrimProgress.value.coerceIn(0f, 1f)
+                    if (a > 0.001f) {
+                        drawRect(scrimColor.copy(alpha = a))
                     }
                 }
                 .clickable(
@@ -282,6 +325,7 @@ internal fun TeamDotMessageContextOverlay(
                             onExpandedChange = { if (expanded) reactionGridExpanded = it },
                             onSelectEmoji = { emoji, startWindowOffset, chargeLevel ->
                                 if (expanded && target?.messageId == shown.messageId && afterClose == null) {
+                                    exitingViaReaction = true
                                     onSelectReaction(shown, emoji, startWindowOffset, chargeLevel)
                                     onDismiss()
                                 }
@@ -338,6 +382,7 @@ internal fun TeamDotMessageContextOverlay(
                                 cornerRadius = palette.cornerRadiusDp.dp,
                                 isDark = dark,
                                 alphaScale = shadowAlpha,
+                                shape = previewShape,
                             )
                             .clip(previewShape)
                             .background(previewBackground)
