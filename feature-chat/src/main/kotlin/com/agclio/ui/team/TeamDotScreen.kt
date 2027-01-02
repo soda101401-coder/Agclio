@@ -209,9 +209,9 @@ private fun TeamDotRoomConversation(
         roomSwitcherSource = null
     }
     var showAttachPicker by remember { mutableStateOf(false) }
-    var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val attachmentAnchorState = remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
-    var focusedAttachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val focusedAttachmentAnchorState = remember { mutableStateOf<IntRect?>(null) }
     val focusedAttachmentMenuTrigger = rememberDsPopupTriggerState()
     fun clearReplyState() {
         if (focusedReplyTarget != null) showAttachPicker = false
@@ -559,7 +559,7 @@ private fun TeamDotRoomConversation(
                 isAttachmentMenuOpen = focusedReplyTarget == null && (showAttachPicker ||
                     (showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER)),
                 attachmentMenuTrigger = attachmentMenuTrigger,
-                onAttachmentAnchorChanged = { attachmentAnchor = it },
+                onAttachmentAnchorChanged = { attachmentAnchorState.value = it },
                 onPickAttachment = {
                     if (focusedReplyTarget != null) return@TeamDotComposerFooter
                     if (roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER) {
@@ -765,7 +765,7 @@ private fun TeamDotRoomConversation(
         },
         attachmentMenuTrigger = focusedAttachmentMenuTrigger,
         isAttachmentMenuOpen = showAttachPicker && focusedReplyTarget != null,
-        onAttachmentAnchorChanged = { focusedAttachmentAnchor = it },
+        onAttachmentAnchorChanged = { focusedAttachmentAnchorState.value = it },
         onPickAttachment = {
             if (ownsRoom() && activeRoomVisible && focusedReplyTarget != null && roomSwitcherSource == null) {
                 showAttachPicker = !showAttachPicker
@@ -919,7 +919,7 @@ private fun TeamDotRoomConversation(
             onDismiss = { showAttachPicker = false },
             showCamera = true,
             showWorkspace = false,
-            anchor = if (focusedReplyTarget != null) focusedAttachmentAnchor else attachmentAnchor,
+            anchor = if (focusedReplyTarget != null) focusedAttachmentAnchorState.value else attachmentAnchorState.value,
             trigger = if (focusedReplyTarget != null) focusedAttachmentMenuTrigger else attachmentMenuTrigger,
         )
     }

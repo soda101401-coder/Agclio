@@ -115,9 +115,9 @@ fun Modifier.dsPopupAnchorCarry(
 ): Modifier = composed {
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val latestOnOpen by rememberUpdatedState(onOpen)
-    var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val anchorCoordsRef = remember { androidx.compose.ui.node.Ref<LayoutCoordinates>() }
 
-    onGloballyPositioned { coords -> anchorCoords = coords }
+    onGloballyPositioned { coords -> anchorCoordsRef.value = coords }
         .pointerInput(state, enabled, openImmediately, touchSlop) {
             if (!enabled) return@pointerInput
             coroutineScope {
@@ -142,7 +142,7 @@ fun Modifier.dsPopupAnchorCarry(
                             }
                             if (state.controller != null && (sliding ||
                                     popupCarryStartsSlide(distance, touchSlop, openImmediately))) {
-                                val coords = anchorCoords?.takeIf { it.isAttached } ?: break
+                                val coords = anchorCoordsRef.value?.takeIf { it.isAttached } ?: break
                                 val screen = coords.localToScreen(change.position)
                                 if (!screen.x.isFinite() || !screen.y.isFinite()) break
                                 sliding = true

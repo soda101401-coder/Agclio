@@ -314,11 +314,16 @@ fun ChatScreen(
 
     val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val materialPageActive = com.agclio.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
-    val modelAnchorOwnerActive = isVisible && materialPageActive && !isReadOnlyChat &&
+    val baseModelAnchorOwnerActive = isVisible && materialPageActive && !isReadOnlyChat &&
         lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-        dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
-        drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed &&
-        !drawerState.isAnimationRunning && teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0
+        dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer
+    val modelAnchorOwnerActive by remember(baseModelAnchorOwnerActive, drawerState, teamDotPagerState) {
+        derivedStateOf {
+            baseModelAnchorOwnerActive &&
+                drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed &&
+                !drawerState.isAnimationRunning && teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0
+        }
+    }
     // New owner means a new popup lifetime; no stale close callback can affect the next owner.
     val modelPopoverState = remember(draftState.activeConversationKey, currentConv?.agent ?: newChatAgent,
         currentConv?.acpProvider, visibleRuntime, modelAnchorOwnerActive) { mutableStateOf(false) }

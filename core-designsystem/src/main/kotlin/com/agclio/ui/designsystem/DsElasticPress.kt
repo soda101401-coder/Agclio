@@ -75,7 +75,7 @@ fun Modifier.dsElasticPress(
             if (touchEffect) Ios27Motion.touchEffectLiftSpring(tracking = false) else Ios27Motion.elasticPressRelease()
         }
 
-        var size by remember { mutableStateOf(IntSize.Zero) }
+        val sizeRef = remember { androidx.compose.ui.node.Ref<IntSize>() }
         var touchPos by remember { mutableStateOf(Offset.Unspecified) }
         val pressAnim = remember { Animatable(0f, 0.001f) }
         val pullXAnim = remember { Animatable(0f, 0.05f) }
@@ -86,7 +86,7 @@ fun Modifier.dsElasticPress(
         var isLiveDragging by remember { mutableStateOf(false) }
 
         this
-            .onSizeChanged { size = it }
+            .onSizeChanged { sizeRef.value = it }
             .pointerInput(enabled, maxPullFallbackPx, touchEffect) {
                 var pressJob: Job? = null
                 var pullJob: Job? = null
@@ -194,8 +194,8 @@ fun Modifier.dsElasticPress(
                                 if (touchEffect) touchPos = tracked.position
                                 val delta = tracked.position - downPos
                                 val limit = DsTactilePhysics.elasticPullLimit(
-                                    widthPx = size.width.toFloat(),
-                                    heightPx = size.height.toFloat(),
+                                    widthPx = (sizeRef.value?.width ?: 0).toFloat(),
+                                    heightPx = (sizeRef.value?.height ?: 0).toFloat(),
                                     maxPullPx = maxPullFallbackPx,
                                 )
                                 val damped = DsTactilePhysics.rubberBand2D(delta.x, delta.y, limit, gain = 0.65f)
@@ -217,8 +217,9 @@ fun Modifier.dsElasticPress(
                 }
             }
             .graphicsLayer {
-                val w = size.width.toFloat()
-                val h = size.height.toFloat()
+                val measured = sizeRef.value ?: IntSize.Zero
+                val w = measured.width.toFloat()
+                val h = measured.height.toFloat()
                 val limit = DsTactilePhysics.elasticPullLimit(
                     widthPx = w,
                     heightPx = h,

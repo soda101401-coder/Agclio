@@ -33,6 +33,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -106,25 +109,30 @@ internal fun ComposerModelCardPopover(
     val context = LocalContext.current
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeBottom = WindowInsets.ime.getBottom(density)
+    val imeInsets = WindowInsets.ime
     val topSafe = WindowInsets.statusBars.getTop(density)
     val scroll = rememberScrollState()
     var viewportHeight by remember { mutableIntStateOf(0) }
     var requestedImeHide by remember { mutableStateOf(false) }
     val availableHeight = (anchor.top - topSafe - with(density) { 8.dp.roundToPx() }).coerceAtLeast(0)
     val maxCardHeight = with(density) { 520.dp.roundToPx() }
+    val latestKeyboard by rememberUpdatedState(keyboard)
 
     // Measure the real scroll content, not a guessed height based on the number of controls.
-    // The existing live capsule anchor follows the system IME animation after a hide request.
-    LaunchedEffect(imeBottom, viewportHeight, scroll.maxValue, availableHeight, maxCardHeight, exit) {
-        val overflow = scroll.maxValue
-        if (exit == null && !requestedImeHide && imeBottom > 0 && viewportHeight > 0 &&
-            overflow in 1 until Int.MAX_VALUE &&
-            minOf(viewportHeight.toLong() + overflow, maxCardHeight.toLong()) > availableHeight
-        ) {
-            requestedImeHide = true
-            keyboard?.hide()
-        }
+    // Read IME bottom in snapshotFlow so keyboard animations never recompose the model card.
+    LaunchedEffect(imeInsets, density, scroll, availableHeight, maxCardHeight, viewportHeight, exit) {
+        if (exit != null || requestedImeHide || viewportHeight <= 0) return@LaunchedEffect
+        snapshotFlow { imeInsets.getBottom(density) > 0 to scroll.maxValue }
+            .distinctUntilChanged()
+            .collect { (imeOpen, overflow) ->
+                if (!requestedImeHide && imeOpen &&
+                    overflow in 1 until Int.MAX_VALUE &&
+                    minOf(viewportHeight.toLong() + overflow, maxCardHeight.toLong()) > availableHeight
+                ) {
+                    requestedImeHide = true
+                    latestKeyboard?.hide()
+                }
+            }
     }
     BackHandler(enabled = exit == null) { exit = PopoverExit.DISMISS }
 
