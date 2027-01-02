@@ -451,6 +451,11 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
             replyTo = replyTo,
             attachments = snapshotUi,
         )
+        browserRoom()?.takeIf { it.room == roomId }?.let { room ->
+            com.agclio.ui.components.NativeBrowserSessions.onUserTurnStarted(
+                ownerMatches = { owner -> viewModel.teamRuntime.dotGroup.ownsBrowserSession(room.room, owner, room.members) },
+            )
+        }
         group.submit(roomId, user, config, members, snapshotPayloads)
         return
     }
@@ -505,6 +510,11 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
             }
         }
         return
+    }
+    browserRoom()?.takeIf { it.room == threadId }?.let { room ->
+        com.agclio.ui.components.NativeBrowserSessions.onUserTurnStarted(
+            ownerMatches = { owner -> viewModel.teamRuntime.dotGroup.ownsBrowserSession(room.room, owner, room.members) },
+        )
     }
     sendIsolatedSoloTurn(
         threadId = threadId,

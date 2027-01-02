@@ -118,6 +118,7 @@ open class WebPreviewSession {
 
     private val hostEnsureMutex = Mutex()
     private val handoffLock = Any()
+    private var idleUserTurnsSinceActivity: Int = 0
 
     @Volatile
     private var activeHandoffDeferred: Pair<String, CompletableDeferred<WebPreviewHandoffOutcome>>? = null
@@ -156,6 +157,7 @@ open class WebPreviewSession {
 
     fun detachHost(host: WebPreviewHost): Unit = synchronized(handoffLock) {
         if (activeHost === host) {
+            idleUserTurnsSinceActivity = 0
             completeHandoff(resume = false)
             activeHost = null
             viewportAppliedHost = null
@@ -196,7 +198,8 @@ open class WebPreviewSession {
         }
     }
 
-    private fun markAgentActivity() {
+    private fun markAgentActivity() = synchronized(handoffLock) {
+        idleUserTurnsSinceActivity = 0
         val now = System.currentTimeMillis()
         _state.update { it.copy(agentDriving = true, lastAgentActivityTs = now) }
     }
@@ -236,6 +239,7 @@ open class WebPreviewSession {
 
     fun dismissLivePreview(expectedHost: WebPreviewHost? = null): Unit = synchronized(handoffLock) {
         if (expectedHost != null && activeHost !== expectedHost) return@synchronized
+        idleUserTurnsSinceActivity = 0
         completeHandoff(resume = false)
         _state.update {
             it.copy(
@@ -252,6 +256,7 @@ open class WebPreviewSession {
             return@synchronized JSONObject().put("ok", true).put("closed", false)
                 .put("note", "User is currently interacting with the browser sheet.")
         }
+        idleUserTurnsSinceActivity = 0
         _state.update {
             it.copy(
                 agentDriving = false,
@@ -259,6 +264,33 @@ open class WebPreviewSession {
             )
         }
         JSONObject().put("ok", true).put("closed", true)
+    }
+
+    /**
+     * Advances the idle-turn counter when the user starts a new conversation turn.
+     * Dismisses the inline preview card once [maxIdleTurns] consecutive user turns pass
+     * without browser tool activity, keeping tabs and cookies intact.
+     */
+    fun onUserTurnStarted(expectedHost: WebPreviewHost? = null, maxIdleTurns: Int = 2): Boolean = synchronized(handoffLock) {
+        if (expectedHost != null && activeHost !== expectedHost) return@synchronized false
+        val cur = _state.value
+        if (!cur.agentDriving || cur.handoff != null || cur.takeoverSheetOpen) {
+            idleUserTurnsSinceActivity = 0
+            return@synchronized false
+        }
+        idleUserTurnsSinceActivity += 1
+        if (idleUserTurnsSinceActivity >= maxIdleTurns.coerceAtLeast(1)) {
+            idleUserTurnsSinceActivity = 0
+            _state.update {
+                it.copy(
+                    agentDriving = false,
+                    agentAction = null,
+                )
+            }
+            true
+        } else {
+            false
+        }
     }
 
     fun updateTabs(tabs: List<WebPreviewTabSummary>, activeTabId: String) {

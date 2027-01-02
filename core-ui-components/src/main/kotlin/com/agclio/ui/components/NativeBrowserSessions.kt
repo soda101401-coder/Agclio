@@ -47,6 +47,23 @@ object NativeBrowserSessions {
             entry.session.openInteractiveHost(entry.host) { stillCurrent() && entries.value.any { it === entry } }
         }
 
+    /** Advance idle-turn auto-dismiss for matching owned (and optionally shared) inline browser previews. */
+    fun onUserTurnStarted(
+        ownerMatches: (BrowserSessionOwner) -> Boolean,
+        includeSharedPreview: Boolean = false,
+        maxIdleTurns: Int = 2,
+    ) {
+        entries.value.filter { ownerMatches(it.owner) }.forEach { entry ->
+            entry.session.onUserTurnStarted(entry.host, maxIdleTurns = maxIdleTurns)
+        }
+        if (includeSharedPreview) {
+            com.agclio.data.webpreview.WebPreviewBridge.onUserTurnStarted(
+                BackgroundWebPreviewHostRegistry.current,
+                maxIdleTurns = maxIdleTurns,
+            )
+        }
+    }
+
     suspend fun retireBridge(generation: String) = withContext(Dispatchers.Main.immediate) {
         registry.retireBridge(generation)
         WebPreviewMcp.retireDevelopmentBridge(generation)

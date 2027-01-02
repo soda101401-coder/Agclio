@@ -276,6 +276,21 @@ internal fun ChatViewModel.sendNow(
     if (content.isBlank() && batchAttachments.isEmpty()) {
         return SendMessageResult.REJECTED
     }
+    if (!isDotMode && !content.trimStart().startsWith("/")) {
+        val currentConv = store.currentConversation.value
+        val browserKey = chatSessionKeyFor(currentConv)
+        val browserRuntime = focusedBrowserRuntime.value?.takeIf { it.first == browserKey }?.second
+        com.agclio.ui.components.NativeBrowserSessions.onUserTurnStarted(
+            ownerMatches = { owner ->
+                browserKey != null && owner.profile == browserKey.profile && (
+                    (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
+                        owner.runtimeId == browserRuntime) || teamRuntime.ownsBrowserChild(
+                        browserKey.provider.wire, browserKey.conversationId, owner)
+                )
+            },
+            includeSharedPreview = true,
+        )
+    }
     val memoryAgent = origin.agent ?: newChatAgent.value
     val memoryStartedAt = System.currentTimeMillis()
     val memoryScope = if (voiceTurn != null || !com.agclio.data.memory.AgentMemory.enabled.value ||

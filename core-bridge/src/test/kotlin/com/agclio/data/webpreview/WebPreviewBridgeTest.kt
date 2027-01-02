@@ -693,6 +693,43 @@ class WebPreviewBridgeTest {
         }
     }
 
+    @Test
+    fun onUserTurnStarted_autoDismissesAfterTwoIdleTurnsAndResetsOnActivity() = runBlocking {
+        val session = WebPreviewSession()
+        val host = TestHandoffHost()
+        session.attachHost(host)
+        try {
+            session.updateTabs(listOf(WebPreviewTabSummary("tab-1", "https://deepseek.com", "DeepSeek", false, true)), "tab-1")
+            assertTrue(session.navigate("https://deepseek.com", includeSnapshot = false).getBoolean("ok"))
+            assertTrue(session.state.value.agentDriving)
+
+            // Turn 2 without browser use keeps the preview open.
+            assertFalse(session.onUserTurnStarted(host))
+            assertTrue(session.state.value.agentDriving)
+
+            // Browser activity resets the idle counter.
+            assertTrue(session.navigate("https://deepseek.com/docs", includeSnapshot = false).getBoolean("ok"))
+            assertFalse(session.onUserTurnStarted(host))
+            assertTrue(session.state.value.agentDriving)
+
+            // Active takeover sheet prevents auto-dismiss.
+            session.openTakeoverSheet(host, "tab-1")
+            assertFalse(session.onUserTurnStarted(host))
+            assertTrue(session.state.value.agentDriving)
+            session.closeTakeoverSheet(host)
+
+            // Two consecutive idle turns dismiss the inline preview while keeping tabs intact.
+            assertFalse(session.onUserTurnStarted(host))
+            assertTrue(session.state.value.agentDriving)
+            assertTrue(session.onUserTurnStarted(host))
+            assertFalse(session.state.value.agentDriving)
+            assertEquals(1, session.state.value.tabs.size)
+            assertTrue(session.isActiveHost(host))
+        } finally {
+            session.detachHost(host)
+        }
+    }
+
     private class TestHandoffHost : WebPreviewHost {
         var evaluations = 0
         override suspend fun navigate(url: String) = JSONObject().put("ok", true)

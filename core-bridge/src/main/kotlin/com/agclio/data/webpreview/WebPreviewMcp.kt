@@ -39,7 +39,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             "- Act: chain same-page steps in web_preview_act (click, type with optional submit, press_key, scroll, back, forward, reload, wait_text, wait_selector, wait_idle); reuse the returned +/- snapshot delta and @eN refs directly.\n" +
             "- Inspect: use web_preview_audit for zero-vision layout checks, web_preview_console / web_preview_network / web_preview_storage for runtime state, and web_preview_screenshot for inline visual inspection.\n" +
             "- Handoff: call web_preview_handoff for manual login, 2FA, CAPTCHA, or user confirmation.\n" +
-            "- Finish: call web_preview_close only when asked to close the browser or after silent background checks; keep the inline preview open when the user asked to open or view a page.\n" +
+            "- Close: call web_preview_close only if the user explicitly asks to close or hide the browser preview (otherwise leave it open; the app auto-dismisses it after idle turns).\n" +
             "- Refresh: call web_preview_snapshot(diff=true) when you need a fresh ref map after out-of-band page changes."
 
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
@@ -198,7 +198,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_close",
-            description = "Close and hide the inline built-in browser preview card in chat (keeps tabs and cookies intact). Only call when closing is requested or after background-only checks; leave open when the user asked to open or view a page.",
+            description = "Close and hide the inline built-in browser preview card in chat (keeps tabs and cookies intact). Only call when the user explicitly asks to close or hide the browser.",
             properties = JSONObject(),
         ))
     }
