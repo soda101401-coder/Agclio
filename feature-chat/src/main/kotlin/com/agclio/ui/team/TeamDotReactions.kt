@@ -8,12 +8,9 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.chat.gestureScreenBounds
+import com.agclio.ui.designsystem.DsFloatingPopover
 import com.agclio.ui.designsystem.DsMaterialPreset
 import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.DsSurfaceRimTier
-import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
-import com.agclio.ui.designsystem.dsSoftPopoverShadow
-import com.agclio.ui.designsystem.dsSurfaceInnerRim
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -169,24 +166,18 @@ internal fun TeamDotReactionPickerBar(
     onExpandedChange: (Boolean) -> Unit,
     onSelectEmoji: (emoji: String, startWindowOffset: Offset, chargeLevel: Float) -> Unit,
     modifier: Modifier = Modifier,
+    shadowScale: Float = 1f,
 ) {
     val isDark = isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    val surfaceColor = dsElevatedFloatingSurfaceColor()
     val popoverElevation = DsMaterialPreset.popoverShadowElevation.resolve(isDark)
-    val panelShape = RoundedCornerShape(26.dp)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "reaction_chevron_rot",
-    )
-    val dropletsAlpha by animateFloatAsState(
-        targetValue = if (expanded) 0f else 1f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
-        label = "reaction_droplets_alpha",
     )
 
     var pickerRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -202,23 +193,18 @@ internal fun TeamDotReactionPickerBar(
         Column(
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(if (expanded) 312.dp else 304.dp)
-                    .dsSoftPopoverShadow(
-                        elevation = popoverElevation,
-                        cornerRadius = 26.dp,
-                        isDark = isDark,
-                        alphaScale = 1f,
-                    )
-                    .clip(panelShape)
-                    .background(surfaceColor, panelShape)
-                    .dsSurfaceInnerRim(shape = panelShape, tier = DsSurfaceRimTier.FLOATING)
-                    .animateContentSize(animationSpec = AppMotion.Springs.snappy(reducedMotion)),
+            DsFloatingPopover(
+                modifier = Modifier.width(if (expanded) 312.dp else 304.dp),
+                contentPadding = PaddingValues(0.dp),
+                cornerRadius = 22.dp,
+                shadowElevation = popoverElevation * shadowScale.coerceIn(0f, 1f),
+                animateSizeChanges = true,
+                opaque = true,
+                elasticPress = false,
             ) {
                 if (!expanded) {
                     val quickScroll = rememberScrollState()
-                    val fadeBg = surfaceColor
+                    val fadeBg = Color.Black
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -399,34 +385,6 @@ internal fun TeamDotReactionPickerBar(
                 }
             }
 
-            // Two trailing thought-bubble droplets anchoring the pill to the lifted bubble
-            if (dropletsAlpha > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .padding(
-                            start = if (isUser) 0.dp else 20.dp,
-                            end = if (isUser) 20.dp else 0.dp,
-                            top = 3.dp,
-                        )
-                        .graphicsLayer { alpha = dropletsAlpha },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(surfaceColor, CircleShape)
-                            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .offset(x = if (isUser) (-7).dp else 9.dp, y = 9.dp)
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(surfaceColor, CircleShape)
-                            .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.FLOATING),
-                    )
-                }
-            }
         }
 
         // Elevated charge-up actor rendered above the pill/grid so it never clips
@@ -436,7 +394,8 @@ internal fun TeamDotReactionPickerBar(
             val wiggleX = sin(charge.timeSec * 52f) * wiggleAmp
             val wiggleRot = cos(charge.timeSec * 44f) * (charge.level * 11f)
             val haloSize = (56f + charge.level * 36f).dp
-            val haloAlpha = (0.16f + charge.level * 0.34f).coerceIn(0f, 0.52f)
+            val haloAlpha = (0.14f + charge.level * 0.24f).coerceIn(0f, 0.38f)
+            val haloTint = if (isDark) Color.White else Color.Black
             val haloPx = with(density) { haloSize.toPx() }
             val actorBoxPx = with(density) { 48.dp.toPx() }
 
@@ -453,8 +412,8 @@ internal fun TeamDotReactionPickerBar(
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFFFFB300).copy(alpha = 0.65f),
-                                Color(0xFFFF6D00).copy(alpha = 0.18f),
+                                haloTint.copy(alpha = if (isDark) 0.42f else 0.24f),
+                                haloTint.copy(alpha = if (isDark) 0.14f else 0.08f),
                                 Color.Transparent,
                             ),
                         ),

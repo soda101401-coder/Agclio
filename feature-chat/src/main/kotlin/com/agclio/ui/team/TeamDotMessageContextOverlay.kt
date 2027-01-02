@@ -322,6 +322,7 @@ internal fun TeamDotMessageContextOverlay(
                         TeamDotReactionPickerBar(
                             isUser = shown.isUser,
                             expanded = reactionGridExpanded,
+                            shadowScale = menuProgress.value.coerceIn(0f, 1f),
                             onExpandedChange = { if (expanded) reactionGridExpanded = it },
                             onSelectEmoji = { emoji, startWindowOffset, chargeLevel ->
                                 if (expanded && target?.messageId == shown.messageId && afterClose == null) {

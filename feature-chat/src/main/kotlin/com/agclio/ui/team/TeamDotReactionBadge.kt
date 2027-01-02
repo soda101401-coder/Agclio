@@ -79,6 +79,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -212,17 +213,25 @@ internal fun TeamDotReactionBadgeHost(
             }
             val badgeOffsetY = if (useBottomStraddle) 13.dp else (-11).dp
 
-            val capsuleBg = if (isDark) {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+            val hasMine = reactions.any { it.mine }
+            val baseSurface = dsElevatedFloatingSurfaceColor()
+            val capsuleBg = if (hasMine) {
+                MaterialTheme.colorScheme.primary
+                    .copy(alpha = if (isDark) 0.16f else 0.08f)
+                    .compositeOver(baseSurface)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
+                baseSurface
             }
-            val capsuleBorder = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (isDark) 0.13f else 0.10f,
-            )
-            val countColor = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (isDark) 0.74f else 0.68f,
-            )
+            val capsuleBorder = if (hasMine) {
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.26f)
+            }
+            val countColor = if (hasMine) {
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.92f else 0.85f)
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.74f else 0.68f)
+            }
 
             Row(
                 modifier = Modifier
@@ -232,14 +241,18 @@ internal fun TeamDotReactionBadgeHost(
                         scaleX = badgeScale.value
                         scaleY = badgeScale.value
                     }
-                    .then(
-                        if (isDark) Modifier
-                        else Modifier.shadow(elevation = 1.5.dp, shape = CircleShape, clip = false)
+                    .dsSoftPopoverShadow(
+                        elevation = 4.dp,
+                        cornerRadius = 13.dp,
+                        isDark = isDark,
+                        alphaScale = 0.72f,
+                        shape = CircleShape,
                     )
                     .defaultMinSize(minWidth = 34.dp, minHeight = 25.dp)
                     .clip(CircleShape)
                     .background(capsuleBg, CircleShape)
-                    .border(width = 1.dp, color = capsuleBorder, shape = CircleShape)
+                    .dsSurfaceInnerRim(shape = CircleShape, tier = DsSurfaceRimTier.TACTILE)
+                    .border(width = AgclioDesign.borders.hairline, color = capsuleBorder, shape = CircleShape)
                     .clickable(
                         interactionSource = remember(messageId) { MutableInteractionSource() },
                         indication = null,
