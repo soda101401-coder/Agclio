@@ -17,6 +17,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -98,6 +99,10 @@ internal object TeamDotNotoAvatarCatalog {
     private const val CATALOG_CACHE_FILE = "noto-emoji/catalog_v1.json"
     private const val OFFICIAL_MANIFEST_URL = "https://googlefonts.github.io/noto-emoji-animation/data/api.json"
     private const val CATALOG_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+    internal const val MAX_DISK_CACHE_BYTES = 20L * 1024L * 1024L
+    internal const val TRIM_TARGET_BYTES = 16L * 1024L * 1024L
+    private const val TRIM_CHECK_INTERVAL = 16
+    private val writesSinceTrim = AtomicInteger(0)
 
     private val SKIN_TONE_MODIFIERS = setOf("1f3fb", "1f3fc", "1f3fd", "1f3fe", "1f3ff")
     private val HAND_KEYWORDS = listOf(
@@ -294,6 +299,65 @@ internal object TeamDotNotoAvatarCatalog {
             if (animated) cacheFile(context, ANIM_CACHE_DIR, cp, "webp")
             else cacheFile(context, SVG_CACHE_DIR, cp, "svg")
         }.firstOrNull { if (animated) isValidWebp(it) else isValidSvg(it) }
+    }
+
+    suspend fun cacheSizeBytes(context: Context): Long = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        listOf(
+            File(appContext.filesDir, SVG_CACHE_DIR),
+            File(appContext.filesDir, ANIM_CACHE_DIR),
+        ).sumOf { dir ->
+            dir.listFiles()?.asSequence()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        }
+    }
+
+    suspend fun clearAssetCache(context: Context): Long = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        var freed = 0L
+        listOf(
+            File(appContext.filesDir, SVG_CACHE_DIR),
+            File(appContext.filesDir, ANIM_CACHE_DIR),
+        ).forEach { dir ->
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile) {
+                    val len = file.length()
+                    if (file.delete()) freed += len
+                }
+            }
+        }
+        freed
+    }
+
+    private fun trimCacheIfNeeded(notoRootDir: File?) {
+        if (notoRootDir == null || !notoRootDir.isDirectory) return
+        trimDiskCacheFiles(
+            dirs = listOf(File(notoRootDir, "svg"), File(notoRootDir, "anim")),
+            maxBytes = MAX_DISK_CACHE_BYTES,
+            targetBytes = TRIM_TARGET_BYTES,
+        )
+    }
+
+    internal fun trimDiskCacheFiles(
+        dirs: List<File>,
+        maxBytes: Long = MAX_DISK_CACHE_BYTES,
+        targetBytes: Long = TRIM_TARGET_BYTES,
+    ): Long {
+        val files = dirs.flatMap { dir ->
+            dir.listFiles()?.filter { it.isFile }.orEmpty()
+        }
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return 0L
+        var freed = 0L
+        val sortedOldest = files.sortedBy { it.lastModified() }
+        for (file in sortedOldest) {
+            if (total <= targetBytes) break
+            val len = file.length()
+            if (file.delete()) {
+                total -= len
+                freed += len
+            }
+        }
+        return freed
     }
 
     fun cachedFileIfReady(context: Context, codepoint: String, animated: Boolean): File? {
@@ -530,6 +594,10 @@ internal object TeamDotNotoAvatarCatalog {
                     if (!validator(fetched)) continue
                     if (writeCachedFile(target, fetched)) {
                         failedDownloads.remove(lockKey)
+                        if (writesSinceTrim.incrementAndGet() >= TRIM_CHECK_INTERVAL) {
+                            writesSinceTrim.set(0)
+                            trimCacheIfNeeded(target.parentFile?.parentFile)
+                        }
                         return@synchronized target
                     }
                 }

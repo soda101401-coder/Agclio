@@ -15,6 +15,12 @@ import com.agclio.ui.designsystem.DsPagePushContent
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsDangerRow
+import com.agclio.ui.components.copyPlainTextToClipboard
+import com.agclio.ui.designsystem.DsEmptyState
+import com.agclio.ui.designsystem.DsEmptyStateKind
+import com.agclio.ui.designsystem.DsIconButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.animation.animateContentSize
 import com.agclio.ui.designsystem.DsOptionRow
 import com.agclio.ui.designsystem.DsSelectionSheet
@@ -147,7 +153,7 @@ internal fun TeamDotGroupInfoSheet(
     var showPresetPicker by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showAnnouncementEditor by remember { mutableStateOf(false) }
-    var showFiles by remember(state.activeThreadId) { mutableStateOf(false) }
+    var subpage by remember(state.activeThreadId) { mutableStateOf(GroupInfoSubpage.INFO) }
     var showSummaryConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var deleteGroupId by remember { mutableStateOf<String?>(null) }
@@ -166,22 +172,29 @@ internal fun TeamDotGroupInfoSheet(
     val groupPageState = rememberSaveableStateHolder()
     val reducedMotion = AgclioDesign.reducedMotion
     BackHandler(enabled = isActive) {
-        if (showFiles) showFiles = false else onDismiss()
+        if (subpage != GroupInfoSubpage.INFO) subpage = GroupInfoSubpage.INFO else onDismiss()
     }
     DsPagePushContent(
-        targetState = showFiles,
-        forward = { _, target -> target },
+        targetState = subpage,
+        forward = { _, target -> target != GroupInfoSubpage.INFO },
         label = "team_dot_group_info_route",
-    ) { filesPage ->
-        groupPageState.SaveableStateProvider(if (filesPage) "group_files" else "group_info") {
+    ) { activeSubpage ->
+        groupPageState.SaveableStateProvider(activeSubpage.name) {
             Column(Modifier.fillMaxSize()) {
-                if (filesPage) {
+                if (activeSubpage == GroupInfoSubpage.FILES) {
                     TeamDotGroupFilesContent(
                         threadId = state.activeThreadId,
                         files = state.groupFiles,
-                        onBack = { showFiles = false },
+                        onBack = { subpage = GroupInfoSubpage.INFO },
                         onAddFile = onAddGroupFile,
                         onRemoveFile = onRemoveGroupFile,
+                    )
+                } else if (activeSubpage == GroupInfoSubpage.PINS) {
+                    TeamDotGroupPinsContent(
+                        pinnedMessages = state.pinnedMessages,
+                        onBack = { subpage = GroupInfoSubpage.INFO },
+                        onUnpinMessage = onUnpinMessage,
+                        onRequestClearAll = { pendingUnpinIds = state.pinnedMessages.map { it.id } },
                     )
                 } else {
                     DsTopBar(
@@ -271,7 +284,7 @@ internal fun TeamDotGroupInfoSheet(
                                     },
                                     icon = DsRoundedIcons.FolderOpen,
                                     showChevron = true,
-                                    onClick = { showFiles = true },
+                                    onClick = { subpage = GroupInfoSubpage.FILES },
                                 )
                                 4 -> DsSettingsRow(
                                     title = stringResource(R.string.team_dot_group_pins_row_title),
@@ -281,12 +294,8 @@ internal fun TeamDotGroupInfoSheet(
                                         stringResource(R.string.team_dot_group_pins_count, state.pinnedMessages.size)
                                     },
                                     icon = DsRoundedIcons.Pin,
-                                    trailingText = if (state.pinnedMessages.isNotEmpty()) {
-                                        stringResource(R.string.team_dot_action_clear_all)
-                                    } else null,
-                                    onClick = if (state.pinnedMessages.isNotEmpty()) {
-                                        { pendingUnpinIds = state.pinnedMessages.map { it.id } }
-                                    } else null,
+                                    showChevron = true,
+                                    onClick = { subpage = GroupInfoSubpage.PINS },
                                 )
                                 else -> DsSettingsRow(
                                     title = stringResource(R.string.team_dot_group_digest_row_title),
@@ -600,6 +609,80 @@ internal fun TeamDotGroupInfoSheet(
                 onDismiss()
             },
             onDismiss = { showClearConfirm = false },
+        )
+    }
+}
+
+private enum class GroupInfoSubpage { INFO, FILES, PINS }
+
+@Composable
+private fun TeamDotGroupPinsContent(
+    pinnedMessages: List<TeamDotPinnedMessage>,
+    onBack: () -> Unit,
+    onUnpinMessage: (String) -> Unit,
+    onRequestClearAll: () -> Unit,
+) {
+    val context = LocalContext.current
+    DsTopBar(
+        title = stringResource(R.string.team_dot_group_pins_row_title),
+        navigationIcon = DsRoundedIcons.Back,
+        navigationDescription = stringResource(R.string.team_dot_back_cd),
+        onNavigateBack = onBack,
+    )
+    if (pinnedMessages.isEmpty()) {
+        DsEmptyState(
+            icon = DsRoundedIcons.Pin,
+            title = stringResource(R.string.team_dot_group_pins_empty),
+            kind = DsEmptyStateKind.PAGE,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    DsSheetScrollColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = AgclioDesign.spacing.screenHorizontal,
+            vertical = AgclioDesign.spacing.md,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+    ) {
+        DsSettingsGroup(count = pinnedMessages.size) { index ->
+            val pin = pinnedMessages[index]
+            val title = pin.senderName.ifBlank { stringResource(R.string.team_dot_group_default_name) }
+            DsSettingsRow(
+                title = title,
+                subtitle = pin.content.trim(),
+                icon = DsRoundedIcons.Pin,
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.team_dot_group_pins_copy_cd),
+                            onClick = {
+                                copyPlainTextToClipboard(
+                                    context = context,
+                                    label = title,
+                                    text = pin.content,
+                                    toastMessage = context.getString(R.string.code_block_copied),
+                                )
+                            },
+                        )
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = stringResource(R.string.team_dot_group_pins_unpin_cd),
+                            onClick = { onUnpinMessage(pin.id) },
+                        )
+                    }
+                },
+            )
+        }
+        DsDangerRow(
+            label = stringResource(R.string.team_dot_action_clear_all),
+            icon = DsRoundedIcons.Delete,
+            onClick = onRequestClearAll,
         )
     }
 }

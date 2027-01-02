@@ -89,6 +89,7 @@ internal fun TeamDotMessageContextOverlay(
     isPinned: Boolean = false,
     selectedReactionEmojis: Set<String> = emptySet(),
     onTogglePin: ((TeamDotMessageMenuTarget) -> Unit)? = null,
+    onDelete: ((TeamDotMessageMenuTarget) -> Unit)? = null,
     onSelectReaction: ((TeamDotMessageMenuTarget, String, Offset, Float) -> Unit)? = null,
     bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
     onLiftedMessageChanged: (TeamDotMessageMenuTarget?) -> Unit = {},
@@ -464,6 +465,14 @@ internal fun TeamDotMessageContextOverlay(
                                 onClick = { close { onTogglePin(shown) } },
                             )
                         }
+                        if (onDelete != null) {
+                            TeamDotContextMenuRow(
+                                icon = DsRoundedIcons.Delete,
+                                label = stringResource(R.string.team_dot_action_delete),
+                                destructive = true,
+                                onClick = { close { onDelete(shown) } },
+                            )
+                        }
                     }
                 }
                 }
@@ -555,10 +564,12 @@ private fun TeamDotContextMenuRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    destructive: Boolean = false,
 ) {
     DsActionItem(
         text = { Text(label) },
         leadingIcon = { Icon(icon, contentDescription = null) },
+        destructive = destructive,
         onClick = onClick,
     )
 }

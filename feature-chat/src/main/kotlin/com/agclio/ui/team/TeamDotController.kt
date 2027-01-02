@@ -338,6 +338,12 @@ internal class TeamDotController(
         groupActions.applyGroupPreset(preset, _uiState.value.groupModelOptions)
     fun toggleMessageReaction(threadId: String, messageId: String, emoji: String): Boolean =
         convStore.toggleMessageReaction(threadId, messageId, emoji)
+    fun deleteMessage(threadId: String, messageId: String) {
+        convStore.removeMessage(threadId, messageId, persist = true)
+        _uiState.value.pinnedMessages
+            .firstOrNull { it.sourceMessageId == messageId }
+            ?.let { groupActions.unpinMessage(it.id) }
+    }
     fun togglePinMessage(target: TeamDotMessageMenuTarget) = groupActions.togglePinMessage(target)
     fun unpinMessage(pinId: String) = groupActions.unpinMessage(pinId)
     suspend fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)

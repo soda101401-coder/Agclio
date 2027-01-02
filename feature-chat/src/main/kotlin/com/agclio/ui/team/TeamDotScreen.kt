@@ -822,6 +822,13 @@ private fun TeamDotRoomConversation(
                 contextTarget = null
             }
         } else null,
+        onDelete = { target ->
+            if (ownsRoom()) {
+                if (replyTo?.messageId == target.messageId) clearReplyState()
+                controller.deleteMessage(state.activeThreadId, target.messageId)
+            }
+            contextTarget = null
+        },
         onSelectReaction = { target, emoji, startWindowOffset, chargeLevel ->
             if (ownsRoom() && activeRoomVisible && contextTarget?.messageId == target.messageId) {
                 val existingItem = controller.timelineMessagesFlow.value

@@ -10,7 +10,8 @@ import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScopeUpdatedState
 import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
@@ -59,12 +60,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -365,19 +369,47 @@ internal fun DotSettingsPage(
         }
         DsSectionFooter(text = stringResource(R.string.team_dot_bubble_style_hint))
 
+        val context = LocalContext.current
+        val cacheScope = rememberCoroutineScope()
+        var emojiCacheBytes by remember { mutableLongStateOf(0L) }
+        var emojiCacheJustCleared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            emojiCacheBytes = TeamDotNotoAvatarCatalog.cacheSizeBytes(context)
+        }
+        val emojiCacheSubtitle = when {
+            emojiCacheJustCleared -> stringResource(R.string.team_dot_emoji_cache_cleared)
+            emojiCacheBytes <= 0L -> stringResource(R.string.team_dot_emoji_cache_empty)
+            else -> stringResource(R.string.team_dot_emoji_cache_size, formatDotCacheSize(emojiCacheBytes))
+        }
+
         val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
-        DsSettingsGroup(count = if (fastTarget == null) 1 else 2) { index ->
+        val rowCount = if (fastTarget == null) 2 else 3
+        val newTopicIndex = if (fastTarget == null) 0 else 1
+        DsSettingsGroup(count = rowCount) { index ->
             when {
                 fastTarget != null && index == 0 -> DsSettingsRow(
                     title = stringResource(R.string.team_dot_voice_fast_section),
                     subtitle = fastTarget.displayName,
                     trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
                 )
-                else -> DsSettingsRow(
+                index == newTopicIndex -> DsSettingsRow(
                     title = stringResource(R.string.team_dot_new_topic),
                     subtitle = stringResource(R.string.team_dot_new_topic_subtitle),
                     icon = DsRoundedIcons.Refresh,
                     onClick = onStartNewTopic,
+                )
+                else -> DsSettingsRow(
+                    title = stringResource(R.string.team_dot_emoji_cache_title),
+                    subtitle = emojiCacheSubtitle,
+                    icon = DsRoundedIcons.Delete,
+                    enabled = emojiCacheBytes > 0L,
+                    onClick = {
+                        cacheScope.launch {
+                            TeamDotNotoAvatarCatalog.clearAssetCache(context)
+                            emojiCacheBytes = 0L
+                            emojiCacheJustCleared = true
+                        }
+                    },
                 )
             }
         }
@@ -624,4 +656,12 @@ internal fun TeamDotBuiltInPromptSheet(
             }
         }
     }
+}
+
+private fun formatDotCacheSize(bytes: Long): String {
+    if (bytes < 1024L) return "${bytes} B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb)
+    val mb = kb / 1024.0
+    return String.format(java.util.Locale.US, "%.1f MB", mb)
 }

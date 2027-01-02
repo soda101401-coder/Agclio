@@ -379,4 +379,10 @@
     <string name="team_dot_view_browser">查看浏览器</string>
     <string name="team_dot_browser_start_hint">暂无当前工作会话的浏览器，请先发消息启动工作会话或从实时预览打开。</string>
     <string name="team_dot_browser_choose_hint">当前有多个浏览器，请从对应的实时预览打开。</string>
+    <string name="team_dot_group_pins_unpin_cd">取消置顶</string>
+    <string name="team_dot_group_pins_copy_cd">复制置顶消息</string>
+    <string name="team_dot_emoji_cache_title">表情包缓存</string>
+    <string name="team_dot_emoji_cache_empty">暂无缓存</string>
+    <string name="team_dot_emoji_cache_size">已缓存 %1$s · 点击清理</string>
+    <string name="team_dot_emoji_cache_cleared">表情包缓存已清理</string>
 </resources>

@@ -73,4 +73,37 @@ class TeamDotNotoAvatarCatalogTest {
         assertEquals(merged.size, merged.map { catalog.normalizeKey(it.codepoint) }.distinct().size)
         assertTrue(NotoAvatarCategory.entries.all { category -> merged.any { it.category == category } })
     }
+
+    @Test
+    fun trimDiskCacheFilesEvictsOldestUntilTarget() {
+        val root = java.nio.file.Files.createTempDirectory("noto-cache-test").toFile()
+        try {
+            val animDir = java.io.File(root, "anim").apply { mkdirs() }
+            val oldest = java.io.File(animDir, "1f600.webp").apply {
+                writeBytes(ByteArray(60))
+                setLastModified(1_000L)
+            }
+            val middle = java.io.File(animDir, "1f525.webp").apply {
+                writeBytes(ByteArray(60))
+                setLastModified(2_000L)
+            }
+            val newest = java.io.File(animDir, "1f680.webp").apply {
+                writeBytes(ByteArray(60))
+                setLastModified(3_000L)
+            }
+
+            val freed = TeamDotNotoAvatarCatalog.trimDiskCacheFiles(
+                dirs = listOf(animDir),
+                maxBytes = 150L,
+                targetBytes = 100L,
+            )
+
+            assertEquals(120L, freed)
+            assertFalse(oldest.exists())
+            assertFalse(middle.exists())
+            assertTrue(newest.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
