@@ -281,7 +281,7 @@ fun DsFloatingPopover(
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
     val frostedBackdrop = if (backdrop && !opaque && base.alpha > 0f) dsFrostedCardBackdrop() else null
-    val materialColor = if (fixedDark || opaque || !backdrop) {
+    val materialColor = if (fixedDark || opaque || !backdrop || frostedBackdrop == null) {
         base.copy(alpha = 1f)
     } else {
         dsExpandedSurfaceColor(base = base, isDark = isDark)

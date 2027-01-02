@@ -101,15 +101,15 @@ internal fun DsFluidPopupWindowBody(
     val fixedDark = LocalDarkWorkspaceUi.current
     val isDark = isAppInDarkTheme() || fixedDark
     val surfaceBase = dsElevatedFloatingSurfaceColor()
+    val frostedBackdrop = LocalFluidOverlayBackdrop.current ?: dsFrostedCardBackdrop()
     val base = surfaceBase.let {
-        if (fixedDark) it.copy(alpha = 1f) else dsExpandedSurfaceColor(base = it, isDark = isDark)
+        if (fixedDark || frostedBackdrop == null) it.copy(alpha = 1f) else dsExpandedSurfaceColor(base = it, isDark = isDark)
     }
     val hairline = dsPrismHairlineAlphas(isDark, DsSurfaceRimTier.FLOATING)
     val bevelAlpha = dsFloatingBevelTopAlpha(isDark, DsSurfaceRimTier.FLOATING)
     var opening by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var settledOpen by remember { mutableStateOf(false) }
-    val frostedBackdrop = LocalFluidOverlayBackdrop.current ?: dsFrostedCardBackdrop()
     val frostedLayer = if (frostedBackdrop != null) rememberGraphicsLayer() else null
     val maskPaint = remember { Paint() }
     var interrupted by remember { mutableStateOf(false) }
