@@ -23,7 +23,7 @@ use crate::sys::{
     O_NONBLOCK, O_PATH, O_RDONLY, O_TMPFILE_BIT, O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV,
     PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE, SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
     SS_DISABLE, SS_ONSTACK,
-    CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
+    CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3, SYS_IO_URING_ENTER, SYS_IO_URING_REGISTER, SYS_IO_URING_SETUP,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWN, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID,
     SYS_GETEUID, SYS_GETGID, SYS_GETRESGID, SYS_GETRESUID, SYS_SETFSGID, SYS_SETFSUID,
@@ -345,6 +345,7 @@ const JSET: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
 const RET: u16 = 0x06; // BPF_RET | BPF_K
 
 const RET_ALLOW: u32 = 0x7fff_0000;
+const RET_ERRNO: u32 = 0x0005_0000;
 const RET_TRAP: u32 = 0x0003_0000;
 const AUDIT_ARCH_AARCH64: u32 = 0xc000_00b7;
 const TRAP_DATA: u16 = 0x4147; // 'AG'
@@ -394,6 +395,14 @@ const _: () = {
     assert!(core::mem::offset_of!(Ksigcontext, regs) == 8);
 };
 
+/// Syscalls answered directly with `-ENOSYS` inside seccomp BPF (zero SIGSYS overhead).
+const ENOSYS_SYSCALLS: &[u32] = &[
+    SYS_CLONE3 as u32,
+    SYS_IO_URING_SETUP as u32,
+    SYS_IO_URING_ENTER as u32,
+    SYS_IO_URING_REGISTER as u32,
+];
+
 const TRAPPED_SYSCALLS: &[u32] = &[
     // Hot path first to minimize BPF linear JEQ evaluations on trapped syscalls.
     SYS_OPENAT as u32,
@@ -415,7 +424,6 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_LINKAT as u32,
     SYS_CHDIR as u32,
     SYS_FCHDIR as u32,
-    SYS_UTIMENSAT as u32,
     SYS_FCHMODAT as u32,
     SYS_FCHMODAT2 as u32,
     SYS_FCHOWNAT as u32,
@@ -426,9 +434,6 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_CONNECT as u32,
     SYS_GETSOCKNAME as u32,
     SYS_GETPEERNAME as u32,
-    SYS_RT_SIGACTION as u32,
-    SYS_CLONE3 as u32,
-    SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
     SYS_MKNODAT as u32,
@@ -487,7 +492,7 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
         jt: 0,
         jf: 0,
         k: RET_ALLOW,
-    }; 128];
+    }; 160];
     let mut i = 0usize;
 
     // 1. Arch check: AArch64 only.
@@ -501,6 +506,13 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     // 2. Load syscall nr FIRST (keeps Linux 5.11+ SECCOMP_CACHE active for all untrapped syscalls!).
     prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 0 };
     i += 1;
+
+    let enosys_jump_start = i;
+    for &nr in ENOSYS_SYSCALLS {
+        prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
+        i += 1;
+    }
+    let enosys_jump_end = i;
 
     let trap_jump_start = i;
     for &nr in TRAPPED_SYSCALLS {
@@ -560,8 +572,26 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RT_SIGPROCMASK as u32 };
     i += 1;
 
+    // Special-case SYS_UTIMENSAT / SYS_ACCEPT: allow NULL args[1] (futimens / accept(fd,NULL,NULL)) on kernel fast path.
+    let utimensat_j_idx = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_UTIMENSAT as u32 };
+    i += 1;
+    let accept_j_idx = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_ACCEPT as u32 };
+    i += 1;
+
+    // Special-case SYS_RT_SIGACTION: allow query-only calls (args[0] != SIGSYS && args[1] == NULL) on kernel fast path.
+    let sigaction_j_idx = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RT_SIGACTION as u32 };
+    i += 1;
+
     // Default fast path: allow untrapped syscalls without ever reading instruction_pointer.
     prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
+    i += 1;
+
+    // Direct -ENOSYS return for clone3 / io_uring (zero SIGSYS overhead).
+    let enosys_idx = i;
+    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ERRNO | (ENOSYS as u32) };
     i += 1;
 
     // clone_check: load args[0] (clone_flags, offset 16) and trap iff CLONE_VFORK is set.
@@ -620,8 +650,46 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
     i += 1;
 
+    // arg1_check (utimensat/accept): load args[1] (offset 24 lo, 28 hi); allow immediately if NULL.
+    let arg1_check_idx = i;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 24 };
+    i += 1;
+    let arg1_lo_j = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
+    i += 1;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 28 };
+    i += 1;
+    let arg1_hi_j = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
+    i += 1;
+    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
+    i += 1;
+
+    // sigaction_check: trap if args[0] == SIGSYS; otherwise allow iff args[1] == NULL.
+    let sigaction_check_idx = i;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 16 };
+    i += 1;
+    let sigaction_sigsys_j = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SIGSYS as u32 };
+    i += 1;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 24 };
+    i += 1;
+    let sigaction_lo_j = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
+    i += 1;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 28 };
+    i += 1;
+    let sigaction_hi_j = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
+    i += 1;
+    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
+    i += 1;
+
     // Trap tail: patch all JEQ/JSET jumps to land at their targets.
     let trap_idx = i;
+    for j in enosys_jump_start..enosys_jump_end {
+        prog[j].jt = (enosys_idx - j - 1) as u8;
+    }
     for j in trap_jump_start..trap_jump_end {
         prog[j].jt = (trap_idx - j - 1) as u8;
     }
@@ -630,6 +698,9 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[recvfrom_j_idx].jt = (arg4_check_idx - recvfrom_j_idx - 1) as u8;
     prog[prctl_j_idx].jt = (prctl_check_idx - prctl_j_idx - 1) as u8;
     prog[sigmask_j_idx].jt = (sigmask_check_idx - sigmask_j_idx - 1) as u8;
+    prog[utimensat_j_idx].jt = (arg1_check_idx - utimensat_j_idx - 1) as u8;
+    prog[accept_j_idx].jt = (arg1_check_idx - accept_j_idx - 1) as u8;
+    prog[sigaction_j_idx].jt = (sigaction_check_idx - sigaction_j_idx - 1) as u8;
     prog[clone_trap_j].jt = (trap_idx - clone_trap_j - 1) as u8;
     prog[arg4_lo_j].jf = (trap_idx - arg4_lo_j - 1) as u8;
     prog[arg4_hi_j].jf = (trap_idx - arg4_hi_j - 1) as u8;
@@ -637,6 +708,11 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[sigmask_unblock_j].jt = (sigmask_allow_idx - sigmask_unblock_j - 1) as u8;
     prog[sigmask_lo_j].jf = (trap_idx - sigmask_lo_j - 1) as u8;
     prog[sigmask_hi_j].jf = (trap_idx - sigmask_hi_j - 1) as u8;
+    prog[arg1_lo_j].jf = (trap_idx - arg1_lo_j - 1) as u8;
+    prog[arg1_hi_j].jf = (trap_idx - arg1_hi_j - 1) as u8;
+    prog[sigaction_sigsys_j].jt = (trap_idx - sigaction_sigsys_j - 1) as u8;
+    prog[sigaction_lo_j].jf = (trap_idx - sigaction_lo_j - 1) as u8;
+    prog[sigaction_hi_j].jf = (trap_idx - sigaction_hi_j - 1) as u8;
 
     // Whitelist calls originating from our own `agclio_syscall_gadget` and
     // `agclio_bounce_wait` (`svc #0` -> PC = ret). Both live 8 bytes apart in `.text`.
@@ -1412,7 +1488,7 @@ unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
     let flags=how[0] as usize;
     let trailing_slash=raw[rlen-1]==b'/';
     let follow_last=trailing_slash || ((flags&O_NOFOLLOW)==0 && (flags&(O_CREAT|O_EXCL))!=(O_CREAT|O_EXCL));
-    let (_,mut hlen,kind)=match resolve_guest_path_with_work(cfg,&base[..baselen],&raw[..rlen],
+    let (glen,mut hlen,kind)=match resolve_guest_path_with_work(cfg,&base[..baselen],&raw[..rlen],
         follow_last,&mut slot.g,&mut slot.h,&mut slot.path.rem,&mut slot.path.link){Ok(v)=>v,Err(e)=>return e};
     if kind==MountKind::ReadOnlyBind && ((flags&3)!=0 || (flags&(O_CREAT|O_TMPFILE_BIT|crate::sys::O_TRUNC))!=0){
         return -EROFS;
@@ -1435,6 +1511,11 @@ unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
     let r=syscall4(SYS_OPENAT2,AT_FDCWD as usize,slot.h.as_ptr() as usize,how.as_ptr() as usize,HOW_SIZE);
     if l2s_nofollow && flags&O_PATH==0 && r == -ELOOP && maybe_deref_l2s_host(cfg,&mut slot.h).is_some() {
         return syscall4(SYS_OPENAT2,AT_FDCWD as usize,slot.h.as_ptr() as usize,how.as_ptr() as usize,HOW_SIZE);
+    }
+    if r == -EACCES {
+        if let Some(fd) = crate::procfs_fallback::try_open_restricted_proc(cfg, &slot.g[..glen], flags) {
+            return fd;
+        }
     }
     r
 }}
@@ -1525,7 +1606,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             let flags = x[2] as usize;
             let follow_last = (flags & O_NOFOLLOW) == 0;
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
-                Ok((_, hlen, kind)) => {
+                Ok((glen, hlen, kind)) => {
                     if kind == MountKind::ReadOnlyBind
                         && ((flags & 0o3) != 0 || (flags & O_CREAT) != 0 || (flags & O_TMPFILE_BIT) != 0)
                     {
@@ -1549,6 +1630,11 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                     // The kernel still enforces O_NOFOLLOW on the backing name.
                     if l2s_nofollow && flags&O_PATH==0 && r == -ELOOP && maybe_deref_l2s_host(cfg,h).is_some() {
                         return syscall4(SYS_OPENAT,AT_FDCWD as usize,h.as_ptr() as usize,flags,x[3] as usize);
+                    }
+                    if r == -EACCES {
+                        if let Some(fd) = crate::procfs_fallback::try_open_restricted_proc(cfg, &g[..glen], flags) {
+                            return fd;
+                        }
                     }
                     r
                 }
@@ -2993,14 +3079,15 @@ pub unsafe extern "C" fn agclio_sigsys_entry(
         return;
     }
     let nr = si.syscall as usize;
-    if is_small_altstack_from_normal_stack(&(*uc).stack)
+    let small_alt = is_small_altstack_from_normal_stack(&(*uc).stack);
+    if small_alt
         && (nr == SYS_OPENAT || nr == SYS_OPENAT2 || nr == SYS_ACCEPT)
         && try_bounce_blocking(&*(&raw const RUNTIME_CFG), nr, mctx)
     {
         return;
     }
     mctx.regs[0] = agclio_sigsys_dispatch(nr, &mut mctx.regs, &mut mctx.sp) as u64;
-    if si.call_addr >= 4 {
+    if !small_alt && si.call_addr >= 4 {
         crate::rewrite::try_lazy_rewrite_site(si.call_addr - 4, nr);
     }
 }}
@@ -3042,6 +3129,8 @@ fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
     match nr {
         SYS_CLONE => (x[0] as usize & CLONE_VFORK) != 0,
         SYS_SENDTO | SYS_RECVFROM => x[4] != 0,
+        SYS_UTIMENSAT | SYS_ACCEPT => x[1] != 0,
+        SYS_RT_SIGACTION => (x[0] as usize) == SIGSYS || x[1] != 0,
         SYS_PRCTL => (x[0] as usize) == PR_GET_AUXV,
         SYS_RT_SIGPROCMASK => {
             let how = x[0] as usize;
@@ -3056,6 +3145,12 @@ unsafe extern "C" fn agclio_tramp_dispatch_inner(regs: *mut u64, user_sp: *mut u
     let x = &mut *(regs as *mut [u64; 31]);
     let sp = &mut *user_sp;
     let nr = x[8] as usize;
+    if matches!(
+        nr,
+        SYS_CLONE3 | SYS_IO_URING_SETUP | SYS_IO_URING_ENTER | SYS_IO_URING_REGISTER
+    ) {
+        return -ENOSYS;
+    }
     let cfg = &*(&raw const RUNTIME_CFG);
     if is_trapped_by_filter(cfg, nr, x) {
         agclio_sigsys_dispatch(nr, x, sp)

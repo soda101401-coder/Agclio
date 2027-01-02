@@ -9,6 +9,7 @@ mod exec_reclaim;
 mod guest_memory;
 pub mod fmt;
 pub mod path;
+pub mod procfs_fallback;
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 pub mod rewrite;

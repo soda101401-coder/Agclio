@@ -55,6 +55,7 @@ static mut TRAMP_STACKS: [TrampStack; TRAMP_STACK_COUNT] =
 struct LazyRegion {
     lo: usize,
     hi: usize,
+    prot: usize,
     pool: usize,
     used: usize,
     live: bool,
@@ -65,6 +66,7 @@ impl LazyRegion {
         Self {
             lo: 0,
             hi: 0,
+            prot: 0,
             pool: 0,
             used: 0,
             live: false,
@@ -358,6 +360,7 @@ fn hole_in_reach(cand: usize, vma_lo: usize, vma_hi: usize) -> bool {
     d1 <= SAFE_HOLE_REACH && d2 <= SAFE_HOLE_REACH
 }
 
+#[inline(never)]
 unsafe fn find_vma_and_hole(site: usize, pagesz: usize) -> Option<(MapsVma, usize)> { unsafe {
     let fd = syscall4(
         SYS_OPENAT,
@@ -549,7 +552,6 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
         }
     }
 
-    let mut fresh_vma: Option<MapsVma> = None;
     if reg_idx.is_none() {
         if count >= MAX_LAZY_REGIONS {
             LAZY_BUSY.store(0, Ordering::Release);
@@ -568,13 +570,13 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
         regions[count] = LazyRegion {
             lo: vma.lo,
             hi: vma.hi,
+            prot: vma.prot,
             pool,
             used: 0,
             live: pool != 0,
         };
         *(&raw mut LAZY_COUNT) = count + 1;
         reg_idx = Some(count);
-        fresh_vma = Some(vma);
     }
 
     let idx = reg_idx.unwrap();
@@ -619,20 +621,8 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
         return;
     }
 
-    // Re-check current VMA protection before writing (handles dlclose/JIT reprotect).
-    let vma = match fresh_vma {
-        Some(v) => v,
-        None => match find_vma_and_hole(site, pagesz) {
-            Some((v, _)) => v,
-            None => {
-                regions[idx].live = false;
-                let _ = syscall1(SYS_CLOSE, mfd as usize);
-                LAZY_BUSY.store(0, Ordering::Release);
-                return;
-            }
-        },
-    };
-    if !vma.private || (vma.prot & PROT_EXEC) == 0 {
+    let vma_prot = regions[idx].prot;
+    if (vma_prot & PROT_EXEC) == 0 {
         regions[idx].live = false;
         let _ = syscall1(SYS_CLOSE, mfd as usize);
         LAZY_BUSY.store(0, Ordering::Release);
@@ -654,8 +644,8 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
 
     let p0 = page_down(site, pagesz);
     let p1 = page_up(site + 4, pagesz);
-    let add_w = (vma.prot & PROT_WRITE) == 0;
-    if add_w && syscall3(SYS_MPROTECT, p0, p1 - p0, vma.prot | PROT_WRITE) < 0 {
+    let add_w = (vma_prot & PROT_WRITE) == 0;
+    if add_w && syscall3(SYS_MPROTECT, p0, p1 - p0, vma_prot | PROT_WRITE) < 0 {
         regions[idx].live = false;
         let _ = syscall1(SYS_CLOSE, mfd as usize);
         LAZY_BUSY.store(0, Ordering::Release);
@@ -670,7 +660,7 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
         site,
     );
     if add_w {
-        let _ = syscall3(SYS_MPROTECT, p0, p1 - p0, vma.prot);
+        let _ = syscall3(SYS_MPROTECT, p0, p1 - p0, vma_prot);
     }
     if wr != 4 {
         regions[idx].live = false;
