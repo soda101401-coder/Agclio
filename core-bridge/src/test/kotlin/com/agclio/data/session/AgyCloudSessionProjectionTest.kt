@@ -16,12 +16,6 @@ class AgyCloudSessionProjectionTest {
     private val key = SessionKey("work", ProviderId.AGY, "native-cloud-conversation")
     private val draft = Conversation(id = "agy-new-test", agent = AgentKind.AGY,
         cloudProjectId = project, workspaceUri = "file:///wrong-local", workingDirectory = "/wrong-local")
-    private val nativeCloud = buildJsonObject {
-        put("cloud", true)
-        put("cloudProjectId", project)
-        put("cloudEnvironmentId", "native-cloud-environment")
-        put("cloudAccount", owner.account)
-    }
 
     @Test
     fun realCloudPresentedReceiptDoesNotBecomeLocalEvenWithLocalLookingPaths() {
@@ -96,16 +90,29 @@ class AgyCloudSessionProjectionTest {
 
     @Test
     fun nativeCloudHistoryAndUnknownProjectStayCloudAndPartialFramesDoNotClearIdentity() {
-        val summary = SessionSummary(key = key, title = "Cloud", cwd = "/guest/cloud", nativeExt = nativeCloud)
+        val summary = SessionSummary(
+            key = key,
+            title = "Cloud",
+            cwd = "/guest/cloud",
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(cloud = true, cloudProjectId = project),
+            ),
+        )
         val conversation = summary.toConversation()
         assertTrue(conversation.isCloud)
         assertEquals(project, conversation.cloudProjectId)
         assertNull(conversation.workingDirectory)
-        val unknown = summary.copy(nativeExt = buildJsonObject { put("cloud", true) }).toConversation()
+        val unknown = summary.copy(
+            canonicalMeta = SessionCanonicalMeta(providerPresentation = SessionProviderPresentation(cloud = true)),
+        ).toConversation()
         assertTrue(unknown.isCloud)
         assertEquals("", unknown.cloudProjectId)
         assertNull(unknown.workingDirectory)
-        val local = summary.copy(nativeExt = buildJsonObject { put("cloud", false); put("cloudProjectId", "unrelated") }).toConversation()
+        val local = summary.copy(
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(cloud = false, cloudProjectId = "unrelated"),
+            ),
+        ).toConversation()
         assertEquals(false, local.isCloud)
         assertEquals("/guest/cloud", local.workingDirectory)
         assertEquals(project, conversation.withAgyCloudSnapshot(SessionProviderPresentation()).cloudProjectId)

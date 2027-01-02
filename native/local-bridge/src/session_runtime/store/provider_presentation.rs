@@ -16,9 +16,12 @@ fn int_code(value:&Value)->Option<i32>{value.as_i64().or_else(||value.as_str().a
 fn quota_code(value:&Value)->bool{int_code(value)==Some(-32003)}
 
 pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentation>{
-    let ext=&snapshot.native_ext;
+    derive_from_ext(snapshot.key.provider, &snapshot.native_ext)
+}
+
+pub(crate) fn derive_from_ext(provider: ProviderId, ext: &Value)->Option<SessionProviderPresentation>{
     let mut projection=SessionProviderPresentation::default();
-    match snapshot.key.provider {
+    match provider {
         ProviderId::Acp=>{
             projection.acp_provider=trimmed(&ext["acpProvider"]).or_else(||trimmed(&ext["providerId"]));
             projection.acp_provider_name=trimmed(&ext["acpProviderName"]).or_else(||trimmed(&ext["providerName"]));
@@ -59,7 +62,7 @@ pub(super) fn derive(snapshot:&SessionSnapshot)->Option<SessionProviderPresentat
             projection.revert_staged=boolean(&ext["revertStaged"]);
         }
         ProviderId::Agy=>{
-            projection.background_activity=ext["fullyIdle"].as_bool()==Some(false)||ext["fullyIdle"].as_str()==Some("false");
+            projection.background_activity=ext["fullyIdle"].as_bool()==Some(false)||ext["fullyIdle"].as_str()==Some("false")||ext["notFullyIdle"].as_bool()==Some(true);
             projection.cloud=ext["cloud"].as_bool();
             if boolean(&ext["cloud"]) {
                 projection.cloud_project_id=trimmed(&ext["cloudProjectId"]);

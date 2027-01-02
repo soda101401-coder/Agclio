@@ -899,31 +899,55 @@ async fn provider_auth_stream(State(runtime):State<SessionRuntime>,headers:Heade
 }
 
 pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
-    if summary.native_ext["historySource"]=="codexStateSqlite" {
-        // Read-only native DB metadata has no live runtime/approval receipt.
-        return;
+    let cold_sqlite = summary.native_ext["historySource"] == "codexStateSqlite";
+    let mut had_snapshot = false;
+    if !cold_sqlite {
+        if let Some(snap) = store.snapshot(&summary.key) {
+            had_snapshot = true;
+            let pending = snap.pending_approvals.len();
+            summary.pending_approval_count = pending.min(u32::MAX as usize) as u32;
+            summary.canonical_meta = snap.canonical_meta.clone();
+            if pending > 0 {
+                summary.phase = types::RunPhase::WaitingApproval;
+                if !summary.native_ext.is_object() {
+                    summary.native_ext = json!({});
+                }
+                if let Some(obj) = summary.native_ext.as_object_mut() {
+                    obj.insert("pendingApprovalCount".into(), json!(pending));
+                }
+            } else if summary.phase == types::RunPhase::Idle && snap.run_state.phase != types::RunPhase::Idle {
+                summary.phase = snap.run_state.phase;
+            }
+        }
     }
-    let Some(snap) = store.snapshot(&summary.key) else {
-        summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
-        return;
-    };
-    let pending = snap.pending_approvals.len();
-    summary.pending_approval_count = pending.min(u32::MAX as usize) as u32;
-    summary.canonical_meta = snap.canonical_meta.clone();
     if summary.canonical_meta.runtime_id.is_none() {
         summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
     }
-    if pending > 0 {
-        summary.phase = types::RunPhase::WaitingApproval;
-        if !summary.native_ext.is_object() {
-            summary.native_ext = json!({});
-        }
-        if let Some(obj) = summary.native_ext.as_object_mut() {
-            obj.insert("pendingApprovalCount".into(), json!(pending));
-        }
-    } else if summary.phase == types::RunPhase::Idle && snap.run_state.phase != types::RunPhase::Idle {
-        summary.phase = snap.run_state.phase;
+    if !had_snapshot && summary.native_ext.get("archived").and_then(serde_json::Value::as_bool) == Some(true) {
+        summary.canonical_meta.archived = true;
     }
+    if summary.canonical_meta.provider_presentation.is_none() {
+        summary.canonical_meta.provider_presentation =
+            store::derive_provider_presentation(summary.key.provider, &summary.native_ext);
+    }
+    let summary_meta = if !summary.native_ext.is_null() || summary.canonical_meta.summary_meta.is_none() {
+        store::derive_summary_meta(summary.key.provider, &summary.key.conversation_id, &summary.native_ext)
+    } else {
+        summary.canonical_meta.summary_meta.clone().unwrap_or_default()
+    };
+    if !cold_sqlite {
+        let ext_pending = summary
+            .native_ext
+            .get("pendingApprovalCount")
+            .and_then(serde_json::Value::as_u64)
+            .map(|v| v.min(u32::MAX as u64) as u32)
+            .unwrap_or(0);
+        summary.pending_approval_count = summary
+            .pending_approval_count
+            .max(ext_pending)
+            .max(summary_meta.waiting_step_count);
+    }
+    summary.canonical_meta.summary_meta = Some(summary_meta);
 }
 
 async fn list_sessions(

@@ -211,10 +211,12 @@ class SessionSnapshotMapperTest {
         val acpSummary = SessionSummary(
             key = SessionKey("default", ProviderId.ACP, "acp-1"),
             title = "ACP Task",
-            nativeExt = buildJsonObject {
-                put("acpProvider", JsonPrimitive("gemini-cli"))
-                put("acpProviderName", JsonPrimitive("Gemini CLI"))
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(
+                    acpProvider = "gemini-cli",
+                    acpProviderName = "Gemini CLI",
+                ),
+            ),
         )
         val acpConv = acpSummary.toConversation()
         assertEquals("gemini-cli", acpConv.acpProvider)
@@ -245,13 +247,15 @@ class SessionSnapshotMapperTest {
             title = "Historical",
             cwd = "/root/private",
             updatedAtMs = 1700000000200L,
-            nativeExt = buildJsonObject { put("createdAtMs", JsonPrimitive(1700000000000L)) },
+            canonicalMeta = SessionCanonicalMeta(
+                summaryMeta = CanonicalSummaryMeta(createdAtMs = 1700000000000L),
+            ),
         )
         val mapped = old.toConversation()
         assertEquals(1700000000000L, mapped.createdAt)
         assertEquals(1700000000200L, mapped.updatedAt)
         assertEquals("/root/private", mapped.workingDirectory)
-        assertEquals(old.updatedAtMs, old.copy(nativeExt = kotlinx.serialization.json.JsonNull).toConversation().createdAt)
+        assertEquals(old.updatedAtMs, old.copy(canonicalMeta = SessionCanonicalMeta()).toConversation().createdAt)
     }
 
     @Test
@@ -260,13 +264,15 @@ class SessionSnapshotMapperTest {
             key = SessionKey("default", ProviderId.CODEX, "cold"),
             title = "Native history",
             updatedAtMs = 1700000000000L,
-            nativeExt = buildJsonObject {
-                put("workspaceUri", JsonPrimitive("file:///opt/agclio/projects/known"))
-                put("preview", JsonPrimitive("Recovered native preview"))
-                put("pinned", JsonPrimitive(true))
-                put("archived", JsonPrimitive(true))
-                put("hideFromConversationList", JsonPrimitive(true))
-            },
+            canonicalMeta = SessionCanonicalMeta(
+                archived = true,
+                summaryMeta = CanonicalSummaryMeta(
+                    workspaceUri = "file:///opt/agclio/projects/known",
+                    preview = "Recovered native preview",
+                    pinned = true,
+                    hideFromConversationList = true,
+                ),
+            ),
         ).toConversation()
         assertEquals("file:///opt/agclio/projects/known", row.workspaceUri)
         assertNull(row.workingDirectory)
@@ -281,9 +287,7 @@ class SessionSnapshotMapperTest {
             key = SessionKey("work", ProviderId.CODEX, "codex-wait"),
             title = "Needs Approval",
             phase = RunPhase.WAITING_APPROVAL,
-            nativeExt = buildJsonObject {
-                put("pendingApprovalCount", JsonPrimitive(2))
-            },
+            pendingApprovalCount = 2,
         ).toConversation()
         assertTrue(waitingWithCount.awaitingApproval)
         assertEquals(2, waitingWithCount.waitingStepCount)

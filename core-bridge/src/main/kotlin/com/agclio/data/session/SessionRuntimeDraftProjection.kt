@@ -176,12 +176,6 @@ internal fun claudeTurnParams(
     modelId?.takeIf(String::isNotBlank)?.let { put("model", it) }
 }
 
-/** Empty project ID is a native cloud session whose project is not yet known, not a local workspace. */
-internal fun JsonElement.agyCloudProjectId(): String? {
-    val ext = this as? JsonObject ?: return null
-    if ((ext["cloud"] as? JsonPrimitive)?.booleanOrNull != true) return null
-    return (ext["cloudProjectId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
-}
 
 /** Empty project ID is a native cloud session whose project is not yet known, not a local workspace. */
 internal fun SessionSnapshot.canonicalCloudProjectId(): String? {

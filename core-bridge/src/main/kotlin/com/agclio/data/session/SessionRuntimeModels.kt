@@ -361,6 +361,24 @@ data class SessionCanonicalMeta(
     val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
     val planProjectionComplete: Boolean = false,
     val subagentProjectionComplete: Boolean = false,
+    val summaryMeta: CanonicalSummaryMeta? = null,
+)
+
+@Serializable
+data class CanonicalSummaryMeta(
+    val createdAtMs: Long? = null,
+    val preview: String? = null,
+    val workspaceUri: String? = null,
+    val pinned: Boolean = false,
+    val hasUnread: Boolean = false,
+    val notFullyIdle: Boolean = false,
+    val hideFromConversationList: Boolean = false,
+    val parentConversationId: String? = null,
+    val subagentRole: String? = null,
+    val runStatus: String? = null,
+    val runSummary: String? = null,
+    val stepCount: Int = 0,
+    val waitingStepCount: Int = 0,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */

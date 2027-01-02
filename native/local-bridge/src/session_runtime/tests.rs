@@ -991,6 +991,70 @@ fn native_history_title_is_not_rewritten_by_legacy_provisional_seed() {
 }
 
 #[test]
+fn enrich_session_summary_projects_canonical_summary_meta_for_cold_and_live_rows() {
+    let store = SessionStore::new();
+    // Cold codexStateSqlite row still gets summary_meta + archived without live approval state.
+    let mut cold = SessionSummary {
+        key: SessionKey::validated("work", ProviderId::Codex, "cold-1").unwrap(),
+        title: "Cold".into(),
+        cwd: None,
+        updated_at_ms: 2000,
+        phase: RunPhase::Idle,
+        pending_approval_count: 0,
+        canonical_meta: Default::default(),
+        native_ext: json!({
+            "historySource": "codexStateSqlite",
+            "createdAtMs": 1500,
+            "preview": "Saved preview",
+            "pinned": true,
+            "archived": true,
+            "hideFromConversationList": true
+        }),
+    };
+    super::enrich_session_summary(&store, &mut cold);
+    assert!(cold.canonical_meta.archived);
+    let sm = cold.canonical_meta.summary_meta.as_ref().unwrap();
+    assert_eq!(sm.created_at_ms, Some(1500));
+    assert_eq!(sm.preview.as_deref(), Some("Saved preview"));
+    assert!(sm.pinned && sm.hide_from_conversation_list);
+
+    // Claude parentId + OpenCode parentID both normalize to parent_conversation_id.
+    let mut claude_child = SessionSummary {
+        key: SessionKey::validated("work", ProviderId::Claude, "child-1").unwrap(),
+        title: "Sub".into(),
+        cwd: None,
+        updated_at_ms: 2000,
+        phase: RunPhase::Idle,
+        pending_approval_count: 0,
+        canonical_meta: Default::default(),
+        native_ext: json!({ "parentId": "root-claude", "agentType": "explore" }),
+    };
+    super::enrich_session_summary(&store, &mut claude_child);
+    let csm = claude_child.canonical_meta.summary_meta.as_ref().unwrap();
+    assert_eq!(csm.parent_conversation_id.as_deref(), Some("root-claude"));
+    assert_eq!(csm.subagent_role.as_deref(), Some("explore"));
+
+    // AGY cloud + notFullyIdle + waitingStepCount project cleanly; live snapshot archived=false overrides stale native_ext.
+    let agy_key = SessionKey::validated("work", ProviderId::Agy, "agy-1").unwrap();
+    store.apply_delta(&agy_key, SessionDelta::NativeExtPatched { patch: json!({ "archived": false, "cloud": true }) });
+    let mut agy_summary = SessionSummary {
+        key: agy_key,
+        title: "Cloud".into(),
+        cwd: None,
+        updated_at_ms: 2000,
+        phase: RunPhase::Idle,
+        pending_approval_count: 0,
+        canonical_meta: Default::default(),
+        native_ext: json!({ "archived": true, "cloud": true, "notFullyIdle": true, "waitingStepCount": 2 }),
+    };
+    super::enrich_session_summary(&store, &mut agy_summary);
+    assert!(!agy_summary.canonical_meta.archived);
+    assert_eq!(agy_summary.pending_approval_count, 2);
+    assert_eq!(agy_summary.canonical_meta.provider_presentation.as_ref().unwrap().cloud, Some(true));
+    assert!(agy_summary.canonical_meta.summary_meta.as_ref().unwrap().not_fully_idle);
+}
+
+#[test]
 fn flush_dirty_persists_unflushed_streaming_deltas_on_shutdown() {
     let dir = std::env::temp_dir().join(format!(
         "agclio_flush_dirty_test_{}_{}",

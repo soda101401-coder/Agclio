@@ -2292,7 +2292,60 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         turn_summaries,
         plan_projection_complete: true,
         subagent_projection_complete: true,
+        summary_meta: Some(derive_summary_meta(
+            snapshot.key.provider,
+            &snapshot.key.conversation_id,
+            &snapshot.native_ext,
+        )),
     };
+}
+
+pub(crate) fn derive_provider_presentation(
+    provider: ProviderId,
+    ext: &Value,
+) -> Option<super::types::SessionProviderPresentation> {
+    provider_presentation::derive_from_ext(provider, ext)
+}
+
+pub(crate) fn derive_summary_meta(
+    provider: ProviderId,
+    conversation_id: &str,
+    ext: &Value,
+) -> super::types::CanonicalSummaryMeta {
+    let is_agy = provider == ProviderId::Agy;
+    let nonblank = |key: &str| {
+        ext.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let flag = |key: &str| ext.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let count = |key: &str| {
+        ext.get(key)
+            .and_then(Value::as_u64)
+            .map(|v| v.min(u32::MAX as u64) as u32)
+            .unwrap_or(0)
+    };
+    let parent_conversation_id = nonblank("parentConversationId")
+        .or_else(|| nonblank("parentID"))
+        .or_else(|| nonblank("parentId"))
+        .filter(|p| p != conversation_id);
+    super::types::CanonicalSummaryMeta {
+        created_at_ms: ext.get("createdAtMs").and_then(Value::as_i64).filter(|&v| v > 0),
+        preview: nonblank("preview"),
+        workspace_uri: nonblank("workspaceUri"),
+        pinned: flag("pinned"),
+        has_unread: is_agy && flag("markedAsUnread"),
+        not_fully_idle: is_agy && (flag("notFullyIdle") || ext.get("fullyIdle").and_then(Value::as_bool) == Some(false)),
+        hide_from_conversation_list: flag("hideFromConversationList"),
+        parent_conversation_id,
+        subagent_role: nonblank("subagentRole").or_else(|| nonblank("agentType")),
+        run_status: if is_agy { nonblank("runStatus") } else { None },
+        run_summary: nonblank("runSummary"),
+        step_count: if is_agy { count("stepCount") } else { 0 },
+        waiting_step_count: if is_agy { count("waitingStepCount") } else { 0 },
+    }
 }
 
 fn merge_json(target: &mut Value, patch: &Value) {

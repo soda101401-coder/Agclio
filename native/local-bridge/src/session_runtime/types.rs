@@ -669,6 +669,41 @@ pub struct SessionCanonicalMeta {
     /// Native subagent rows and their lifecycle are authoritative on this wire.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subagent_projection_complete: bool,
+    /// Authoritative session list/summary metadata projected from driver `native_ext`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_meta: Option<CanonicalSummaryMeta>,
+}
+
+/// Authoritative session list/summary metadata projected by Rust from driver `native_ext`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalSummaryMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_fully_idle: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_from_conversation_list: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_conversation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub step_count: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub waiting_step_count: u32,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -769,6 +804,7 @@ impl SessionCanonicalMeta {
             && self.turn_summaries.is_none()
             && !self.plan_projection_complete
             && !self.subagent_projection_complete
+            && self.summary_meta.is_none()
     }
 }
 

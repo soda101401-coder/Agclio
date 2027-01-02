@@ -1,12 +1,13 @@
 package com.agclio.data.agent.opencode
 
+import com.agclio.data.session.CanonicalSummaryMeta
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RunPhase
+import com.agclio.data.session.SessionCanonicalMeta
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionSummary
 import com.agclio.data.session.toConversation
 import com.agclio.domain.model.AgentRunPhase
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +19,9 @@ class OpenCodeChildInteractionProjectionTest {
             title = id,
             phase = if (count > 0) RunPhase.WAITING_APPROVAL else RunPhase.IDLE,
             pendingApprovalCount = count,
-            nativeExt = Json.parseToJsonElement("""{"parentID":"$parent"}"""),
+            canonicalMeta = SessionCanonicalMeta(
+                summaryMeta = CanonicalSummaryMeta(parentConversationId = parent),
+            ),
         ).toConversation()
 
     @Test fun rustDirectoryParentAndPendingCountReachExistingChildHint() {

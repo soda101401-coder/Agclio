@@ -409,14 +409,16 @@ internal fun Conversation.withConfirmedAcpIdentity(key: SessionKey, presentation
 }
 
 fun SessionSummary.toConversation(): Conversation {
-    val ext = nativeExt.objOrNull()
+    val presentation = canonicalMeta.providerPresentation
+    val summaryMeta = canonicalMeta.summaryMeta
     val runPhase = phase.toAgentRunPhase()
     val isAgy = key.provider == ProviderId.AGY
-    val cloudProject = if (isAgy) canonicalMeta.providerPresentation?.cloudProjectId ?: nativeExt.agyCloudProjectId() else null
+    val cloudProject = if (isAgy && presentation?.cloud == true) {
+        presentation.cloudProjectId.orEmpty()
+    } else null
     val pendingApprovals = maxOf(
         pendingApprovalCount,
-        ext?.int("pendingApprovalCount") ?: 0,
-        if (isAgy) ext?.int("waitingStepCount") ?: 0 else 0,
+        if (isAgy) summaryMeta?.waitingStepCount ?: 0 else 0,
         0,
     )
     val awaitingApproval = runPhase == AgentRunPhase.WAITING_APPROVAL || pendingApprovals > 0
@@ -431,32 +433,29 @@ fun SessionSummary.toConversation(): Conversation {
         title = title.ifBlank { "Conversation" },
         sessionId = key.conversationId,
         workingDirectory = if (cloudProject != null) null else cwd,
-        workspaceUri = if (cloudProject != null || ext?.bool("cloud") == true) "" else
-            ext?.str("workspaceUri")?.takeIf { it.isNotBlank() } ?: RustPublicServices.workspaceIdentityUri(cwd.orEmpty()),
-        summary = ext?.str("preview")?.takeIf { it.isNotBlank() },
+        workspaceUri = if (cloudProject != null) "" else
+            summaryMeta?.workspaceUri?.takeIf { it.isNotBlank() } ?: RustPublicServices.workspaceIdentityUri(cwd.orEmpty()),
+        summary = summaryMeta?.preview?.takeIf { it.isNotBlank() },
         cloudProjectId = cloudProject,
-        createdAt = ext?.long("createdAtMs")?.takeIf { it > 0L } ?: updatedAtMs,
+        createdAt = summaryMeta?.createdAtMs?.takeIf { it > 0L } ?: updatedAtMs,
         updatedAt = updatedAtMs,
         isRunning = runPhase.isActive,
-        notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,
-        runStatus = if (isAgy) ext?.str("runStatus") ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
-        stepCount = if (isAgy) (ext?.int("stepCount") ?: 0).coerceAtLeast(0) else 0,
-        pinned = ext?.bool("pinned") == true,
-        hasUnread = isAgy && ext?.bool("markedAsUnread") == true,
+        notFullyIdle = isAgy && (summaryMeta?.notFullyIdle == true || presentation?.backgroundActivity == true),
+        runStatus = if (isAgy) summaryMeta?.runStatus ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
+        stepCount = if (isAgy) (summaryMeta?.stepCount ?: 0).coerceAtLeast(0) else 0,
+        pinned = summaryMeta?.pinned == true,
+        hasUnread = isAgy && summaryMeta?.hasUnread == true,
         awaitingApproval = awaitingApproval,
         waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
-        archived = ext?.bool("archived") ?: canonicalMeta.archived,
-        parentConversationId = when (key.provider) {
-            ProviderId.OPENCODE -> ext?.str("parentID") ?: ext?.str("parentConversationId")
-            else -> ext?.str("parentConversationId")
-        }?.takeUnless { it == key.conversationId },
-        subagentRole = ext?.str("subagentRole"),
-        hideFromConversationList = ext?.bool("hideFromConversationList") == true,
+        archived = canonicalMeta.archived,
+        parentConversationId = summaryMeta?.parentConversationId?.takeUnless { it == key.conversationId },
+        subagentRole = summaryMeta?.subagentRole,
+        hideFromConversationList = summaryMeta?.hideFromConversationList == true,
         runPhase = runPhase,
-        runSummary = ext?.str("runSummary"),
-        acpProvider = if (isAcp) ext?.str("acpProvider") ?: ext?.str("providerId") ?: "acp" else null,
-        acpProviderName = if (isAcp) ext?.str("acpProviderName") ?: ext?.str("providerName") else null,
+        runSummary = summaryMeta?.runSummary,
+        acpProvider = if (isAcp) presentation?.acpProvider ?: "acp" else null,
+        acpProviderName = if (isAcp) presentation?.acpProviderName else null,
     )
 }
 
