@@ -131,9 +131,9 @@ fun DsJellySearchBarHost(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = LocalLayoutDirection.current
-    var hostOrigin by remember { mutableStateOf(Offset.Zero) }
-    var hostHeight by remember { mutableStateOf(0) }
-    var collapsedOrigin by remember { mutableStateOf(Offset.Zero) }
+    val hostOriginState = remember { mutableStateOf(Offset.Zero) }
+    val hostHeightState = remember { mutableStateOf(0) }
+    val collapsedOriginState = remember { mutableStateOf(Offset.Zero) }
     val tactile = rememberDsTactileState(DsTactilePreset.CARD)
     val base = dsGroupedCardColor()
     val glyphTint = dsReadableForeground(base, MaterialTheme.colorScheme.onSurface)
@@ -146,22 +146,22 @@ fun DsJellySearchBarHost(
         Box(
             Modifier.fillMaxWidth().heightIn(min = 46.dp)
                 .onGloballyPositioned {
-                    hostOrigin = it.positionInWindow()
-                    hostHeight = it.size.height
+                    hostOriginState.value = it.positionInWindow()
+                    hostHeightState.value = it.size.height
                 },
             contentAlignment = Alignment.Center,
         ) {
             if (showCollapsed) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .onGloballyPositioned { collapsedOrigin = it.positionInWindow() }
+                        .onGloballyPositioned { collapsedOriginState.value = it.positionInWindow() }
                         .graphicsLayer {
                             alpha = if (active) searchMorphCollapsedAlpha(progress.value) else 1f
                         }
                         .drawWithContent {
                             val source = anchor.captured
                             if (anchor.takenOver && source?.grouped == true) {
-                                val slot = source.bounds.translate(-collapsedOrigin)
+                                val slot = source.bounds.translate(-collapsedOriginState.value)
                                 clipRect(slot.left, slot.top, slot.right, slot.bottom, ClipOp.Difference) {
                                     this@drawWithContent.drawContent()
                                 }
@@ -185,16 +185,22 @@ fun DsJellySearchBarHost(
                             fieldHeight.toPx(), actionSlotSize.toPx(), gap.toPx(), triggerOnEnd, rtl,
                         )
                     }
-                    var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
-                    val origin = overlayOrigin ?: (hostOrigin + Offset(
-                        0f, (hostHeight - with(density) { rowHeight.toPx() }).coerceAtLeast(0f) / 2f,
-                    ))
+                    val overlayOriginState = remember { mutableStateOf<Offset?>(null) }
+                    val rowHeightPx = with(density) { rowHeight.toPx() }
+                    val cornerRadiusPx = with(density) { 24.dp.toPx() }
                     fun frame() = searchMorphFrame(
-                        progress.value, anchor.captured?.bounds?.translate(-origin), targets.field,
-                        with(density) { 24.dp.toPx() }, rtl,
+                        progress.value,
+                        anchor.captured?.bounds?.translate(
+                            -(overlayOriginState.value ?: (hostOriginState.value + Offset(
+                                0f, (hostHeightState.value - rowHeightPx).coerceAtLeast(0f) / 2f,
+                            ))),
+                        ),
+                        targets.field,
+                        cornerRadiusPx,
+                        rtl,
                     )
                     Box(
-                        Modifier.fillMaxSize().onGloballyPositioned { overlayOrigin = it.positionInWindow() },
+                        Modifier.fillMaxSize().onGloballyPositioned { overlayOriginState.value = it.positionInWindow() },
                     ) {
                         DsTopBarCapsuleSurface(
                             color = dsMaterialCardColor(base),

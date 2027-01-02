@@ -427,7 +427,7 @@ fun DsSnapBottomSheet(
         ),
     ) {
         val dialogView = LocalView.current
-        SideEffect {
+        DisposableEffect(dialogView) {
             (dialogView.parent as? DialogWindowProvider)?.window?.apply {
                 setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
                 setDimAmount(0f)
@@ -445,6 +445,7 @@ fun DsSnapBottomSheet(
                 }
                 WindowCompat.setDecorFitsSystemWindows(this, false)
             }
+            onDispose {}
         }
 
         BackHandler(enabled = true) {

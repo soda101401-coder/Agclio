@@ -312,14 +312,19 @@ fun ApplyDialogSystemBars(surface: Color) {
 fun ApplyDialogSystemBarContrast(surface: Color) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    val lightNavigationBars = surface.luminance() > 0.179f
+    DisposableEffect(window) {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.isStatusBarContrastEnforced = false
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
+        onDispose {}
+    }
+    DisposableEffect(window, view, lightNavigationBars) {
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
+        controller.isAppearanceLightNavigationBars = lightNavigationBars
+        onDispose {}
     }
 }
