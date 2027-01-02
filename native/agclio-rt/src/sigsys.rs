@@ -18,14 +18,17 @@ use crate::sys::{
     agclio_rt_sigreturn_trampoline, agclio_syscall_gadget_ret, syscall1, syscall2, syscall3,
     syscall4, syscall5, syscall6, KernelSigAction, Kstat, SockFilter, SockFprog, AF_UNIX, AT_FDCWD,
     AT_REMOVEDIR, AT_SYMLINK_FOLLOW, AT_SYMLINK_NOFOLLOW, EACCES, EEXIST, EFAULT, EINVAL, EISDIR,
-    ELOOP, ENAMETOOLONG, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO,
+    ELOOP, ENAMETOOLONG, EBADF, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO,
     EOVERFLOW, O_CLOEXEC, O_CREAT, MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW,
     O_NONBLOCK, O_PATH, O_RDONLY, O_TMPFILE_BIT, O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV,
     PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE, SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
     SS_DISABLE, SS_ONSTACK,
     CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
-    SYS_FCHMODAT2, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
+    SYS_FCHMODAT2, SYS_FCHOWN, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID,
+    SYS_GETEUID, SYS_GETGID, SYS_GETRESGID, SYS_GETRESUID, SYS_SETFSGID, SYS_SETFSUID,
+    SYS_SETGID, SYS_SETGROUPS, SYS_SETREGID, SYS_SETRESGID, SYS_SETRESUID, SYS_SETREUID,
+    SYS_SETUID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
     SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
@@ -503,9 +506,28 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
         prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
         i += 1;
     }
-    // Only trap get*id syscalls when fake_root is enabled; otherwise leave them on SECCOMP_CACHE.
+    // Only trap fake_root identity/ownership syscalls when fake_root is enabled;
+    // otherwise leave them on kernel SECCOMP_CACHE with zero trap overhead.
     if (&*(&raw const RUNTIME_CFG)).fake_root {
-        for &nr in &[SYS_GETUID as u32, SYS_GETEUID as u32, SYS_GETGID as u32, SYS_GETEGID as u32] {
+        for &nr in &[
+            SYS_FSTAT as u32,
+            SYS_GETUID as u32,
+            SYS_GETEUID as u32,
+            SYS_GETGID as u32,
+            SYS_GETEGID as u32,
+            SYS_GETRESUID as u32,
+            SYS_GETRESGID as u32,
+            SYS_FCHOWN as u32,
+            SYS_SETUID as u32,
+            SYS_SETGID as u32,
+            SYS_SETREUID as u32,
+            SYS_SETREGID as u32,
+            SYS_SETRESUID as u32,
+            SYS_SETRESGID as u32,
+            SYS_SETFSUID as u32,
+            SYS_SETFSGID as u32,
+            SYS_SETGROUPS as u32,
+        ] {
             prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
             i += 1;
         }
@@ -1416,6 +1438,38 @@ unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
     r
 }}
 
+#[inline(always)]
+unsafe fn maybe_fake_root_kstat(cfg: &RuntimeConfig, r: isize, stat_ptr: usize) { unsafe {
+    if r == 0 && cfg.fake_root && stat_ptr != 0 {
+        let base = stat_ptr as *mut u8;
+        core::ptr::write_unaligned(base.add(core::mem::offset_of!(Kstat, st_uid)) as *mut u32, 0);
+        core::ptr::write_unaligned(base.add(core::mem::offset_of!(Kstat, st_gid)) as *mut u32, 0);
+    }
+}}
+
+#[inline(always)]
+unsafe fn maybe_fake_root_statx(cfg: &RuntimeConfig, r: isize, statx_ptr: usize) { unsafe {
+    // Linux UAPI struct statx fixed offsets: stx_uid=20, stx_gid=24 (both __u32).
+    if r == 0 && cfg.fake_root && statx_ptr != 0 {
+        let base = statx_ptr as *mut u8;
+        core::ptr::write_unaligned(base.add(20) as *mut u32, 0);
+        core::ptr::write_unaligned(base.add(24) as *mut u32, 0);
+    }
+}}
+
+#[inline(always)]
+unsafe fn write_fake_root_res_ids(r_ptr: usize, e_ptr: usize, s_ptr: usize) { unsafe {
+    if r_ptr != 0 {
+        core::ptr::write_unaligned(r_ptr as *mut u32, 0);
+    }
+    if e_ptr != 0 {
+        core::ptr::write_unaligned(e_ptr as *mut u32, 0);
+    }
+    if s_ptr != 0 {
+        core::ptr::write_unaligned(s_ptr as *mut u32, 0);
+    }
+}}
+
 #[inline(never)]
 unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
     let mut scratch = match ScratchGuard::acquire() {Ok(s)=>s,Err(e)=>return e};
@@ -1504,13 +1558,17 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             let flags = x[3] as usize;
             let follow_last = (flags & AT_SYMLINK_NOFOLLOW) == 0;
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
-                Ok((0, _, _)) => syscall4(
-                    SYS_NEWFSTATAT,
-                    x[0] as usize,
-                    x[1] as usize,
-                    x[2] as usize,
-                    flags,
-                ),
+                Ok((0, _, _)) => {
+                    let r = syscall4(
+                        SYS_NEWFSTATAT,
+                        x[0] as usize,
+                        x[1] as usize,
+                        x[2] as usize,
+                        flags,
+                    );
+                    maybe_fake_root_kstat(cfg, r, x[2] as usize);
+                    r
+                }
                 Ok((_, mut hlen, kind)) => {
                     let mut r = syscall4(
                         SYS_NEWFSTATAT,
@@ -1546,6 +1604,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                             );
                         }
                     }
+                    maybe_fake_root_kstat(cfg, r, x[2] as usize);
                     r
                 }
                 Err(e) => e,
@@ -1556,14 +1615,18 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             let flags = x[2] as usize;
             let follow_last = (flags & AT_SYMLINK_NOFOLLOW) == 0;
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, follow_last, g, h, &mut slot.path) {
-                Ok((0, _, _)) => syscall5(
-                    SYS_STATX,
-                    x[0] as usize,
-                    x[1] as usize,
-                    flags,
-                    x[3] as usize,
-                    x[4] as usize,
-                ),
+                Ok((0, _, _)) => {
+                    let r = syscall5(
+                        SYS_STATX,
+                        x[0] as usize,
+                        x[1] as usize,
+                        flags,
+                        x[3] as usize,
+                        x[4] as usize,
+                    );
+                    maybe_fake_root_statx(cfg, r, x[4] as usize);
+                    r
+                }
                 Ok((_, mut hlen, kind)) => {
                     let mut r = syscall5(
                         SYS_STATX,
@@ -1600,6 +1663,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                             );
                         }
                     }
+                    maybe_fake_root_statx(cfg, r, x[4] as usize);
                     r
                 }
                 Err(e) => e,
@@ -2986,11 +3050,54 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
             }
         }
 
+        SYS_FSTAT => {
+            let r = syscall2(SYS_FSTAT, x[0] as usize, x[1] as usize);
+            maybe_fake_root_kstat(cfg, r, x[1] as usize);
+            r
+        }
+
+        SYS_FCHOWN => {
+            if cfg.fake_root {
+                if (x[0] as i32) < 0 {
+                    -EBADF
+                } else {
+                    0
+                }
+            } else {
+                syscall3(SYS_FCHOWN, x[0] as usize, x[1] as usize, x[2] as usize)
+            }
+        }
+
         SYS_GETUID | SYS_GETEUID | SYS_GETGID | SYS_GETEGID => {
             if cfg.fake_root {
                 0
             } else {
                 syscall1(nr, 0)
+            }
+        }
+
+        SYS_GETRESUID | SYS_GETRESGID => {
+            if cfg.fake_root {
+                write_fake_root_res_ids(x[0] as usize, x[1] as usize, x[2] as usize);
+                0
+            } else {
+                syscall3(nr, x[0] as usize, x[1] as usize, x[2] as usize)
+            }
+        }
+
+        SYS_SETUID
+        | SYS_SETGID
+        | SYS_SETREUID
+        | SYS_SETREGID
+        | SYS_SETRESUID
+        | SYS_SETRESGID
+        | SYS_SETFSUID
+        | SYS_SETFSGID
+        | SYS_SETGROUPS => {
+            if cfg.fake_root {
+                0
+            } else {
+                syscall3(nr, x[0] as usize, x[1] as usize, x[2] as usize)
             }
         }
 
@@ -3319,5 +3426,54 @@ mod tests {
         context.mcontext.pc = unsafe { (&agclio_bounce_complete_ret as *const u8) as usize as u64 };
         unsafe { agclio_sigsys_entry(0, &info, &mut context) };
         assert_eq!(context.mcontext.regs[0], (-EFAULT) as u64);
+    }
+
+    #[test]
+    fn fake_root_kstat_and_statx_zero_uid_gid_only_when_enabled_and_ok() {
+        let mut cfg = RuntimeConfig::new();
+        let mut st: Kstat = unsafe { core::mem::zeroed() };
+        st.st_uid = 10234;
+        st.st_gid = 10234;
+        let mut stx = [0u8; 64];
+        stx[20..24].copy_from_slice(&10234u32.to_ne_bytes());
+        stx[24..28].copy_from_slice(&10235u32.to_ne_bytes());
+
+        // Disabled: untouched
+        unsafe {
+            maybe_fake_root_kstat(&cfg, 0, (&mut st as *mut Kstat) as usize);
+            maybe_fake_root_statx(&cfg, 0, stx.as_mut_ptr() as usize);
+        }
+        assert_eq!(st.st_uid, 10234);
+        assert_eq!(st.st_gid, 10234);
+        assert_eq!(u32::from_ne_bytes(stx[20..24].try_into().unwrap()), 10234);
+        assert_eq!(u32::from_ne_bytes(stx[24..28].try_into().unwrap()), 10235);
+
+        // Enabled but error return: untouched
+        cfg.fake_root = true;
+        unsafe {
+            maybe_fake_root_kstat(&cfg, -ENOENT, (&mut st as *mut Kstat) as usize);
+            maybe_fake_root_statx(&cfg, -ENOENT, stx.as_mut_ptr() as usize);
+        }
+        assert_eq!(st.st_uid, 10234);
+        assert_eq!(u32::from_ne_bytes(stx[20..24].try_into().unwrap()), 10234);
+
+        // Enabled + r == 0: zeroed
+        unsafe {
+            maybe_fake_root_kstat(&cfg, 0, (&mut st as *mut Kstat) as usize);
+            maybe_fake_root_statx(&cfg, 0, stx.as_mut_ptr() as usize);
+        }
+        assert_eq!(st.st_uid, 0);
+        assert_eq!(st.st_gid, 0);
+        assert_eq!(u32::from_ne_bytes(stx[20..24].try_into().unwrap()), 0);
+        assert_eq!(u32::from_ne_bytes(stx[24..28].try_into().unwrap()), 0);
+
+        // resuid/resgid helper tolerates NULL pointers
+        let mut ruid = 10234u32;
+        let mut suid = 10234u32;
+        unsafe {
+            write_fake_root_res_ids((&mut ruid as *mut u32) as usize, 0, (&mut suid as *mut u32) as usize);
+        }
+        assert_eq!(ruid, 0);
+        assert_eq!(suid, 0);
     }
 }

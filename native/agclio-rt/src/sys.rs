@@ -25,6 +25,7 @@ pub const SYS_CHDIR: usize = 49;
 pub const SYS_FCHDIR: usize = 50;
 pub const SYS_FCHMODAT: usize = 53;
 pub const SYS_FCHOWNAT: usize = 54;
+pub const SYS_FCHOWN: usize = 55;
 pub const SYS_OPENAT: usize = 56;
 pub const SYS_CLOSE: usize = 57;
 pub const SYS_GETDENTS64: usize = 61;
@@ -41,6 +42,17 @@ pub const SYS_SIGALTSTACK: usize = 132;
 pub const SYS_RT_SIGACTION: usize = 134;
 pub const SYS_RT_SIGPROCMASK: usize = 135;
 pub const SYS_RT_SIGRETURN: usize = 139;
+pub const SYS_SETREGID: usize = 143;
+pub const SYS_SETGID: usize = 144;
+pub const SYS_SETREUID: usize = 145;
+pub const SYS_SETUID: usize = 146;
+pub const SYS_SETRESUID: usize = 147;
+pub const SYS_GETRESUID: usize = 148;
+pub const SYS_SETRESGID: usize = 149;
+pub const SYS_GETRESGID: usize = 150;
+pub const SYS_SETFSUID: usize = 151;
+pub const SYS_SETFSGID: usize = 152;
+pub const SYS_SETGROUPS: usize = 159;
 pub const SYS_PRCTL: usize = 167;
 pub const SYS_GETPID: usize = 172;
 pub const SYS_GETUID: usize = 174;
@@ -135,6 +147,7 @@ pub const SECCOMP_SET_MODE_FILTER: usize = 1;
 pub const MFD_CLOEXEC: usize = 1;
 
 pub const EPERM: isize = 1;
+pub const EBADF: isize = 9;
 pub const ENOENT: isize = 2;
 pub const E2BIG: isize = 7;
 pub const EINTR: isize = 4;
@@ -185,6 +198,8 @@ const _: () = {
     assert!(core::mem::offset_of!(Kstat, st_ino) == 8);
     assert!(core::mem::offset_of!(Kstat, st_mode) == 16);
     assert!(core::mem::offset_of!(Kstat, st_nlink) == 20);
+    assert!(core::mem::offset_of!(Kstat, st_uid) == 24);
+    assert!(core::mem::offset_of!(Kstat, st_gid) == 28);
 };
 
 #[repr(C)]
