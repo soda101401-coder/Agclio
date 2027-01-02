@@ -17,7 +17,7 @@ use super::{
     sync::{ProjectionDirty, SessionSync},
     types::{
         now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
-        SessionEventEnvelope, SessionKey, SessionMessage, ToolRecord, SessionSnapshot,
+        SessionEventEnvelope, SessionKey, SessionMessage, SessionPlan, ToolRecord, SessionSnapshot,
     },
 };
 use serde_json::Value;
@@ -509,6 +509,7 @@ impl SessionStore {
                 },
                 canonical_meta: None,
                 markdown_block_patch: None,
+                resolved_plans: None,
             });
             slot.push_event(event);
             snapshot
@@ -618,6 +619,8 @@ impl SessionStore {
                     super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
                 }
                 SessionDelta::SnapshotReplaced { snapshot } => {
+                    recover_legacy_plan_owners(snapshot);
+                    snapshot.canonical_meta.plan_projection_complete = true;
                     for message in &mut snapshot.messages {
                         project_message_markdown(message);
                     }
@@ -647,6 +650,10 @@ impl SessionStore {
                 SessionDelta::MessageUpsert { .. } | SessionDelta::MessageFinish { .. } |
                 SessionDelta::ThoughtAppend { .. }))
                 .then(|| slot.snapshot.canonical_meta.clone());
+            let previous_plans = matches!(&delta, SessionDelta::NativeExtPatched { patch }
+                if key.provider == ProviderId::Dsh && (patch.get("todos").is_some() ||
+                    patch.get("dshOwner").is_some_and(|owner| Some(owner) != slot.snapshot.native_ext.get("dshOwner"))))
+                .then(|| slot.snapshot.plans.clone());
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
             let mut markdown_block_patch: Option<super::types::MarkdownBlockPatch> = None;
@@ -745,6 +752,18 @@ impl SessionStore {
             if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
+            let resolved_plans = previous_plans.filter(|before| *before != slot.snapshot.plans)
+                .map(|_| slot.snapshot.plans.clone());
+            if key.provider == ProviderId::Dsh {
+                // The provider's raw todo list is consumed by Rust. The peer sees
+                // only the resolved typed plans, in this same native revision.
+                if let SessionDelta::NativeExtPatched { patch: Value::Object(patch) } = &mut delta {
+                    patch.remove("todos");
+                }
+            }
+            if let SessionDelta::CanonicalMetaUpdated { canonical_meta } = &mut delta {
+                canonical_meta.plan_projection_complete = true;
+            }
             let canonical_meta = meta_before.filter(|before| *before != slot.snapshot.canonical_meta)
                 .map(|_| slot.snapshot.canonical_meta.clone());
             slot.last_touch_ms = ts;
@@ -769,6 +788,7 @@ impl SessionStore {
                 delta,
                 canonical_meta,
                 markdown_block_patch,
+                resolved_plans,
             });
             slot.push_event(event.clone());
             let snap = delta_is_durable.then(|| slot.snapshot.clone());
@@ -1850,10 +1870,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
         SessionDelta::SlashCommandsUpdated { slash_commands } => {
             snapshot.slash_commands = slash_commands.clone();
         }
-        SessionDelta::PlanUpdated { plan } => {
-            if let Some(existing) = snapshot.plans.iter_mut().find(|p| p.plan_id == plan.plan_id) { *existing = plan.clone(); } else { snapshot.plans.push(plan.clone()); }
-        }
-        SessionDelta::PlanRemoved { plan_id } => snapshot.plans.retain(|p| p.plan_id != *plan_id),
+        SessionDelta::PlanUpdated { plan } => replace_plan(&mut snapshot.plans, &plan.plan_id, Some(plan.clone())),
+        SessionDelta::PlanRemoved { plan_id } => replace_plan(&mut snapshot.plans, plan_id, None),
         SessionDelta::SubagentUpdated { subagent } => super::subagent_types::upsert_subagent(&mut snapshot.subagents, subagent.clone()),
         SessionDelta::SubagentRemoved { subagent_id } => snapshot.subagents.retain(|s| s.subagent_id != *subagent_id),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
@@ -1888,12 +1906,27 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.owner_generation = owner_generation;
             snapshot.canonical_meta.execution_id = execution_id;
             snapshot.canonical_meta.turn_summaries = turn_summaries;
+            snapshot.canonical_meta.plan_projection_complete = true;
         }
         SessionDelta::NativeExtPatched { patch } => {
             let previous_acp_owner = if snapshot.key.provider == super::types::ProviderId::Acp && patch.get("executionId").is_some() {
                 Some(snapshot.native_ext["executionId"].as_str().map(str::to_owned))
             } else { None };
+            if snapshot.key.provider == ProviderId::Dsh {
+                let owner_changed = patch.get("dshOwner").is_some_and(|owner| Some(owner) != snapshot.native_ext.get("dshOwner"));
+                if owner_changed {
+                    replace_plan(&mut snapshot.plans, super::drivers::subagent_projection::DSH_TODOS_PLAN_ID, None);
+                }
+                if let Some(todos) = patch.get("todos") {
+                    // Same lock/revision as the accepted control sequence; an old
+                    // projection cannot race a later typed Todo list.
+                    apply_dsh_todos(&mut snapshot.plans, todos);
+                }
+            }
             merge_json(&mut snapshot.native_ext, patch);
+            if snapshot.key.provider == ProviderId::Dsh {
+                if let Some(ext) = snapshot.native_ext.as_object_mut() { ext.remove("todos"); }
+            }
             if let Some(previous) = previous_acp_owner {
                 let current = snapshot.native_ext["executionId"].as_str().map(str::to_owned);
                 if previous != current { invalidate_acp_child_receipts(snapshot, current.as_deref()); }
@@ -2023,7 +2056,58 @@ pub(crate) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<
     non_empty_trimmed(value)
 }
 
+fn replace_plan(plans: &mut Vec<SessionPlan>, id: &str, next: Option<SessionPlan>) {
+    match next {
+        Some(plan) => {
+            if let Some(existing) = plans.iter_mut().find(|p| p.plan_id == id) { *existing = plan; }
+            else { plans.push(plan); }
+        }
+        None => plans.retain(|p| p.plan_id != id),
+    }
+}
+
+fn apply_dsh_todos(plans: &mut Vec<SessionPlan>, todos: &Value) {
+    use super::drivers::subagent_projection::{dsh_todos_plan, DSH_TODOS_PLAN_ID};
+    if let Some(next) = dsh_todos_plan(todos) {
+        replace_plan(plans, DSH_TODOS_PLAN_ID, next);
+    }
+}
+
+fn recover_dsh_todo_owner(snapshot: &mut SessionSnapshot) {
+    if snapshot.key.provider != ProviderId::Dsh { return; }
+    let owner = &snapshot.native_ext["dshOwner"];
+    let owned = owner["generation"].as_str().is_some_and(|generation| !generation.is_empty()) &&
+        match owner["kind"].as_str() {
+            Some("hosted") => owner["runtimeId"].as_str().is_some_and(|value| !value.is_empty()),
+            Some("direct") => owner["baseUrl"].as_str().is_some_and(|value| !value.is_empty())
+                && owner["authority"].as_str().is_some_and(|value| !value.is_empty()),
+            _ => false,
+        };
+    let legacy = !snapshot.canonical_meta.plan_projection_complete &&
+        owned && snapshot.native_ext["dshControlSeq"].as_u64().is_some();
+    if let Some(todos) = snapshot.native_ext.as_object_mut().and_then(|ext| ext.remove("todos")) {
+        // Old builds dual-wrote the source list and the plan in two revisions.
+        // Only an observed same-session owner/sequence can repair that old row.
+        if legacy { apply_dsh_todos(&mut snapshot.plans, &todos); }
+    }
+}
+
+fn recover_legacy_plan_owners(snapshot: &mut SessionSnapshot) {
+    let legacy_plan = !snapshot.canonical_meta.plan_projection_complete;
+    recover_dsh_todo_owner(snapshot);
+    if legacy_plan && snapshot.plans.is_empty() {
+        match snapshot.key.provider {
+            ProviderId::Claude => super::drivers::claude_projection::recover_legacy_plans(snapshot),
+            ProviderId::Opencode => super::drivers::opencode_projection::recover_legacy_plans(snapshot),
+            // Codex historical plan items are prose, not checklist receipts;
+            // AGY/ACP refresh rebuilds from their native trajectory/session updates.
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
+    recover_legacy_plan_owners(snapshot);
     run_projection::hydrate_slash_commands(snapshot);
     let ext = &snapshot.native_ext;
     let title = non_empty_trimmed(ext.get("title"))
@@ -2093,6 +2177,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         owner_generation,
         execution_id,
         turn_summaries,
+        plan_projection_complete: true,
     };
 }
 
@@ -2119,6 +2204,48 @@ mod checkpoint_tests;
 mod p0_projection_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn dsh_legacy_todo_recovery_uses_owned_seq_once_and_never_replaces_current_projection() {
+        let key = SessionKey::validated("default", ProviderId::Dsh, "migrate-todos").unwrap();
+        let mut snapshot = SessionSnapshot::empty(key);
+        snapshot.canonical_meta.plan_projection_complete = false;
+        snapshot.native_ext = json!({"dshOwner":{"kind":"hosted","runtimeId":"linux","generation":"g"},"dshControlSeq":42,
+            "todos":[{"content":"newer native todo","status":"completed"}]});
+        apply_dsh_todos(&mut snapshot.plans, &json!([{"content":"stale plan","status":"pending"}]));
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.plans[0].entries[0].content,"newer native todo");
+        assert!(snapshot.native_ext.get("todos").is_none());
+        snapshot.native_ext["todos"] = json!([{"content":"stale shadow","status":"pending"}]);
+        sync_canonical_meta(&mut snapshot);
+        assert_eq!(snapshot.plans[0].entries[0].content,"newer native todo");
+        assert!(snapshot.native_ext.get("todos").is_none());
+    }
+
+
+    #[test]
+    fn old_claude_and_opencode_todos_use_existing_native_parsers_once() {
+        for (provider, name, plan_id) in [
+            (ProviderId::Claude, "TodoWrite", "claude-todos"),
+            (ProviderId::Opencode, "todowrite", "opencode-todos"),
+        ] {
+            let key=SessionKey::validated("default", provider, "old-todo").unwrap();
+            let mut snapshot=SessionSnapshot::empty(key);
+            snapshot.canonical_meta.plan_projection_complete=false;
+            snapshot.messages.push(SessionMessage {
+                id:"m".into(),role:"assistant".into(),text:String::new(),thought:None,streaming:false,
+                tool_calls:vec![ToolRecord{id:"t".into(),kind:"tool".into(),name:name.into(),status:"SUCCESS".into(),
+                    command:None,output:String::new(),exit_code:None,meta:json!({"todos":[{"content":"native item","status":"in_progress"}]})}],
+                blocks:vec![],content_rev:1,turn_id:Some("turn".into()),meta:Value::Null,updated_at_ms:1,
+            });
+            sync_canonical_meta(&mut snapshot);
+            assert_eq!(snapshot.plans[0].plan_id,plan_id);
+            assert_eq!(snapshot.plans[0].entries[0].content,"native item");
+            snapshot.plans.clear();
+            sync_canonical_meta(&mut snapshot);
+            assert!(snapshot.plans.is_empty(), "current explicit removal must not resurrect historical todo input");
+        }
+    }
 
     #[test]
     fn normalize_legacy_codex_marks_single_final_reply_per_finished_turn() {

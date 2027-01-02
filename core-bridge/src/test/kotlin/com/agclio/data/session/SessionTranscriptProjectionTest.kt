@@ -38,6 +38,32 @@ class SessionTranscriptProjectionTest {
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
 
+    @Test fun currentPlanProjectionReplacesOnlyTypedNativePlansAndNeverParsesToolSteps() {
+        val tool = ToolRecord("legacy-plan", "plan", "update_plan", "SUCCESS", meta = buildJsonObject {
+            put("steps", JsonArray(listOf(buildJsonObject { put("content", "stale raw text"); put("status", "pending") })))
+        })
+        val msg = SessionMessage("m", "assistant", "", toolCalls = listOf(tool), blocks = listOf(MessageBlock.ToolCall(tool.id)))
+        val old = snapshot(ProviderId.DSH, listOf(msg))
+        val projector = SessionTranscriptProjection()
+        assertTrue(projector.project(old).single().structuredBlocks.any { it is StructuredBlock.PlanProgress })
+        val typed = SessionPlan("dsh-todos", entries = listOf(PlanEntry("actual native plan", "in_progress")))
+        val authoritative = old.copy(canonicalMeta = old.canonicalMeta.copy(planProjectionComplete = true),
+            plans = listOf(typed), nativeExt = buildJsonObject { put("todos", JsonArray(emptyList())) })
+        assertTrue(projector.project(authoritative).single().structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        val cleared = authoritative.applyEnvelope(SessionEventEnvelope(authoritative.key, authoritative.bridgeEpoch,
+            authoritative.revision + 1, 100, SessionDelta.NativeExtPatched(buildJsonObject { put("dshControlSeq", 9) }),
+            resolvedPlans = emptyList()))
+        assertTrue(cleared.plans.isEmpty())
+        assertTrue(cleared.canonicalMeta.planProjectionComplete)
+        assertFalse((cleared.nativeExt as JsonObject).containsKey("todos"))
+        assertTrue(projector.project(cleared).single().structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        val other = cleared.applyEnvelope(SessionEventEnvelope(cleared.key, cleared.bridgeEpoch, cleared.revision + 1, 101,
+            SessionDelta.PlanUpdated(typed)))
+        assertEquals(listOf(typed), other.plans)
+        assertTrue(other.applyEnvelope(SessionEventEnvelope(other.key, other.bridgeEpoch, other.revision + 1, 102,
+            SessionDelta.PlanRemoved(typed.planId))).plans.isEmpty())
+    }
+
     @Test fun currentPerToolReceiptIsTheOnlyCompanionDiffSourceAndLegacyRemainsReadable() {
         val tool = ToolRecord("tool-x", "edit_file", "edit", "SUCCESS", meta = buildJsonObject {
             put("diffs", JsonArray(listOf(buildJsonObject { put("path", "stale.kt"); put("diff", "+stale") })))
@@ -108,9 +134,9 @@ class SessionTranscriptProjectionTest {
             it.copy(canonicalMeta = it.canonicalMeta.copy(turnSummaries = listOf(original)))
         }
         var mapped = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
             mapped++
-            row.toChatMessage(id, approvals, provider, cloud, changes)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
         }
         val initial = projector.project(snap)
         assertEquals(snap.projectChatMessages(), initial)
@@ -161,9 +187,9 @@ class SessionTranscriptProjectionTest {
         frames.drop(1).forEach { baseline = it.projectChatMessages() }
         val baselineNanos = System.nanoTime() - oldStarted
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
         }
         val first = projector.project(frames.first())
         assertEquals(history.size, maps)
@@ -317,9 +343,9 @@ class SessionTranscriptProjectionTest {
         val rows = listOf(toolMessage(0), toolMessage(1))
         val base = snapshot(ProviderId.AGY, rows)
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
         }
         val first = projector.project(base)
         val awaiting = base.copy(revision = 2, pendingApprovals = listOf(ApprovalItem("tool-1", "permission", "allow-one")))
@@ -394,9 +420,9 @@ class SessionTranscriptProjectionTest {
             meta = buildJsonObject { put("foldedIntoParentToolId", "agent-tu") }, updatedAtMs = 150)
         val base = snapshot(ProviderId.CLAUDE, listOf(parentWithSnippet("Started", 150), child))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
         }
         val first = projector.project(base)
         assertEquals(1, first.size)
@@ -411,9 +437,9 @@ class SessionTranscriptProjectionTest {
     @Test fun exactEpochRuntimeAndConversationScopeClearPriorRows() {
         val base = snapshot(ProviderId.OPENCODE, listOf(toolMessage(0)))
         var maps = 0
-        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes ->
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud, changes, plans ->
             maps++
-            row.toChatMessage(id, approvals, provider, cloud, changes)
+            row.toChatMessage(id, approvals, provider, cloud, changes, plans)
         }
         val first = projector.project(base)
         val equal = projector.project(base.copy(revision = 2, messages = base.messages.map { it.copy() }))

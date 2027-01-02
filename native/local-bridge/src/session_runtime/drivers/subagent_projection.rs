@@ -343,59 +343,25 @@ pub(crate) fn project_tool_subagent(
     }
 }
 
-/// Project DSH `projections.values.todos` directly into canonical `SessionPlan`.
-pub(crate) fn project_dsh_todos(store: &SessionStore, key: &SessionKey, todos: &Value) {
-    if todos.is_null() {
-        store.apply_delta(key, SessionDelta::PlanRemoved { plan_id: "dsh-todos".to_owned() });
-        return;
-    }
-    let Some(items) = todos.as_array() else { return; };
-    let entries: Vec<PlanEntry> = items
-        .iter()
-        .filter_map(|item| {
-            let content = non_empty_str(item, &["content", "title", "subject", "step", "text"])?;
-            let status = if let Some(raw) = non_empty_str(item, &["status", "state"]) {
-                raw.to_owned()
-            } else if item
-                .get("completed")
-                .or_else(|| item.get("done"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                "completed".to_owned()
-            } else {
-                "pending".to_owned()
-            };
-            let priority = non_empty_str(item, &["priority"]).map(str::to_owned);
-            Some(PlanEntry {
-                content: content.to_owned(),
-                status,
-                priority,
-            })
-        })
-        .collect();
-    if entries.is_empty() {
-        store.apply_delta(
-            key,
-            SessionDelta::PlanRemoved {
-                plan_id: "dsh-todos".to_owned(),
-            },
-        );
-    } else {
-        store.apply_delta(
-            key,
-            SessionDelta::PlanUpdated {
-                plan: SessionPlan {
-                    plan_id: "dsh-todos".to_owned(),
-                    kind: "items".to_owned(),
-                    path: None,
-                    explanation: None,
-                    markdown: None,
-                    entries,
-                },
-            },
-        );
-    }
+/// The native DSH todos projection is a whole-list replacement. Missing or
+/// malformed data is not a removal; only the explicit null/empty projection is.
+pub(crate) const DSH_TODOS_PLAN_ID: &str = "dsh-todos";
+pub(crate) fn dsh_todos_plan(todos: &Value) -> Option<Option<SessionPlan>> {
+    if todos.is_null() { return Some(None); }
+    let items = todos.as_array()?;
+    if items.is_empty() { return Some(None); }
+    let entries: Option<Vec<PlanEntry>> = items.iter().map(|item| {
+        let content = item.get("content")?.as_str()?.trim();
+        if content.is_empty() { return None; }
+        let status = item.get("status")?.as_str()?;
+        if !matches!(status, "pending" | "in_progress" | "completed") { return None; }
+        Some(PlanEntry { content: content.to_owned(), status: status.to_owned(), priority: None })
+    }).collect();
+    Some(Some(SessionPlan {
+        plan_id: DSH_TODOS_PLAN_ID.to_owned(),
+        kind: "items".to_owned(), path: None, explanation: None, markdown: None,
+        entries: entries?,
+    }))
 }
 
 #[cfg(test)]
@@ -538,14 +504,13 @@ mod tests {
 
         let store = SessionStore::new();
         let key = SessionKey::validated("default", ProviderId::Dsh, "dsh-1").unwrap();
-        project_dsh_todos(
-            &store,
-            &key,
-            &json!([
-                { "title": "Inspect bridge", "completed": true },
-                { "title": "Wire Android", "status": "in_progress" }
-            ]),
-        );
+        store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+            "todos": [
+                { "content": "Inspect bridge", "status": "completed" },
+                { "content": "Wire Android", "status": "in_progress" }
+            ],
+            "dshControlSeq": 9
+        }) });
         let snap = store.snapshot(&key).expect("snapshot");
         assert_eq!(snap.plans[0].plan_id, "dsh-todos");
         assert_eq!(snap.plans[0].entries.len(), 2);

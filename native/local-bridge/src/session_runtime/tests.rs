@@ -1149,6 +1149,7 @@ fn canonical_meta_updated_delta_and_durable_turn_receipts() {
         queued_count: 2,
         queued_items: vec![],
         queue_details_complete: false,
+        plan_projection_complete: true,
         ..Default::default()
     };
     rt.store().apply_delta(

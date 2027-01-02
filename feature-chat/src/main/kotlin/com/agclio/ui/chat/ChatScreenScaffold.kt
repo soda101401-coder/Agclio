@@ -157,7 +157,7 @@ internal fun ChatScreenScaffold(
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
             val projectedPlan = if (focusedRustChrome.hasCanonicalPlan) focusedRustChrome.canonicalPlan
-                else activeSessionPlan(taskMessages)
+                else legacyActiveSessionPlan(taskMessages)
             val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
             // Token updates do not change which child conversations belong to this chat.
             val hubChildren = hubSubagentConversations(currentConv?.id, conversations)

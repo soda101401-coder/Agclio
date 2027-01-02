@@ -659,6 +659,9 @@ pub struct SessionCanonicalMeta {
     /// Per-turn execution step summary & merged file-diff projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_summaries: Option<Vec<CanonicalTurnFeedSummary>>,
+    /// This wire owns the native plans list, including authoritative emptiness.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_projection_complete: bool,
 }
 
 /// Authoritative owner-verified terminal turn receipt projected out of `native_ext["teamTurnReceipt"]`.
@@ -692,6 +695,7 @@ impl SessionCanonicalMeta {
             && self.owner_generation.is_none()
             && self.execution_id.is_none()
             && self.turn_summaries.is_none()
+            && !self.plan_projection_complete
     }
 }
 
@@ -714,7 +718,7 @@ pub struct SessionSnapshot {
     pub config_options: Vec<ConfigOption>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slash_commands: Vec<SlashCommand>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub plans: Vec<SessionPlan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subagents: Vec<SessionSubagent>,
@@ -741,7 +745,7 @@ impl SessionSnapshot {
             slash_commands: Vec::new(),
             plans: Vec::new(),
             subagents: Vec::new(),
-            canonical_meta: SessionCanonicalMeta::default(),
+            canonical_meta: SessionCanonicalMeta { plan_projection_complete: true, ..Default::default() },
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
         }
@@ -823,6 +827,9 @@ pub struct SessionEventEnvelope {
     /// Incremental Block Diff patch for streaming assistant Markdown text blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markdown_block_patch: Option<MarkdownBlockPatch>,
+    /// Atomic plan replacement owned by an accepted native control event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_plans: Option<Vec<SessionPlan>>,
 }
 
 /// Delivery semantics when submitting a user turn while a turn may already be active.

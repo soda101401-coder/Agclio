@@ -676,6 +676,7 @@ mod retry;
 mod config_projection;
 #[path = "claude_plan_projection.rs"]
 mod plan_projection;
+pub(crate) use plan_projection::recover_legacy_plans;
 use config_projection::build_config_options;
 pub(crate) use config_projection::{native_claude_model,native_claude_efforts};
 use live::*;

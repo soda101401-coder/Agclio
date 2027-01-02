@@ -14,8 +14,8 @@ import com.agclio.domain.model.CanonicalToolFileChange
 internal class SessionTranscriptProjection(
     private val finalizeRows: (SessionSnapshot, List<ChatMessage>) -> List<ChatMessage> =
         { snapshot, projected -> snapshot.finalizeChatMessageRows(projected) },
-    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean, List<CanonicalToolFileChange>?) -> ChatMessage =
-        { message, id, approvals, provider, cloud, fileChanges -> message.toChatMessage(id, approvals, provider, cloud, fileChanges) },
+    private val mapMessage: (SessionMessage, String, Map<String, ApprovalItem>?, ProviderId, Boolean, List<CanonicalToolFileChange>?, Boolean) -> ChatMessage =
+        { message, id, approvals, provider, cloud, fileChanges, plans -> message.toChatMessage(id, approvals, provider, cloud, fileChanges, plans) },
 ) {
     private data class Row(val raw: SessionMessage, val mapped: ChatMessage)
 
@@ -30,6 +30,7 @@ internal class SessionTranscriptProjection(
     private var historyWindow: HistoryWindow? = null
     private var turnSummaries: List<CanonicalTurnFeedSummary>? = null
     private var turnFeedAuthority = false
+    private var canonicalPlans = false
 
     fun project(snapshot: SessionSnapshot): List<ChatMessage> {
         val cloudPresentation = snapshot.hasAgyCloudPresentation()
@@ -51,13 +52,15 @@ internal class SessionTranscriptProjection(
         // the turn index or invalidate unaffected message mappings on that hot path.
         val sameSummaries = turnSummaries === nextTurnSummaries || turnSummaries == nextTurnSummaries
         val nextTurnFeedAuthority = if (sameSummaries) turnFeedAuthority else nextTurnSummaries.hasCompleteTurnFeedProjection()
+        val nextCanonicalPlans = snapshot.canonicalMeta.planProjectionComplete
+        val samePlanAuthority = canonicalPlans == nextCanonicalPlans
         val priorRows = rows
         val patch = snapshot.messages as? SingleMessageDeltaList
         val changedIndex = patch?.changedIndex
         // Only one reducer-proven change from the exact previously rendered
         // list. Unknown lists, conflated updates, owner changes, history pages,
         // and approval updates fall through to the authoritative full path.
-        if (sameOwner && sameSummaries && changedApprovals.isEmpty() && historyWindow == snapshot.historyWindow &&
+        if (sameOwner && sameSummaries && samePlanAuthority && changedApprovals.isEmpty() && historyWindow == snapshot.historyWindow &&
             patch != null && patch.follows(sourceMessages) && changedIndex != null &&
             rendered.size == priorRows.size && changedIndex in 0..priorRows.size &&
             (patch.size == priorRows.size && changedIndex < priorRows.size ||
@@ -74,7 +77,7 @@ internal class SessionTranscriptProjection(
                         if (raw.toolCalls.isEmpty()) emptyList() else nextTurnSummaries.indexNativeToolFileChanges()?.get(raw.id).orEmpty()
                     } else null
                 val mapped = if (prior != null && prior.raw == raw) prior.mapped else
-                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation, nativeToolChanges)
+                    mapMessage(raw, snapshot.key.conversationId, nextApprovals, provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans)
                         .withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 // Exact reducer evidence already identified the only row. Reuse
                 // the immutable backing list across consecutive changes instead
@@ -88,6 +91,7 @@ internal class SessionTranscriptProjection(
                 historyWindow = snapshot.historyWindow
                 turnSummaries = nextTurnSummaries
                 turnFeedAuthority = nextTurnFeedAuthority
+                canonicalPlans = nextCanonicalPlans
                 return rendered
             }
         }
@@ -97,11 +101,11 @@ internal class SessionTranscriptProjection(
             val prior = priorRows.getOrNull(index)
             val summary = summariesByMessageId[raw.id]
             val nativeToolChanges = nativeToolChangesByMessage?.let { it[raw.id].orEmpty() }
-            if (prior?.raw == raw && prior.mapped.nativeToolFileChanges == nativeToolChanges && (changedApprovals.isEmpty() ||
+            if (samePlanAuthority && prior?.raw == raw && prior.mapped.nativeToolFileChanges == nativeToolChanges && (changedApprovals.isEmpty() ||
                     raw.toolCalls.none { it.id in changedApprovals })) {
                 val mapped = prior.mapped.withTurnFeedSummary(summary, nextTurnFeedAuthority)
                 if (mapped === prior.mapped) prior else Row(raw, mapped)
-            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation, nativeToolChanges)
+            } else Row(raw, mapMessage(raw, snapshot.key.conversationId, nextApprovals, snapshot.key.provider, cloudPresentation, nativeToolChanges, nextCanonicalPlans)
                 .withTurnFeedSummary(summary, nextTurnFeedAuthority))
         }
         val nextRendered = finalizeRows(snapshot, nextRows.map { it.mapped })
@@ -116,6 +120,7 @@ internal class SessionTranscriptProjection(
         historyWindow = snapshot.historyWindow
         turnSummaries = nextTurnSummaries
         turnFeedAuthority = nextTurnFeedAuthority
+        canonicalPlans = nextCanonicalPlans
         return nextRendered
     }
 
@@ -133,6 +138,7 @@ internal class SessionTranscriptProjection(
         it.historyWindow = historyWindow
         it.turnSummaries = turnSummaries
         it.turnFeedAuthority = turnFeedAuthority
+        it.canonicalPlans = canonicalPlans
     }
 
     fun clear() {
@@ -147,6 +153,7 @@ internal class SessionTranscriptProjection(
         historyWindow = null
         turnSummaries = null
         turnFeedAuthority = false
+        canonicalPlans = false
     }
 }
 

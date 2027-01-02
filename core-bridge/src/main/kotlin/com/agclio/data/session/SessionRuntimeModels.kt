@@ -354,6 +354,7 @@ data class SessionCanonicalMeta(
     val ownerGeneration: String? = null,
     val executionId: String? = null,
     val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
+    val planProjectionComplete: Boolean = false,
 )
 
 /** Authoritative owner-verified terminal turn receipt projected by Rust. */
@@ -610,6 +611,7 @@ data class SessionEventEnvelope(
     val delta: SessionDelta,
     val canonicalMeta: SessionCanonicalMeta? = null,
     val markdownBlockPatch: MarkdownBlockPatch? = null,
+    val resolvedPlans: List<SessionPlan>? = null,
 )
 
 @Serializable
@@ -1011,9 +1013,14 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             updatedAtMs = ts,
         )
     }
+    val resolvedMeta = envelope.canonicalMeta ?: updated.canonicalMeta
+    val resolvedExt = if (key.provider == ProviderId.DSH && resolvedMeta.planProjectionComplete &&
+        updated.nativeExt is JsonObject && "todos" in updated.nativeExt) JsonObject(updated.nativeExt - "todos") else updated.nativeExt
     return updated.copy(
         bridgeEpoch = nextEpoch,
-        canonicalMeta = envelope.canonicalMeta ?: updated.canonicalMeta,
+        canonicalMeta = resolvedMeta,
+        nativeExt = resolvedExt,
+        plans = envelope.resolvedPlans ?: updated.plans,
         observedReply = if (epochChanged && envelope.delta !is SessionDelta.RunStateChanged) null else updated.observedReply,
     )
 }

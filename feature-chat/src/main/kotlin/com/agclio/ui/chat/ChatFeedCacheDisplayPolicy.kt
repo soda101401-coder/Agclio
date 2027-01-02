@@ -641,7 +641,7 @@ internal fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
  * prefers the current turn's plan (including explicit empty-plan clears), and otherwise
  * retains the latest unfinished plan across follow-up turns until all tasks complete.
  */
-internal fun activeSessionPlan(messages: List<ChatMessage>): StructuredBlock.PlanProgress? {
+internal fun legacyActiveSessionPlan(messages: List<ChatMessage>): StructuredBlock.PlanProgress? {
     val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
     if (start >= 0) {
         val currentTurnLatest = messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->

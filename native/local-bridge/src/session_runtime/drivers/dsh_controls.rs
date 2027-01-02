@@ -71,7 +71,9 @@ pub(super) fn project_control_frame(store: &SessionStore, keys: Vec<SessionKey>,
 
 fn project_controls(store: &SessionStore, key: &SessionKey, seq: u64, mut patch: serde_json::Map<String, Value>) {
     if patch.is_empty() { return; }
-    if let Some(previous) = store.snapshot(key).map(|snapshot| snapshot.native_ext) {
+    let previous = store.inspect_snapshot(key, |snapshot| snapshot.native_ext.clone());
+    let owner = previous.as_ref().and_then(|ext| ext.get("dshOwner")).cloned();
+    if let Some(previous) = previous {
         if previous["dshControlSeq"].as_u64().is_some_and(|seen| seen >= seq) { return; }
         // Native publishes replacement values; the shared delta applies a merge patch.
         for (name, next) in &mut patch {
@@ -82,15 +84,14 @@ fn project_controls(store: &SessionStore, key: &SessionKey, seq: u64, mut patch:
         let requests = commands::dsh_continued_requests(store, key, questions);
         patch.insert("interactionRequests".into(), requests);
     }
-    let todos = patch.get("todos").cloned();
     patch.insert("dshControlSeq".into(), json!(seq));
-    let applied = store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) },
-        |current| current.is_none_or(|snapshot| snapshot.native_ext["dshControlSeq"].as_u64().is_none_or(|seen| seen < seq)));
-    if applied.is_some() {
-        if let Some(todos) = todos {
-            super::super::subagent_projection::project_dsh_todos(store, key, &todos);
-        }
-    }
+    // Sequence and todo-plan replacement commit inside one native reducer revision.
+    let _ = store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) },
+        |current| match current {
+            None => owner.is_none(),
+            Some(snapshot) => snapshot.native_ext.get("dshOwner") == owner.as_ref() &&
+                snapshot.native_ext["dshControlSeq"].as_u64().is_none_or(|seen| seen < seq),
+        });
 }
 
 fn clear_absent_fields(previous: &Value, next: &mut Value) {
@@ -154,6 +155,42 @@ mod tests {
         assert_eq!(snap.native_ext["inbox"]["old"],true);
     }
 
+
+    #[test]
+    fn todos_are_one_atomic_control_revision_and_never_a_second_native_ext_store() {
+        let store = SessionStore::new();
+        let key = SessionKey::validated("default", ProviderId::Dsh, "atomic-todos").unwrap();
+        let (mut rx, _) = store.subscribe(&key, None);
+        project_control_baseline(&store, &key, &json!({"asOfSeq":10,"values":{
+            "todos":[{"content":"review","status":"in_progress"}]
+        }}));
+        let event = rx.try_recv().expect("one native control event");
+        let snapshot = store.snapshot(&key).unwrap();
+        assert_eq!(event.revision, snapshot.revision);
+        assert_eq!(event.resolved_plans.as_ref(), Some(&snapshot.plans));
+        assert!(snapshot.native_ext.get("todos").is_none());
+        assert!(matches!(&event.delta, SessionDelta::NativeExtPatched { patch } if patch.get("todos").is_none()));
+        assert!(rx.try_recv().is_err());
+        project_control_baseline(&store, &key, &json!({"asOfSeq":9,"values":{"todos":[]}}));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(store.snapshot(&key).unwrap().plans[0].entries[0].content,"review");
+
+        // Official turn/end leaves the standing todo projection; the next
+        // turn/start control publication explicitly clears it.
+        project_control_frame(&store, vec![key.clone()], &json!({"type":"projection","sessionId":"atomic-todos","seq":11,"changes":[
+            {"key":"plan","val":{"active":false,"pending":false}}
+        ]}));
+        let unrelated = rx.try_recv().unwrap();
+        assert!(unrelated.resolved_plans.is_none());
+        assert_eq!(store.snapshot(&key).unwrap().plans.len(), 1);
+        project_control_frame(&store, vec![key.clone()], &json!({"type":"projection","sessionId":"atomic-todos","seq":12,"changes":[
+            {"key":"todos","val":null}
+        ]}));
+        let cleared = rx.try_recv().unwrap();
+        assert_eq!(cleared.resolved_plans.as_ref().unwrap().len(), 0);
+        assert!(store.snapshot(&key).unwrap().plans.is_empty());
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn native_title_projection_updates_same_session_and_rejects_older_baseline() {

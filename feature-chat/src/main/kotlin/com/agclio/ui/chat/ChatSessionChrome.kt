@@ -65,7 +65,7 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
                     (it as? JsonObject)?.get("placement") == JsonPrimitive("queued")
                 } == true),
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
-        hasCanonicalPlan = plans.isNotEmpty(),
+        hasCanonicalPlan = canonicalMeta.planProjectionComplete || plans.isNotEmpty(),
         canonicalPlan = toCanonicalPlan(),
         canonicalSubagents = subagents.mapIndexed { idx, s -> s.toSubagentActivity(sequence = idx) },
     )

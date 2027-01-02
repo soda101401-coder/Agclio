@@ -375,6 +375,7 @@ mod tests {
             delta,
             canonical_meta: None,
             markdown_block_patch: None,
+            resolved_plans: None,
         })
     }
 

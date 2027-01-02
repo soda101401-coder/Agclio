@@ -30,6 +30,17 @@ class ChatSessionChromeTest {
         )
 
     @Test
+    fun currentEmptyPlanIsAuthoritativeBeforeAnyPlanWasEverSeen() {
+        val old = snapshot(ProviderId.DSH, "{}")
+        assertFalse(old.toChatSessionChrome().hasCanonicalPlan)
+        val current = old.copy(canonicalMeta = old.canonicalMeta.copy(planProjectionComplete = true))
+        val chrome = current.toChatSessionChrome()
+        assertTrue(chrome.hasCanonicalPlan)
+        assertNull(chrome.canonicalPlan)
+        assertTrue(chrome.nextProjection(current.copy(bridgeEpoch = 42L)).hasCanonicalPlan)
+    }
+
+    @Test
     fun replacementConversationDoesNotInheritVisibleChrome() {
         val chrome = snapshot(ProviderId.ACP, "{}")
             .copy(
