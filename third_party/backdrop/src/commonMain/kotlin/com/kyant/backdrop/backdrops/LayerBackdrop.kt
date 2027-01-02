@@ -24,24 +24,20 @@ import com.kyant.backdrop.internal.InverseLayerScope
 
 private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 
-private val DefaultDrawRecordedLayer: () -> Boolean = { false }
-
 @Composable
 fun rememberLayerBackdrop(
     graphicsLayer: GraphicsLayer = rememberGraphicsLayer(),
-    drawRecordedLayer: () -> Boolean = DefaultDrawRecordedLayer,
     onDraw: ContentDrawScope.() -> Unit = DefaultOnDraw
 ): LayerBackdrop {
-    return remember(graphicsLayer, drawRecordedLayer, onDraw) {
-        LayerBackdrop(graphicsLayer, onDraw, drawRecordedLayer)
+    return remember(graphicsLayer, onDraw) {
+        LayerBackdrop(graphicsLayer, onDraw)
     }
 }
 
 @Stable
 class LayerBackdrop internal constructor(
     val graphicsLayer: GraphicsLayer,
-    internal val onDraw: ContentDrawScope.() -> Unit,
-    internal val drawRecordedLayer: () -> Boolean = DefaultDrawRecordedLayer,
+    internal val onDraw: ContentDrawScope.() -> Unit
 ) : Backdrop {
 
     override val isCoordinatesDependent: Boolean = true

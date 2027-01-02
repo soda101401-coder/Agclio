@@ -2,7 +2,6 @@ package com.kyant.backdrop.backdrops
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
@@ -54,13 +53,8 @@ private class LayerBackdropNode(
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     override fun ContentDrawScope.draw() {
-        if (backdrop.drawRecordedLayer()) {
-            recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
-            drawLayer(backdrop.graphicsLayer)
-        } else {
-            drawContent()
-            recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
-        }
+        drawContent()
+        recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {

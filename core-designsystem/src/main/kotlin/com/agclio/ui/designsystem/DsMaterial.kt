@@ -113,9 +113,8 @@ fun DsMaterialHost(
     val deepChromaActive = useDeepChromaBackground && isAppInDarkTheme() && ThemeManager.deepChromaEnabled
     val currentDeepChroma by rememberUpdatedState(deepChromaActive)
     val deepChromaBrushCache = remember { DsDeepChromaBrushCache() }
-    val drawRecordedLayer = remember { { !currentDeepChroma } }
     val cachedLiquidBackdrop = if (useBackdrop) {
-        rememberLayerBackdrop(drawRecordedLayer = drawRecordedLayer) {
+        rememberLayerBackdrop {
             if (currentDeepChroma) {
                 deepChromaBrushCache.draw(this)
             } else {
