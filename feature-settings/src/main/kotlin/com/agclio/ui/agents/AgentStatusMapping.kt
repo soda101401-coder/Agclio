@@ -531,7 +531,7 @@ fun dshStatusEntry(
             AgentKind.DSH, stringResource(R.string.agent_secondary_dsh_waiting), muted,
             detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true,
         )
-        signedOut && (connected || runtimeStatus.installed) -> AgentStatusEntry(
+        signedOut && (connected || !runtimeStatus.missingExecutable) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_not_signed_in), AppColors.warning,
             detail = if (authStatus?.phase == AuthPhase.EXPIRED) {
                 stringResource(R.string.agclio_auth_status_revoked_relogin)
@@ -541,7 +541,7 @@ fun dshStatusEntry(
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
             isSignedOut = true,
         )
-        !remote && !connected && !runtimeStatus.installed -> notInstalledStatusEntry(AgentKind.DSH, "DeepSeek", onSetup)
+        !remote && !connected && runtimeStatus.missingExecutable -> notInstalledStatusEntry(AgentKind.DSH, "DeepSeek", onSetup)
         !failure.isNullOrBlank() || (!connected && phase == DshLocalRuntime.Phase.ERROR) -> {
             val (detail, primaryAction) = resolveAuthErrorActionAndDetail(authStatus, failure, onSignIn, onRetry)
             AgentStatusEntry(

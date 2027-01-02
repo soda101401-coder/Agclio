@@ -162,6 +162,7 @@ internal data class ChatAgentStatuses(
     val ownerSetup: AgentStatusEntry? = null,
     val agentChoiceEntry: AgentStatusEntry? = null,
     val focusedRustAuth: ProviderAuthStatus? = null,
+    val focusedRustSignedIn: Boolean = false,
     val focusedRustPreflight: com.agclio.data.session.PreflightProviderStatus? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(com.agclio.ui.claude.ClaudeSettingsPage.ACCOUNT) }
@@ -180,7 +181,7 @@ internal data class ChatAgentStatuses(
             AgentKind.DSH -> dshEntry
             null -> null
         } ?: return null
-        val filtered = raw.suppressStaleSignedOut(focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null
+        val filtered = raw.suppressStaleSignedOut(focusedRustSignedIn || focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null
         // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
         // screen with manual "offline / start server / restart" prompts. Only surface
         // actionable setup or login prompts (needsInstall, isSignedOut, or active sign-in).
@@ -439,8 +440,7 @@ internal fun rememberChatAgentStatuses(
     val openCodeRustAuth = if (foreignOpenCode && openCodeOwner == null) null else authFor(ProviderId.OPENCODE, runtimeId = openCodeOwner ?: runtimeSelection.id)
     val agyIsAcpRoute = agyAcpMode
     val selectedCodexState = projectCodexAccountState(codexState, codexRustAuth)
-    // Local login admission belongs to the provider/runtime, not profile preflight.
-    val focusedRustAuth = if (localEndpoint || currentConv?.acpProvider != null) null else when {
+    val scopedProviderRustAuth = if (currentConv?.acpProvider != null) null else when {
         mode.isAgy && !agyIsAcpRoute -> agyRustAuth
         mode.isClaude -> claudeChatAuth
         mode.isOpenCode -> openCodeRustAuth
@@ -448,6 +448,9 @@ internal fun rememberChatAgentStatuses(
         mode.isDsh -> dshRustAuth
         else -> null
     }
+    // Local login admission belongs to the provider/runtime, not profile preflight.
+    val focusedRustAuth = if (localEndpoint) null else scopedProviderRustAuth
+    val focusedRustSignedIn = scopedProviderRustAuth?.phase == AuthPhase.SIGNED_IN
     val rustPreflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val chatAvailableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val hostPreflightOnAndroid = localEndpoint &&
@@ -702,6 +705,7 @@ internal fun rememberChatAgentStatuses(
     return ChatAgentStatuses(
         agentChoiceEntry = agentChoiceEntry,
         focusedRustAuth = focusedRustAuth,
+        focusedRustSignedIn = focusedRustSignedIn,
         focusedRustPreflight = focusedRustPreflight,
         dshRemote = dshRemote,
         ownerSetup = ownerSetup,

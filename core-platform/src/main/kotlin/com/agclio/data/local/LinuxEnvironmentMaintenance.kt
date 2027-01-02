@@ -371,8 +371,6 @@ internal suspend fun LinuxEnvironmentManager.inspectEnvironmentImpl(context: Con
                 "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
             provenance == LinuxInstalledImageReceipt.SOURCE_LOCAL_ARCHIVE ->
                 "Local archive: SHA-256 recorded for identification; download source was not independently verified"
-            provenance?.startsWith("https-archive:") == true ->
-                "HTTPS archive SHA-256 verified against source checksum: " + provenance.substringAfter(':')
             else -> null
         }
         EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
