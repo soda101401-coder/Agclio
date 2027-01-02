@@ -45,7 +45,7 @@ internal data class DotScheduleContext(
     val zone: ZoneId,
     val nonce: String
 ) {
-    fun prompt(userText: String, now: Long): String = """
+    fun prompt(userText: String, now: Long, workProfile: DotWorkProfile? = null): String = """
         [Agclio Dot scheduling]
         When the latest user explicitly asks to schedule a local task, propose it through the app.
         Do not use shell commands or external services to schedule it. Do not say it was saved.
@@ -57,7 +57,7 @@ internal data class DotScheduleContext(
         Include "run_now": true only if the user asked to also run the recurring task immediately.
         Include "require_wifi", "require_charging", or "notify_only_on_issue" as true only when explicitly requested.
         Include "directory" only for an absolute Linux project path supplied by the user.
-        Default directory: $home. Execution engine: ${engine.displayName}.
+        ${if (workProfile == DotWorkProfile.PURE_CHAT) "If directory is omitted, Agclio uses its configured default directory." else "Default directory: $home."} Execution engine: ${engine.displayName}.
         Local clock: ${Instant.ofEpochMilli(now).atZone(zone)}.
         Ask for clarification if a referenced project cannot be identified. For unrelated requests,
         respond normally. Agclio asks the user to approve the proposal before saving it.

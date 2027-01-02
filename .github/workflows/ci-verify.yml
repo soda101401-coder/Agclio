@@ -17,7 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - compaction-fixture
+          - solo-path-minimize
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -107,24 +107,25 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: Compaction fixture targeted Kotlin regressions
-        if: ${{ inputs.profile == 'compaction-fixture' }}
+      - name: Solo path minimization targeted Kotlin regressions
+        if: ${{ inputs.profile == 'solo-path-minimize' }}
         run: |
           set -euo pipefail
-          ./gradlew :core-bridge:compileReleaseKotlin :core-ui-components:compileReleaseKotlin :feature-chat:compileReleaseKotlin --no-parallel --max-workers=2 --console=plain
-          ./gradlew :core-bridge:testReleaseUnitTest --tests 'com.agclio.data.session.SessionSnapshotMapperTest' -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
-          ./gradlew :feature-chat:testReleaseUnitTest --tests 'com.agclio.ui.chat.ChatFeedPrefixTest' --tests 'com.agclio.ui.chat.ChatExactRenderIdentityTest' -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
+          ./gradlew :feature-chat:compileReleaseKotlin :feature-chat:testReleaseUnitTest \
+            --tests 'com.agclio.ui.team.TeamDotSchedulingTest' \
+            --tests 'com.agclio.ui.team.TeamDotRoomProjectionTest' \
+            --tests 'com.agclio.ui.team.DotRoomMemoryDomainTest' \
+            -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
-          expected = {'SessionSnapshotMapperTest','ChatFeedPrefixTest','ChatExactRenderIdentityTest'}
-          for module in ['core-bridge','feature-chat']:
-              for p in glob.glob(module+'/build/test-results/testReleaseUnitTest/TEST-*.xml'):
-                  r = E.parse(p).getroot()
-                  n = r.attrib['name'].rsplit('.',1)[-1]
-                  if n not in expected: continue
-                  print(n, r.attrib)
-                  assert int(r.attrib['tests']) > int(r.attrib['skipped']) and int(r.attrib['failures']) == int(r.attrib['errors']) == 0
-                  expected.remove(n)
+          expected = {'TeamDotSchedulingTest','TeamDotRoomProjectionTest','DotRoomMemoryDomainTest'}
+          for p in glob.glob('feature-chat/build/test-results/testReleaseUnitTest/TEST-*.xml'):
+              r = E.parse(p).getroot()
+              n = r.attrib['name'].rsplit('.',1)[-1]
+              if n not in expected: continue
+              print(n, r.attrib)
+              assert int(r.attrib['tests']) > int(r.attrib['skipped']) and int(r.attrib['failures']) == int(r.attrib['errors']) == 0
+              expected.remove(n)
           assert not expected, expected
           PY
 
@@ -203,19 +204,19 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
 
-      - name: FORMAL public reference regressions
-        id: reference_formal
-        if: ${{ inputs.profile == 'compaction-fixture' }}
+      - name: Solo path minimization targeted Rust regressions
+        if: ${{ inputs.profile == 'solo-path-minimize' }}
         working-directory: native
         run: |
           set -euo pipefail
-          for filter in public_reference_picker services::unified_history::search::tests services::unified_history::reference::tests upserts_merges_engine_bindings_and_builds_cross_engine_handoff; do
+          CARGO_BUILD_JOBS=4 cargo check --locked -p agclio-local-bridge --all-targets
+          for filter in claude_projection claude_retry draft_prompt_gate_long_history native_acp_draft_preview_reuses durable_voice_cycle_replay reasoning_ended_long_history attachment_upload_shares_owned_bytes_and_preserves_native_fallback; do
             CARGO_BUILD_JOBS=4 cargo test --locked -p agclio-local-bridge --bin agclio-local-bridge "$filter" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/cli-tests.log"
             grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$RUNNER_TEMP/cli-tests.log"
           done
 
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'compaction-fixture' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'solo-path-minimize' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
       - name: Run Rust workspace + Android NDK validation
