@@ -3,7 +3,6 @@ package com.agclio.ui.team
 import com.agclio.core.resources.R
 import com.agclio.ui.models.ModelChoiceGroupLabel
 import com.agclio.theme.AgclioDesign
-import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.ModelBrandLogo
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsChoiceRow

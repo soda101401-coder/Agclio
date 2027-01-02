@@ -96,7 +96,6 @@
     <string name="team_dot_bubble_style_minimal_white">素白</string>
     <string name="team_dot_bubble_style_cool_gray">冷灰</string>
     <string name="team_dot_bubble_style_hint">仅作用于 Dot 单聊与群聊气泡，与主开发工作台配色完全独立。</string>
-    <string name="team_dot_hub_title">Dot 设置</string>
     <string name="team_dot_hub_members_count">已选 %1$d 位成员</string>
     <string name="team_dot_hub_back_cd">返回 Dot 设置</string>
     <string name="team_dot_clear_history">清空聊天记录</string>

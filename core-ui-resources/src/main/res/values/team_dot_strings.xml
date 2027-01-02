@@ -96,7 +96,6 @@
     <string name="team_dot_bubble_style_minimal_white">Minimal White</string>
     <string name="team_dot_bubble_style_cool_gray">Cool Gray</string>
     <string name="team_dot_bubble_style_hint">Applies only to Dot solo and group chat bubbles, independent from the main workbench theme.</string>
-    <string name="team_dot_hub_title">Dot Settings</string>
     <string name="team_dot_hub_members_count">%1$d members selected</string>
     <string name="team_dot_hub_back_cd">Back to Dot settings</string>
     <string name="team_dot_clear_history">Clear chat history</string>

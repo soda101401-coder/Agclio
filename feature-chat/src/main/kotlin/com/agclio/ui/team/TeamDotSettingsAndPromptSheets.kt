@@ -8,14 +8,13 @@ import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsAnimatedSelectionCheck
 import androidx.activity.compose.BackHandler
 import com.agclio.ui.designsystem.DsChoiceRow
-import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScopeUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
@@ -37,7 +36,6 @@ import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
 import com.agclio.ui.designsystem.dsGroupedCardColor
-import com.agclio.ui.designsystem.dsSheetHeightCap
 import com.agclio.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -60,7 +58,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +65,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
