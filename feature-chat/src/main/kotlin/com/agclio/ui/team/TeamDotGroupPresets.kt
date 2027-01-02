@@ -1,11 +1,5 @@
 package com.agclio.ui.team
 
-import com.agclio.data.local.TeamControlTask
-import com.agclio.data.local.TeamControlTaskStatus
-import com.agclio.domain.model.ExecutionState
-import com.agclio.domain.model.PlanStepItem
-import com.agclio.domain.model.StructuredBlock
-
 internal enum class TeamDotGroupPreset(val id: String) {
     GENERAL("general"),
     NOVEL_TEAM("novel_team"),
@@ -207,58 +201,3 @@ internal fun novelTeamRuntimeContractBlock(): String = """
     - After AUTHOR_APPROVED, the current upstream work owner can propose a terminal handoff with the actual downstream member's [handoff:@handle] control and a public, spoiler-free Story Package ID/remaining scope. Ordinary @ messages are coordination, not authorization to start downstream writing.
     - Keep group replies concise: state current group/stage progress, gate status, and any author approval needed.
 """.trimIndent()
-
-internal data class TeamDotExecutionProjection(
-    val plan: StructuredBlock.PlanProgress?,
-    val subagents: List<StructuredBlock.SubagentActivity>,
-)
-
-/**
- * Projects live Rust TeamControl tasks and child nodes from [TeamDotUiState] directly onto
- * Agclio's shared [StructuredBlock.PlanProgress] + [StructuredBlock.SubagentActivity] models
- * so [com.agclio.ui.chat.ChatComposerExecutionPlanSlot] can be reused verbatim with zero custom UI.
- */
-internal fun projectTeamDotExecutionStatus(
-    state: TeamDotUiState,
-    fallbackPlanTitle: String,
-): TeamDotExecutionProjection {
-    val subagents = state.teamExecutionRows
-
-    val plan = if (state.tasks.isEmpty()) {
-        null
-    } else {
-        val sortedTasks = state.tasks.sortedWith(
-            compareBy<TeamControlTask>({ it.priority }, { it.createdAtMs }, { it.taskId }),
-        )
-        val steps = sortedTasks.map { task ->
-            val label = task.title.ifBlank { task.description.ifBlank { task.taskId } }
-            PlanStepItem(
-                text = label,
-                status = task.status.toLegacyPlanStatus(),
-            )
-        }
-        val overallState = when {
-            sortedTasks.any { it.status == TeamControlTaskStatus.FAILED } -> ExecutionState.FAILED
-            sortedTasks.any { it.status == TeamControlTaskStatus.IN_PROGRESS } -> ExecutionState.RUNNING
-            sortedTasks.any { it.status == TeamControlTaskStatus.BLOCKED } -> ExecutionState.WAITING_INPUT
-            sortedTasks.any { it.status == TeamControlTaskStatus.PENDING } -> ExecutionState.QUEUED
-            else -> ExecutionState.SUCCESS
-        }
-        StructuredBlock.PlanProgress(
-            id = "dot-plan:${state.activeThreadId.ifBlank { state.rootSessionId }}",
-            timestampMs = sortedTasks.maxOfOrNull { it.updatedAtMs } ?: 0L,
-            status = overallState,
-            title = state.groupName.ifBlank { fallbackPlanTitle },
-            steps = steps,
-        )
-    }
-
-    return TeamDotExecutionProjection(plan = plan, subagents = subagents)
-}
-
-private fun TeamControlTaskStatus.toLegacyPlanStatus(): String = when (this) {
-    TeamControlTaskStatus.IN_PROGRESS -> "in_progress"
-    TeamControlTaskStatus.COMPLETED -> "completed"
-    TeamControlTaskStatus.FAILED, TeamControlTaskStatus.CANCELLED -> "failed"
-    TeamControlTaskStatus.PENDING, TeamControlTaskStatus.BLOCKED -> "pending"
-}

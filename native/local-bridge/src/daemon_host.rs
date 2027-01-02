@@ -30,7 +30,6 @@ use tokio::{
     sync::{Mutex as AsyncMutex, oneshot, watch},
 };
 
-pub(crate) const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
 pub(crate) const DEFAULT_LOG_MAX_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const DEFAULT_MAX_TAIL_LINES: usize = 20;
 const MAX_LINE_BUFFER_BYTES: usize = 16 * 1024;

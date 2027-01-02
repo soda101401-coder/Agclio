@@ -46,7 +46,6 @@ object AttachedFiles {
     private val MESSAGE_HASH = Regex("[0-9a-f]{64}")
     internal val BLOB_NAME = Regex("[0-9a-f]{64}(\\.[a-z0-9]{1,16})?")
     private val EXT_SAFE = Regex("[a-z0-9]{1,16}")
-    private val recordJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     /** In-memory draft references (`blob/local key -> attachment IDs`) preventing duplicate-draft mis-deletion and orphan GC. */
     private val draftLock = Any()
@@ -74,9 +73,6 @@ object AttachedFiles {
     internal fun clearDraftHoldsForTest() = synchronized(draftLock) {
         draftHolds.clear()
     }
-
-    @kotlinx.serialization.Serializable
-    private data class MessageCopy(val attachment: ChatAttachment, val payloadHash: String?)
 
     internal val LOCAL_ID = Regex("att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -206,8 +202,6 @@ object AttachedFiles {
     }
 
     private fun digest(value: String): String = sha256Hex(value)
-
-    private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
 
     /** Only remove the exact generated text block, at a message-block boundary. */
     internal fun stripInlineBlock(text: String, block: String, first: Boolean = false): String {

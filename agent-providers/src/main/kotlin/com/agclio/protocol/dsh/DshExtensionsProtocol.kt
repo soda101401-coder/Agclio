@@ -2,10 +2,8 @@ package com.agclio.protocol.dsh
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 
@@ -128,12 +126,4 @@ object DshExtensionsProtocol {
 
     fun decodeAccountNotifications(element: JsonElement?): List<DshAccountNotification> =
         decodeList(element, "notifications")
-}
-
-internal fun localizedText(el: JsonElement?): String? = when (el) {
-    null, JsonNull -> null
-    is JsonPrimitive -> el.contentOrNull?.takeIf { it.isNotBlank() }
-    is JsonObject -> el.str("zh") ?: el.str("zh-CN") ?: el.str("en")
-        ?: el.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
-    else -> null
 }

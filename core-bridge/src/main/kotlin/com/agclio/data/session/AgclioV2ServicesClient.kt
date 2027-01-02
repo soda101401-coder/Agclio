@@ -797,29 +797,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun getPricingCatalog(
-        refresh: Boolean = false,
-        force: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val urlBuilder = "${baseUrl()}/api/v2/pricing".toHttpUrl().newBuilder()
-            if (refresh) urlBuilder.addQueryParameter("refresh", "true")
-            if (force) urlBuilder.addQueryParameter("force", "true")
-            executeCheckedEnvelope(Request.Builder().url(urlBuilder.build()).applyHeaders(extraHeaders = extraHeaders).get().build())
-        }
-    }
-
-    suspend fun refreshPricingCatalog(
-        force: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = "{\"force\":$force}".toRequestBody(JSON_MEDIA_TYPE)
-            executeCheckedEnvelope(Request.Builder().url("${baseUrl()}/api/v2/pricing/refresh").applyHeaders(extraHeaders = extraHeaders).post(body).build())
-        }
-    }
-
     private suspend fun executeRawSuccess(
         request: Request,
         authorizer: (suspend (Request) -> Request)? = requestAuthorizer,

@@ -182,14 +182,6 @@ impl HubManager {
         idle.then(|| instance.status())
     }
 
-    pub(crate) fn touch_nonblocking(&self) {
-        if let Ok(guard) = self.active.try_lock() {
-            if let Some(instance) = guard.as_ref() {
-                *instance.last_activity.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
-            }
-        }
-    }
-
     pub(crate) async fn active_source_sha256(&self, generation: u64) -> Option<String> {
         self.active.lock().await.as_ref()
             .filter(|instance| instance.generation == generation)

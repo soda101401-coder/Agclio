@@ -16,7 +16,6 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.MessageRole
 import com.agclio.ui.chat.ChatViewModel
-import com.agclio.ui.chat.projectTeamExecutionRows
 import android.content.Context
 import com.agclio.data.files.AttachedFiles
 import com.agclio.data.files.FileExplorerApi
@@ -420,15 +419,10 @@ private fun TeamDotController.projectUiState(
         roster = roster,
         timeline = timeline,
         pendingAttachments = pending,
-        teamExecutionRows = projectTeamExecutionRows(
-            childNodes, snap.attempts.filter { it.rootSessionId in scopedRoots },
-            snap.mailbox, appContext::getString,
-        ),
         activeNodes = activeNodes,
         waitingApprovalNodes = waitingApproval,
         completedNodes = completed,
         interruptedNodes = interrupted,
-        tasks = snap.tasks.filter { it.rootSessionId in dotRoots },
         heldMailboxCount = heldCount,
         pendingWakeupBatchCount = snap.pendingWakeups.count { it.parentSessionId in dotRoots },
         recoveryStats = TeamControlRecoveryStats(recoveredNodes = interrupted.size),

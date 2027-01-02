@@ -14,6 +14,27 @@ class ClaudeToolSettingsTest {
         assertEquals("Sonnet", model.copy(value = "sonnet", displayName = "Sonnet").presentationName())
     }
 
+    @Test fun quotaReceiptUsesCanonicalGroupsWithoutDecodingRetiredNativeLimits() {
+        val response = ClaudeJson.decodeFromString<ClaudeUsageResponse>("""
+            {
+              "success": true,
+              "quotaAccount": "account@example.test",
+              "usage": {
+                "subscription_type": "max",
+                "rate_limits_available": true,
+                "rate_limits": "retired provider payload",
+                "session": "retired provider payload",
+                "quotaGroups": [{"id":"all","title":"All models","fiveHour":{"label":"5h","remaining":0.3,"usedPercent":70.0}}]
+              }
+            }
+        """.trimIndent())
+        val auth = ClaudeAuthStatus(loggedIn = true, email = "account@example.test")
+        val accepted = requireNotNull(confirmedQuotaUsage(auth, response))
+        assertEquals("max", accepted.subscription_type)
+        assertEquals(0.3f, accepted.quotaGroups!!.single().fiveHour!!.remaining, 0.001f)
+        assertNull(confirmedQuotaUsage(auth.copy(email = "other@example.test"), response))
+    }
+
     @Test fun preservesOtherEnvironmentAndSettings() {
         val old = Json.parseToJsonElement("""{"env":{"OTHER":"keep"},"sandbox":{"enabled":true}}""").jsonObject
         val enabled = requireNotNull(ClaudeToolSettings.systemRipgrep(old, true))

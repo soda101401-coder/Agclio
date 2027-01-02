@@ -1,9 +1,7 @@
 package com.agclio.data.agent.extensions
 
-import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.RustPublicServices.TeamMcpEndpoint
 import com.agclio.domain.model.AgentKind
-import android.content.Context
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -54,40 +52,3 @@ internal fun teamMcpMatches(endpoint: TeamMcpEndpoint, agent: AgentKind, actual:
 /** A stale Agclio loopback registration may be refreshed; an unrelated same-name server may not. */
 internal fun teamMcpLooksLikeAgclio(actual: JsonObject): Boolean =
     looksLikeAgclioLoopbackMcp(actual, TEAM_MCP_PATH)
-
-/**
- * Shared local-team MCP reconciler for native Agent backends.
- * Returns `true` when the backend's MCP configuration was modified.
- */
-internal suspend fun reconcileLocalTeamMcp(
-    context: Context,
-    agent: AgentKind,
-    callerSessionId: String?,
-    callerToken: String?,
-    shouldAttach: Boolean = !callerSessionId.isNullOrBlank() && !callerToken.isNullOrBlank(),
-    existingPresent: Boolean,
-    existingConfig: JsonObject?,
-    isExistingEnabled: Boolean = true,
-    onMissingEndpoint: (() -> Nothing)? = null,
-    onRemove: suspend (JsonObject) -> Unit,
-    onUpsert: suspend (endpoint: TeamMcpEndpoint, replacing: Boolean) -> Unit,
-): Boolean = reconcileLocalMcp(
-    shouldAttach = shouldAttach,
-    existingPresent = existingPresent,
-    existingConfig = existingConfig,
-    expectedPath = TEAM_MCP_PATH,
-    isExistingEnabled = isExistingEnabled,
-    matches = { endpoint, actual -> teamMcpMatches(endpoint, agent, actual) },
-    resolveEndpoint = {
-        val sessionId = callerSessionId?.takeIf { it.isNotBlank() }
-        val token = callerToken?.takeIf { it.isNotBlank() }
-        val resolved = if (sessionId != null && token != null) {
-            RustPublicServices.localTeamMcpEndpoint(context, sessionId, token)
-        } else {
-            null
-        }
-        resolved ?: onMissingEndpoint?.invoke()
-    },
-    onRemove = { onRemove(it) },
-    onUpsert = { endpoint, replacing -> onUpsert(endpoint, replacing) },
-)

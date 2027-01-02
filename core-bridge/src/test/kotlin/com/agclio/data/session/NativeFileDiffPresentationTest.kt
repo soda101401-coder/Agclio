@@ -26,7 +26,7 @@ class NativeFileDiffPresentationTest {
             })
         val tool = ToolCall(id=record.id, name=record.name, toolType=ToolType.EDIT_FILE,
             command="/work/to.kt", status=record.status, filePaths=listOf("/work/to.kt"))
-        val entry = UnifiedToolTimelineMapper.extractCompanionBlocks("m", 1, record, tool, { 0 })
+        val entry = UnifiedToolTimelineMapper.extractCompanionBlocks("m", 1, record, tool, nextSeq = { 0 })
             .filterIsInstance<StructuredBlock.FileDiff>().single().entries.single()
         assertEquals(raw, entry.diffPreview)
         assertEquals("/work/from.kt", entry.oldPath)

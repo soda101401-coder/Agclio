@@ -2,8 +2,6 @@ package com.agclio.data.agent.claude
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -19,18 +17,6 @@ val ClaudeJson = Json {
     // whole event fails to decode and is silently dropped
     coerceInputValues = true
 }
-
-// ---------------------------------------------------------------- bridge frames (WebSocket)
-
-@Serializable
-data class BridgeFrame(
-    val type: String,
-    val seq: Long? = null,
-    val data: JsonObject? = null,
-    val event: String? = null,
-    val exit_code: Int? = null,
-    val error: String? = null
-)
 
 @Serializable
 data class BridgeConfigFrame(
@@ -48,64 +34,6 @@ data class BridgeConfigFrame(
     val disallowed_tools: List<String>? = null,
     val disable_slash_commands: Boolean? = null,
     val setting_sources: String? = null,
-)
-
-// ---------------------------------------------------------------- content blocks (both directions)
-
-@Serializable
-data class ClaudeContentBlock(
-    val type: String,
-    val text: String? = null,
-    val thinking: String? = null,
-    val id: String? = null,
-    val name: String? = null,
-    val input: JsonObject? = null,
-    val tool_use_id: String? = null,
-    val content: JsonElement? = null,
-    val is_error: Boolean? = null,
-    val title: String? = null
-)
-
-// ---------------------------------------------------------------- incoming (claude → app)
-
-@Serializable
-data class ClaudeApiMessage(
-    val id: String? = null,
-    val model: String? = null,
-    val role: String? = null,
-    val content: List<ClaudeContentBlock> = emptyList()
-)
-
-@Serializable
-data class ClaudeAssistantEvent(
-    val message: ClaudeApiMessage
-)
-
-@Serializable
-data class ClaudeResultEvent(
-    val subtype: String = "",
-    val is_error: Boolean = false,
-    val result: String? = null,
-    val errors: List<String> = emptyList(),
-    val terminal_reason: String? = null,
-    val duration_ms: Long = 0,
-    val total_cost_usd: Double = 0.0,
-    val num_turns: Int = 0
-)
-
-@Serializable
-data class ClaudeControlRequestEvent(
-    val request_id: String,
-    val request: ClaudeIncomingControlRequest
-)
-
-@Serializable
-data class ClaudeIncomingControlRequest(
-    val subtype: String,
-    val tool_name: String? = null,
-    val input: JsonObject? = null,
-    val tool_use_id: String? = null,
-    val permission_suggestions: JsonArray? = null
 )
 
 // ---------------------------------------------------------------- bridge REST
@@ -193,67 +121,9 @@ data class BridgeSimpleResponse(
 // ---------------------------------------------------------------- usage / limits
 
 @Serializable
-data class ClaudeLimitWindow(
-    val utilization: Double? = null,
-    val resets_at: String? = null
-)
-
-@Serializable
-data class ClaudeLimitScopeModel(
-    val id: String? = null,
-    val display_name: String? = null
-)
-
-/** What a limit row covers; null / no model = the whole plan. */
-@Serializable
-data class ClaudeLimitScope(
-    val model: ClaudeLimitScopeModel? = null
-)
-
-/** One `limits[]` row. kind: "session" (5h), "weekly_all", "weekly_scoped" (one model's own weekly share, e.g. Fable). */
-@Serializable
-data class ClaudeLimitEntry(
-    val kind: String = "",
-    val group: String = "",
-    val percent: Double = 0.0,
-    val severity: String = "normal",
-    val resets_at: String? = null,
-    val scope: ClaudeLimitScope? = null,
-    val is_active: Boolean = false
-)
-
-/** `model_scoped[]`: a model's own weekly limit (utilization 0-100). */
-@Serializable
-data class ClaudeModelScopedLimit(
-    val display_name: String? = null,
-    val utilization: Double? = null,
-    val resets_at: String? = null
-)
-
-@Serializable
-data class ClaudeRateLimits(
-    val five_hour: ClaudeLimitWindow? = null,
-    val seven_day: ClaudeLimitWindow? = null,
-    val seven_day_opus: ClaudeLimitWindow? = null,
-    val seven_day_sonnet: ClaudeLimitWindow? = null,
-    val limits: List<ClaudeLimitEntry> = emptyList(),
-    val model_scoped: List<ClaudeModelScopedLimit> = emptyList()
-)
-
-@Serializable
-data class ClaudeSessionCost(
-    val total_cost_usd: Double = 0.0,
-    val total_duration_ms: Long = 0,
-    val total_lines_added: Int = 0,
-    val total_lines_removed: Int = 0
-)
-
-@Serializable
 data class ClaudeUsageInfo(
-    val session: ClaudeSessionCost? = null,
     val subscription_type: String? = null,
     val rate_limits_available: Boolean = false,
-    val rate_limits: ClaudeRateLimits? = null,
     @kotlinx.serialization.SerialName("quotaGroups")
     val quotaGroups: List<com.agclio.data.session.ClaudeQuotaGroupV2>? = null,
     /** Local arrival time of the confirmed native account usage receipt. */
