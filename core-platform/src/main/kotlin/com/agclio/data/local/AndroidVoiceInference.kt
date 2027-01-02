@@ -836,6 +836,44 @@ object AndroidVoiceInference {
         ttsTarget = null
     }
 
+    /** Release idle ONNX models under Android memory pressure without interrupting active inference. */
+    fun trimMemory() {
+        cleanup.launch {
+            if (sttMutex.tryLock()) {
+                try {
+                    sttReleaseJob?.cancel()
+                    sttReleaseJob = null
+                    releaseSttLocked()
+                } finally {
+                    sttMutex.unlock()
+                }
+            }
+            if (batchSttMutex.tryLock()) {
+                try {
+                    batchSttReleaseJob?.cancel()
+                    batchSttReleaseJob = null
+                    releaseBatchSttLocked()
+                } finally {
+                    batchSttMutex.unlock()
+                }
+            }
+            if (ttsMutex.tryLock()) {
+                try {
+                    releaseJob?.cancel()
+                    releaseJob = null
+                    releaseTtsLocked()
+                } finally {
+                    ttsMutex.unlock()
+                }
+            }
+            synchronized(denoiseLock) {
+                denoiseReleaseJob?.cancel()
+                denoiseReleaseJob = null
+                releaseDenoiserLocked()
+            }
+        }
+    }
+
     internal suspend fun withModelReleased(target: LocalVoiceInstallTarget, block: () -> Unit) {
         when (target) {
             LocalVoiceInstallTarget.STT -> sttMutex.withLock {

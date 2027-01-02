@@ -505,21 +505,28 @@ internal object TeamDotNotoAvatarCatalog {
         urlsProvider: () -> List<String>,
     ): File? {
         val lock = inFlightLocks.computeIfAbsent(lockKey) { Any() }
-        return synchronized(lock) {
-            if (cachedValidator(target)) return@synchronized target
-            val now = System.currentTimeMillis()
-            if (failedDownloads[lockKey]?.let { now < it } == true) return@synchronized null
-            target.parentFile?.mkdirs()
-            for (url in urlsProvider()) {
-                val fetched = downloadBytes(url) ?: continue
-                if (!validator(fetched)) continue
-                if (writeCachedFile(target, fetched)) {
-                    failedDownloads.remove(lockKey)
-                    return@synchronized target
+        return try {
+            synchronized(lock) {
+                if (cachedValidator(target)) return@synchronized target
+                val now = System.currentTimeMillis()
+                if (failedDownloads[lockKey]?.let { now < it } == true) return@synchronized null
+                target.parentFile?.mkdirs()
+                for (url in urlsProvider()) {
+                    val fetched = downloadBytes(url) ?: continue
+                    if (!validator(fetched)) continue
+                    if (writeCachedFile(target, fetched)) {
+                        failedDownloads.remove(lockKey)
+                        return@synchronized target
+                    }
                 }
+                if (failedDownloads.size >= 64) {
+                    failedDownloads.entries.removeIf { it.value <= now }
+                }
+                failedDownloads[lockKey] = now + RETRY_MS
+                null
             }
-            failedDownloads[lockKey] = now + RETRY_MS
-            null
+        } finally {
+            inFlightLocks.remove(lockKey, lock)
         }
     }
 

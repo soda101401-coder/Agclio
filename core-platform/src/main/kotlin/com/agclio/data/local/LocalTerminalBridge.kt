@@ -55,6 +55,7 @@ class LocalTerminalBridge private constructor() {
 
     companion object {
         private const val TAG = "LocalTerminalBridge"
+        private const val MAX_EXECUTIONS_PER_SESSION = 50
         val instance: LocalTerminalBridge by lazy { LocalTerminalBridge() }
 
         private val ANSI_REGEX = Regex("\u001B\\[[;?0-9]*[a-zA-Z]|\u001B\\][^\u0007]*\u0007|\u001B[()][A-Z0-9]")
@@ -70,8 +71,15 @@ class LocalTerminalBridge private constructor() {
     /**
      * Lists all active terminal sessions with live command state.
      */
+    private fun pruneClosedSessions(activeSessions: List<LocalPtySession>) {
+        if (sessionExecutions.isEmpty()) return
+        val liveIds = activeSessions.mapTo(HashSet(activeSessions.size)) { it.id }
+        sessionExecutions.keys.retainAll(liveIds)
+    }
+
     fun listSessions(): List<TerminalSessionInfo> {
         val sessions = LocalTerminalManager.sessions.value
+        pruneClosedSessions(sessions)
         return sessions.map { s ->
             val lastExec = sessionExecutions[s.id]?.lastOrNull()
             TerminalSessionInfo(
@@ -141,7 +149,12 @@ class LocalTerminalBridge private constructor() {
                 command
             }
             check(session.writeToolInput(payload.toByteArray(Charsets.UTF_8))) { "Terminal input delivery unconfirmed" }
-            sessionExecutions.computeIfAbsent(session.id) { mutableListOf() }.add(record)
+            pruneClosedSessions(LocalTerminalManager.sessions.value)
+            val history = sessionExecutions.computeIfAbsent(session.id) { mutableListOf() }
+            history.add(record)
+            if (history.size > MAX_EXECUTIONS_PER_SESSION) {
+                history.subList(0, history.size - MAX_EXECUTIONS_PER_SESSION).clear()
+            }
             Result.success(true)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {

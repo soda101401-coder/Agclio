@@ -71,7 +71,7 @@ static mut VERIFIED: Ranges = Ranges::new();
 static mut RESTORE_MASK: u64 = 0;
 static mut COMMIT_ACTIVE: bool = false;
 
-const MAX_SWEEP_SPANS:usize=512;
+const MAX_SWEEP_SPANS:usize=2048;
 struct SpanTable { spans:[Span;MAX_SWEEP_SPANS], count:usize }
 impl SpanTable {
     const fn new()->Self{Self{spans:[(0,0);MAX_SWEEP_SPANS],count:0}}

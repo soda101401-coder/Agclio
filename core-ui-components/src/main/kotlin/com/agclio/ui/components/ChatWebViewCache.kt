@@ -67,7 +67,7 @@ class ChatWebViewCache(context: Context) {
         override fun onTrimMemory(level: Int) {
             when {
                 level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> dropParked(0)
-                level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> Unit
+                level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> dropParked(MAX_PASSIVE_PARKED)
                 level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> dropParked(0)
                 level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> dropParked(MAX_PARKED / 2)
             }
@@ -199,8 +199,8 @@ class ChatWebViewCache(context: Context) {
 
     companion object {
         /** Parked (off screen) views kept per chat. */
-        const val MAX_PARKED = 12
-        const val MAX_PASSIVE_PARKED = 3
+        const val MAX_PARKED = 6
+        const val MAX_PASSIVE_PARKED = 2
 
         private val owners = WeakHashMap<WebView, ChatWebViewCache>()
         private val destroyed: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())

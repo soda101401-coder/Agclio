@@ -314,6 +314,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runCatching { com.agclio.ui.components.CodeBlockCache.trimMemory() }
             runCatching { com.agclio.ui.components.MarkdownTextCache.trimMemory() }
             runCatching { com.agclio.ui.components.trimNativeMathCache() }
+            runCatching { com.agclio.data.local.AndroidVoiceInference.trimMemory() }
             com.agclio.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
             applicationScope.launch {
                 runCatching { com.agclio.data.files.CacheJanitor.trimAll(applicationContext) }
