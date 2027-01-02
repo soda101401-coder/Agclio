@@ -6,7 +6,7 @@ import com.agclio.data.agent.acp.AcpLoginSpec
 import com.agclio.data.agent.acp.AcpProvider
 import com.agclio.data.agent.acp.AcpNativeAccountReceipt
 import com.agclio.data.agent.acp.AcpNativeSignInMethod
-import com.agclio.data.agent.acp.AcpCliAuthProbe
+import com.agclio.data.agent.acp.AcpCliAuthStatus
 import com.agclio.data.agent.acp.discoverNativeSignIn
 import com.agclio.data.agent.acp.probeCliAuthStatus
 import com.agclio.data.agent.acp.signInNative
@@ -156,7 +156,7 @@ internal fun AcpAccountDialog(
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
     var nativeAccount by remember(provider.id, runtime.identity) { mutableStateOf<AcpNativeAccountReceipt?>(null) }
-    var cliProbe by remember(provider.id, runtime.identity) { mutableStateOf<AcpCliAuthProbe.CliAuthStatus?>(null) }
+    var cliProbe by remember(provider.id, runtime.identity) { mutableStateOf<AcpCliAuthStatus?>(null) }
     var nativeLoading by remember(provider.id, runtime.identity) { mutableStateOf(false) }
     var returnedFromTerminal by remember(provider.id, runtime.identity) { mutableStateOf(false) }
     var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }

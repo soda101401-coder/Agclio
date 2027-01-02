@@ -1636,3 +1636,47 @@ async fn native_acp_first_visible_latency_is_published_only_for_successful_visib
         assert!(message.meta["turnUsage"]["tokensPerSecond"].is_null());
     }
 }
+
+#[tokio::test]
+async fn acp_probe_cli_auth_action_updates_auth_catalog_for_local_and_remote() {
+    let dir = tempfile::tempdir().unwrap();
+    let gemini_dir = dir.path().join(".gemini");
+    std::fs::create_dir_all(&gemini_dir).unwrap();
+    std::fs::write(gemini_dir.join("oauth_creds.json"), r#"{"access_token":"tok"}"#).unwrap();
+
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let host = crate::acp_host::Host::new(dir.path().to_path_buf(), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let driver = AcpDriver::with_host(host, SessionStore::new());
+    let ctx = DriverContext {
+        profile: "default".into(),
+        runtime_id: Some("rt-remote".into()),
+        ..DriverContext::default()
+    };
+
+    let res = driver
+        .auth_action(
+            &ctx,
+            "probe_cli_auth",
+            json!({
+                "providerId": "gemini",
+                "registryId": "gemini",
+                "name": "Gemini CLI",
+                "command": ["gemini", "--acp"],
+                "homePath": dir.path().to_str().unwrap(),
+                "hostOnly": true,
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res["state"], "authenticated");
+    assert_eq!(res["accountLabel"], "Google");
+
+    let rows = catalog.list_for_profile("default", Some(ProviderId::Acp));
+    let acp = rows.first().unwrap();
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["phase"], "signedIn");
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["state"], "authenticated");
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["accountLabel"], "Google");
+}

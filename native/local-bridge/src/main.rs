@@ -1,6 +1,7 @@
 mod auth;
 mod bootstrap;
 mod auth_callback;
+mod acp_cli_auth_probe;
 mod acp_host;
 mod codex_attachment;
 mod runtime_stdio;

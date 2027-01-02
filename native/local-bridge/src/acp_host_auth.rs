@@ -22,6 +22,40 @@ impl Host {
         }
     }
 
+    pub(crate) fn record_acp_cli_probe_status(
+        &self,
+        profile: &str,
+        runtime_id: Option<&str>,
+        provider_id: &str,
+        state: &str,
+        account_label: Option<String>,
+    ) {
+        let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return;
+        };
+        let phase = match state {
+            "authenticated" | "not_required" => AuthPhase::SignedIn,
+            "unauthenticated" => AuthPhase::SignedOut,
+            _ => AuthPhase::Unknown,
+        };
+        catalog.upsert_acp_provider(
+            profile,
+            AcpProviderAuthEntry {
+                provider_id: provider_id.to_owned(),
+                runtime_id: runtime_id.map(str::to_owned),
+                phase,
+                state: Some(state.to_owned()),
+                account_label,
+                email: None,
+                plan: None,
+                error: None,
+                needs_login: phase == AuthPhase::SignedOut,
+                generation: 0,
+                updated_at_ms: 0,
+            },
+        );
+    }
+
     fn publish_acp_auth_status(&self, profile: &str, execution_id: &str, update: Option<AuthStatusUpdate>) {
         let Some(catalog) = self.auth_catalog.read().unwrap_or_else(|e| e.into_inner()).clone() else { return };
         let (owner_meta, multi_engine) = {

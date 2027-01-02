@@ -466,6 +466,38 @@ impl AcpDriver {
     }
 }
 
+fn cli_probe_input_from_params(params: &Value, default_host_only: bool) -> crate::acp_cli_auth_probe::CliAuthProbeInput {
+    let command = params["command"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let env = params["env"]
+        .as_object()
+        .map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let extra_dirs = params["extraDirs"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(|v| v.as_str().filter(|s| !s.is_empty()).map(std::path::PathBuf::from)).collect())
+        .unwrap_or_default();
+    let home_dir = params["homePath"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    crate::acp_cli_auth_probe::CliAuthProbeInput {
+        registry_id: params["registryId"].as_str().map(str::to_owned),
+        name: params["name"].as_str().map(str::to_owned),
+        command,
+        env,
+        home_dir,
+        extra_dirs,
+        host_only: params["hostOnly"].as_bool().unwrap_or(default_host_only),
+    }
+}
+
 impl ProviderDriver for AcpDriver {
     fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();let execution=self.store.inspect_snapshot(key,|s|s.native_ext["executionId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("ACP voice execution unavailable"))?;
@@ -511,6 +543,26 @@ impl ProviderDriver for AcpDriver {
                     "runtimeId": runtime,
                     "providerId": provider,
                     "recycled": recycled,
+                }));
+            }
+            if action == "probe_cli_auth" {
+                let probe_input = cli_probe_input_from_params(&params, true);
+                let probed = crate::acp_cli_auth_probe::probe_cli_auth(&probe_input).await;
+                if let Some(ref res) = probed {
+                    host.record_acp_cli_probe_status(
+                        &ctx.profile,
+                        Some(runtime),
+                        provider,
+                        res.state,
+                        res.account_label.clone(),
+                    );
+                }
+                return Ok(json!({
+                    "profile": ctx.profile,
+                    "runtimeId": runtime,
+                    "providerId": provider,
+                    "state": probed.as_ref().map(|r| r.state),
+                    "accountLabel": probed.as_ref().and_then(|r| r.account_label.as_deref()),
                 }));
             }
             let cwd = params["cwd"].as_str().filter(|s| s.starts_with('/') && !s.chars().any(char::is_control))
@@ -560,11 +612,31 @@ impl ProviderDriver for AcpDriver {
             if let Some(status) = status.as_ref() {
                 host.record_acp_auth_status_if_generation(&ctx.profile, &execution, auth_gen, status, None);
             }
-            let state = status.as_ref().and_then(|p| p["state"].as_str()).filter(|state|
-                matches!(*state, "authenticated" | "unauthenticated" | "not_required" | "unknown"));
-            let account_label = status.as_ref().and_then(|p| p["accounts"].as_array())
+            let mut state = status.as_ref().and_then(|p| p["state"].as_str()).filter(|state|
+                matches!(*state, "authenticated" | "unauthenticated" | "not_required" | "unknown")).map(str::to_owned);
+            let mut account_label = status.as_ref().and_then(|p| p["accounts"].as_array())
                 .and_then(|rows| rows.iter().find(|row| row["active"] == true).or_else(|| rows.first()))
-                .and_then(|row| row["label"].as_str().or_else(|| row["name"].as_str()));
+                .and_then(|row| row["label"].as_str().or_else(|| row["name"].as_str())).map(str::to_owned);
+            let has_probe_hints = params["registryId"].as_str().is_some()
+                || params["command"].as_array().is_some_and(|a| !a.is_empty())
+                || params["env"].as_object().is_some_and(|o| !o.is_empty())
+                || params["extraDirs"].as_array().is_some_and(|a| !a.is_empty());
+            if has_probe_hints && (state.is_none() || state.as_deref() == Some("unknown")) {
+                let probe_input = cli_probe_input_from_params(&params, false);
+                if let Some(probed) = crate::acp_cli_auth_probe::probe_cli_auth(&probe_input).await {
+                    host.record_acp_cli_probe_status(
+                        &ctx.profile,
+                        Some(runtime),
+                        provider,
+                        probed.state,
+                        probed.account_label.clone(),
+                    );
+                    state = Some(probed.state.to_owned());
+                    if account_label.is_none() {
+                        account_label = probed.account_label;
+                    }
+                }
+            }
             Ok(json!({"profile":ctx.profile,"runtimeId":runtime,"providerId":provider,"executionId":execution,
                 "cwd":cwd,"methods":negotiated.methods,"terminalMethods":negotiated.terminal_methods,
                 "state":state,"accountLabel":account_label,"accepted":accepted}))

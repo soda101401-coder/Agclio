@@ -7,7 +7,7 @@ import com.agclio.data.agent.acp.AcpSessionFacade
 import com.agclio.data.agent.acp.AcpInstallState
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.acp.AcpLoginSpec
-import com.agclio.data.agent.acp.AcpCliAuthProbe
+import com.agclio.data.agent.acp.AcpCliAuthStatus
 import com.agclio.data.agent.acp.AcpProvider
 import com.agclio.data.agent.acp.probeCliAuthStatus
 import com.agclio.ui.cloud.OnAppResume
@@ -87,7 +87,7 @@ internal fun AcpProviderDetailPage(
         RustBridgeControlStore.currentAcpProviderAuth(authCatalog, provider.id)
     }
     var authRefreshTick by remember(provider.id, currentRuntime.identity) { mutableIntStateOf(0) }
-    var cliAuth by remember(provider.id, currentRuntime.identity) { mutableStateOf<AcpCliAuthProbe.CliAuthStatus?>(null) }
+    var cliAuth by remember(provider.id, currentRuntime.identity) { mutableStateOf<AcpCliAuthStatus?>(null) }
     LaunchedEffect(provider.id, currentRuntime.identity, authRefreshTick, authRefreshNonce) {
         cliAuth = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
     }

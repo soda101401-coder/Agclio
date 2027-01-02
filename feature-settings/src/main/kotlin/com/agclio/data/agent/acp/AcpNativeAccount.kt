@@ -1,5 +1,6 @@
 package com.agclio.data.agent.acp
 
+import android.content.Context
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RuntimeEnvironment
@@ -14,11 +15,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+
+internal data class AcpCliAuthStatus(
+    val state: String,
+    val accountLabel: String? = null,
+)
 
 internal data class AcpNativeSignInMethod(val id: String, val name: String, val description: String?)
 
@@ -53,22 +61,73 @@ internal data class AcpNativeAccountReceipt(
 private const val NATIVE_ACP_AUTH_TIMEOUT_SECONDS = 135L
 private val nativeAcpSignIn = Mutex()
 
+private fun JsonObjectBuilder.putCliProbeHints(
+    context: Context,
+    runtime: RuntimeEnvironment?,
+    provider: AcpProvider,
+    profile: String,
+    hostOnly: Boolean? = null,
+) {
+    provider.registryId?.takeIf { it.isNotBlank() }?.let { put("registryId", it) }
+    provider.name.takeIf { it.isNotBlank() }?.let { put("name", it) }
+    if (provider.command.isNotEmpty()) {
+        put("command", buildJsonArray { provider.command.forEach { add(JsonPrimitive(it)) } })
+    }
+    val effectiveEnv = if (runtime != null) {
+        runCatching {
+            AgentPersistentStorage.guestAgentEnvironment(context, runtime, profile)
+        }.getOrDefault(emptyMap()) + provider.environment
+    } else {
+        provider.environment
+    }
+    if (effectiveEnv.isNotEmpty()) {
+        put("env", buildJsonObject { effectiveEnv.forEach { (k, v) -> put(k, v) } })
+    }
+    runtime?.homePath?.takeIf { it.startsWith('/') }?.let { put("homePath", it) }
+    hostOnly?.let { put("hostOnly", it) }
+}
+
 /**
- * Lightweight host-file / environment fallback status probe that does not spawn an ACP process.
+ * Lightweight Rust-side fallback status probe (env + credential files on the executing host)
+ * that works in both local and remote modes and projects the result into `AuthCatalog`.
  */
 internal suspend fun AcpSessionFacade.probeCliAuthStatus(
     provider: AcpProvider,
     hostOnly: Boolean = true,
-): AcpCliAuthProbe.CliAuthStatus? {
-    if (AuthPreferences.isRemoteEndpoint()) return null
-    val runtime = RuntimeEnvironments.current(app)
-    if (!runtime.isInstalled) return null
-    val profile = AgentPersistentStorage.activeProfile(app)
-    return if (hostOnly) {
-        AcpCliAuthProbe.probeHostStatus(app, runtime, provider, profile)
-    } else {
-        AcpCliAuthProbe.probeStatus(app, runtime, provider, profile)
+): AcpCliAuthStatus? {
+    val isRemote = AuthPreferences.isRemoteEndpoint()
+    val runtime = if (isRemote) null else RuntimeEnvironments.current(app).takeIf { it.isInstalled }
+    if (!isRemote && runtime == null) return null
+    val profile = if (isRemote) AgentPersistentStorage.DEFAULT_PROFILE else AgentPersistentStorage.activeProfile(app)
+    val runtimeId = runtime?.id ?: "remote"
+    val bridge = RustPublicServices.sharedBridgeScope()
+    val generation = if (isRemote) null else LocalServerManager.rustHostConnection().generation
+    if (!isRemote && generation == null) return null
+    fun stillOwned() = AuthPreferences.isRemoteEndpoint() == isRemote &&
+        (isRemote || (RuntimeEnvironments.current(app).identity == runtime!!.identity &&
+            AgentPersistentStorage.activeProfile(app) == profile &&
+            LocalServerManager.rustHostConnection().generation == generation)) &&
+        RustPublicServices.sharedBridgeScope() == bridge
+    if (!stillOwned()) return null
+    val client = AgclioV2ServicesClient.forPinnedSharedBridge()
+    val params = buildJsonObject {
+        put("providerId", provider.id)
+        putCliProbeHints(app, runtime, provider, profile, hostOnly = hostOnly)
     }
+    val raw = runCatching {
+        client.providerAuthAction(
+            ProviderId.ACP,
+            "probe_cli_auth",
+            params,
+            profile = profile,
+            runtimeId = runtimeId,
+            mayDispatch = ::stillOwned,
+            allowHostWake = false,
+        ).getOrNull() as? JsonObject
+    }.getOrNull() ?: return null
+    val state = (raw["state"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) ?: return null
+    val label = (raw["accountLabel"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    return AcpCliAuthStatus(state, label)
 }
 
 /**
@@ -150,7 +209,7 @@ internal suspend fun AcpSessionFacade.signInNative(
 }
 
 private suspend fun AcpNativeAccountTarget.request(
-    context: android.content.Context,
+    context: Context,
     action: String,
     cwd: String,
     execution: String? = null,
@@ -161,6 +220,7 @@ private suspend fun AcpNativeAccountTarget.request(
         put("cwd", cwd)
         execution?.let { put("executionId", it) }
         methodId?.let { put("methodId", it) }
+        putCliProbeHints(context, runtime, provider, profile, hostOnly = false)
     }
     val raw = client.providerAuthAction(ProviderId.ACP, action, params, profile = profile,
         runtimeId = runtimeId, mayDispatch = isCurrent).getOrThrow() as? JsonObject
@@ -180,15 +240,8 @@ private suspend fun AcpNativeAccountTarget.request(
         val args = (it["args"] as? JsonArray).orEmpty().mapNotNull { arg -> arg.text() }
         AcpNativeTerminalMethod(id, it["name"].text() ?: id, it["description"].text(), args)
     }
-    var state = raw["state"].text()
-    var accountLabel = raw["accountLabel"].text()
+    val state = raw["state"].text()
+    val accountLabel = raw["accountLabel"].text()
     val accepted = (raw["accepted"] as? JsonPrimitive)?.booleanOrNull == true
-    if (state == null || state == "unknown") {
-        val fallback = runCatching { AcpCliAuthProbe.probeStatus(context, runtime, provider, profile) }.getOrNull()
-        if (fallback != null) {
-            state = fallback.state
-            if (accountLabel == null) accountLabel = fallback.accountLabel
-        }
-    }
     return AcpNativeAccountReceipt(this, nativeId, nativeCwd, methods, terminalMethods, state, accountLabel, accepted)
 }
