@@ -61,6 +61,92 @@ internal data class AcpNativeAccountReceipt(
 private const val NATIVE_ACP_AUTH_TIMEOUT_SECONDS = 135L
 private val nativeAcpSignIn = Mutex()
 
+private val PROBE_PATH_ENV_KEYS = setOf(
+    "CODEBUDDY_CONFIG_DIR",
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "DSH_HOME",
+    "GH_CONFIG_DIR",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+)
+
+private fun hostPathForGuest(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    guestPath: String,
+): String? {
+    val trimmed = guestPath.trim()
+    if (trimmed.isEmpty()) return null
+    val homeGuest = runtime.homePath.trimEnd('/')
+    val expanded = when {
+        trimmed == "~" && homeGuest.isNotEmpty() -> homeGuest
+        trimmed.startsWith("~/") && homeGuest.isNotEmpty() -> "$homeGuest/${trimmed.removePrefix("~/")}"
+        else -> trimmed
+    }
+    return runCatching {
+        RuntimeEnvironments.guestHostFile(context, runtime, expanded)?.absolutePath
+    }.getOrNull()
+}
+
+private fun familyHostExtraDirs(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    provider: AcpProvider,
+    guestEnv: Map<String, String>,
+): List<String> {
+    val homeGuest = runtime.homePath.trimEnd('/')
+    if (homeGuest.isBlank()) return emptyList()
+    val reg = provider.registryId?.trim()?.lowercase().orEmpty()
+    val bin = provider.command.firstOrNull()?.substringAfterLast('/')?.trim()?.lowercase().orEmpty()
+    val name = provider.name.trim().lowercase()
+    val guestDirs = buildList {
+        when {
+            reg in setOf("codebuddy", "codebuddy-code") || bin in setOf("codebuddy", "cbc") || "codebuddy" in name -> {
+                guestEnv["CODEBUDDY_CONFIG_DIR"]?.let(::add)
+                add("$homeGuest/.codebuddy")
+                guestEnv["XDG_DATA_HOME"]?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { add("$it/codebuddy") }
+                add("$homeGuest/.local/share/codebuddy")
+            }
+            reg in setOf("deepseek-harness", "dsh") || bin in setOf("dsh", "dsh-acp") || "deepseek" in name -> {
+                guestEnv["DSH_HOME"]?.let(::add)
+                add("$homeGuest/.dsh")
+            }
+            reg in setOf("claude-acp", "claude") || bin in setOf("claude", "claude-agent-acp", "claude-code-acp") -> {
+                guestEnv["CLAUDE_CONFIG_DIR"]?.let(::add)
+                add("$homeGuest/.claude")
+            }
+            reg == "gemini" || bin == "gemini" -> {
+                add("$homeGuest/.gemini")
+            }
+            reg in setOf("codex", "codex-acp") || bin in setOf("codex", "codex-acp") -> {
+                guestEnv["CODEX_HOME"]?.let(::add)
+                add("$homeGuest/.codex")
+            }
+            reg in setOf("qwen-code", "qwen") || bin == "qwen" -> {
+                add("$homeGuest/.qwen")
+            }
+            reg == "kimi" || bin == "kimi" -> {
+                add("$homeGuest/.kimi")
+            }
+            reg == "opencode" || bin == "opencode" -> {
+                guestEnv["XDG_DATA_HOME"]?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { add("$it/opencode") }
+                add("$homeGuest/.local/share/opencode")
+            }
+            reg == "github-copilot" || bin == "copilot" -> {
+                guestEnv["XDG_CONFIG_HOME"]?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let {
+                    add("$it/github-copilot")
+                    add("$it/gh")
+                }
+                guestEnv["GH_CONFIG_DIR"]?.let(::add)
+                add("$homeGuest/.config/github-copilot")
+                add("$homeGuest/.config/gh")
+            }
+        }
+    }
+    return guestDirs.mapNotNull { hostPathForGuest(context, runtime, it) }.distinct()
+}
+
 private fun JsonObjectBuilder.putCliProbeHints(
     context: Context,
     runtime: RuntimeEnvironment?,
@@ -73,17 +159,33 @@ private fun JsonObjectBuilder.putCliProbeHints(
     if (provider.command.isNotEmpty()) {
         put("command", buildJsonArray { provider.command.forEach { add(JsonPrimitive(it)) } })
     }
-    val effectiveEnv = if (runtime != null) {
+    val guestEnv = if (runtime != null) {
         runCatching {
             AgentPersistentStorage.guestAgentEnvironment(context, runtime, profile)
         }.getOrDefault(emptyMap()) + provider.environment
     } else {
         provider.environment
     }
-    if (effectiveEnv.isNotEmpty()) {
-        put("env", buildJsonObject { effectiveEnv.forEach { (k, v) -> put(k, v) } })
+    val probeEnv = if (runtime != null) {
+        guestEnv.mapValues { (k, v) ->
+            if (k in PROBE_PATH_ENV_KEYS) hostPathForGuest(context, runtime, v) ?: v else v
+        }
+    } else {
+        guestEnv
     }
-    runtime?.homePath?.takeIf { it.startsWith('/') }?.let { put("homePath", it) }
+    if (probeEnv.isNotEmpty()) {
+        put("env", buildJsonObject { probeEnv.forEach { (k, v) -> put(k, v) } })
+    }
+    if (runtime != null) {
+        val hostHome = runtime.homePath.takeIf { it.startsWith('/') }?.let {
+            hostPathForGuest(context, runtime, it) ?: it
+        }
+        hostHome?.let { put("homePath", it) }
+        val extraDirs = familyHostExtraDirs(context, runtime, provider, guestEnv)
+        if (extraDirs.isNotEmpty()) {
+            put("extraDirs", buildJsonArray { extraDirs.forEach { add(JsonPrimitive(it)) } })
+        }
+    }
     hostOnly?.let { put("hostOnly", it) }
 }
 

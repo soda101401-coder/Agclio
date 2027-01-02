@@ -92,8 +92,17 @@ internal fun AcpProviderDetailPage(
         cliAuth = runCatching { backend.probeCliAuthStatus(provider, hostOnly = true) }.getOrNull()
     }
     OnAppResume { authRefreshTick++ }
-    val effectiveAuthState = catalogAuth?.state ?: cliAuth?.state
-    val effectiveAuthLabel = catalogAuth?.accountLabel ?: cliAuth?.accountLabel
+    val signedInStates = setOf("authenticated", "not_required")
+    val effectiveAuthState = when {
+        cliAuth?.state in signedInStates -> cliAuth?.state
+        catalogAuth?.state != null -> catalogAuth.state
+        else -> cliAuth?.state
+    }
+    val effectiveAuthLabel = when {
+        cliAuth?.state in signedInStates -> cliAuth?.accountLabel ?: catalogAuth?.accountLabel
+        catalogAuth?.state != null -> catalogAuth.accountLabel ?: cliAuth?.accountLabel
+        else -> cliAuth?.accountLabel
+    }
     val authSummary = when (effectiveAuthState) {
         "authenticated" -> effectiveAuthLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
         "unauthenticated" -> if (configuredAuthKeys.isNotEmpty()) {

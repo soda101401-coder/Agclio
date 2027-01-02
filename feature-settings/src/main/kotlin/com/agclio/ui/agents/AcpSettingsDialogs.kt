@@ -353,8 +353,17 @@ internal fun AcpAccountDialog(
                 AcpLoginSpec.configuredAuthEnvKeys(provider)
             }
             val native = nativeAccount?.takeIf { it.target.isCurrent() }
-            val effectiveState = catalogAuth?.state ?: native?.state ?: cliProbe?.state
-            val effectiveLabel = catalogAuth?.accountLabel ?: native?.accountLabel ?: cliProbe?.accountLabel
+            val signedInStates = setOf("authenticated", "not_required")
+            val effectiveState = when {
+                native?.state != null -> native.state
+                cliProbe?.state in signedInStates -> cliProbe?.state
+                else -> catalogAuth?.state ?: cliProbe?.state
+            }
+            val effectiveLabel = when {
+                native?.state != null -> native.accountLabel ?: cliProbe?.accountLabel ?: catalogAuth?.accountLabel
+                cliProbe?.state in signedInStates -> cliProbe?.accountLabel ?: catalogAuth?.accountLabel
+                else -> catalogAuth?.accountLabel ?: cliProbe?.accountLabel
+            }
             val statusSummary = when (effectiveState) {
                 "authenticated" -> effectiveLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
                 "not_required" -> stringResource(R.string.agclio_acp_dialog_native_login_not_required)
