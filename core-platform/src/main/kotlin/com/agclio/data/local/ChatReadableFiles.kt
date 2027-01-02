@@ -14,7 +14,7 @@ internal fun isChatDirectFile(file: File, files: File, cache: File): Boolean {
     val path = file.toPath()
     if (!path.isAbsolute || path != path.normalize()) return false
     val relative = sequenceOf(files to listOf("chat_attachments/blobs"),
-        cache to listOf("attachment-preview", "claude-attachments", "explorer_open", "bridge-media"))
+        cache to listOf("attachment-preview", "claude-attachments", "explorer_open", "bridge-media", "web-preview"))
     for ((dir, roots) in relative) {
         val base = dir.canonicalFile.toPath()
         val alias = listOf(dir.absoluteFile.toPath(), base).firstOrNull { path.startsWith(it) } ?: continue

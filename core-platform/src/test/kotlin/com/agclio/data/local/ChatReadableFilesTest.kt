@@ -15,6 +15,7 @@ class ChatReadableFilesTest {
             val doc = files.resolve("chat_attachments/blobs/doc.pdf").apply { parentFile.mkdirs(); writeText("file") }
             assertTrue(readable(doc))
             assertTrue(readable(cache.resolve("claude-attachments/f/a.kt").apply { parentFile.mkdirs(); writeText("code") }))
+            assertTrue(readable(cache.resolve("web-preview/browser-1.png").apply { parentFile.mkdirs(); writeText("png") }))
             assertFalse(readable(files.resolve("agent-data/profile").apply { parentFile.mkdirs(); writeText("private") }))
             assertFalse(readable(cache.resolve("config").apply { writeText("private") }))
             assertFalse(readable(files.resolve("chat_attachments/messages/record.json").apply { parentFile.mkdirs(); writeText("{}") }))

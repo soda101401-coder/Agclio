@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,6 +46,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,8 +83,10 @@ import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.DsSheetHeightPolicy
-import com.agclio.ui.designsystem.DsSnapBottomSheet
+import com.agclio.ui.designsystem.DsFocusOverlayLayer
+import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.dsFocusOverlayLayer
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.dsFloatingSurfaceChrome
 import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.dsGroupedCardColor
@@ -368,26 +374,44 @@ private fun AgentBrowserTakeoverSheet(
         onDispose { host.unbindSheetSurface(sheetContainer) }
     }
 
-    DsSnapBottomSheet(
-        onDismiss = onDismiss,
-        containerColor = scheme.surface,
-        heightPolicy = DsSheetHeightPolicy.STANDARD,
-        disableFloatScale = true,
-    ) { dismissSheet ->
-        Column(
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // Minimal single topbar (solid surface, zero glass).
-            val hostLabel = remember(state.url, state.title) {
-                extractDisplayHost(state.url).ifBlank { state.title.trim() }
-            }.ifBlank { stringResource(R.string.agent_browser_title) }
-            val showScanner = state.loading || (state.agentDriving && !state.agentPaused && state.handoff == null)
+    val focusMotion = rememberDsFocusOverlayState(host)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissSheet = { focusMotion.dismiss { latestDismiss() } }
 
-            Row(
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        systemBarSurfaceColor = scheme.surface,
+        focusOverlayMotion = focusMotion,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = 14.dp),
+                    .fillMaxSize()
+                    .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BACKDROP)
+                    .background(scheme.surface),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding(),
+            ) {
+                // Minimal single topbar (solid surface, zero glass) animated via Animation A TOP_BAR.
+                val hostLabel = remember(state.url, state.title) {
+                    extractDisplayHost(state.url).ifBlank { state.title.trim() }
+                }.ifBlank { stringResource(R.string.agent_browser_title) }
+                val showScanner = state.loading || (state.agentDriving && !state.agentPaused && state.handoff == null)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.TOP_BAR)
+                        .statusBarsPadding(),
+                ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -475,8 +499,9 @@ private fun AgentBrowserTakeoverSheet(
                 }
             }
             DsHairlineDivider()
+                }
 
-            // Main content: live interactive WebView or 2-column tab switcher grid.
+            // Main content: live interactive WebView (kept static per Animation A native-surface rule) or 2-column tab switcher grid.
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -540,6 +565,7 @@ private fun AgentBrowserTakeoverSheet(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
                             .padding(end = 16.dp, bottom = 76.dp),
                     )
                 }
@@ -551,6 +577,8 @@ private fun AgentBrowserTakeoverSheet(
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BOTTOM_DOCK)
+                            .navigationBarsPadding()
                             .padding(bottom = 14.dp)
                             .background(bottomCapsuleFill, CircleShape)
                             .dsFloatingSurfaceChrome(
@@ -612,6 +640,8 @@ private fun AgentBrowserTakeoverSheet(
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BOTTOM_DOCK)
+                            .navigationBarsPadding()
                             .padding(bottom = 14.dp)
                             .background(bottomCapsuleFill, CircleShape)
                             .dsFloatingSurfaceChrome(
@@ -681,6 +711,7 @@ private fun AgentBrowserTakeoverSheet(
                         )
                     }
                 }
+            }
             }
         }
     }
