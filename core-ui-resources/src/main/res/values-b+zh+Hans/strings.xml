@@ -562,6 +562,7 @@
     <string name="video_ai_custom_placeholder_default">例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…</string>
     <string name="video_ai_submit_direct">交给智能体剪辑</string>
     <string name="video_ai_submit_propose">让智能体先给方案</string>
+    <string name="video_ai_vision_model_hint">视频剪辑需要模型读取分镜拼图与画面帧，请使用支持看图的多模态模型。</string>
     <string name="video_storyboard_empty_title">当前工程尚未生成分镜表</string>
     <string name="video_storyboard_empty_desc_indexed">素材池已索引 %1$d 个镜头，可由智能体按口播文稿自动排布分镜并逐条确认。</string>
     <string name="video_storyboard_empty_desc_unindexed">添加 B-roll 或由智能体扫描素材并按口播文稿排布分镜后，可在此逐条通过、换镜或跳过。</string>

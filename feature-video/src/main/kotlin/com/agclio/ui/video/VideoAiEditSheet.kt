@@ -28,6 +28,7 @@ import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -190,6 +191,8 @@ internal fun VideoAiEditSheet(
                 size = DsSlidingSelectorSize.Slim,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            DsSectionFooter(text = stringResource(R.string.video_ai_vision_model_hint))
 
             if (quotedSpans.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {

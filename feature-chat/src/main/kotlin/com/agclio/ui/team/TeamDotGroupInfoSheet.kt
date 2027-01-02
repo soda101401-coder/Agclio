@@ -307,6 +307,9 @@ internal fun TeamDotGroupInfoSheet(
                                 )
                             }
                         }
+                        if (activePreset == TeamDotGroupPreset.VIDEO_TEAM) {
+                            DsSectionFooter(text = stringResource(R.string.team_dot_video_vision_model_hint))
+                        }
 
                         // 3. Mode & Routing
                         TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)

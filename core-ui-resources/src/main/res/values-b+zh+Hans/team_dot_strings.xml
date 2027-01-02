@@ -331,7 +331,8 @@
     <string name="team_dot_notice_preset_novel_applied">已应用「小说团队」预设（上游主控 + 下游主控，工作模式）。</string>
     <string name="team_dot_notice_preset_general_applied">已切换为「通用讨论群」预设。</string>
     <string name="team_dot_group_preset_video_title">视频剪辑组</string>
-    <string name="team_dot_group_preset_video_subtitle">主剪辑导演统筹节奏与时间线，潜水 Gemini 按需看帧听原声（只读外援）。</string>
+    <string name="team_dot_group_preset_video_subtitle">主剪辑导演统筹节奏与时间线，潜水 Gemini 按需看帧听原声（需支持看图的多模态模型）。</string>
+    <string name="team_dot_video_vision_model_hint">视频剪辑组需要模型读取分镜拼图与画面帧，请为群成员选择支持看图的多模态模型。</string>
     <string name="team_dot_group_preset_video_no_models">请先启用至少一个支持群聊的模型，再应用「视频剪辑组」预设。</string>
     <string name="team_dot_notice_preset_video_applied">已应用「视频剪辑组」预设（主剪辑导演 + 潜水 Gemini 外援）。</string>
     <string name="team_dot_room_switcher_title">切换房间</string>

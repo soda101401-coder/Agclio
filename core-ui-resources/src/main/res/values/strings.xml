@@ -562,6 +562,7 @@
     <string name="video_ai_custom_placeholder_default">e.g. Trim opening stumble, change name to Agclio, export 9:16 vertical…</string>
     <string name="video_ai_submit_direct">Edit with Agent</string>
     <string name="video_ai_submit_propose">Ask Agent for Plan</string>
+    <string name="video_ai_vision_model_hint">AI video editing reads keyframe contact sheets—use a vision-capable multimodal model.</string>
     <string name="video_storyboard_empty_title">No Storyboard Generated Yet</string>
     <string name="video_storyboard_empty_desc_indexed">%1$d shots indexed in the asset pool. Let the agent arrange a storyboard from the transcript for line-by-line review.</string>
     <string name="video_storyboard_empty_desc_unindexed">Add B-roll or let the agent scan assets and build a storyboard from the transcript, then approve, swap, or skip each shot here.</string>
