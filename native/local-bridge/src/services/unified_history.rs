@@ -758,7 +758,16 @@ async fn handoff_thread(
             select_thread(&root, &req.id, req.provider)
         };
         let thread = reference::resolve_source(&root, &session_store, &req, stored)?;
+        let is_reference = req.mode.trim().eq_ignore_ascii_case("reference");
+        if is_reference {
+            let profile = super::storage::resolve_profile(&headers)?;
+            reference::verify_public_reference(&state.home_dir, &profile, &thread, &session_store)?;
+        }
         let context = build_handoff_context(&thread, &req);
+        if is_reference {
+            let profile = super::storage::resolve_profile(&headers)?;
+            reference::verify_public_reference(&state.home_dir, &profile, &thread, &session_store)?;
+        }
         Ok(json!({
             "success": true,
             "thread_id": thread.id,
