@@ -88,7 +88,7 @@ class LinuxRootfsIdentityTest {
 
     @Test fun invalidRootfsDoesNotFallbackEvenWhenHostWorks() {
         val availability = LinuxExecutorAvailability(true, true, true, true, true, "CLEAR",
-            "arm64-v8a", 37, "6.12", 16384L, "image", RuntimeLibc.GLIBC)
+            "arm64-v8a", 37, "6.12", 16384L, "image", RuntimeLibc.GLIBC, agclioRtPackaged = true)
         val result = LinuxExecutorSelector.select(availability, LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements()) {
             LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,

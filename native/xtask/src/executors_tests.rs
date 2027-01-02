@@ -31,18 +31,15 @@ fn locks_burrow_revision_and_manifest_archive() {
     assert_eq!(lock.agclio_rt.target, "aarch64-unknown-none-softfloat");
 
     let manifest = ExecutorsManifest {
-        schema: 5,
+        schema: 6,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: "f".repeat(64),
         release_tag: "test".to_string(),
-        crest_tar_sha256: "c".repeat(64),
         termux_jni_tar_sha256: "t".repeat(64),
-        burrow_tar_sha256: "b".repeat(64),
         agclio_rt_tar_sha256: "a".repeat(64),
         host_git_tar_sha256: "g".repeat(64),
     };
-    assert_eq!(manifest.burrow_tar_sha256, "b".repeat(64));
     assert_eq!(manifest.agclio_rt_tar_sha256, "a".repeat(64));
 }
 
@@ -171,7 +168,7 @@ fn apply_locked_patches_validates_and_applies_in_order() {
 }
 
 #[test]
-fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
+fn fingerprint_ignores_retired_patches_but_tracks_retained_inputs() {
     let real_root = repo_root().unwrap();
     let lock = read_lock(&real_root).unwrap();
 
@@ -221,7 +218,7 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
     )
     .unwrap();
     let fp_crest = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
-    assert_ne!(fp_base, fp_crest);
+    assert_eq!(fp_base, fp_crest);
     assert_eq!(
         fp_crest,
         compute_inputs_fingerprint(&fake_root, &lock).unwrap()
@@ -234,16 +231,21 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
     )
     .unwrap();
     let fp_both = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
-    assert_ne!(fp_crest, fp_both);
+    assert_eq!(fp_crest, fp_both);
     assert_eq!(
         fp_both,
         compute_inputs_fingerprint(&fake_root, &lock).unwrap()
     );
 
+    fs::create_dir_all(fake_root.join("native/host-git/patches")).unwrap();
+    fs::write(fake_root.join("native/host-git/patches/0001-retained.patch"), "retained patch\n").unwrap();
+    let fp_git = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
+    assert_ne!(fp_both, fp_git);
+
     let recipe = fake_root.join("native/xtask/src/executors_build.rs");
     fs::write(&recipe, "changed executor build recipe\n").unwrap();
     let fp_recipe = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
-    assert_ne!(fp_both, fp_recipe);
+    assert_ne!(fp_git, fp_recipe);
     assert_eq!(fp_recipe, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
 
     let _ = fs::remove_dir_all(&fake_root);

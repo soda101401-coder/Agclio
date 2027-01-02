@@ -337,7 +337,7 @@ object RuntimeHostClient {
 
     /** Invoke only from a visible user action, after connect. No automatic replay. */
     fun start(context: Context, command: String, distro: LinuxTerminalRuntime? = null,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String =
+        policy: LinuxExecPolicy = LinuxExecPolicy.AGCLIO_RT): String =
         startCommand(context, command, distro, policy, null, "", null)
 
     internal fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,

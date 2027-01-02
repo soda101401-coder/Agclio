@@ -22,8 +22,6 @@ ROLES = {
     "libagclio_runtime_core.so": "pie",
     "libagclio_local_bridge.so": "pie",
     "libagclio_codex_cloud.so": "pie",
-    "libcrest_chroot.so": "loader",
-    "libburrow.so": "loader",
     "libagclio_rt.so": "loader",
 }
 REQUIRED = {ROOT + n for n in ROLES if n != "libagclio_codex_cloud.so"}
@@ -263,7 +261,8 @@ def audit(apk, expected=None, checker=None, *, require_cloud=False):
     for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
         failures.append(f"Retired local Go Bridge asset in APK: {name}")
     for name in sorted(set(names)):
-        if name.startswith("assets/proot/") or pathlib.PurePosixPath(name).name.startswith("libagclio_proot"):
+        if (name.startswith(("assets/proot/", "assets/crest/", "assets/burrow/"))
+                or pathlib.PurePosixPath(name).name.startswith(("libagclio_proot", "libcrest_chroot", "libburrow"))):
             failures.append(f"Retired Linux executor in APK: {name}")
     for name in sorted(required):
         if names.count(name) != 1:

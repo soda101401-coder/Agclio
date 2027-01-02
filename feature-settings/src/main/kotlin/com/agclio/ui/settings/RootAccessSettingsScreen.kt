@@ -137,8 +137,8 @@ internal fun RootAccessSettingsScreen(
         feedback = null
         scope.launch {
             try {
-                val fallback = if (LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.DEFAULT)) {
-                    LinuxExecutorPreference.CREST
+                val fallback = if (LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.AGCLIO_RT)) {
+                    LinuxExecutorPreference.AGCLIO_RT
                 } else {
                     LinuxExecutorPreference.AUTO
                 }

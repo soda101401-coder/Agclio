@@ -1,6 +1,10 @@
 package com.agclio.data.local
 
-enum class LinuxExecutorPreference { AUTO, AGCLIO_RT, CREST, BURROW, ROOT }
+enum class LinuxExecutorPreference { AUTO, AGCLIO_RT, CREST, BURROW, ROOT;
+    companion object {
+        val selectable = listOf(AUTO, AGCLIO_RT, ROOT)
+    }
+}
 enum class LinuxExecutorMode { AGCLIO_RT_NORMAL, CREST_FILE_BACKED, CREST_NORMAL, BURROW_NORMAL, ROOT_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
@@ -28,8 +32,8 @@ data class LinuxExecutorAvailability(
 ) {
     fun packaged(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.AGCLIO_RT -> agclioRtPackaged
-        LinuxExecutor.CREST -> crestPackaged
-        LinuxExecutor.BURROW -> burrowPackaged
+        LinuxExecutor.CREST -> false
+        LinuxExecutor.BURROW -> false
         LinuxExecutor.ROOT -> rootPackaged
     }
 }
@@ -59,7 +63,7 @@ internal object LinuxExecutorSelector {
     // retired preference as AUTO, never the retired filesystem owner as unowned.
     fun savedPreference(value: String): LinuxExecutorPreference {
         val normalized = value.trim().uppercase(java.util.Locale.ROOT)
-        if (normalized.isEmpty() || normalized == "PROOT") return LinuxExecutorPreference.AUTO
+        if (normalized.isEmpty() || normalized in setOf("PROOT", "CREST", "BURROW")) return LinuxExecutorPreference.AUTO
         return LinuxExecutorPreference.entries.firstOrNull { it.name == normalized }
             ?: LinuxExecutorPreference.AUTO
     }
@@ -80,7 +84,7 @@ internal object LinuxExecutorSelector {
     fun acceptsFormat(metadata: String, owner: String?, executor: LinuxExecutor): Boolean = when (executor) {
         // Only reject genuine cross-executor .l2s / .agclio-l2s metadata conflicts;
         // let the native executor handle everything else directly.
-        LinuxExecutor.AGCLIO_RT -> metadata != "CREST" && metadata != "BURROW"
+        LinuxExecutor.AGCLIO_RT -> metadata in setOf("CLEAR", "AGCLIO_RT")
         LinuxExecutor.BURROW -> metadata != "CREST" && metadata != "AGCLIO_RT"
         LinuxExecutor.CREST -> metadata != "BURROW" && metadata != "AGCLIO_RT"
         LinuxExecutor.ROOT -> metadata != "CREST" && metadata != "BURROW" && metadata != "AGCLIO_RT"
@@ -93,12 +97,7 @@ internal object LinuxExecutorSelector {
         (owner == null || owner == executor.name) && acceptsFormat(metadata, owner, executor)
 
     fun candidates(preference: LinuxExecutorPreference, owner: String?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
-        preference == LinuxExecutorPreference.AUTO ->
-            LinuxExecutor.entries.firstOrNull { it.name == owner }?.let(::listOf) ?: when (metadata) {
-                "AGCLIO_RT" -> listOf(LinuxExecutor.AGCLIO_RT)
-                "CREST" -> listOf(LinuxExecutor.CREST)
-                else -> listOf(LinuxExecutor.AGCLIO_RT, LinuxExecutor.BURROW, LinuxExecutor.CREST)
-            }
+        preference == LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.AGCLIO_RT)
         preference == LinuxExecutorPreference.AGCLIO_RT -> listOf(LinuxExecutor.AGCLIO_RT)
         preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
         preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
@@ -107,24 +106,26 @@ internal object LinuxExecutorSelector {
     }
 
     fun settingsFormatAvailable(metadata: String, owner: String?, preference: LinuxExecutorPreference): Boolean =
-        if (preference == LinuxExecutorPreference.AUTO) {
-            owner != "PROOT" && metadata in setOf("CLEAR", "AGCLIO_RT", "CREST", "BURROW")
-        } else acceptsFormat(metadata, owner, candidates(preference, owner, metadata).single())
+        if (preference !in LinuxExecutorPreference.selectable) false
+        else if (preference == LinuxExecutorPreference.AUTO) {
+            acceptsLaunch(metadata, owner, LinuxExecutor.AGCLIO_RT)
+        } else if (metadata in setOf("PROOT", "MANAGED", "UNKNOWN")) false
+        else acceptsFormat(metadata, owner, candidates(preference, owner, metadata).single())
 
     fun settingsFormatRequiresMigration(metadata: String, preference: LinuxExecutorPreference): Boolean =
         when (metadata) {
-            "CREST" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.BURROW, LinuxExecutorPreference.ROOT)
-            "BURROW" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.CREST, LinuxExecutorPreference.ROOT)
-            "LEGACY" -> true
+            "CREST" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.ROOT)
+            "BURROW" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.ROOT)
+            "LEGACY" -> preference in setOf(LinuxExecutorPreference.AGCLIO_RT, LinuxExecutorPreference.ROOT)
             else -> false
         }
 
     fun settingsOptions(availability: LinuxExecutorAvailability, installed: Boolean):
         Map<LinuxExecutorPreference, LinuxExecutorSettingsOption> =
-        LinuxExecutorPreference.entries.associateWith { preference ->
+        LinuxExecutorPreference.selectable.associateWith { preference ->
             val packaged = availability.arm64 && availability.rustPackaged &&
                 if (preference == LinuxExecutorPreference.AUTO) {
-                    LinuxExecutor.entries.any(availability::packaged)
+                    availability.packaged(LinuxExecutor.AGCLIO_RT)
                 } else availability.packaged(candidates(preference, availability.executorOwner).single())
             val available = packaged && (!installed ||
                 settingsFormatAvailable(availability.hardlinkMetadata, availability.executorOwner, preference))
@@ -142,6 +143,7 @@ internal object LinuxExecutorSelector {
                 !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
                 !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
+                executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
@@ -150,8 +152,9 @@ internal object LinuxExecutorSelector {
             }
             val result = if (failure != null) {
                 val detail = if (failure == LinuxExecutorFailure.HARDLINK_METADATA &&
-                    (availability.executorOwner == "PROOT" || availability.hardlinkMetadata == "PROOT"))
-                    "PRoot is retired; this environment has not been changed" else null
+                    (availability.executorOwner in setOf("PROOT", "CREST", "BURROW") ||
+                     availability.hardlinkMetadata in setOf("PROOT", "CREST", "BURROW")))
+                    "The previous executor is retired; select Agclio-RT in settings to review migration. Existing files have not been changed" else null
                 LinuxExecutorAttempt(executor, failure = failure, detail = detail)
             } else preflight(executor)
             require(result.executor == executor)

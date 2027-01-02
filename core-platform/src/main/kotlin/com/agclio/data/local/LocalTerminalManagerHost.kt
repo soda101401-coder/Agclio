@@ -357,32 +357,7 @@ internal fun LocalTerminalManager.openLinuxTerminalImpl(
     executor: LinuxExecutor
 ) {
     managerScope.launch {
-        val app = context.applicationContext
-        if (SshPtyEnvironment.selected(app) != null || !LocalEnvironmentManager.isTermuxInstalled(app)) return@launch
-        if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) return@launch
-        if (!distro.legacyInstalled(app) || !LinuxTerminalRuntime.isLegacyExecutorAvailable(app, executor)) return@launch
-        val id = "linux-terminal-${distro.container}-${executor.id}"
-        val crest = distro.crestExecutable(app)
-        val existing = _sessions.value.firstOrNull { it.id == id }
-        if (existing != null && !existing.isExited.value) {
-            _activeSessionId.value = id
-            return@launch
-        }
-        existing?.close()
-        val session = LocalPtySession(
-            id = id,
-            initialTitle = "${distro.title} · ${executor.title} (旧环境)",
-            context = app,
-            runtime = RuntimeEnvironments.appRuntime(app),
-            initialCommand = distro.launchCommand(executor, crest.absolutePath),
-            execShellAfterCommand = false,
-            forceShell = "bash",
-            initialCols = lastKnownCols,
-            initialRows = lastKnownRows,
-            initialWidthPx = lastKnownWidthPx,
-            initialHeightPx = lastKnownHeightPx
-        )
-        _sessions.value = _sessions.value.filterNot { it.id == id } + session
-        _activeSessionId.value = id
+        com.agclio.data.remote.DataUiBridge.showToast(
+            context.getString(com.agclio.core.platform.R.string.linux_executor_retired_legacy), true, false)
     }
 }

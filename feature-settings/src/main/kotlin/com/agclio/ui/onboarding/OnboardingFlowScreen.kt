@@ -114,7 +114,7 @@ fun OnboardingFlowScreen(
         LinuxEnvironmentManager.canExecute(context, LinuxExecutorPreference.ROOT)
     }
     var selectedExecutor by rememberSaveable(rootAvailable) {
-        mutableStateOf(if (rootAvailable) LinuxExecutorPreference.ROOT else LinuxExecutorPreference.CREST)
+        mutableStateOf(LinuxExecutorPreference.AGCLIO_RT)
     }
     var selectedMirror by rememberSaveable {
         mutableStateOf(LinuxEnvironmentManager.imageSourcePreference(context))

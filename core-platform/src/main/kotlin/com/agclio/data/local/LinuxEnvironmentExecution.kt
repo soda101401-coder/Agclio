@@ -38,7 +38,7 @@ internal fun buildCrestLaunchArgs(
 }
 
 internal fun LinuxEnvironmentManager.canExecutePreferenceImpl(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
-    LinuxExecutorPreference.AUTO -> supported(context)
+    LinuxExecutorPreference.AUTO -> canExecute(context, LinuxExecPolicy.AGCLIO_RT)
     LinuxExecutorPreference.AGCLIO_RT -> canExecute(context, LinuxExecPolicy.AGCLIO_RT)
     LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
     LinuxExecutorPreference.BURROW -> canExecute(context, LinuxExecPolicy.BURROW)
@@ -599,6 +599,11 @@ internal fun LinuxEnvironmentManager.launchPlan(
     context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
     mode: LinuxExecutorMode, tools: SharedTools.Binding,
 ): LocalPtyLaunch {
+    val executor = when (mode) {
+        LinuxExecutorMode.AGCLIO_RT_NORMAL -> LinuxExecutor.AGCLIO_RT
+        LinuxExecutorMode.ROOT_NORMAL -> LinuxExecutor.ROOT
+        else -> error(context.getString(com.agclio.core.platform.R.string.linux_executor_retired_legacy))
+    }
     // Native Linux networking requires no launch-time Binder or DNS preparation.
     // Only encrypted/untranslatable DNS or explicit compatibility requests a live proxy.
     val systemProxy = LinuxHttpsProxy.systemEnvironment(context, request.environment)
@@ -616,12 +621,6 @@ internal fun LinuxEnvironmentManager.launchPlan(
     // Small browser/proc compatibility files are published atomically. Do not
     // queue a normal launch behind a package install or executor diagnostic.
     val root = rootfs(context, distro)
-    val executor = when (mode) {
-        LinuxExecutorMode.AGCLIO_RT_NORMAL -> LinuxExecutor.AGCLIO_RT
-        LinuxExecutorMode.BURROW_NORMAL -> LinuxExecutor.BURROW
-        LinuxExecutorMode.ROOT_NORMAL -> LinuxExecutor.ROOT
-        else -> LinuxExecutor.CREST
-    }
     claimExecutorFormat(context, distro, root, executor)
     val workspace = request.workspace?.canonicalFile?.also {
         require(it.parentFile != null && it.isDirectory && it.canExecute() &&
@@ -701,42 +700,10 @@ internal fun LinuxEnvironmentManager.launchPlan(
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
             readOnlyMounts = readOnlyMounts, primaryStorage = primaryStorage)
     }
-    if (mode == LinuxExecutorMode.BURROW_NORMAL) {
-        return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
-            finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
-            readOnlyMounts = readOnlyMounts, primaryStorage = primaryStorage)
-    }
     if (mode == LinuxExecutorMode.ROOT_NORMAL) {
         return rootChrootPlan(context, root, request.argv, workspace, projects, guestCwd,
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
             readOnlyMounts = readOnlyMounts)
     }
-    val crest = distro.crestExecutable(context)
-    val useRewrite = mode == LinuxExecutorMode.CREST_NORMAL &&
-        LinuxCompatibility.crestRewriteAvailable(context, distro, root)
-    fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
-        val binds = buildList {
-            add("$projects:$GUEST_PROJECTS")
-            primaryStorage?.let { add(it.binding) }
-            agentMounts.forEach { (hostPath, guestPath) -> add("$hostPath:$guestPath") }
-            if (mappedWorkspace.isNotEmpty()) add("$mappedWorkspace:/workspace")
-            browserDirectory?.let { add("${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}") }
-            readOnlyMounts.forEach { add("${it.source}:${it.guest}:ro") }
-        }
-        val args = buildCrestLaunchArgs(
-            executablePath = crest.absolutePath,
-            rootPath = root.absolutePath,
-            mode = mode,
-            cwd = cwd,
-            environment = environment,
-            binds = binds,
-            argv = argv,
-            useRewrite = useRewrite,
-        )
-        val hostEnvironment = AndroidHostRuntime.environment(context) +
-            ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
-        return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
-            hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
-    }
-    return crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
+    error("Retired Linux executor")
 }

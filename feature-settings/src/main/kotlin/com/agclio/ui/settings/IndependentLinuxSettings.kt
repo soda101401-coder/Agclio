@@ -333,7 +333,7 @@ internal fun LinuxExecutorSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(stringResource(R.string.linux_executor_title))
-        val choiceOptions = LinuxExecutorPreference.entries.map { choice ->
+        val choiceOptions = LinuxExecutorPreference.selectable.map { choice ->
             val option = executorSettings?.options?.get(choice)
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)

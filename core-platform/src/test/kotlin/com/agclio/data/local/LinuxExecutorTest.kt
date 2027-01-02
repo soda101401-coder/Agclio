@@ -5,18 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
 class LinuxExecutorTest {
-    @Test fun legacyExecutorsOnlyOpenExistingContainer() {
-        val distro = LinuxTerminalRuntime.UBUNTU
-        val crest = distro.launchCommand(LinuxExecutor.CREST, "/native path/libcrest_chroot.so")
-        assertFalse(crest.contains("pkg install"))
-        assertFalse(crest.contains("install --name"))
-        assertTrue(crest.contains("/containers/${distro.container}/rootfs"))
-        assertTrue(crest.contains("'/native path/libcrest_chroot.so'"))
-        assertTrue(crest.contains("--probe"))
-        assertTrue(crest.contains("/.l2s"))
-        assertFalse(crest.contains("login --isolated"))
-        assertFalse(crest.contains("--rewrite"))
-        assertFalse(crest.contains("link2symlink"))
+    @Test fun legacyExecutorCannotLaunchEvenWithAFormerBinaryPath() {
+        val result = runCatching {
+            LinuxTerminalRuntime.UBUNTU.launchCommand(LinuxExecutor.CREST, "/native path/libcrest_chroot.so")
+        }
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("retired"))
     }
 
     @Test fun crestLaunchArgsOmitRewriteFlagByDefault() {
