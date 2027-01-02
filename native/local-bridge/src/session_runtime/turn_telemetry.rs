@@ -197,6 +197,25 @@ pub(crate) fn merge_turn_usage_into_meta(meta: &mut Value, mut turn_usage: Value
                 next.insert("durationMs".to_owned(), json!(ms));
             }
         }
+        if !next.contains_key("firstTokenLatencyMs") && !next.contains_key("firstTokenLatencySource") {
+            if let (Some(ms), Some(src)) = (
+                existing.get("firstTokenLatencyMs").and_then(Value::as_u64),
+                existing.get("firstTokenLatencySource").and_then(Value::as_str).filter(|s| !s.is_empty()),
+            ) {
+                next.insert("firstTokenLatencyMs".to_owned(), json!(ms));
+                next.insert("firstTokenLatencySource".to_owned(), json!(src));
+            }
+        }
+        if !next.contains_key("stepCount") {
+            if let Some(steps) = existing.get("stepCount").and_then(Value::as_u64).filter(|&v| v > 0) {
+                next.insert("stepCount".to_owned(), json!(steps));
+            }
+        }
+        if !next.contains_key("updatedAtMs") {
+            if let Some(ts) = existing.get("updatedAtMs").and_then(Value::as_i64).filter(|&v| v > 0) {
+                next.insert("updatedAtMs".to_owned(), json!(ts));
+            }
+        }
     }
     meta["turnUsage"] = turn_usage;
 }

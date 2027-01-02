@@ -122,37 +122,35 @@ internal fun UsagePanelDetails.scopeRows(): List<UsagePanelRow> = if (cumulative
 
 @Composable
 internal fun UsagePanelRows(details: UsagePanelDetails, modelClick: (() -> Unit)? = null) {
-    DsGroupedCard {
-        Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-            details.coreRows().forEach { row ->
-                if (row.field == UsageField.CACHE_HIT) {
-                    // Common metric slot remains present without drawing an unknown progress value.
-                    DsMetricBar(
+    val visibleCoreRows = details.coreRows().filter { !it.value.isNullOrBlank() }
+    val quotaRows = observedQuotaDeltas(details.quota)
+    val visibleScopeRows = details.scopeRows().filter { !it.value.isNullOrBlank() }
+    if (visibleCoreRows.isNotEmpty() || quotaRows.isNotEmpty() || visibleScopeRows.isNotEmpty()) {
+        DsGroupedCard {
+            Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
+                visibleCoreRows.forEach { row ->
+                    if (row.field == UsageField.CACHE_HIT) {
+                        DsMetricBar(
+                            label = stringResource(row.label),
+                            value = row.value.orEmpty(),
+                            fraction = details.cacheHit,
+                            modifier = Modifier.heightIn(min = 44.dp).padding(vertical = AgclioDesign.spacing.xs),
+                            tone = DsStatusTone.SUCCESS,
+                        )
+                    } else CleanStatRow(
                         label = stringResource(row.label),
                         value = row.value.orEmpty(),
-                        fraction = details.cacheHit,
-                        modifier = Modifier.heightIn(min = 44.dp).padding(vertical = AgclioDesign.spacing.xs),
-                        tone = DsStatusTone.SUCCESS,
+                        labelMaxLines = 2,
+                        valueMaxLines = if (row.field == UsageField.MODEL) 2 else 1,
+                        onClick = modelClick.takeIf { row.field == UsageField.MODEL },
                     )
-                } else CleanStatRow(
-                    label = stringResource(row.label),
-                    value = row.value.orEmpty(),
-                    labelMaxLines = 2,
-                    valueMaxLines = if (row.field == UsageField.MODEL) 2 else 1,
-                    onClick = modelClick.takeIf { row.field == UsageField.MODEL },
-                )
-            }
-            if (observedQuotaDeltas(details.quota).isEmpty()) {
-                CleanStatRow(
-                    stringResource(if (details.cumulative) R.string.chat_telemetry_total_quota_delta else R.string.reply_usage_quota_consumption),
-                    "",
-                    labelMaxLines = 2,
-                )
-            } else {
-                ObservedQuotaDeltaRows(details.quota)
-            }
-            details.scopeRows().forEach { row ->
-                CleanStatRow(stringResource(row.label), row.value.orEmpty(), labelMaxLines = 2)
+                }
+                if (quotaRows.isNotEmpty()) {
+                    ObservedQuotaDeltaRows(details.quota)
+                }
+                visibleScopeRows.forEach { row ->
+                    CleanStatRow(stringResource(row.label), row.value.orEmpty(), labelMaxLines = 2)
+                }
             }
         }
     }

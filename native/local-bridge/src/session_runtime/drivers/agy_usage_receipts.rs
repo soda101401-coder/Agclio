@@ -51,12 +51,18 @@ pub(super) fn receipt(step: &Value, step_idx: usize, cascade_id:&str, trajectory
     let write = optional_counter(raw, "cacheWriteTokens")?;
     let total = input.checked_add(gross)?.checked_add(read)?.checked_add(write)?;
     let model = identity(raw, "model").filter(|model| *model != "MODEL_UNSPECIFIED").map(str::to_owned);
+    let created_ms = super::parse_timestamp_ms(&step["metadata"]["createdAt"]);
+    let completed_ms = super::parse_timestamp_ms(&step["metadata"]["completedAt"]);
+    let duration_ms = created_ms
+        .zip(completed_ms)
+        .and_then(|(start, end)| (end > start).then_some((end - start) as u64));
+    let updated_at_ms = completed_ms.or(created_ms).unwrap_or(0);
     // A native completed step is a stable generation within its scoped
     // cascade. responseId further deduplicates repeated representations.
     let mut row = build_turn_usage_json(pricing, ProviderId::Agy, &TurnUsageInput {
         input_tokens: input, output_tokens: visible, reasoning_tokens: thinking,
         cache_creation_tokens: write, cached_tokens: read, total_tokens: total,
-        model, request_count: 1, ..Default::default()
+        model, duration_ms, request_count: 1, updated_at_ms, ..Default::default()
     });
     row["stepIndex"] = json!(step_idx);
     if let Some(version)=integer(&step["metadata"]["stepGenerationVersion"]){row["generationVersion"]=json!(version);}
@@ -120,6 +126,20 @@ pub(super) fn with_receipt(meta: &mut Value, previous: &[Value], incoming: Value
     if usage["costUsd"].is_number() && rows.iter().all(|r|r["costEstimated"]==true && r["costCurrency"]=="USD") {
         usage["costCurrency"]=json!("USD"); usage["costEstimated"]=json!(true);
     } else if let Some(obj)=usage.as_object_mut(){ obj.remove("costUsd"); }
+    let duration_sum = rows.iter().filter_map(|r| r["durationMs"].as_u64()).fold(0u64, u64::saturating_add);
+    if duration_sum > 0 {
+        usage["durationMs"] = json!(duration_sum);
+        if meta["responseDurationMs"].as_u64().unwrap_or(0) == 0 {
+            meta["responseDurationMs"] = json!(duration_sum);
+        }
+    }
+    let updated_max = rows.iter().filter_map(|r| r["updatedAtMs"].as_i64()).max().unwrap_or(0);
+    if updated_max > 0 {
+        usage["updatedAtMs"] = json!(updated_max);
+    }
+    if !rows.is_empty() {
+        usage["stepCount"] = json!(rows.len());
+    }
     let changed = rows != old;
     usage[LEAVES] = json!(rows);
     crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(meta,usage);

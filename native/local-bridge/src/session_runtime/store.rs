@@ -76,6 +76,68 @@ fn next_bridge_epoch() -> u64 {
     ts ^ ((std::process::id() as u64) << 4) ^ seq
 }
 
+#[derive(Default)]
+struct LiveTurnTiming {
+    turn_id: Option<String>,
+    started_at: Option<std::time::Instant>,
+    first_visible_ms: Option<u64>,
+    tool_ids: std::collections::HashSet<String>,
+}
+
+#[derive(Clone)]
+struct SettledTurnTiming {
+    turn_id: Option<String>,
+    settled_at: std::time::Instant,
+    duration_ms: u64,
+    first_visible_ms: Option<u64>,
+    tool_steps: usize,
+}
+
+fn stamp_turn_timing(
+    message: &mut SessionMessage,
+    first_visible_ms: Option<u64>,
+    duration_ms: Option<u64>,
+    tool_steps: usize,
+) -> bool {
+    let mut changed = false;
+    {
+        let Some(tu) = message.meta.get_mut("turnUsage").and_then(Value::as_object_mut) else {
+            return false;
+        };
+        if let Some(ttft) = first_visible_ms {
+            if !tu.contains_key("firstTokenLatencyMs") && !tu.contains_key("firstTokenLatencySource") {
+                tu.insert("firstTokenLatencyMs".to_owned(), serde_json::json!(ttft));
+                tu.insert(
+                    "firstTokenLatencySource".to_owned(),
+                    serde_json::json!(super::first_visible_timing::SOURCE),
+                );
+                changed = true;
+            }
+        }
+        if let Some(dur) = duration_ms.filter(|&ms| ms > 0) {
+            if tu.get("durationMs").and_then(Value::as_u64).unwrap_or(0) == 0 {
+                tu.insert("durationMs".to_owned(), serde_json::json!(dur));
+                changed = true;
+            }
+        }
+        if tu.get("stepCount").and_then(Value::as_u64).unwrap_or(0) == 0 {
+            let reqs = tu.get("requestCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let steps = tool_steps.saturating_add(reqs.max(1));
+            if tool_steps > 0 || reqs > 0 {
+                tu.insert("stepCount".to_owned(), serde_json::json!(steps));
+                changed = true;
+            }
+        }
+    }
+    if let Some(dur) = duration_ms.filter(|&ms| ms > 0) {
+        if message.meta.get("responseDurationMs").and_then(Value::as_u64).unwrap_or(0) == 0 {
+            message.meta["responseDurationMs"] = serde_json::json!(dur);
+            changed = true;
+        }
+    }
+    changed
+}
+
 struct SessionSlot {
     snapshot: SessionSnapshot,
     events: VecDeque<Arc<SessionEventEnvelope>>,
@@ -91,6 +153,8 @@ struct SessionSlot {
     sync_pending: bool,
     sync_scan_receipts: bool,
     markdown_streams: HashMap<(String, usize), super::markdown_blocks::IncrementalMarkdownState>,
+    live_turn_timing: LiveTurnTiming,
+    settled_turn_timing: Option<SettledTurnTiming>,
 }
 
 impl SessionSlot {
@@ -115,6 +179,8 @@ impl SessionSlot {
             sync_pending: false,
             sync_scan_receipts: false,
             markdown_streams: HashMap::new(),
+            live_turn_timing: LiveTurnTiming::default(),
+            settled_turn_timing: None,
         }
     }
 
@@ -144,6 +210,8 @@ impl SessionSlot {
             sync_pending: false,
             sync_scan_receipts: false,
             markdown_streams: HashMap::new(),
+            live_turn_timing: LiveTurnTiming::default(),
+            settled_turn_timing: None,
         }
     }
 
@@ -655,7 +723,7 @@ impl SessionStore {
         let async_persist = self.persist_actor.is_some();
         let mut persistence = if delta_is_durable && !async_persist { self.lock_persistence(key) } else { None };
         let epoch = self.bridge_epoch;
-        let (event, persisted_snap, checkpoint_needed, dirty, quota_hook, context_refresh) = {
+        let (event, persisted_snap, checkpoint_needed, dirty, quota_hook, context_refresh, timing_upsert) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             // A missing RAM slot is not proof that no durable owner exists.
             let recovered = if guard.loaded.contains_key(key) { None } else { self.restore_snapshot(key) };
@@ -833,6 +901,128 @@ impl SessionStore {
             } else {
                 None
             };
+            let mut timing_upsert: Option<SessionMessage> = None;
+            if key.provider != ProviderId::Acp {
+                match &delta {
+                    SessionDelta::MessageAppend { role, delta: text, .. }
+                        if role == "assistant" && !text.trim().is_empty() =>
+                    {
+                        if let Some(started) = slot.live_turn_timing.started_at {
+                            if slot.live_turn_timing.first_visible_ms.is_none() {
+                                slot.live_turn_timing.first_visible_ms =
+                                    Some(started.elapsed().as_millis().min(u64::MAX as u128) as u64);
+                            }
+                        }
+                    }
+                    SessionDelta::MessageUpsert { message } if message.role == "assistant" => {
+                        if !message.text.trim().is_empty() {
+                            if let Some(started) = slot.live_turn_timing.started_at {
+                                if slot.live_turn_timing.first_visible_ms.is_none() {
+                                    slot.live_turn_timing.first_visible_ms =
+                                        Some(started.elapsed().as_millis().min(u64::MAX as u128) as u64);
+                                }
+                            }
+                        }
+                        if !message.streaming && message.meta.get("turnUsage").is_some_and(Value::is_object) {
+                            let matched_settled = slot.settled_turn_timing.as_ref().filter(|s| {
+                                s.settled_at.elapsed().as_secs() <= 15
+                                    && (s.turn_id.is_none()
+                                        || message.turn_id.is_none()
+                                        || s.turn_id == message.turn_id)
+                            });
+                            if let Some(settled) = matched_settled {
+                                if let Some(mut candidate) = slot
+                                    .snapshot
+                                    .messages
+                                    .iter()
+                                    .rev()
+                                    .find(|m| m.id == message.id)
+                                    .cloned()
+                                {
+                                    if stamp_turn_timing(
+                                        &mut candidate,
+                                        settled.first_visible_ms,
+                                        Some(settled.duration_ms),
+                                        settled.tool_steps,
+                                    ) {
+                                        timing_upsert = Some(candidate);
+                                    }
+                                }
+                            } else if let Some(started) = slot.live_turn_timing.started_at {
+                                if let Some(mut candidate) = slot
+                                    .snapshot
+                                    .messages
+                                    .iter()
+                                    .rev()
+                                    .find(|m| m.id == message.id)
+                                    .cloned()
+                                {
+                                    let elapsed = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                                    if stamp_turn_timing(
+                                        &mut candidate,
+                                        slot.live_turn_timing.first_visible_ms,
+                                        (elapsed > 0).then_some(elapsed),
+                                        slot.live_turn_timing.tool_ids.len(),
+                                    ) {
+                                        timing_upsert = Some(candidate);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SessionDelta::ToolRecordUpsert { tool, .. } => {
+                        if slot.live_turn_timing.started_at.is_some() && !tool.id.is_empty() {
+                            slot.live_turn_timing.tool_ids.insert(tool.id.clone());
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some((started_turn, ref turn_id, _)) = quota_hook {
+                    if started_turn {
+                        slot.live_turn_timing = LiveTurnTiming {
+                            turn_id: turn_id.clone(),
+                            started_at: Some(std::time::Instant::now()),
+                            first_visible_ms: None,
+                            tool_ids: std::collections::HashSet::new(),
+                        };
+                        slot.settled_turn_timing = None;
+                    } else if let Some(started) = slot.live_turn_timing.started_at.take() {
+                        let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                        let settled = SettledTurnTiming {
+                            turn_id: turn_id.clone().or_else(|| slot.live_turn_timing.turn_id.take()),
+                            settled_at: std::time::Instant::now(),
+                            duration_ms,
+                            first_visible_ms: slot.live_turn_timing.first_visible_ms.take(),
+                            tool_steps: slot.live_turn_timing.tool_ids.len(),
+                        };
+                        slot.live_turn_timing.tool_ids.clear();
+                        let target = slot
+                            .snapshot
+                            .messages
+                            .iter()
+                            .rev()
+                            .find(|m| {
+                                m.role == "assistant"
+                                    && m.meta.get("turnUsage").is_some_and(Value::is_object)
+                                    && (settled.turn_id.is_none()
+                                        || m.turn_id.is_none()
+                                        || m.turn_id == settled.turn_id)
+                            })
+                            .cloned();
+                        if let Some(mut candidate) = target {
+                            if stamp_turn_timing(
+                                &mut candidate,
+                                settled.first_visible_ms,
+                                Some(settled.duration_ms),
+                                settled.tool_steps,
+                            ) {
+                                timing_upsert = Some(candidate);
+                            }
+                        }
+                        slot.settled_turn_timing = Some(settled);
+                    }
+                }
+            }
             if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
@@ -899,7 +1089,7 @@ impl SessionStore {
             let snap = (!async_persist && delta_is_durable && self.sync.is_some()).then(|| slot.snapshot.clone());
             let dirty = if !async_persist && delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
                 else { ProjectionDirty::default() };
-            (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh)
+            (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh, timing_upsert)
         };
         if let Some(actor) = &self.persist_actor {
             if delta_is_durable || checkpoint_needed {
@@ -920,6 +1110,9 @@ impl SessionStore {
         drop(persistence);
         if let Some(next_ctx) = context_refresh {
             let _ = self.apply_delta(key, SessionDelta::ContextUpdated { context_state: next_ctx });
+        }
+        if let Some(message) = timing_upsert {
+            let _ = self.apply_delta(key, SessionDelta::MessageUpsert { message });
         }
         if let (Some((started, turn_id, runtime_id)), Some(auth)) = (quota_hook, self.auth_catalog.as_ref()) {
             if started {
