@@ -31,20 +31,21 @@ suspend fun CodexSessionFacade.captureBackgroundTurn(conversation: Conversation,
         ) return@withContext null
         val runtimeId = rustBackend.sessionRuntimeId(id) ?: return@withContext null
         val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return@withContext null
-        val turnId = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId") ?: return@withContext null
+        val turnContext = rustBackend.currentCodexTurnContext(id) ?: return@withContext null
+        val turnId = turnContext.first ?: return@withContext null
         if (modelId.isBlank() || !rustBackend.isStreaming.value) return@withContext null
         val profile = AgentPersistentStorage.activeProfile(application)
         val permissions = permissionMode.value
-        val directorySetting = rustBackend.nativeExt.value.obj()?.str("cwd")
+        val directorySetting = turnContext.second
 
         fun sameTurn(): Boolean {
-            val activeTurn = rustBackend.nativeExt.value.obj()?.o("codex")?.str("activeTurnId")
+            val currentTurn = rustBackend.currentCodexTurnContext(id)
             return !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
                 AgentPersistentStorage.activeProfile(application) == profile && permissionMode.value == permissions &&
                 rustBackend.sessionRuntimeId(id) == runtimeId &&
-                rustBackend.nativeExt.value.obj()?.str("cwd") == directorySetting &&
+                currentTurn != null && currentTurn.second == directorySetting &&
                 RustCodexRuntime.isActiveBinding(application, binding) &&
-                rustBackend.isStreaming.value && activeTurn == turnId
+                rustBackend.isStreaming.value && currentTurn.first == turnId
         }
 
         suspend fun identity(): BackgroundNativeScope? {

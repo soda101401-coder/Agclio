@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
 
 /** Read receipt IDs from the Rust snapshot; no file polling or Kotlin extension registry. */
 private fun CodexSessionFacade.currentExtensionReceipt(): JsonObject? =
-    (rustBackend.nativeExt.value as? JsonObject)?.get("extensionReceipt") as? JsonObject
+    rustBackend.currentCodexExtensionReceipt()
 
 fun CodexSessionFacade.currentExtensionReceiptId(): String? = currentExtensionReceipt()?.receiptScalar("receiptId")
 

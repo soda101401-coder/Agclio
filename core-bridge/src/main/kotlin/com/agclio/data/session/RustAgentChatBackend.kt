@@ -820,6 +820,45 @@ class RustAgentChatBackend(
         snapshot?.takeIf { owner != null && it.key == owner.key && it.key == activeKey }
     }
 
+    // Provider receipts without a canonical field remain scoped reads of the single
+    // published snapshot. Never mirror the raw extension payload into a second flow.
+    private fun focusedProviderSnapshot(snapshot: SessionSnapshot?, provider: ProviderId): SessionSnapshot? {
+        val owner = focus?.takeIf { it.key.provider == provider && isCurrentFocus(it) } ?: return null
+        return snapshot?.takeIf { it.key == owner.key && it.key == activeKey }
+    }
+
+    fun currentCodexTurnContext(conversationId: String): Pair<String?, String?>? =
+        focusedProviderSnapshot(lastSnapshot.value, ProviderId.CODEX)
+            ?.takeIf { it.key.conversationId == conversationId }
+            ?.let { it.runState.activeTurnId to it.canonicalMeta.cwd }
+
+    fun currentCodexExtensionReceipt(): JsonObject? =
+        (focusedProviderSnapshot(lastSnapshot.value, ProviderId.CODEX)?.nativeExt as? JsonObject)
+            ?.get("extensionReceipt") as? JsonObject
+
+    private fun dshReceipt(snapshot: SessionSnapshot?, name: String): JsonElement? =
+        (focusedProviderSnapshot(snapshot, ProviderId.DSH)?.nativeExt as? JsonObject)?.get(name)
+
+    fun observeDshUserQuestions(): Flow<JsonObject?> =
+        lastSnapshot.map { dshReceipt(it, "userQuestions") as? JsonObject }.distinctUntilChanged()
+
+    fun observeDshGoalReceipt(): Flow<JsonElement?> =
+        lastSnapshot.map { dshReceipt(it, "goal") }.distinctUntilChanged()
+
+    fun currentDshGoalReceipt(): JsonElement? = dshReceipt(lastSnapshot.value, "goal")
+
+    fun observeDshActionCards(): Flow<JsonArray?> =
+        lastSnapshot.map { dshReceipt(it, "actionCards") as? JsonArray }.distinctUntilChanged()
+
+    fun observeDshAgentTeam(): Flow<JsonObject?> =
+        lastSnapshot.map { dshReceipt(it, "agentTeam") as? JsonObject }.distinctUntilChanged()
+
+    fun currentDshOwnerReceipt(): JsonObject? = dshReceipt(lastSnapshot.value, "dshOwner") as? JsonObject
+
+    fun observeDshControls(): Flow<CanonicalDshControls?> =
+        lastSnapshot.map { focusedProviderSnapshot(it, ProviderId.DSH)?.canonicalMeta?.providerPresentation?.dshControls }
+            .distinctUntilChanged()
+
     private fun canWindowFocusedHistory(owner: Focus): Boolean {
         if (AuthPreferences.isRemoteEndpoint() || policy.isDirectRoute(owner.route.scope)) return false
         val conv = currentConversation.value?.takeIf { it.id == owner.key.conversationId && !it.isCloud } ?: return false
