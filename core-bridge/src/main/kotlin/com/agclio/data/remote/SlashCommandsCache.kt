@@ -41,7 +41,7 @@ object SlashCommandsCache {
     @Volatile private var app: Context? = null
     internal fun initialize(context: Context) { app = context.applicationContext }
 
-    private suspend fun readRustCatalog(origin: Key, current: () -> Boolean): Result<List<SlashCommandItem>> {
+    private suspend fun readRustCatalog(origin: Key, forceRefresh: Boolean, current: () -> Boolean): Result<List<SlashCommandItem>> {
         val client = AgclioSessionClient(baseUrlProvider = { origin.bridge }, requestAuthorizer = { request ->
             check(current()) { "AGY slash catalog scope changed" }
             RustPublicServices.routeSharedBridge(request, origin.bridgeScope, AgclioSessionClient.CAPABILITY)
@@ -52,6 +52,7 @@ object SlashCommandsCache {
             SessionKey(origin.profile, ProviderId.AGY, selected.cascadeId.ifBlank { "provider-defaults" }),
             "GetSlashCommands",
             buildJsonObject {
+                if (forceRefresh) put("forceRefresh", true)
                 if (selected.projectId.isNotBlank()) put("projectId", selected.projectId)
                 else if (selected.workspaceUri.isNotBlank()) put("workspaceUri", selected.workspaceUri)
                 // Rust resolves and verifies the stored native owner for existing sessions.
@@ -98,12 +99,10 @@ object SlashCommandsCache {
             if (!projection.owns(request)) return@withLock emptyList()
             val origin = binding(selected)
             if (origin == null) {
-                projection.publish(request, null, Snapshot(selected), android.os.SystemClock.elapsedRealtime())
+                projection.publish(request, null, Snapshot(selected))
                 return@withLock emptyList()
             }
-            if (!forceRefresh) projection.fresh(request, origin, android.os.SystemClock.elapsedRealtime())
-                ?.let { return@withLock it }
-            val native = readRustCatalog(origin) {
+            val native = readRustCatalog(origin, forceRefresh) {
                 projection.owns(request) && binding(selected) == origin
             }
             // A Hub without GetSlashCommands has not negotiated executable commands.
@@ -111,8 +110,7 @@ object SlashCommandsCache {
             val result = if (native.isSuccess) Snapshot(selected, native.getOrThrow(), Source.NATIVE)
                 else Snapshot(selected)
             if (binding(selected) != origin) return@withLock emptyList()
-            val normalized = result.copy(items = result.items.distinctBy { it.command.lowercase() }.sortedBy { it.name.lowercase() })
-            projection.publish(request, origin, normalized, android.os.SystemClock.elapsedRealtime()).orEmpty()
+            projection.publish(request, origin, result).orEmpty()
         }
     }
 
@@ -129,14 +127,12 @@ object SlashCommandsCache {
     fun clearCache() = projection.clear()
 }
 
-/** The existing UI catalog and its freshness receipt share one publication boundary.
- * No network, provider inspection or suspending work runs under this lock. */
+/** UI publication only. Native directory freshness and ordering are owned by Rust. */
 internal class SlashCatalogProjection<Owner : Any> {
     internal data class Request(val scope: SlashCommandsCache.Scope, val revision: Long)
-    private data class Receipt<Owner>(val owner: Owner, val fetchedAt: Long)
     private val lock = Any()
     private var revision = 0L
-    private var receipt: Receipt<Owner>? = null
+    private var receipt: Owner? = null
     private val state = MutableStateFlow(SlashCommandsCache.Snapshot())
     val snapshot = state.asStateFlow()
 
@@ -156,20 +152,14 @@ internal class SlashCatalogProjection<Owner : Any> {
 
     fun owns(request: Request): Boolean = synchronized(lock) { ownsLocked(request) }
 
-    fun fresh(request: Request, owner: Owner, now: Long): List<SlashCommandItem>? = synchronized(lock) {
-        val observed = receipt
-        if (ownsLocked(request) && observed != null && observed.owner == owner &&
-            now - observed.fetchedAt in 0L until 30_000L) state.value.items else null
-    }
-
     fun cached(scope: SlashCommandsCache.Scope, owner: Owner): List<SlashCommandItem>? = synchronized(lock) {
-        state.value.takeIf { it.scope == scope && receipt?.owner == owner }?.items
+        state.value.takeIf { it.scope == scope && receipt == owner }?.items
     }
 
-    fun publish(request: Request, owner: Owner?, result: SlashCommandsCache.Snapshot, now: Long): List<SlashCommandItem>? =
+    fun publish(request: Request, owner: Owner?, result: SlashCommandsCache.Snapshot): List<SlashCommandItem>? =
         synchronized(lock) {
             if (!ownsLocked(request) || result.scope != request.scope) return@synchronized null
-            receipt = owner?.takeIf { result.source == SlashCommandsCache.Source.NATIVE }?.let { Receipt(it, now) }
+            receipt = owner?.takeIf { result.source == SlashCommandsCache.Source.NATIVE }
             state.value = result
             result.items
         }

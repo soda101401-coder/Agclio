@@ -407,8 +407,8 @@ fn command_definition<'a>(response: &'a Value, name: &str) -> Option<&'a Value> 
 }
 
 pub(crate) fn project_slash_catalog(response: &Value) -> Vec<Value> {
-    // Preserve native first-seen ordering, while computing the same execution
-    // eligibility once per command rather than searching the whole catalog per name.
+    // Compute the same execution eligibility once per command, then present
+    // the authoritative directory in stable name order.
     let mut positions = std::collections::HashMap::new();
     let mut candidates = Vec::<CommandCandidates<'_>>::new();
     for row in response["commands"].as_array().into_iter().flatten() {
@@ -419,7 +419,7 @@ pub(crate) fn project_slash_catalog(response: &Value) -> Vec<Value> {
         });
         candidates[index].include(row);
     }
-    candidates.into_iter().filter_map(|choice| {
+    let mut catalog: Vec<Value> = candidates.into_iter().filter_map(|choice| {
         let definition = choice.winner()?;
         let info = &definition["info"];
         let actual = advertised_command_name(info)?;
@@ -433,7 +433,23 @@ pub(crate) fn project_slash_catalog(response: &Value) -> Vec<Value> {
             "description":definition["description"].as_str().filter(|s| !s.is_empty()).or_else(|| definition["title"].as_str()).unwrap_or_default(),
             "type":native_command_type(info)?, "pluginName":info["plugin"]["name"],
             "path":info["definitionPath"], "argumentHint":hint}))
-    }).collect()
+    }).collect();
+    catalog.sort_by_cached_key(|row| row["name"].as_str().unwrap_or_default().to_lowercase());
+    catalog
+}
+
+#[cfg(test)]
+mod slash_catalog_sort_tests {
+    use super::*;
+    #[test]
+    fn sorts_native_eligible_commands_without_duplicating_or_fabricating() {
+        let raw = json!({"commands":[{"info":{"name":"zebra","type":1}},
+            {"info":{"name":"alpha","type":2}},{"info":{"name":"Alpha","type":1}},
+            {"info":{"name":"ambiguous","type":2}},{"info":{"name":"AMBIGUOUS","type":2}},
+            {"info":{"name":"invalid","type":0}}]});
+        let rows = project_slash_catalog(&raw);
+        assert_eq!(rows.iter().map(|row|row["command"].as_str().unwrap()).collect::<Vec<_>>(), vec!["/Alpha","/zebra"]);
+    }
 }
 
 fn take_positional_arg(input: &str) -> Result<(&str, &str), DriverError> {

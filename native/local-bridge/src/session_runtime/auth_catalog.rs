@@ -668,6 +668,7 @@ impl AuthCatalog {
             }
         }
         entry.updated_at_ms = now_ms();
+        entry.sync_canonical_meta();
         let result = entry.clone();
         let key = (profile.to_owned(), update.provider, runtime_id.map(str::to_owned));
         if inventory_changed { timers.remove(&key); }
@@ -736,12 +737,11 @@ fn normalize_dsh_balance(balance: &mut Value) {
     for key in ["recharge", "bonus"] {
         if let Some(wallets) = obj.get(key).and_then(Value::as_array) {
             for wallet in wallets {
-                let currency = wallet
+                let Some(currency) = wallet
                     .get("currency")
                     .and_then(Value::as_str)
                     .map(|s| s.trim().to_ascii_uppercase())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "CNY".to_owned());
+                    .filter(|s| !s.is_empty()) else { continue; };
                 let amount = wallet
                     .get("balance")
                     .and_then(|v| {
@@ -761,6 +761,7 @@ fn normalize_dsh_balance(balance: &mut Value) {
         .or_else(|| totals_by_currency.into_iter().next());
     if let Some((currency, total)) = primary {
         let rounded = (total * 100.0).round() / 100.0;
+        if !rounded.is_finite() { return; }
         obj.insert("currency".to_owned(), json!(currency));
         obj.insert("totalBalance".to_owned(), json!(rounded));
         obj.insert("lowThreshold".to_owned(), json!(DSH_LOW_BALANCE_THRESHOLD));
@@ -1148,6 +1149,17 @@ mod inventory_auth_tests {
         assert!(cold.get_for_runtime("default",ProviderId::Acp,a).is_none());
         assert!(cold.get_for_runtime("work",ProviderId::Acp,a).is_none());
         assert!(cold.get_for_runtime("default",ProviderId::Acp,b).is_none());
+    }
+
+    #[test]
+    fn dsh_wallets_without_currency_never_fabricate_cny() {
+        let mut balance = json!({"recharge":[{"balance":"100"},{"currency":" ","balance":"50"},{"currency":"USD","balance":"4.20"}]});
+        normalize_dsh_balance(&mut balance);
+        assert_eq!(balance["currency"], "USD");
+        assert_eq!(balance["totalBalance"], 4.2);
+        let mut empty = json!({"recharge":[{"balance":"100"}]});
+        normalize_dsh_balance(&mut empty);
+        assert!(empty.get("totalBalance").is_none());
     }
 
     #[test]

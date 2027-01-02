@@ -127,6 +127,9 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     provider: ProviderId,
     modelIdFlow: Flow<String>,
 ): Flow<List<ModelQuota>> {
+    // These providers expose model/session-specific quota surfaces, not account
+    // windows. Avoid subscribing to an account directory we will always discard.
+    if (provider in setOf(ProviderId.AGY, ProviderId.ACP, ProviderId.CLAUDE, ProviderId.PASEO)) return flowOf(emptyList())
     val focusedOwner = combine(
         com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
         runtimeSelection, store.currentConversation, com.agclio.data.local.LocalServerManager.rustHostStatus,
@@ -372,51 +375,71 @@ internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOp
             RustBridgeControlStore.currentAuthRow(rustCatalog, ProviderId.DSH, rustSessionHub.chatStorageProfile(), runtime)
         else null
         val directGeneration = snapshot?.canonicalMeta?.chatChrome?.dshDirectOwnerGeneration
+        val directRoute = !AuthPreferences.isRemoteEndpoint() && direct.isNotBlank() &&
+            (draft || directGeneration != null)
         val ownsLiveAccount = dshBackend.currentAccountMatches(bound, draft, directGeneration)
-        projectDshComposerBalance(auth, state.takeIf { ownsLiveAccount })
+        projectDshComposerBalance(auth, state.takeIf { ownsLiveAccount }, directRoute)
     }
 }
 
-/** The Rust row survives ordinary daemon shutdown. Native live account receipts may
- * supply a balance before the catalog is hydrated, but only for the same owner. */
+/** Managed/native balance facts belong to Rust. A real direct DSH owner may
+ * use its host receipt; the two routes must never compete on timestamps. */
 internal fun projectDshComposerBalance(
     auth: ProviderAuthStatus?,
     state: com.agclio.data.agent.dsh.DshAccountManager.State?,
+    directRoute: Boolean = false,
 ): ComposerBalanceUi? {
-    if (state?.phase in setOf(com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT,
+    // A checked native sign-out or account transition can invalidate a late
+    // Rust receipt, but never supplies managed balance facts.
+    if (!directRoute && state?.phase in setOf(com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT,
             com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN)) return null
-    if (auth?.phase != AuthPhase.SIGNED_IN && state?.signedIn != true) return null
+    val directState = state?.takeIf { it.signedIn }
+    val signedAuth = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }
+    if (directRoute && directState == null || !directRoute && signedAuth == null) return null
+    val directAccount = directState?.profile?.id?.takeIf { it.isNotBlank() }
+    val receiptAccount = signedAuth?.resolvedAccountId
+    if (!directRoute && directAccount != null && receiptAccount != null && directAccount != receiptAccount) return null
+    val matchingState = directState?.takeIf {
+        directRoute || directAccount == null || receiptAccount == null || directAccount == receiptAccount
+    }
     val actions = ComposerBalanceUi(
         totalText = null,
-        topUpUrl = state?.links?.topUpUrl?.takeIf { it.isNotBlank() },
-        usageUrl = state?.links?.usageUrl?.takeIf { it.isNotBlank() }
+        topUpUrl = matchingState?.links?.topUpUrl?.takeIf { it.isNotBlank() },
+        usageUrl = matchingState?.links?.usageUrl?.takeIf { it.isNotBlank() }
     )
-    val signedAuth = auth?.takeIf { it.phase == AuthPhase.SIGNED_IN }
-    val currentAccount = state?.takeIf { it.signedIn }?.profile?.id?.takeIf { it.isNotBlank() }
-    val receiptAccount = signedAuth?.resolvedAccountId
-    val matchingAuth = signedAuth?.takeUnless { currentAccount != null && receiptAccount != null && currentAccount != receiptAccount }
-    val bal = matchingAuth?.normalizedBalance
-    // Direct native routes do not persist an unscoped auth row. Use their checked
-    // account/getBalance receipt, combining only wallets with matching currency.
-    val live = state?.takeIf { it.signedIn }?.balance?.let { receipt ->
-        (receipt.recharge + receipt.bonus).mapNotNull { wallet ->
-            val currency = wallet.currency.trim().uppercase(java.util.Locale.US).takeIf(String::isNotEmpty)
-            val amount = wallet.balance.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
-            if (currency != null && amount != null) currency to amount else null
+    val balance = signedAuth?.normalizedBalance
+    val currency: String
+    val total: Double
+    val low: Boolean
+    val observed: Long
+    if (directRoute) {
+        // An unmanaged native route has no authoritative Rust account row.
+        // This presentation fallback combines only explicitly labeled wallets.
+        val receipt = directState?.balance ?: return actions
+        val wallet = (receipt.recharge + receipt.bonus).mapNotNull { row ->
+            val curr = row.currency.trim().uppercase(java.util.Locale.US).takeIf(String::isNotEmpty)
+            val amount = row.balance.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+            if (curr != null && amount != null) curr to amount else null
         }.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
-            .let { totals -> totals.entries.firstOrNull { it.key == "CNY" } ?: totals.entries.sortedBy { it.key }.firstOrNull() }
+            .let { totals -> totals["CNY"]?.let { "CNY" to it } ?: totals.toSortedMap().entries.firstOrNull()?.toPair() }
+            ?: return actions
+        currency = wallet.first
+        total = wallet.second.takeIf { it.isFinite() } ?: return actions
+        low = total < 5.0
+        observed = directState.balanceObservedAtMs
+    } else {
+        val row = balance ?: return actions
+        currency = row.currency
+        total = row.totalBalance
+        low = row.isLow
+        observed = signedAuth?.balanceObservedAtMs ?: 0L
     }
-    val preferLive = live != null && (bal == null || (state?.balanceObservedAtMs ?: 0L) > (matchingAuth?.balanceObservedAtMs ?: 0L))
-    val chosen = bal.takeUnless { preferLive }
-    val currency = chosen?.currency ?: live?.key ?: return actions
-    val total = chosen?.totalBalance ?: live!!.value
     val formatted = when (currency.uppercase(java.util.Locale.US)) {
         "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", total)
         "USD" -> String.format(java.util.Locale.US, "$%.2f", total)
         else -> String.format(java.util.Locale.US, "%.2f %s", total, currency)
     }
-    return actions.copy(totalText = formatted, isLow = chosen?.isLow ?: (total < 5.0),
-        observedAtMs = if (chosen != null) matchingAuth?.balanceObservedAtMs ?: 0L else state?.balanceObservedAtMs ?: 0L)
+    return actions.copy(totalText = formatted, isLow = low, observedAtMs = observed)
 }
 
 private suspend fun ChatViewModel.refreshDshComposerBalance(conversation: Conversation?) {
