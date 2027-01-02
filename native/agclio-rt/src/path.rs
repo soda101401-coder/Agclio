@@ -239,11 +239,15 @@ pub fn guest_to_host(
     })
 }
 
-/// Reverse-translate a host absolute path back into a NUL-terminated guest path in `out`.
-/// Returns `None` if the host path is outside rootfs and all configured binds (no clamping).
-pub fn host_to_guest_exact(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8]) -> Option<usize> {
-    let mut hbuf = [0u8; PATH_MAX];
-    let hlen = normalize_android_data_alias(host_abs, &mut hbuf)?;
+/// Reverse-translate a host absolute path back into a NUL-terminated guest path in `out`,
+/// using a caller-supplied scratch buffer so signal handlers avoid 4 KiB stack frames.
+pub fn host_to_guest_exact_with_buf(
+    cfg: &RuntimeConfig,
+    host_abs: &[u8],
+    out: &mut [u8],
+    hbuf: &mut [u8; PATH_MAX],
+) -> Option<usize> {
+    let hlen = normalize_android_data_alias(host_abs, hbuf)?;
     let host = &hbuf[..hlen];
 
     // Check binds first (longest host prefix wins).
@@ -293,8 +297,21 @@ pub fn host_to_guest_exact(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8])
 }
 
 /// Reverse-translate a host absolute path back into a NUL-terminated guest path in `out`.
-pub fn host_to_guest(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8]) -> Option<usize> {
-    if let Some(n) = host_to_guest_exact(cfg, host_abs, out) {
+/// Returns `None` if the host path is outside rootfs and all configured binds (no clamping).
+pub fn host_to_guest_exact(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8]) -> Option<usize> {
+    let mut hbuf = [0u8; PATH_MAX];
+    host_to_guest_exact_with_buf(cfg, host_abs, out, &mut hbuf)
+}
+
+/// Reverse-translate a host absolute path back into a NUL-terminated guest path in `out`,
+/// clamping paths outside rootfs/binds to `/` without allocating a 4 KiB stack buffer.
+pub fn host_to_guest_with_buf(
+    cfg: &RuntimeConfig,
+    host_abs: &[u8],
+    out: &mut [u8],
+    hbuf: &mut [u8; PATH_MAX],
+) -> Option<usize> {
+    if let Some(n) = host_to_guest_exact_with_buf(cfg, host_abs, out, hbuf) {
         return Some(n);
     }
     // Outside rootfs/binds: clamp to `/`.
@@ -304,6 +321,12 @@ pub fn host_to_guest(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8]) -> Op
     out[0] = b'/';
     out[1] = 0;
     Some(1)
+}
+
+/// Reverse-translate a host absolute path back into a NUL-terminated guest path in `out`.
+pub fn host_to_guest(cfg: &RuntimeConfig, host_abs: &[u8], out: &mut [u8]) -> Option<usize> {
+    let mut hbuf = [0u8; PATH_MAX];
+    host_to_guest_with_buf(cfg, host_abs, out, &mut hbuf)
 }
 
 /// Extract `<ino>` from an emulated Rootfs hardlink symlink target `"/.agclio-l2s/<ino>"`.

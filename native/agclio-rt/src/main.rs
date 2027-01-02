@@ -9,12 +9,13 @@ use agclio_rt::domain::{classify_bind_kind, MountKind};
 use agclio_rt::elf::loader::{capture_host_auxv, ul_exec};
 use agclio_rt::fmt::{cstr_eq, format_probe_status, format_u64};
 use agclio_rt::startup_env::take_guest_env;
-use agclio_rt::path::{guest_to_host, normalize_guest_path, PATH_MAX};
+use agclio_rt::path::{guest_to_host, normalize_guest_path, RuntimeConfig, PATH_MAX};
 use agclio_rt::sigsys::{agclio_sigsys_entry, install_seccomp_and_handler, RUNTIME_CFG};
 use agclio_rt::sys::{
-    exit_group, syscall1, syscall2, syscall3, syscall5, unblock_art_signals, write_all,
-    MFD_CLOEXEC, PR_SET_NO_NEW_PRIVS, SECCOMP_SET_MODE_FILTER, SYS_CHDIR, SYS_CLOSE,
-    SYS_MEMFD_CREATE, SYS_PRCTL, SYS_SECCOMP, SockFilter, SockFprog,
+    exit_group, syscall1, syscall2, syscall3, syscall4, syscall5, unblock_art_signals, write_all,
+    AT_FDCWD, EEXIST, Kstat, MFD_CLOEXEC, PR_SET_NO_NEW_PRIVS, SECCOMP_SET_MODE_FILTER, SYS_CHDIR,
+    SYS_CLOSE, SYS_MEMFD_CREATE, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_PRCTL, SYS_SECCOMP, S_IFDIR,
+    S_IFMT, SockFilter, SockFprog,
 };
 
 const VERSION_LINE: &[u8] = b"agclio-rt version 0.2.0 (m2-freestanding-aarch64)\n";
@@ -70,6 +71,84 @@ fn parse_bind_arg(spec: &[u8]) -> (&[u8], &[u8], MountKind) {
     let kind = classify_bind_kind(host, guest, ro);
     (host, guest, kind)
 }
+
+/// Ensure intermediate & leaf mountpoint directories exist inside `<rootfs>` for every
+/// directory bind (e.g. `/opt/agclio/projects`) so component-by-component guest lookups
+/// (`realpath`, `lstat` on `/opt/agclio`, `readdir`) succeed instead of returning `ENOENT`.
+unsafe fn ensure_bind_mountpoints(cfg: &RuntimeConfig) { unsafe {
+    let root = cfg.root_bytes();
+    if root.is_empty() {
+        return;
+    }
+    let mut host_buf = [0u8; PATH_MAX];
+    let mut dir_buf = [0u8; PATH_MAX];
+    for i in 0..cfg.bind_count {
+        let b = &cfg.binds[i];
+        if b.kind == MountKind::VirtualProcSys {
+            continue;
+        }
+        let guest = b.guest_bytes();
+        if guest.len() <= 1
+            || guest[0] != b'/'
+            || guest == b"/dev"
+            || guest.starts_with(b"/dev/")
+            || guest == b"/proc"
+            || guest.starts_with(b"/proc/")
+            || guest == b"/sys"
+            || guest.starts_with(b"/sys/")
+        {
+            continue;
+        }
+        let host = b.host_bytes();
+        if host.is_empty() || host.len() + 1 > host_buf.len() {
+            continue;
+        }
+        host_buf[..host.len()].copy_from_slice(host);
+        host_buf[host.len()] = 0;
+        let mut st = core::mem::MaybeUninit::<Kstat>::zeroed();
+        let sr = syscall4(
+            SYS_NEWFSTATAT,
+            AT_FDCWD as usize,
+            host_buf.as_ptr() as usize,
+            st.as_mut_ptr() as usize,
+            0,
+        );
+        if sr != 0 || (st.assume_init().st_mode & S_IFMT) != S_IFDIR {
+            continue;
+        }
+        if root.len() + guest.len() + 1 > dir_buf.len() {
+            continue;
+        }
+        dir_buf[..root.len()].copy_from_slice(root);
+        let mut pos = root.len();
+        let mut gi = 1usize;
+        while gi < guest.len() {
+            while gi < guest.len() && guest[gi] == b'/' {
+                gi += 1;
+            }
+            if gi >= guest.len() {
+                break;
+            }
+            let start = gi;
+            while gi < guest.len() && guest[gi] != b'/' {
+                gi += 1;
+            }
+            let comp = &guest[start..gi];
+            if comp == b"." || comp == b".." {
+                break;
+            }
+            dir_buf[pos] = b'/';
+            pos += 1;
+            dir_buf[pos..pos + comp.len()].copy_from_slice(comp);
+            pos += comp.len();
+            dir_buf[pos] = 0;
+            let mk = syscall3(SYS_MKDIRAT, AT_FDCWD as usize, dir_buf.as_ptr() as usize, 0o755);
+            if mk < 0 && mk != -EEXIST {
+                break;
+            }
+        }
+    }
+}}
 
 #[unsafe(no_mangle)]
 extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
@@ -160,8 +239,10 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
         if (s == b"-b" || s == b"--bind") && i + 1 < argc {
             let val = unsafe { cstr_bytes(*argv.add(i + 1)) };
             let (h, g, k) = parse_bind_arg(val);
-            unsafe {
-                let _ = (*(&raw mut RUNTIME_CFG)).add_bind(h, g, k);
+            let ok = unsafe { (*(&raw mut RUNTIME_CFG)).add_bind(h, g, k) };
+            if !ok {
+                write_all(2, b"agclio-rt: add_bind failed\n");
+                exit_group(2);
             }
             i += 2;
             continue;
@@ -184,6 +265,7 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
 
     unsafe {
         let cfg = &*(&raw const RUNTIME_CFG);
+        ensure_bind_mountpoints(cfg);
         let mut norm_cwd = [0u8; PATH_MAX];
         let cwd_len = normalize_guest_path(b"/", workdir, &mut norm_cwd).unwrap_or(1);
         let mut host_cwd = [0u8; PATH_MAX];

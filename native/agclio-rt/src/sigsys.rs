@@ -10,8 +10,8 @@ use crate::domain::{classify_linkat, parent_dir, LinkDisposition, MountEntry, Mo
 use crate::elf::loader::{ul_exec_trapped, ul_exec_opened, ExecWorkGuard, LoaderWork, GUEST_AUXV, GUEST_AUXV_LEN, GUEST_EXEC_PATH, GUEST_EXEC_PATH_LEN};
 use crate::fmt::format_u64;
 use crate::path::{
-    format_fixed8_u64, guest_to_host, host_to_guest, host_to_guest_exact, l2s_target_ino,
-    parse_decimal_u64, RuntimeConfig, PATH_MAX,
+    format_fixed8_u64, guest_to_host, host_to_guest_exact_with_buf, host_to_guest_with_buf,
+    l2s_target_ino, parse_decimal_u64, RuntimeConfig, PATH_MAX,
 };
 use crate::sys::{
     agclio_rt_sigreturn_trampoline, agclio_syscall_gadget_ret, syscall1, syscall2, syscall3,
@@ -20,14 +20,14 @@ use crate::sys::{
     ENAMETOOLONG, ENOENT, ENOSYS, ENOTDIR, EOPNOTSUPP, EPERM, ERANGE, EROFS, EXDEV, EIO, EOVERFLOW, O_CLOEXEC, O_CREAT,
     MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_PATH, O_RDONLY, O_TMPFILE_BIT,
     O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV, PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE,
-    SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
+    SA_NODEFER, SA_RESTORER, SA_SIGINFO,
     CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
     SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
-    SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_SIGALTSTACK, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
+    SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
     SYS_TRUNCATE, SYS_UNLINKAT, SYS_UTIMENSAT, SYS_WRITE, S_IFDIR, S_IFMT,
 };
 
@@ -436,29 +436,11 @@ const TRAPPED_SYSCALLS: &[u32] = &[
 
 /// Install the `SIGSYS` handler and `nr`-first seccomp BPF filter.
 pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
-    // Install a dedicated 64 KiB alternate signal stack for SIGSYS delivery.
-    const ALTSTACK_SIZE: usize = 64 * 1024;
-    let alt_base = syscall6(
-        SYS_MMAP,
-        0,
-        ALTSTACK_SIZE,
-        PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANONYMOUS,
-        usize::MAX,
-        0,
-    );
-    let mut sa_flags = SA_SIGINFO | SA_RESTORER | SA_NODEFER;
-    if !(alt_base < 0 && alt_base > -4096) {
-        let ss = Kstack {
-            sp: alt_base as usize,
-            flags: 0,
-            _pad: 0,
-            size: ALTSTACK_SIZE,
-        };
-        if syscall2(SYS_SIGALTSTACK, (&ss as *const Kstack) as usize, 0) == 0 {
-            sa_flags |= SA_ONSTACK;
-        }
-    }
+    // Deliver SIGSYS synchronously on the trapping thread's regular stack rather than
+    // SA_ONSTACK: multi-threaded guests (e.g. Rust/Tokio) install small guard-paged
+    // sigaltstacks for SIGSEGV overflow reporting, and running SIGSYS on those altstacks
+    // overflows the guard page into an unrecoverable SIGSEGV (exit 139).
+    let sa_flags = SA_SIGINFO | SA_RESTORER | SA_NODEFER;
 
     let sa = KernelSigAction {
         handler: agclio_sigsys_entry as *const () as usize,
@@ -621,7 +603,12 @@ unsafe fn read_user_cstr(ptr: usize, out: &mut [u8]) -> Option<usize> { unsafe {
 }}
 
 #[inline(never)]
-unsafe fn current_guest_cwd(cfg: &RuntimeConfig, out: &mut [u8; PATH_MAX]) -> usize { unsafe {
+unsafe fn current_guest_cwd(
+    cfg: &RuntimeConfig,
+    out: &mut [u8; PATH_MAX],
+    host: &mut [u8; PATH_MAX],
+    norm: &mut [u8; PATH_MAX],
+) -> usize { unsafe {
     let s1 = CWD_SEQ.load(Ordering::Acquire);
     if s1 != 0 && (s1 & 1) == 0 {
         let clen = CWD_CACHE_LEN;
@@ -634,7 +621,6 @@ unsafe fn current_guest_cwd(cfg: &RuntimeConfig, out: &mut [u8; PATH_MAX]) -> us
         }
     }
 
-    let mut host = [0u8; PATH_MAX];
     let r = syscall2(SYS_GETCWD, host.as_mut_ptr() as usize, host.len());
     let glen = if r <= 0 {
         out[0] = b'/';
@@ -642,7 +628,7 @@ unsafe fn current_guest_cwd(cfg: &RuntimeConfig, out: &mut [u8; PATH_MAX]) -> us
         1
     } else {
         let hlen = (r as usize).saturating_sub(1);
-        host_to_guest(cfg, &host[..hlen], out).unwrap_or_else(|| {
+        host_to_guest_with_buf(cfg, &host[..hlen], out, norm).unwrap_or_else(|| {
             out[0] = b'/';
             out[1] = 0;
             1
@@ -661,11 +647,17 @@ unsafe fn current_guest_cwd(cfg: &RuntimeConfig, out: &mut [u8; PATH_MAX]) -> us
 }}
 
 #[inline(never)]
-unsafe fn resolve_dirfd_base(cfg: &RuntimeConfig, dirfd: isize, base: &mut [u8; PATH_MAX]) -> Result<usize,isize> { unsafe {
+unsafe fn resolve_dirfd_base(
+    cfg: &RuntimeConfig,
+    dirfd: isize,
+    base: &mut [u8; PATH_MAX],
+    hdir: &mut [u8; PATH_MAX],
+    norm: &mut [u8; PATH_MAX],
+) -> Result<usize,isize> { unsafe {
     // The syscall ABI's dirfd is an int, even when xN is zero-extended.
     let dirfd=dirfd as i32 as isize;
     if dirfd == AT_FDCWD {
-        return Ok(current_guest_cwd(cfg, base));
+        return Ok(current_guest_cwd(cfg, base, hdir, norm));
     }
     // Relative lookup requires an actual directory descriptor. In particular,
     // normalizing ".." must not turn a regular-file FD into a successful path.
@@ -679,7 +671,6 @@ unsafe fn resolve_dirfd_base(cfg: &RuntimeConfig, dirfd: isize, base: &mut [u8; 
     let digits = format_u64(dirfd as u64, &mut d);
     proc_fd[14..14 + digits.len()].copy_from_slice(digits);
     proc_fd[14 + digits.len()] = 0;
-    let mut hdir = [0u8; PATH_MAX];
     let rl = syscall4(
         SYS_READLINKAT,
         AT_FDCWD as usize,
@@ -692,7 +683,7 @@ unsafe fn resolve_dirfd_base(cfg: &RuntimeConfig, dirfd: isize, base: &mut [u8; 
     if rl as usize >= hdir.len()-1 {return Err(-ENAMETOOLONG);}
     // Keep the existing host-to-guest containment behavior; no native FD
     // outside the root/bind mapping becomes an escape path.
-    host_to_guest(cfg, &hdir[..rl as usize], base).ok_or(-ENAMETOOLONG)
+    host_to_guest_with_buf(cfg, &hdir[..rl as usize], base, norm).ok_or(-ENAMETOOLONG)
 }}
 
 /// Resolve a guest path (`raw_path`, relative to `base_guest`) to canonical guest + host paths,
@@ -916,7 +907,7 @@ unsafe fn resolve_at_path_opts(
         base[0] = b'/';
         1
     } else {
-        resolve_dirfd_base(cfg, dirfd, base)?
+        resolve_dirfd_base(cfg, dirfd, base, &mut work.rem, &mut work.link)?
     };
     resolve_guest_path_with_work(
         cfg,
@@ -1024,13 +1015,13 @@ impl Drop for L2sLock {
     }
 }
 
-unsafe fn lock_l2s_store(cfg:&RuntimeConfig,create:bool)->Result<L2sLock,isize> {unsafe {
-    let mut store_dir=[0u8;PATH_MAX];
+unsafe fn lock_l2s_store(cfg:&RuntimeConfig,create:bool,store_dir:&mut [u8;PATH_MAX])->Result<L2sLock,isize> {unsafe {
     let root=cfg.root_bytes();
     const DIR:&[u8]=b"/.agclio-l2s";
     if root.len()+DIR.len()+1>store_dir.len(){return Err(-ENAMETOOLONG);}
     store_dir[..root.len()].copy_from_slice(root);
     store_dir[root.len()..root.len()+DIR.len()].copy_from_slice(DIR);
+    store_dir[root.len()+DIR.len()]=0;
     if create {
         let mk=syscall3(SYS_MKDIRAT,AT_FDCWD as usize,store_dir.as_ptr() as usize,0o700);
         if mk<0 && mk!=-EEXIST{return Err(mk);}
@@ -1089,7 +1080,11 @@ unsafe fn write_l2s_count(cnt_path: &[u8], val: u64) -> isize { unsafe {
 
 /// If `host_path` points to `<root>/.agclio-l2s/<ino>`, return the stored hardlink count.
 #[inline(never)]
-unsafe fn l2s_count_for_host_path(cfg: &RuntimeConfig, host_path: &[u8]) -> Option<u64> { unsafe {
+unsafe fn l2s_count_for_host_path(
+    cfg: &RuntimeConfig,
+    host_path: &[u8],
+    cnt_path: &mut [u8; PATH_MAX],
+) -> Option<u64> { unsafe {
     let root = cfg.root_bytes();
     const DIR: &[u8] = b"/.agclio-l2s/";
     let prefix_len = root.len() + DIR.len();
@@ -1101,9 +1096,8 @@ unsafe fn l2s_count_for_host_path(cfg: &RuntimeConfig, host_path: &[u8]) -> Opti
     if ino.is_empty() || ino.contains(&b'/') || ino.contains(&b'.') {
         return None;
     }
-    let mut cnt_path = [0u8; PATH_MAX];
-    build_l2s_host_path(cfg, ino, b".cnt", &mut cnt_path)?;
-    read_l2s_count(&cnt_path)
+    build_l2s_host_path(cfg, ino, b".cnt", cnt_path)?;
+    read_l2s_count(cnt_path)
 }}
 
 unsafe fn read_l2s_count(cnt_path: &[u8]) -> Option<u64> { unsafe {
@@ -1132,6 +1126,7 @@ unsafe fn handle_openat_tmpfile(
     host_dir: &[u8],
     flags: usize,
     mode: usize,
+    tmp: &mut [u8; PATH_MAX],
 ) -> isize { unsafe {
     if !cfg.deny_linkat_for_test {
         let r = syscall4(
@@ -1153,7 +1148,6 @@ unsafe fn handle_openat_tmpfile(
     let pid_s = format_u64(pid, &mut pid_buf);
     let seq_s = format_u64(seq, &mut seq_buf);
 
-    let mut tmp = [0u8; PATH_MAX];
     let prefix = b"/.agclio-tmp-";
     let total = host_dir.len() + prefix.len() + pid_s.len() + 1 + seq_s.len();
     if total + 1 > tmp.len() {
@@ -1197,8 +1191,8 @@ unsafe fn l2s_ino_at(host:&[u8],out:&mut [u8;64])->usize {unsafe {
     0
 }}
 
-unsafe fn unlink_l2s(cfg:&RuntimeConfig,host:&[u8],flags:usize)->isize {unsafe {
-    let _lock=match lock_l2s_store(cfg,false){
+unsafe fn unlink_l2s(cfg:&RuntimeConfig,host:&[u8],flags:usize,work:&mut PathWork)->isize {unsafe {
+    let _lock=match lock_l2s_store(cfg,false,&mut work.raw){
         Ok(l)=>l,
         // No store means a dangling alias, so there is no backing to delete.
         Err(e) if e == -ENOENT=>return syscall3(SYS_UNLINKAT,AT_FDCWD as usize,host.as_ptr() as usize,flags),
@@ -1207,19 +1201,19 @@ unsafe fn unlink_l2s(cfg:&RuntimeConfig,host:&[u8],flags:usize)->isize {unsafe {
     // Re-read under the lock; a prior guessed target cannot authorize GC.
     let mut ino=[0u8;64];
     let len=l2s_ino_at(host,&mut ino);
-    let mut cnt=[0u8;PATH_MAX];
-    let known=len>0 && build_l2s_host_path(cfg,&ino[..len],b".cnt",&mut cnt).is_some();
-    let count=if known {read_l2s_count(&cnt)}else{None};
+    let cnt=&mut work.base;
+    let known=len>0 && build_l2s_host_path(cfg,&ino[..len],b".cnt",cnt).is_some();
+    let count=if known {read_l2s_count(cnt)}else{None};
     let r=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,host.as_ptr() as usize,flags);
     if r!=0{return r;}
     // Unknown/corrupt metadata is not proof of a last alias. Retain backing
     // rather than discarding another live reference. A failed decrement
     // likewise leaves a conservative overcount, not lost data.
     if let Some(cur)=count {
-        if cur>1 {let _=write_l2s_count(&cnt,cur-1);}
+        if cur>1 {let _=write_l2s_count(cnt,cur-1);}
         else if cur==1 {
-            let mut backing=[0u8;PATH_MAX];
-            if build_l2s_host_path(cfg,&ino[..len],b"",&mut backing).is_some(){
+            let backing=&mut work.rem;
+            if build_l2s_host_path(cfg,&ino[..len],b"",backing).is_some(){
                 let br=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,backing.as_ptr() as usize,0);
                 if br==0 {let _=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,cnt.as_ptr() as usize,0);}
             }
@@ -1252,7 +1246,7 @@ unsafe fn openat2_beneath(cfg:&RuntimeConfig,dirfd:isize,raw:&[u8],how:&[u64;3])
     let result=(||->Result<isize,isize>{
         let mut scratch=ScratchGuard::acquire()?;
         let slot=scratch.slot_mut();
-        let blen=resolve_dirfd_base(cfg,held,&mut slot.g)?;
+        let blen=resolve_dirfd_base(cfg,held,&mut slot.g,&mut slot.path.rem,&mut slot.path.link)?;
         let guest=&slot.g[..blen];
         let tr=guest_to_host(cfg,guest,&mut slot.h).ok_or(-ENAMETOOLONG)?;
         // A virtual nested mount cannot be represented by this native dirfd.
@@ -1313,8 +1307,10 @@ unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
         if extra[..n].iter().any(|&b|b!=0){return -crate::sys::E2BIG;}
         off+=n;
     }
-    let mut raw=[0u8;PATH_MAX];
-    let rlen=match crate::guest_memory::read_cstr(x[1] as usize,&mut raw,cfg.pagesz as usize){
+    let mut scratch=match ScratchGuard::acquire(){Ok(s)=>s,Err(e)=>return e};
+    let slot=scratch.slot_mut();
+    let raw=&mut slot.path.raw;
+    let rlen=match crate::guest_memory::read_cstr(x[1] as usize,raw,cfg.pagesz as usize){
         Ok(0)=>return -ENOENT,Ok(n)=>n,Err(e)=>return e,
     };
     let dirfd=x[0] as i32 as isize;
@@ -1323,16 +1319,14 @@ unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
         return openat2_beneath(cfg,dirfd,&raw[..rlen+1],&how);
     }
     if how[2]!=0{return -ENOSYS;}
-    let mut scratch=match ScratchGuard::acquire(){Ok(s)=>s,Err(e)=>return e};
-    let slot=scratch.slot_mut();
-    let mut base=[0u8;PATH_MAX];
+    let base=&mut slot.path.base;
     let baselen=if raw[0]==b'/' {base[0]=b'/';1}
-        else {match resolve_dirfd_base(cfg,dirfd,&mut base){Ok(n)=>n,Err(e)=>return e}};
+        else {match resolve_dirfd_base(cfg,dirfd,base,&mut slot.path.rem,&mut slot.path.link){Ok(n)=>n,Err(e)=>return e}};
     let flags=how[0] as usize;
     let trailing_slash=raw[rlen-1]==b'/';
     let follow_last=trailing_slash || ((flags&O_NOFOLLOW)==0 && (flags&(O_CREAT|O_EXCL))!=(O_CREAT|O_EXCL));
-    let (_,mut hlen,kind)=match resolve_guest_path_to_host(cfg,&base[..baselen],&raw[..rlen],
-        follow_last,&mut slot.g,&mut slot.h){Ok(v)=>v,Err(e)=>return e};
+    let (_,mut hlen,kind)=match resolve_guest_path_with_work(cfg,&base[..baselen],&raw[..rlen],
+        follow_last,&mut slot.g,&mut slot.h,&mut slot.path.rem,&mut slot.path.link){Ok(v)=>v,Err(e)=>return e};
     if kind==MountKind::ReadOnlyBind && ((flags&3)!=0 || (flags&(O_CREAT|O_TMPFILE_BIT|crate::sys::O_TRUNC))!=0){
         return -EROFS;
     }
@@ -1371,7 +1365,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
             if user_buf.is_null() || user_sz == 0 {
                 return -EINVAL;
             }
-            let glen = current_guest_cwd(cfg, g);
+            let glen = current_guest_cwd(cfg, g, &mut slot.path.rem, &mut slot.path.link);
             if glen + 1 > user_sz {
                 return -ERANGE;
             }
@@ -1419,7 +1413,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         return -EROFS;
                     }
                     if (flags & O_TMPFILE_BIT) != 0 {
-                        return handle_openat_tmpfile(cfg, &h[..hlen], flags, x[3] as usize);
+                        return handle_openat_tmpfile(cfg, &h[..hlen], flags, x[3] as usize, &mut slot.path.raw);
                     }
                     let l2s_nofollow=kind==MountKind::Rootfs && flags&O_NOFOLLOW!=0;
                     if l2s_nofollow && flags&O_PATH!=0 {
@@ -1467,7 +1461,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         flags,
                     );
                     if r == 0 && kind == MountKind::Rootfs && x[2] != 0 {
-                        if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen]) {
+                        if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
                             (*(x[2] as *mut Kstat)).st_nlink = cnt as u32;
                         }
                     }
@@ -1503,7 +1497,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         x[4] as usize,
                     );
                     if r == 0 && kind == MountKind::Rootfs && x[4] != 0 {
-                        if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen]) {
+                        if let Some(cnt) = l2s_count_for_host_path(cfg, &h[..hlen], &mut slot.path.raw) {
                             *((x[4] as *mut u8).add(16) as *mut u32) = cnt as u32;
                         }
                     }
@@ -1579,7 +1573,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
                         l2s_ino_at(h,&mut ino)
                     }else{0};
                     let r=if len!=0 {
-                        unlink_l2s(cfg,h,flags)
+                        unlink_l2s(cfg,h,flags,&mut slot.path)
                     }else{
                         syscall3(SYS_UNLINKAT,AT_FDCWD as usize,h.as_ptr() as usize,flags)
                     };
@@ -1722,16 +1716,18 @@ unsafe fn handle_sockaddr(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isiz
         slot.cwd[0] = b'/';
         1
     } else {
-        current_guest_cwd(cfg, &mut slot.cwd)
+        current_guest_cwd(cfg, &mut slot.cwd, &mut slot.path.rem, &mut slot.path.link)
     };
     let follow_last = nr != SYS_BIND;
-    let (_, hlen, kind) = match resolve_guest_path_to_host(
+    let (_, hlen, kind) = match resolve_guest_path_with_work(
         cfg,
         &slot.cwd[..cwd_len],
         sun_slice,
         follow_last,
         &mut slot.g,
         &mut slot.h,
+        &mut slot.path.rem,
+        &mut slot.path.link,
     ) {
         Ok(v) => v,
         Err(e) => return e,
@@ -1889,7 +1885,7 @@ unsafe fn handle_sockname_out(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> 
                 if resolved.is_none() && !raw_path.starts_with(b"/proc/self/fd/") {
                     if let Ok(mut scratch) = ScratchGuard::acquire() {
                         let slot = scratch.slot_mut();
-                        if let Some(glen) = host_to_guest_exact(cfg, raw_path, &mut slot.g) {
+                        if let Some(glen) = host_to_guest_exact_with_buf(cfg, raw_path, &mut slot.g, &mut slot.path.raw) {
                             if glen <= 107 {
                                 g_out[..glen].copy_from_slice(&slot.g[..glen]);
                                 resolved = Some(glen);
@@ -2013,8 +2009,9 @@ unsafe fn handle_rootfs_l2s_link(
     sg: &[u8],
     sh: &[u8],
     dh: &[u8],
+    work: &mut PathWork,
 ) -> isize { unsafe {
-    let _lock=match lock_l2s_store(cfg,true){Ok(l)=>l,Err(e)=>return e};
+    let _lock=match lock_l2s_store(cfg,true,&mut work.raw){Ok(l)=>l,Err(e)=>return e};
     // Destination must not already exist.
     let mut dst_st = core::mem::zeroed::<Kstat>();
     if syscall4(
@@ -2083,9 +2080,9 @@ unsafe fn handle_rootfs_l2s_link(
         guest_target[PREFIX.len()..PREFIX.len() + ino.len()].copy_from_slice(ino);
         guest_target[PREFIX.len() + ino.len()] = 0;
 
-        let mut cnt_path=[0u8;PATH_MAX];
-        if build_l2s_host_path(cfg,ino,b".cnt",&mut cnt_path).is_none(){return -ENAMETOOLONG;}
-        let Some(cur)=read_l2s_count(&cnt_path) else{return -EIO;};
+        let cnt_path=&mut work.base;
+        if build_l2s_host_path(cfg,ino,b".cnt",cnt_path).is_none(){return -ENAMETOOLONG;}
+        let Some(cur)=read_l2s_count(cnt_path) else{return -EIO;};
         if cur==0{return -EIO;}
         let Some(next)=cur.checked_add(1) else{return -EOVERFLOW;};
         let sl = syscall3(
@@ -2097,7 +2094,7 @@ unsafe fn handle_rootfs_l2s_link(
         if sl < 0 {
             return sl;
         }
-        let wr=write_l2s_count(&cnt_path,next);
+        let wr=write_l2s_count(cnt_path,next);
         if wr<0 {
             let _=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,dh.as_ptr() as usize,0);
             return wr;
@@ -2108,10 +2105,10 @@ unsafe fn handle_rootfs_l2s_link(
     // First hardlink for this inode: move original file into `<root>/.agclio-l2s/<ino>`.
     let mut ino_buf = [0u8; 24];
     let ino = format_u64(src_st.st_ino, &mut ino_buf);
-    let mut backing = [0u8; PATH_MAX];
-    let mut cnt_path = [0u8; PATH_MAX];
-    if build_l2s_host_path(cfg, ino, b"", &mut backing).is_none()
-        || build_l2s_host_path(cfg, ino, b".cnt", &mut cnt_path).is_none()
+    let backing = &mut work.rem;
+    let cnt_path = &mut work.base;
+    if build_l2s_host_path(cfg, ino, b"", backing).is_none()
+        || build_l2s_host_path(cfg, ino, b".cnt", cnt_path).is_none()
     {
         return -ENAMETOOLONG;
     }
@@ -2169,7 +2166,7 @@ unsafe fn handle_rootfs_l2s_link(
         return s2;
     }
 
-    let wr=write_l2s_count(&cnt_path,2);
+    let wr=write_l2s_count(cnt_path,2);
     if wr<0 {
         let _=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,dh.as_ptr() as usize,0);
         let _=syscall3(SYS_UNLINKAT,AT_FDCWD as usize,sh.as_ptr() as usize,0);
@@ -2219,20 +2216,20 @@ unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
         // /proc reports the real directory of the pinned anonymous inode.
         // This name is for confinement only, never used to re-open the fd.
         let hn=n as usize;
-        let sn=host_to_guest_exact(cfg,&slot.h[..hn],&mut slot.g).ok_or(-EXDEV)?;
+        let sn=host_to_guest_exact_with_buf(cfg,&slot.h[..hn],&mut slot.g,&mut slot.path.raw).ok_or(-EXDEV)?;
         let tr=guest_to_host(cfg,&slot.g[..sn],&mut slot.aux).ok_or(-ENAMETOOLONG)?;
         let norm=crate::domain::normalize_android_data_alias(&slot.h[..hn],&mut slot.cwd).ok_or(-ENAMETOOLONG)?;
         if slot.cwd[..norm]!=slot.aux[..tr.host_len]{return Err(-EXDEV);}
         // Validate and map the destination using the same guest path rules,
         // without reading an invalid pointer directly in this low-frequency ABI.
-        let mut raw=[0u8;PATH_MAX];
-        let len=crate::guest_memory::read_cstr(x[3] as usize,&mut raw,cfg.pagesz as usize)?;
+        let raw=&mut slot.path.raw;
+        let len=crate::guest_memory::read_cstr(x[3] as usize,raw,cfg.pagesz as usize)?;
         if len==0{return Err(-ENOENT);}
-        let mut base=[0u8;PATH_MAX];
+        let base=&mut slot.path.base;
         let blen=if raw[0]==b'/'{base[0]=b'/';1}
-            else{resolve_dirfd_base(cfg,x[2] as isize,&mut base)?};
-        let (dn,_,_)=resolve_guest_path_to_host(cfg,&base[..blen],&raw[..len],false,
-            &mut slot.cwd,&mut slot.aux)?;
+            else{resolve_dirfd_base(cfg,x[2] as isize,base,&mut slot.path.rem,&mut slot.path.link)?};
+        let (dn,_,_)=resolve_guest_path_with_work(cfg,&base[..blen],&raw[..len],false,
+            &mut slot.cwd,&mut slot.aux,&mut slot.path.rem,&mut slot.path.link)?;
         let mut entries=[MountEntry{id:0,guest_prefix:b"/",kind:MountKind::Rootfs};MAX_MOUNTS+1];
         let count=build_mount_entries(cfg,&mut entries);
         match classify_linkat(&entries[..count],&slot.g[..sn],&slot.cwd[..dn]){
@@ -2335,7 +2332,7 @@ unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
             bump_nonlink_gen();
             0
         }
-        LinkDisposition::RootfsInodeStore => handle_rootfs_l2s_link(cfg, &sg[..sglen], sh, dh),
+        LinkDisposition::RootfsInodeStore => handle_rootfs_l2s_link(cfg, &sg[..sglen], sh, dh, &mut slot.path),
         _ => -EXDEV,
     }
 }}
@@ -2380,7 +2377,7 @@ unsafe fn exec_at_guest_name(cfg:&RuntimeConfig,fd:isize,st:&Kstat,guest:&mut [u
         slot.h.as_mut_ptr() as usize,PATH_MAX-1);
     if n<0{return Err(n);}
     if n==0 || n as usize>=PATH_MAX-1{return Err(-ENAMETOOLONG);}
-    let len=host_to_guest_exact(cfg,&slot.h[..n as usize],guest).ok_or(-ENOSYS)?;
+    let len=host_to_guest_exact_with_buf(cfg,&slot.h[..n as usize],guest,&mut slot.path.raw).ok_or(-ENOSYS)?;
     let _=resolve_guest_path_with_work(cfg,b"/",&guest[..len],true,&mut slot.g,&mut slot.aux,&mut loader.resolve_rem,&mut loader.resolve_link)?;
     let mut named=core::mem::MaybeUninit::<Kstat>::uninit();
     let r=syscall4(SYS_NEWFSTATAT,AT_FDCWD as usize,slot.aux.as_ptr() as usize,
@@ -2428,7 +2425,7 @@ unsafe fn exec_at_pin(dirfd:isize)->Result<isize,isize> {unsafe {
 unsafe fn exec_at_open_path(cfg:&RuntimeConfig,raw:&[u8],nofollow:bool,guest:&mut [u8;PATH_MAX],loader:&mut LoaderWork)->Result<(isize,usize),isize> {unsafe {
     let mut scratch=ScratchGuard::acquire()?;
     let slot=scratch.slot_mut();
-    let base_len=if raw[0]==b'/' {slot.cwd[0]=b'/';1} else {current_guest_cwd(cfg,&mut slot.cwd)};
+    let base_len=if raw[0]==b'/' {slot.cwd[0]=b'/';1} else {current_guest_cwd(cfg,&mut slot.cwd,&mut slot.path.rem,&mut slot.path.link)};
     let (len,_,kind)=resolve_guest_path_with_work(cfg,&slot.cwd[..base_len],raw,!nofollow,guest,&mut slot.h,&mut loader.resolve_rem,&mut loader.resolve_link)?;
     let flags=O_RDONLY|O_CLOEXEC|if nofollow {O_NOFOLLOW}else{0};
     let mut fd=syscall4(SYS_OPENAT,AT_FDCWD as usize,slot.h.as_ptr() as usize,flags,0);
@@ -2522,7 +2519,7 @@ unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { 
         _ => return -ENOENT,
     };
     let cwd=&mut paths.cwd;
-    let cwd_len = current_guest_cwd(cfg, cwd);
+    let cwd_len = current_guest_cwd(cfg, cwd, &mut loader.resolve_rem, &mut loader.resolve_link);
     match ul_exec_trapped(cfg, &cwd[..cwd_len], &raw[..rlen], argv_ptr, envp_ptr, loader, addr) {
         Ok(infallible) => match infallible {},
         Err(e) => e,
@@ -2586,20 +2583,33 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
             } else {
                 orig_flags
             };
-            // Pass newsp=0 so child unwinds this SIGSYS frame on a COW copy of the signal stack,
-            // then switch child's mcontext.sp to orig_newsp before rt_sigreturn.
-            let r = syscall5(
-                SYS_CLONE,
-                flags,
-                0,
-                x[2] as usize,
-                x[3] as usize,
-                x[4] as usize,
-            );
-            if r == 0 && orig_newsp != 0 {
-                *user_sp = orig_newsp as u64;
+            if (flags & CLONE_VM) == 0 {
+                // Pass newsp=0 so child unwinds this SIGSYS frame on a COW copy of the signal stack,
+                // then switch child's mcontext.sp to orig_newsp before rt_sigreturn.
+                let r = syscall5(
+                    SYS_CLONE,
+                    flags,
+                    0,
+                    x[2] as usize,
+                    x[3] as usize,
+                    x[4] as usize,
+                );
+                if r == 0 && orig_newsp != 0 {
+                    *user_sp = orig_newsp as u64;
+                }
+                r
+            } else {
+                // Tasks sharing memory (CLONE_VM) must not share this live SIGSYS frame on the
+                // parent's stack; forward orig_newsp directly.
+                syscall5(
+                    SYS_CLONE,
+                    flags,
+                    orig_newsp,
+                    x[2] as usize,
+                    x[3] as usize,
+                    x[4] as usize,
+                )
             }
-            r
         }
 
         SYS_GETUID | SYS_GETEUID | SYS_GETGID | SYS_GETEGID => {
