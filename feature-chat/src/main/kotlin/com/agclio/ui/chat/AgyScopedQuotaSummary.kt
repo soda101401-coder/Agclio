@@ -23,22 +23,10 @@ import kotlinx.coroutines.launch
 internal fun projectScopedAgyQuotaSummary(
     status: ProviderAuthStatus?,
     expectedGeneration: String?,
-    verifiedLegacy: QuotaSummaryResponse?,
-    legacyEmail: String?,
 ): QuotaSummaryResponse? {
-    if (status == null) return verifiedLegacy
-    if (status.provider != ProviderId.AGY || status.phase != AuthPhase.SIGNED_IN) return null
-    val generation = status.resolvedGeneration
-    if (expectedGeneration != null && generation != expectedGeneration) return null
-    // The already verified account response may advance before the catalog's next receipt.
-    // Do not let its predecessor's account-wide cache override that account.
-    if (!legacyEmail.isNullOrBlank() && !status.email.isNullOrBlank() &&
-        !status.email.equals(legacyEmail, ignoreCase = true)) return verifiedLegacy
-    status.canonicalMeta?.confirmedAgyQuotaSummary?.let { return it.toQuotaSummaryResponse() }
-    // Only old catalog revisions may use the already confirmed pre-refresh projection.
-    return verifiedLegacy.takeIf {
-        !legacyEmail.isNullOrBlank() && status.email?.equals(legacyEmail, ignoreCase = true) == true
-    }
+    if (status == null || status.provider != ProviderId.AGY || status.phase != AuthPhase.SIGNED_IN) return null
+    if (expectedGeneration != null && status.resolvedGeneration != expectedGeneration) return null
+    return status.canonicalMeta?.confirmedAgyQuotaSummary?.toQuotaSummaryResponse()
 }
 
 /** A native transport receipt, independent of OAuth and quota observations. */

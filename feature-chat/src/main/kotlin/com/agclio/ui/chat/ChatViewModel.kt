@@ -490,14 +490,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         id?.let { claudeAccountTarget(it) }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    internal val claudeChatUsage = combine(
-        focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount, claudeAccount.quotaScope, claudeBackend.rustBackend.observeClaudeQuotaSignal(),
-    ) { target, defaults, native, _, _ ->
-        val (id, scoped, runtime) = target ?: return@combine null
-        if (!scoped) claudeAccount.observedDefaultUsage(defaults)
-        else claudeAccount.observedSessionAccount(native, id, runtime, claudeBackend.quotaSessionOwner(id))?.usage
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
     val quotas = routed(

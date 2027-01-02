@@ -1,12 +1,10 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.session.*
-import com.agclio.domain.model.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class AgyScopedQuotaSummaryTest {
-    private val old = QuotaSummaryResponse(groups = listOf(ModelQuotaGroup(groupId = "old")))
     private val auth = ProviderAuthStatus(ProviderId.AGY, "default", AuthPhase.SIGNED_IN, email = "one@example.invalid",
         canonicalMeta = AuthCanonicalMeta(
             generation = "9",
@@ -14,13 +12,11 @@ class AgyScopedQuotaSummaryTest {
                 groups = listOf(CanonicalAgyQuotaGroup(groupId = "fresh", groupName = "Gemini")),
             ),
         ))
-    @Test fun nativeGroupReceiptReplacesStaleLocalSnapshotButCannotCrossOwners() {
-        assertEquals("fresh", projectScopedAgyQuotaSummary(auth, "9", old, auth.email)?.groups?.single()?.groupId)
-        assertNull(projectScopedAgyQuotaSummary(auth, "10", old, auth.email))
-        assertNull(projectScopedAgyQuotaSummary(auth.copy(phase = AuthPhase.SIGNED_OUT), "9", old, auth.email))
-        val legacyAuth = auth.copy(canonicalMeta = AuthCanonicalMeta(generation = "9"))
-        assertNull(projectScopedAgyQuotaSummary(legacyAuth, "9", null, "two@example.invalid"))
-        assertEquals(old, projectScopedAgyQuotaSummary(auth, "9", old, "two@example.invalid"))
-        assertEquals(old, projectScopedAgyQuotaSummary(legacyAuth, "9", old, auth.email))
+    @Test fun nativeGroupReceiptRequiresMatchingGenerationAndSignedInStatus() {
+        assertEquals("fresh", projectScopedAgyQuotaSummary(auth, "9")?.groups?.single()?.groupId)
+        assertNull(projectScopedAgyQuotaSummary(auth, "10"))
+        assertNull(projectScopedAgyQuotaSummary(auth.copy(phase = AuthPhase.SIGNED_OUT), "9"))
+        assertNull(projectScopedAgyQuotaSummary(auth.copy(canonicalMeta = AuthCanonicalMeta(generation = "9")), "9"))
+        assertNull(projectScopedAgyQuotaSummary(null, "9"))
     }
 }

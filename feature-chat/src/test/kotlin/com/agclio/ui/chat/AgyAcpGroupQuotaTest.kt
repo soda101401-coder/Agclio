@@ -23,7 +23,6 @@ class AgyAcpGroupQuotaTest {
             email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,
             canonicalMeta = AuthCanonicalMeta(
                 generation = generation,
-                agyQuotaSummary = summary,
                 confirmedAgyQuotaSummary = CanonicalAgyQuotaSummary(groups = confirmedGroups),
             ))
     }
@@ -68,7 +67,7 @@ class AgyAcpGroupQuotaTest {
         val row = authWithSummary(summary)
         val quota = projectAgyAcpGroupQuota(row,"work","linux-a","owner@example.invalid","9")!!
         assertEquals(listOf("Gemini","Argon"),quota.displayGroups(123_001L).map { it.label })
-        assertEquals(3,projectScopedAgyQuotaSummary(row,"9",null,null)?.groups?.size)
+        assertEquals(3,projectScopedAgyQuotaSummary(row,"9")?.groups?.size)
         val gemini = com.agclio.domain.model.AiModel("gemini","Gemini")
         val windows = agyQuickModelWindows(row,"9",gemini,emptyMap())
         assertEquals(1,windows.size); assertEquals(0f,windows.single().remaining,0f)

@@ -196,11 +196,10 @@ class AgySessionFacade(
         matched
     }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
     val quotaSummary: StateFlow<QuotaSummaryResponse?> = combine(
-        _quotaSummary, RustBridgeControlStore.scopedAuthCatalog, rustBackend.currentConversation,
+        RustBridgeControlStore.scopedAuthCatalog, rustBackend.currentConversation,
         rustBackend.observeAgyHubOwner(), AgentPersistentStorage.observeActiveProfile(application),
-    ) { legacy, catalog, conversation, hub, _ ->
+    ) { catalog, conversation, hub, _ ->
         val selectedRuntime = accountRuntimeId()
         val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
             else AgentPersistentStorage.activeProfile(application)
@@ -213,9 +212,7 @@ class AgySessionFacade(
             hub?.generation
         else runtime?.let(LocalServerManager::currentAgyHubRpcBinding)?.generation?.toString()
         val status = RustBridgeControlStore.currentAuthRow(catalog, ProviderId.AGY, profile, runtime)
-        val legacyVerified = runtime == selectedRuntime && presentedAccountScope == RustPublicServices.sharedBridgeScope() &&
-            presentedAccount?.isCurrentAccount(selectedRuntime) == true
-        projectScopedAgyQuotaSummary(status, generation, legacy.takeIf { legacyVerified }, _agyAuthInfo.value.email.takeIf { legacyVerified })
+        projectScopedAgyQuotaSummary(status, generation)
     }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
     val quotas: StateFlow<List<ModelQuota>> = combine(
         availableModels, quotaSummary, ModelGroupPrefs.overrides(QuotaAgent.AGY),
@@ -382,7 +379,6 @@ class AgySessionFacade(
         if (presentedAccountScope != routeScope || presentedAccount?.isCurrentAccount(runtimeId) != true) {
             _agyAuthInfo.value = AgyHubClient.AgyAuthInfo()
             _availableModels.value = emptyList()
-            _quotaSummary.value = null
         }
         return runCatching { captureAccountTarget(runtimeId) }
             .also {
@@ -433,7 +429,6 @@ class AgySessionFacade(
                             grantedScopes = account.grantedScopes,
                         )
                         if (account.isLoggedIn) {
-                            response.quotaSummary?.let { _quotaSummary.value = it }
                             // This aggregate Rust account response already uses the same native model projector as control_catalog. No second Hub query.
                             response.models?.let { models ->
                                 _availableModels.value = models
@@ -441,7 +436,6 @@ class AgySessionFacade(
                             }
                         } else {
                             _availableModels.value = emptyList()
-                            _quotaSummary.value = null
                         }
                         if (runtimeId != null) {
                             RustBridgeControlStore.readScopedAuthStatus(ProviderId.AGY, runtimeId, profile, probe = false) {

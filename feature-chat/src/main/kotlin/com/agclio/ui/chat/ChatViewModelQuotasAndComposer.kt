@@ -206,13 +206,11 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> {
     return combine(
         claudeBackend.selectedModelId,
         rustClaudeGroups,
-        claudeChatUsage,
         com.agclio.domain.model.ModelGroupPrefs.overrides(com.agclio.domain.model.QuotaAgent.CLAUDE),
         com.agclio.domain.model.ModelGroupPrefs.pillWindow(com.agclio.domain.model.QuotaAgent.CLAUDE)
-    ) { modelId, rustGroups, usage, overrides, pill ->
+    ) { modelId, groups, overrides, pill ->
         // Plan limits belong to Claude's own models, not a custom provider.
         if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine emptyList()
-        val groups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
         val group = com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
         listOfNotNull(group?.toModelQuota(modelId, pill))
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -277,10 +275,9 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
         ) { catalog, _, _ ->
             claudeQuotaGroupsFromRustAuth(quotaAccountRow(catalog, ProviderId.CLAUDE, conversation))
         }.distinctUntilChanged()
-        return combine(rustClaudeGroups, claudeChatUsage, claudeBackend.selectedModelId) { rustGroups, usage, modelId ->
+        return combine(rustClaudeGroups, claudeBackend.selectedModelId) { sourceGroups, modelId ->
             if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isNotEmpty()) return@combine null
             if (focusedClaudeId(store.currentConversation.value) != conversationId) return@combine null
-            val sourceGroups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
             val groups = sourceGroups.map { group ->
                 com.agclio.data.agent.AgentQuotaGroup(group.title, group.headerWindows.map { window ->
                     com.agclio.data.agent.AgentQuotaWindow(window.label, window.remaining, window.resetIso,
@@ -333,10 +330,8 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             }.distinctUntilChanged()
             combine(
                 rustClaudeGroups,
-                claudeChatUsage,
                 ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
-            ) { rustGroups, usage, overrides ->
-                val groups = rustGroups.ifEmpty { com.agclio.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage) }
+            ) { groups, overrides ->
                 com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                     ?.headerWindows.orEmpty()
             }
@@ -430,14 +425,20 @@ internal fun projectDshComposerBalance(
     val matchingState = directState?.takeIf {
         directRoute || directAccount == null || receiptAccount == null || directAccount == receiptAccount
     }
-    val rustLinks = if (!directRoute) signedAuth?.canonicalMeta?.accountLinks else null
-    val actions = ComposerBalanceUi(
-        totalText = null,
-        topUpUrl = rustLinks?.topUpUrl?.takeIf { it.isNotBlank() }
-            ?: matchingState?.links?.topUpUrl?.takeIf { it.isNotBlank() },
-        usageUrl = rustLinks?.usageUrl?.takeIf { it.isNotBlank() }
-            ?: matchingState?.links?.usageUrl?.takeIf { it.isNotBlank() },
-    )
+    val actions = if (directRoute) {
+        ComposerBalanceUi(
+            totalText = null,
+            topUpUrl = matchingState?.links?.topUpUrl?.takeIf { it.isNotBlank() },
+            usageUrl = matchingState?.links?.usageUrl?.takeIf { it.isNotBlank() },
+        )
+    } else {
+        val rustLinks = signedAuth?.canonicalMeta?.accountLinks
+        ComposerBalanceUi(
+            totalText = null,
+            topUpUrl = rustLinks?.topUpUrl?.takeIf { it.isNotBlank() },
+            usageUrl = rustLinks?.usageUrl?.takeIf { it.isNotBlank() },
+        )
+    }
     val balance = signedAuth?.normalizedBalance
     val currency: String
     val total: Double
@@ -512,7 +513,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
             RustBridgeControlStore.scopedAuthCatalog.value, provider, conversation), System.currentTimeMillis())) return
     if (remote && boundRuntime == null) {
         // The remote profile is the existing authenticated bridge route.
-        if (provider in setOf(ProviderId.CODEX, ProviderId.DSH) && force) {
+        if (provider in setOf(ProviderId.CODEX, ProviderId.DSH, ProviderId.CLAUDE) && force) {
             RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
                 provider, profile, probeOnly = true))
         } else RustBridgeControlStore.refreshAuthStatuses(profile)
@@ -521,7 +522,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
     val runtime = boundRuntime ?: if (conversation == null || backend.isDraft(conversation.id)) {
         if (remote) return else RuntimeEnvironments.current(getApplication<Application>()).id
     } else return
-    if (provider in setOf(ProviderId.CODEX, ProviderId.DSH) && force) {
+    if (provider in setOf(ProviderId.CODEX, ProviderId.DSH, ProviderId.CLAUDE) && force) {
         // This is the requested native quota read, not a readiness check. Rust returns
         // its scoped cached receipt if the native refresh is temporarily unavailable.
         RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
@@ -552,7 +553,7 @@ internal fun nativeQuotaReceiptFresh(status: ProviderAuthStatus?, now: Long): Bo
 internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
     if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
     when (backend) {
-        claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
+        claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isEmpty()) refreshSelectedQuotaCatalog(ProviderId.CLAUDE, store.currentConversation.value)
         codexBackend -> {
             if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
             refreshSelectedQuotaCatalog(ProviderId.CODEX, store.currentConversation.value, force = true)
@@ -599,7 +600,7 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
             }
             AgentKind.CLAUDE -> {
                 claudeBackend.refreshInfo(force)
-                refreshClaudeChatAccount(force)
+                viewModelScope.launch { refreshSelectedQuotaCatalog(ProviderId.CLAUDE, conversation, force) }
             }
             AgentKind.DSH -> viewModelScope.launch { refreshDshComposerBalance(conversation) }
             else -> agyBackend.refreshQuotas(force, showToastFeedback)

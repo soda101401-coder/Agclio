@@ -192,8 +192,6 @@ pub struct AuthCanonicalMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agy_quota_summary: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_quota_windows: Option<Vec<CanonicalQuotaWindow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed_agy_quota_summary: Option<CanonicalAgyQuotaSummary>,
@@ -646,7 +644,6 @@ impl ProviderAuthStatus {
             .into_iter()
             .find_map(trimmed);
         let codex_default_limit_id = trimmed("codexQuotaDefaultLimitId");
-        let agy_quota_summary = ext.get("agyQuotaSummary").filter(|v| !v.is_null()).cloned();
         let display_quota_windows = derive_display_quota_windows(
             self.provider,
             self.phase,
@@ -654,7 +651,7 @@ impl ProviderAuthStatus {
             codex_default_limit_id.as_deref(),
         );
         let confirmed_agy_quota_summary =
-            derive_confirmed_agy_quota_summary(agy_quota_summary.as_ref());
+            derive_confirmed_agy_quota_summary(ext.get("agyQuotaSummary").filter(|v| !v.is_null()));
         let normalized_balance = derive_normalized_balance(self.balance.as_ref());
         let account_links = derive_account_links(ext);
         let claude_quota_groups = derive_claude_quota_groups(self.provider, self.phase, ext, &self.quotas);
@@ -665,7 +662,6 @@ impl ProviderAuthStatus {
             generation,
             codex_quota_default_limit_id: codex_default_limit_id,
             avatar_url,
-            agy_quota_summary,
             display_quota_windows,
             confirmed_agy_quota_summary,
             normalized_balance,
@@ -1966,7 +1962,6 @@ mod inventory_auth_tests {
             generation: None,
             codex_quota_default_limit_id: Some("forged".into()),
             avatar_url: Some("https://evil.example/forged.png".into()),
-            agy_quota_summary: Some(json!({"groups": [{"groupId": "forged"}]})),
             ..Default::default()
         });
         let saved = catalog.upsert(status);
@@ -1977,7 +1972,7 @@ mod inventory_auth_tests {
         assert_eq!(meta.generation.as_deref(), Some("42"));
         assert_eq!(meta.codex_quota_default_limit_id.as_deref(), Some("codex_primary"));
         assert_eq!(meta.avatar_url.as_deref(), Some("https://example.com/a.png"));
-        assert_eq!(meta.agy_quota_summary, Some(json!({"groups": [{"groupId": "gemini"}]})));
+        assert_eq!(meta.confirmed_agy_quota_summary.as_ref().map(|s| s.groups[0].group_id.as_str()), Some("gemini"));
     }
 
     #[test]
