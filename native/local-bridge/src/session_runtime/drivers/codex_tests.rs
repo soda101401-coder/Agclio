@@ -873,6 +873,9 @@ async fn codex_resume_cannot_erase_cached_transcript_or_overwrite_a_new_native_d
 async fn resume_hydrates_thin_native_history_in_order_before_publication() {
     let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
     let store = SessionStore::new();
+    let mut cached=SessionSnapshot::empty(key.clone());
+    cached.messages=serde_json::from_value(json!([{"id":"old","role":"assistant","text":"cached", "updatedAtMs":1700000000500i64}])).unwrap();
+    store.replace_snapshot(cached);
     let records = Arc::new(Mutex::new(Vec::<String>::new()));
     let captured = records.clone();
     let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
@@ -880,7 +883,7 @@ async fn resume_hydrates_thin_native_history_in_order_before_publication() {
         match method {
             "thread/resume" => {
                 assert_eq!(params["excludeTurns"], true);
-                json!({"success":true,"result":{"thread":{"id":"thin","turns":[]},
+                json!({"success":true,"result":{"thread":{"id":"thin","turns":[],"cwd":"/fixture","createdAt":1700000000,"updatedAt":1700000002},
                     "turnsBackwardsCursor":"resume-inclusive"}})
             }
             "thread/turns/list" => {
@@ -891,7 +894,7 @@ async fn resume_hydrates_thin_native_history_in_order_before_publication() {
                     Some("old-page") => ("old", "earlier", Value::Null),
                     _ => panic!("Unexpected native cursor"),
                 };
-                json!({"success":true,"result":{"data":[{"id":id,"status":"completed","itemsView":"full",
+                json!({"success":true,"result":{"data":[{"id":id,"status":"completed","itemsView":"full","startedAt":1700000000,"completedAt":1700000002,
                     "items":[{"id":id,"type":"agentMessage","text":text}]}],"nextCursor":next}})
             }
             _ => panic!("Unexpected native RPC: {method}"),
@@ -901,6 +904,9 @@ async fn resume_hydrates_thin_native_history_in_order_before_publication() {
     let snapshot = driver.resume_session(&ctx, &key, json!({})).await.unwrap();
     assert_eq!(snapshot.messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
         ["earlier", "latest"]);
+    assert_eq!(snapshot.messages[0].updated_at_ms,1700000000500i64);
+    assert_eq!(snapshot.native_ext["thread"]["cwd"],"/fixture");
+    assert!(snapshot.native_ext["thread"].get("turns").is_none());
     assert_eq!(*records.lock().unwrap(), ["thread/resume", "thread/turns/list", "thread/turns/list"]);
 }
 

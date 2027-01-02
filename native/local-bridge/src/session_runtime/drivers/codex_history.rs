@@ -46,7 +46,7 @@ impl CodexDriver {
         &self,
         ctx: &DriverContext,
         key: &SessionKey,
-        result: &Value,
+        mut result: Value,
         thin: bool,
         epoch: Option<u64>,
     ) -> Result<Value, DriverError> {
@@ -59,7 +59,7 @@ impl CodexDriver {
             && native_turns.iter().all(full_turn)) {
             // Older servers may ignore the new resume parameter and return the
             // complete native history directly.
-            return Ok(result.clone());
+            return Ok(result);
         }
         let mut turns = Vec::new();
         let mut turn_ids = std::collections::HashSet::new();
@@ -69,7 +69,7 @@ impl CodexDriver {
                 // still expose the legacy read-only full history, without
                 // performing a second resume or starting another thread.
                 Err(error) if error.outcome == Some("notSupported") && turns.is_empty() => {
-                    let reply = self.rpc(ctx, "thread/read", json!({
+                    let mut reply = self.rpc(ctx, "thread/read", json!({
                         "threadId": key.conversation_id, "includeTurns": true,
                     }), Duration::from_secs(60)).await?;
                     let thread = &extract_rpc_result(&reply)?["thread"];
@@ -77,11 +77,11 @@ impl CodexDriver {
                     if thread["id"].as_str() != Some(key.conversation_id.as_str()) {
                         return Err(DriverError::internal("Codex read an unexpected native thread"));
                     }
-                    let rows = thread["turns"].as_array().filter(|rows| rows.iter().all(full_turn))
-                        .ok_or_else(|| DriverError::internal("Codex native history was not returned"))?;
-                    let mut hydrated = result.clone();
-                    hydrated["thread"]["turns"] = json!(rows);
-                    return Ok(hydrated);
+                    if !thread["turns"].as_array().is_some_and(|rows| rows.iter().all(full_turn)) {
+                        return Err(DriverError::internal("Codex native history was not returned"));
+                    }
+                    result["thread"]["turns"] = reply["result"]["thread"]["turns"].take();
+                    return Ok(result);
                 }
                 other => other?,
             };
@@ -99,9 +99,8 @@ impl CodexDriver {
             if cursor.is_none() { break; }
         }
         turns.reverse();
-        let mut hydrated = result.clone();
-        hydrated["thread"]["turns"] = json!(turns);
-        Ok(hydrated)
+        result["thread"]["turns"] = Value::Array(turns);
+        Ok(result)
     }
 
     // Cold history is read-only: it can read an unimported thread or a thread

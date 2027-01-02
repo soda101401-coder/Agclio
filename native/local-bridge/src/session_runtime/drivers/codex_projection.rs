@@ -40,9 +40,10 @@ pub(crate) fn build_codex_snapshot_with_store(
     result: &Value,
 ) -> SessionSnapshot {
     let mut snapshot = SessionSnapshot::empty(key.clone());
-    let previous = store.and_then(|store| store.snapshot(key));
-    let existing_times: std::collections::HashMap<_,_> = previous.as_ref().into_iter()
-        .flat_map(|s|s.messages.iter()).map(|m|(m.id.as_str(),m.updated_at_ms)).collect();
+    let existing_times: std::collections::HashMap<_,_> = store.and_then(|store| {
+        store.inspect_snapshot(key, |s| s.messages.iter()
+            .map(|m| (m.id.clone(), m.updated_at_ms)).collect())
+    }).unwrap_or_default();
     let thread_created = crate::session_runtime::native_history::seconds(&result["thread"]["createdAt"]);
     let thread_updated = crate::session_runtime::native_history::seconds(&result["thread"]["updatedAt"]);
     let turns = result["thread"]["turns"]
@@ -122,7 +123,11 @@ pub(crate) fn build_codex_snapshot_with_store(
         extract_config_options(result)
     };
     snapshot.config_options = cfg;
-    let mut thread=result["thread"].as_object().cloned().unwrap_or_default();thread.remove("turns");
+    // The complete native turn tree has already been projected into messages.
+    // Copy only thread metadata, not the history that we immediately discard.
+    let thread: serde_json::Map<String, Value> = result["thread"].as_object().into_iter()
+        .flat_map(|fields| fields.iter()).filter(|(k,_)| k.as_str() != "turns")
+        .map(|(k,v)| (k.clone(),v.clone())).collect();
     snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result),"createdAtMs":thread_created,"updatedAtMs":thread_updated});
     async_questions::restore(store, &mut snapshot, turns.and_then(|turns| turns.last()));
     snapshot
