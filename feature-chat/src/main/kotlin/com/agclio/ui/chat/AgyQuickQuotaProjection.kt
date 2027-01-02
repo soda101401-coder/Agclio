@@ -6,25 +6,10 @@ import com.agclio.domain.model.AiModel
 import com.agclio.domain.model.QuotaGroup
 import com.agclio.domain.model.QuotaSummaryResponse
 import com.agclio.domain.model.QuotaWindowUi
-import kotlinx.serialization.json.*
-
-/** The native response must actually contain each fraction. The older account DTO
- * defaults absent fractions to 100%; it is unsafe as a quick-panel observation. */
+/** Rust verifies finite remainingFraction in [0, 1] and omits unobserved windows. */
 internal fun confirmedAgyQuickSummary(status: ProviderAuthStatus?, generation: String?): QuotaSummaryResponse? {
-    val summary = projectScopedAgyQuotaSummary(status, generation, null, null) ?: return null
-    // Rust already verifies finite remainingFraction in [0, 1] and omits unobserved windows.
-    if (status?.canonicalMeta?.confirmedAgyQuotaSummary != null) return summary
-    // Legacy bridge fallback: QuotaWindowInfo historically has a default of 100%.
-    val rawGroups = (status?.canonicalMeta?.agyQuotaSummary as? JsonObject)
-        ?.get("groups") as? JsonArray ?: return null
-    val confirmed = summary.copy(groups = summary.groups.mapIndexedNotNull { index, group ->
-        val raw = rawGroups.getOrNull(index) as? JsonObject ?: return@mapIndexedNotNull null
-        fun observed(window: String): Boolean = (((raw[window] as? JsonObject)?.get("remainingFraction") as? JsonPrimitive)
-            ?.floatOrNull)?.let { it.isFinite() && it in 0f..1f } == true
-        group.copy(fiveHour = group.fiveHour.takeIf { observed("fiveHour") },
-            weekly = group.weekly.takeIf { observed("weekly") })
-    })
-    return confirmed
+    if (status?.canonicalMeta?.confirmedAgyQuotaSummary == null) return null
+    return projectScopedAgyQuotaSummary(status, generation, null, null)
 }
 
 /** This is a presentation preference, not a change to AGY native quota inventory. */

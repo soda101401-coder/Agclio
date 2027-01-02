@@ -656,6 +656,10 @@ pub struct SessionCanonicalMeta {
     pub owner_generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_unconfirmed_outcome: Option<CanonicalAcpUnconfirmedOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_voice_operation: Option<CanonicalLinkedVoiceOperation>,
     /// Per-turn execution step summary & merged file-diff projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_summaries: Option<Vec<CanonicalTurnFeedSummary>>,
@@ -680,6 +684,65 @@ pub struct CanonicalTerminalReceipt {
     pub counter: Option<u64>,
 }
 
+/// Authoritative ACP unconfirmed prompt outcome projected out of `lastPromptFailure` / `lastPromptResult`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalAcpUnconfirmedOutcome {
+    pub turn_id: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalLinkedVoiceStep {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalLinkedVoiceArtifact {
+    pub message_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_id: Option<String>,
+}
+
+/// Authoritative linked Codex voice operation projected out of `voiceWorker` + `voiceOperation`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonicalLinkedVoiceOperation {
+    pub source_key: SessionKey,
+    pub source_runtime_id: String,
+    pub worker_runtime_id: String,
+    pub generation: String,
+    pub bridge_epoch: u64,
+    pub account_epoch: String,
+    pub transaction_id: String,
+    pub operation_name: String,
+    pub source_epoch: u64,
+    pub source_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_turn_id: Option<String>,
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_step: Option<CanonicalLinkedVoiceStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<CanonicalLinkedVoiceArtifact>,
+    pub submitted_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_account_epoch: Option<String>,
+}
+
 impl SessionCanonicalMeta {
     pub fn is_empty(&self) -> bool {
         self.runtime_id.is_none()
@@ -701,6 +764,8 @@ impl SessionCanonicalMeta {
             && self.terminal_receipt.is_none()
             && self.owner_generation.is_none()
             && self.execution_id.is_none()
+            && self.acp_unconfirmed_outcome.is_none()
+            && self.linked_voice_operation.is_none()
             && self.turn_summaries.is_none()
             && !self.plan_projection_complete
             && !self.subagent_projection_complete

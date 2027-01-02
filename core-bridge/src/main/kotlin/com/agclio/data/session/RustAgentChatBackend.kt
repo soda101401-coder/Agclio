@@ -264,7 +264,6 @@ class RustAgentChatBackend(
                 // fallback while the provider is asleep or reconnecting.
                 if (prior == null || reply.source == "native" ||
                     (prior.source == "sessionCached" && reply.source == "atRestCached")) {
-                    val model = (authorityNow.model as? JsonPrimitive)?.contentOrNull.orEmpty()
                     if (reply.sessionOptions != null) {
                         // Rust already combined the same native session with its
                         // model-bound catalog. A late reply may not establish
@@ -276,11 +275,6 @@ class RustAgentChatBackend(
                         if (exactCurrent || sameBasis) {
                             controlCatalogObservation = ControlCatalogObservation(route, key, authorityNow, signatureNow, reply)
                         }
-                    } else {
-                        // Compatibility only: previous bridge has no authoritative
-                        // resolved session option contract.
-                        val stable = if (prior != null) reply.copy(catalog = reply.catalog.retainKnownModelStructure(prior.catalog, model)) else reply
-                        controlCatalogObservation = ControlCatalogObservation(route, key, authorityNow, signatureNow, stable)
                     }
                 }
             }

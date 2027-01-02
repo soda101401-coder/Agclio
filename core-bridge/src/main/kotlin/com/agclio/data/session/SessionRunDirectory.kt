@@ -155,46 +155,30 @@ data class LinkedVoiceOperation(
             snapshot.toLinkedVoiceOperation()?.let(::sameOwner) == true
 }
 
-private fun JsonObject.string(name: String): String? = (get(name) as? JsonPrimitive)
-    ?.contentOrNull?.takeIf(String::isNotBlank)
-private fun JsonObject.obj(name: String): JsonObject? = get(name) as? JsonObject
-
 fun SessionSnapshot.toLinkedVoiceOperation(): LinkedVoiceOperation? {
     if (key.provider != ProviderId.CODEX) return null
-    val ext = nativeExt as? JsonObject ?: return null
-    val owner = ext.obj("voiceWorker") ?: return null
-    if (owner.string("purpose") != "operation") return null
-    val operation = ext.obj("voiceOperation") ?: return null
-    val source = owner.obj("source") ?: return null
-    val sourceKey = source.obj("key") ?: return null
-    val sourceProvider = ProviderId.entries.firstOrNull { it.wire == sourceKey.string("provider") } ?: return null
-    val sourceId = SessionKey(sourceKey.string("profile") ?: return null, sourceProvider,
-        sourceKey.string("conversationId") ?: return null)
-    if (sourceId.profile != key.profile || sourceId == key) return null
-    val sourceRuntime = source.string("runtimeId") ?: return null
-    val workerRuntime = owner.string("runtimeId") ?: return null
-    if (workerRuntime != canonicalMeta.runtimeId || owner.string("bridgeEpoch")?.toLongOrNull() != bridgeEpoch) return null
-    val generation = owner.string("generation") ?: return null
-    val accountEpoch = owner.string("accountEpoch") ?: return null
-    val transactionId = operation.string("transactionId") ?: return null
-    val name = operation.string("operationName") ?: return null
-    val sourceEpoch = operation.string("sourceEpoch")?.toLongOrNull() ?: return null
-    val sourceRevision = operation.string("sourceRevision")?.toLongOrNull() ?: return null
-    val phase = operation.string("phase") ?: return null
-    val step = operation.obj("lastStep")?.let { item ->
-        LinkedVoiceStep(item.string("id") ?: return@let null, item.string("name") ?: return@let null,
-            item.string("status") ?: return@let null, item.string("result"))
-    }
-    val artifacts = (operation["artifacts"] as? JsonArray).orEmpty().mapNotNull { value ->
-        val item = value as? JsonObject ?: return@mapNotNull null
-        // Path/resource ID is an observation, not a file capability. Open via the verified worker message.
-        if ((item["requiresWorkspaceVerification"] as? JsonPrimitive)?.booleanOrNull != true) return@mapNotNull null
-        LinkedVoiceArtifact(item.string("messageId") ?: return@mapNotNull null, item.string("name") ?: return@mapNotNull null,
-            item.string("path"), item.string("resourceId"))
-    }
-    return LinkedVoiceOperation(key, sourceId, sourceRuntime, workerRuntime, generation, bridgeEpoch, accountEpoch,
-        transactionId, name, sourceEpoch, sourceRevision, operation.string("workerTurnId"),
-        phase, step, operation.string("result"), artifacts,
-        operation.string("submittedAtMs")?.toLongOrNull()?.takeIf { it > 0L } ?: return null,
-        operation.string("sourceGeneration"), operation.string("sourceAccountEpoch"))
+    val op = canonicalMeta.linkedVoiceOperation ?: return null
+    if (op.sourceKey.profile != key.profile || op.sourceKey == key) return null
+    if (op.workerRuntimeId != canonicalMeta.runtimeId || op.bridgeEpoch != bridgeEpoch) return null
+    return LinkedVoiceOperation(
+        worker = key,
+        source = op.sourceKey,
+        sourceRuntimeId = op.sourceRuntimeId,
+        workerRuntimeId = op.workerRuntimeId,
+        generation = op.generation,
+        bridgeEpoch = bridgeEpoch,
+        accountEpoch = op.accountEpoch,
+        transactionId = op.transactionId,
+        operationName = op.operationName,
+        sourceEpoch = op.sourceEpoch,
+        sourceRevision = op.sourceRevision,
+        workerTurnId = op.workerTurnId,
+        phase = op.phase,
+        lastStep = op.lastStep?.let { LinkedVoiceStep(it.id, it.name, it.status, it.result) },
+        result = op.result,
+        artifacts = op.artifacts.map { LinkedVoiceArtifact(it.messageId, it.name, it.path, it.resourceId) },
+        submittedAtMs = op.submittedAtMs,
+        sourceGeneration = op.sourceGeneration,
+        sourceAccountEpoch = op.sourceAccountEpoch,
+    )
 }

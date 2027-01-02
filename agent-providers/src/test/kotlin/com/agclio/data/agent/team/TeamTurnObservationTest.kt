@@ -4,6 +4,7 @@ import com.agclio.data.session.ProviderId
 import com.agclio.data.session.ApprovalItem
 import com.agclio.data.session.RunPhase
 import com.agclio.data.session.RunState
+import com.agclio.data.session.CanonicalAcpUnconfirmedOutcome
 import com.agclio.data.session.CanonicalTerminalReceipt
 import com.agclio.data.session.SessionCanonicalMeta
 import com.agclio.data.session.SessionKey
@@ -105,12 +106,10 @@ class TeamTurnObservationTest {
                             phase = "COMPLETED",
                         )
                     } else null,
-                ),
-                nativeExt = buildJsonObject {
-                    if (failure) put("lastPromptFailure", buildJsonObject {
-                        put("turnId","native-turn"); put("executionId", receiptExecution); put("message", "disconnected")
-                    })
-                })
+                    acpUnconfirmedOutcome = if (failure && !active && receiptExecution == "execution") {
+                        CanonicalAcpUnconfirmedOutcome(turnId = "native-turn", message = "disconnected")
+                    } else null,
+                ))
         val active = snapshot(true)
         assertEquals("I heard you.\n$longReply", teamObservedText(active, active.copy(messages=emptyList()), "native-turn", false))
         assertNull(owner.nativeTeamReceipt(active))

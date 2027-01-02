@@ -43,17 +43,7 @@ internal fun TeamNativeOwner.nativeTeamReceipt(snapshot: SessionSnapshot): Pair<
 /** Exact ACP driver failure is not a native completion. */
 internal fun TeamNativeOwner.acpUnconfirmedOutcome(snapshot: SessionSnapshot, expected: String): String? {
     if (provider != "acp" || !dotSnapshotBelongs(snapshot) || snapshot.runState.activeTurnId == expected) return null
-    val ext = snapshot.nativeExt as? JsonObject
-    val failure = ext?.get("lastPromptFailure") as? JsonObject
-    val nativeResult = ext?.get("lastPromptResult") as? JsonObject
-    val exactFailure = failure.text("turnId") == expected && failure.text("executionId") == executionId
-    val unknownStop = nativeResult.text("turnId") == expected &&
-        nativeResult.text("stopReason") !in setOf("end_turn", "cancelled", "max_tokens", "max_turn_requests", "refusal")
-    return when {
-        exactFailure -> failure.text("message") ?: ""
-        unknownStop -> ""
-        else -> null
-    }
+    return snapshot.canonicalMeta.acpUnconfirmedOutcome?.takeIf { it.turnId == expected }?.message
 }
 
 /** A visible native assistant item, not tool output or a synthetic turn summary. */

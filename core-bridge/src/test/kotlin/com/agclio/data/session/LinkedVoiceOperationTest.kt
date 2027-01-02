@@ -17,46 +17,32 @@ class LinkedVoiceOperationTest {
         transaction: String = "txn", submittedAt: Long = 1, generation: Int = 8,
         sourceId: String = "main", sourceRuntime: String = "runtime", sourceEpoch: Long = 11,
         profile: String = "work", account: Int = 2,
-    ): SessionSnapshot {
-        val ext = buildJsonObject {
-            put("codexOwner", buildJsonObject { put("runtimeId", "runtime"); put("generation", generation) })
-            put("voiceWorker", buildJsonObject {
-                put("purpose", purpose)
-                put("runtimeId", "runtime")
-                put("generation", generation)
-                put("bridgeEpoch", 11)
-                put("accountEpoch", account)
-                put("source", buildJsonObject {
-                    put("runtimeId", sourceRuntime)
-                    put("key", buildJsonObject {
-                        put("profile", profile); put("provider", "codex"); put("conversationId", sourceId)
-                    })
-                })
-            })
-            put("voiceOperation", buildJsonObject {
-                put("transactionId", transaction); put("operationName", "Open an app")
-                put("phase", phase); put("workerTurnId", "native-turn")
-                put("sourceEpoch", sourceEpoch); put("sourceRevision", 12)
-                put("submittedAtMs", submittedAt)
-                put("lastStep", buildJsonObject {
-                    put("id", "step"); put("name", "device_action"); put("status", "SUCCESS"); put("result", "Opened")
-                })
-                put("artifacts", buildJsonArray {
-                    add(buildJsonObject {
-                        put("messageId", "message"); put("name", "report.pdf"); put("path", "/work/report.pdf")
-                        put("requiresWorkspaceVerification", true)
-                    })
-                    add(buildJsonObject {
-                        put("messageId", "bad"); put("name", "not verified"); put("path", "/other")
-                        put("requiresWorkspaceVerification", false)
-                    })
-                })
-                if (phase == "completed") put("result", "Done")
-            })
-        }
-        return SessionSnapshot(SessionKey(profile, ProviderId.CODEX, id), bridgeEpoch = 11,
-            canonicalMeta = SessionCanonicalMeta(runtimeId = "runtime", ownerGeneration = generation.toString()), nativeExt = ext)
-    }
+    ): SessionSnapshot = SessionSnapshot(
+        SessionKey(profile, ProviderId.CODEX, id),
+        bridgeEpoch = 11,
+        canonicalMeta = SessionCanonicalMeta(
+            runtimeId = "runtime",
+            ownerGeneration = generation.toString(),
+            linkedVoiceOperation = if (purpose == "operation") CanonicalLinkedVoiceOperation(
+                sourceKey = SessionKey(profile, ProviderId.CODEX, sourceId),
+                sourceRuntimeId = sourceRuntime,
+                workerRuntimeId = "runtime",
+                generation = generation.toString(),
+                bridgeEpoch = 11,
+                accountEpoch = account.toString(),
+                transactionId = transaction,
+                operationName = "Open an app",
+                sourceEpoch = sourceEpoch,
+                sourceRevision = 12,
+                workerTurnId = "native-turn",
+                phase = phase,
+                lastStep = CanonicalLinkedVoiceStep("step", "device_action", "SUCCESS", "Opened"),
+                result = if (phase == "completed") "Done" else null,
+                artifacts = listOf(CanonicalLinkedVoiceArtifact("message", "report.pdf", "/work/report.pdf", null)),
+                submittedAtMs = submittedAt,
+            ) else null,
+        ),
+    )
 
     private fun row(snapshot: SessionSnapshot, revision: Long = 1) =
         ScopedSessionRun(SessionRunOwner(snapshot.key, host),

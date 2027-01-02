@@ -356,6 +356,8 @@ data class SessionCanonicalMeta(
     val terminalReceipt: CanonicalTerminalReceipt? = null,
     val ownerGeneration: String? = null,
     val executionId: String? = null,
+    val acpUnconfirmedOutcome: CanonicalAcpUnconfirmedOutcome? = null,
+    val linkedVoiceOperation: CanonicalLinkedVoiceOperation? = null,
     val turnSummaries: List<CanonicalTurnFeedSummary>? = null,
     val planProjectionComplete: Boolean = false,
     val subagentProjectionComplete: Boolean = false,
@@ -369,6 +371,50 @@ data class CanonicalTerminalReceipt(
     val phase: String,
     val summary: String? = null,
     val counter: Long? = null,
+)
+
+@Serializable
+data class CanonicalAcpUnconfirmedOutcome(
+    val turnId: String,
+    val message: String = "",
+)
+
+@Serializable
+data class CanonicalLinkedVoiceStep(
+    val id: String,
+    val name: String,
+    val status: String,
+    val result: String? = null,
+)
+
+@Serializable
+data class CanonicalLinkedVoiceArtifact(
+    val messageId: String,
+    val name: String,
+    val path: String? = null,
+    val resourceId: String? = null,
+)
+
+@Serializable
+data class CanonicalLinkedVoiceOperation(
+    val sourceKey: SessionKey,
+    val sourceRuntimeId: String,
+    val workerRuntimeId: String,
+    val generation: String,
+    val bridgeEpoch: Long,
+    val accountEpoch: String,
+    val transactionId: String,
+    val operationName: String,
+    val sourceEpoch: Long,
+    val sourceRevision: Long,
+    val workerTurnId: String? = null,
+    val phase: String,
+    val lastStep: CanonicalLinkedVoiceStep? = null,
+    val result: String? = null,
+    val artifacts: List<CanonicalLinkedVoiceArtifact> = emptyList(),
+    val submittedAtMs: Long,
+    val sourceGeneration: String? = null,
+    val sourceAccountEpoch: String? = null,
 )
 
 /** Authoritative pending or rejected control transition from Rust; enclosing list absent means old bridge. */

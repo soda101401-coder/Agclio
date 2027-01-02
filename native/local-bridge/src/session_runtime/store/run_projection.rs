@@ -1,8 +1,9 @@
 //! Pure UI projection for run phase, blocking attention IDs, MCP tool progress,
 //! and legacy slash-command hydration. Native provider records remain authoritative.
 use crate::session_runtime::types::{
-    CanonicalTerminalReceipt,
-    ApprovalItem, CanonicalMcpToolProgress, CanonicalRunProjection, ProviderId, RunPhase,
+    ApprovalItem, CanonicalAcpUnconfirmedOutcome, CanonicalLinkedVoiceArtifact,
+    CanonicalLinkedVoiceOperation, CanonicalLinkedVoiceStep, CanonicalMcpToolProgress,
+    CanonicalRunProjection, CanonicalTerminalReceipt, ProviderId, RunPhase, SessionKey,
     SessionSnapshot, SlashCommand,
 };
 use serde_json::Value;
@@ -403,6 +404,148 @@ pub(super) fn derive_terminal_receipt(
     })
 }
 
+
+/// Derives an owner-verified ACP unconfirmed outcome from `lastPromptFailure` / `lastPromptResult`.
+pub(super) fn derive_acp_unconfirmed_outcome(
+    provider: ProviderId,
+    ext: &Value,
+    active_turn_id: Option<&str>,
+) -> Option<CanonicalAcpUnconfirmedOutcome> {
+    if provider != ProviderId::Acp {
+        return None;
+    }
+    let ext_obj = ext.as_object()?;
+    let execution_id = primitive_str(Some(ext_obj), "executionId")?;
+    if let Some(failure) = ext_obj.get("lastPromptFailure").and_then(Value::as_object) {
+        if let Some(turn_id) = primitive_str(Some(failure), "turnId") {
+            if active_turn_id != Some(turn_id.as_str())
+                && primitive_str(Some(failure), "executionId").as_deref() == Some(execution_id.as_str())
+            {
+                return Some(CanonicalAcpUnconfirmedOutcome {
+                    turn_id,
+                    message: primitive_str(Some(failure), "message").unwrap_or_default(),
+                });
+            }
+        }
+    }
+    if let Some(result) = ext_obj.get("lastPromptResult").and_then(Value::as_object) {
+        if let Some(turn_id) = primitive_str(Some(result), "turnId") {
+            if active_turn_id != Some(turn_id.as_str()) {
+                let stop_reason = primitive_str(Some(result), "stopReason");
+                let known_stop = matches!(
+                    stop_reason.as_deref(),
+                    Some("end_turn" | "cancelled" | "max_tokens" | "max_turn_requests" | "refusal")
+                );
+                if !known_stop {
+                    return Some(CanonicalAcpUnconfirmedOutcome {
+                        turn_id,
+                        message: String::new(),
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Derives an owner-verified linked Codex voice operation from `voiceWorker` + `voiceOperation`.
+pub(super) fn derive_linked_voice_operation(
+    snapshot: &SessionSnapshot,
+    canonical_runtime_id: Option<&str>,
+) -> Option<CanonicalLinkedVoiceOperation> {
+    if snapshot.key.provider != ProviderId::Codex {
+        return None;
+    }
+    let ext_obj = snapshot.native_ext.as_object()?;
+    let owner = ext_obj.get("voiceWorker")?.as_object()?;
+    if primitive_str(Some(owner), "purpose").as_deref() != Some("operation") {
+        return None;
+    }
+    let operation = ext_obj.get("voiceOperation")?.as_object()?;
+    let source = owner.get("source")?.as_object()?;
+    let source_key_obj = source.get("key")?.as_object()?;
+    let source_provider = match primitive_str(Some(source_key_obj), "provider")?.as_str() {
+        "agy" => ProviderId::Agy,
+        "codex" => ProviderId::Codex,
+        "claude" => ProviderId::Claude,
+        "opencode" => ProviderId::Opencode,
+        "dsh" => ProviderId::Dsh,
+        "acp" => ProviderId::Acp,
+        _ => return None,
+    };
+    let source_profile = primitive_str(Some(source_key_obj), "profile")?;
+    let source_conv = primitive_str(Some(source_key_obj), "conversationId")?;
+    let source_key = SessionKey::validated(&source_profile, source_provider, &source_conv).ok()?;
+    if source_key.profile != snapshot.key.profile || source_key == snapshot.key {
+        return None;
+    }
+    let source_runtime_id = primitive_str(Some(source), "runtimeId")?;
+    let worker_runtime_id = primitive_str(Some(owner), "runtimeId")?;
+    let worker_epoch = primitive_str(Some(owner), "bridgeEpoch")?.parse::<u64>().ok()?;
+    if Some(worker_runtime_id.as_str()) != canonical_runtime_id || worker_epoch != snapshot.bridge_epoch {
+        return None;
+    }
+    let generation = primitive_str(Some(owner), "generation")?;
+    let account_epoch = primitive_str(Some(owner), "accountEpoch")?;
+    let transaction_id = primitive_str(Some(operation), "transactionId")?;
+    let operation_name = primitive_str(Some(operation), "operationName")?;
+    let source_epoch = primitive_str(Some(operation), "sourceEpoch")?.parse::<u64>().ok()?;
+    let source_revision = primitive_str(Some(operation), "sourceRevision")?.parse::<u64>().ok()?;
+    let phase = primitive_str(Some(operation), "phase")?;
+    let submitted_at_ms = primitive_str(Some(operation), "submittedAtMs")?
+        .parse::<u64>()
+        .ok()
+        .filter(|&v| v > 0)?;
+    let last_step = operation.get("lastStep").and_then(Value::as_object).and_then(|item| {
+        Some(CanonicalLinkedVoiceStep {
+            id: primitive_str(Some(item), "id")?,
+            name: primitive_str(Some(item), "name")?,
+            status: primitive_str(Some(item), "status")?,
+            result: primitive_str(Some(item), "result"),
+        })
+    });
+    let artifacts = operation
+        .get("artifacts")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|val| {
+                    let item = val.as_object()?;
+                    if item.get("requiresWorkspaceVerification").and_then(Value::as_bool) != Some(true) {
+                        return None;
+                    }
+                    Some(CanonicalLinkedVoiceArtifact {
+                        message_id: primitive_str(Some(item), "messageId")?,
+                        name: primitive_str(Some(item), "name")?,
+                        path: primitive_str(Some(item), "path"),
+                        resource_id: primitive_str(Some(item), "resourceId"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(CanonicalLinkedVoiceOperation {
+        source_key,
+        source_runtime_id,
+        worker_runtime_id,
+        generation,
+        bridge_epoch: snapshot.bridge_epoch,
+        account_epoch,
+        transaction_id,
+        operation_name,
+        source_epoch,
+        source_revision,
+        worker_turn_id: primitive_str(Some(operation), "workerTurnId"),
+        phase,
+        last_step,
+        result: primitive_str(Some(operation), "result"),
+        artifacts,
+        submitted_at_ms,
+        source_generation: primitive_str(Some(operation), "sourceGeneration"),
+        source_account_epoch: primitive_str(Some(operation), "sourceAccountEpoch"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,5 +926,95 @@ mod tests {
             .unwrap();
         assert_eq!(o_receipt.phase, "CANCELED");
         assert_eq!(o_receipt.counter, Some(5));
+    }
+
+    #[test]
+    fn acp_unconfirmed_outcome_and_linked_voice_operation_project_strictly() {
+        let store = SessionStore::new();
+        let acp = key(ProviderId::Acp, "acp-fail");
+        store.apply_delta(
+            &acp,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "runtimeId": "rt-a",
+                    "executionId": "exec-1",
+                    "lastPromptFailure": {
+                        "turnId": "turn-1",
+                        "executionId": "exec-1",
+                        "message": "disconnected"
+                    }
+                }),
+            },
+        );
+        let outcome = store
+            .snapshot(&acp)
+            .unwrap()
+            .canonical_meta
+            .acp_unconfirmed_outcome
+            .unwrap();
+        assert_eq!(outcome.turn_id, "turn-1");
+        assert_eq!(outcome.message, "disconnected");
+
+        store.apply_delta(
+            &acp,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "lastPromptFailure": {
+                        "turnId": "turn-2",
+                        "executionId": "wrong-exec",
+                        "message": "ignored"
+                    }
+                }),
+            },
+        );
+        assert!(store
+            .snapshot(&acp)
+            .unwrap()
+            .canonical_meta
+            .acp_unconfirmed_outcome
+            .is_none());
+
+        let codex = key(ProviderId::Codex, "worker-1");
+        let epoch = store.bridge_epoch();
+        store.apply_delta(
+            &codex,
+            SessionDelta::NativeExtPatched {
+                patch: json!({
+                    "codexOwner": { "runtimeId": "rt-c", "generation": 8 },
+                    "voiceWorker": {
+                        "purpose": "operation",
+                        "runtimeId": "rt-c",
+                        "generation": 8,
+                        "bridgeEpoch": epoch,
+                        "accountEpoch": 2,
+                        "source": {
+                            "runtimeId": "rt-c",
+                            "key": { "profile": "default", "provider": "codex", "conversationId": "main" }
+                        }
+                    },
+                    "voiceOperation": {
+                        "transactionId": "txn-1",
+                        "operationName": "Open app",
+                        "phase": "running",
+                        "sourceEpoch": epoch,
+                        "sourceRevision": 12,
+                        "submittedAtMs": 1000,
+                        "artifacts": [
+                            { "messageId": "m1", "name": "ok.pdf", "path": "/ok.pdf", "requiresWorkspaceVerification": true },
+                            { "messageId": "m2", "name": "bad.pdf", "path": "/bad.pdf", "requiresWorkspaceVerification": false }
+                        ]
+                    }
+                }),
+            },
+        );
+        let op = store
+            .snapshot(&codex)
+            .unwrap()
+            .canonical_meta
+            .linked_voice_operation
+            .unwrap();
+        assert_eq!(op.transaction_id, "txn-1");
+        assert_eq!(op.artifacts.len(), 1);
+        assert_eq!(op.artifacts[0].name, "ok.pdf");
     }
 }

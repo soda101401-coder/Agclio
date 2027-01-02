@@ -1573,6 +1573,15 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage
             canonical_meta.owner_generation =
                 canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
             canonical_meta.execution_id = canonical_execution_id(&snapshot.native_ext);
+            canonical_meta.acp_unconfirmed_outcome = run_projection::derive_acp_unconfirmed_outcome(
+                snapshot.key.provider,
+                &snapshot.native_ext,
+                snapshot.run_state.active_turn_id.as_deref(),
+            );
+            canonical_meta.linked_voice_operation = run_projection::derive_linked_voice_operation(
+                snapshot,
+                canonical_meta.runtime_id.as_deref(),
+            );
         },
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
@@ -1950,6 +1959,15 @@ fn apply_delta_to_snapshot_with_fold_rows(
             let owner_generation =
                 canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
             let execution_id = canonical_execution_id(&snapshot.native_ext);
+            let acp_unconfirmed_outcome = run_projection::derive_acp_unconfirmed_outcome(
+                snapshot.key.provider,
+                &snapshot.native_ext,
+                snapshot.run_state.active_turn_id.as_deref(),
+            );
+            let linked_voice_operation = run_projection::derive_linked_voice_operation(
+                snapshot,
+                canonical_meta.runtime_id.as_deref(),
+            );
             let derived_turns = feed_projection::derive_turn_summaries(snapshot);
             let turn_summaries = Some(derived_turns);
             snapshot.canonical_meta = canonical_meta.clone();
@@ -1963,6 +1981,8 @@ fn apply_delta_to_snapshot_with_fold_rows(
             snapshot.canonical_meta.terminal_receipt = terminal_receipt;
             snapshot.canonical_meta.owner_generation = owner_generation;
             snapshot.canonical_meta.execution_id = execution_id;
+            snapshot.canonical_meta.acp_unconfirmed_outcome = acp_unconfirmed_outcome;
+            snapshot.canonical_meta.linked_voice_operation = linked_voice_operation;
             snapshot.canonical_meta.turn_summaries = turn_summaries;
             snapshot.canonical_meta.plan_projection_complete = true;
             snapshot.canonical_meta.subagent_projection_complete = true;
@@ -2234,6 +2254,15 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let terminal_receipt = run_projection::derive_terminal_receipt(snapshot.key.provider, ext);
     let owner_generation = canonical_owner_generation(snapshot.key.provider, ext);
     let execution_id = canonical_execution_id(ext);
+    let acp_unconfirmed_outcome = run_projection::derive_acp_unconfirmed_outcome(
+        snapshot.key.provider,
+        ext,
+        snapshot.run_state.active_turn_id.as_deref(),
+    );
+    let linked_voice_operation = run_projection::derive_linked_voice_operation(
+        snapshot,
+        runtime_id.as_deref(),
+    );
     let derived_turns = feed_projection::derive_turn_summaries(snapshot);
     let turn_summaries = Some(derived_turns);
 
@@ -2258,6 +2287,8 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
         terminal_receipt,
         owner_generation,
         execution_id,
+        acp_unconfirmed_outcome,
+        linked_voice_operation,
         turn_summaries,
         plan_projection_complete: true,
         subagent_projection_complete: true,

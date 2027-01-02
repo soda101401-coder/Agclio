@@ -6,10 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgyAcpGroupQuotaTest {
-    private fun authWithSummary(summary: JsonElement, generation: String = "9") =
-        ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
+    private fun authWithSummary(summary: JsonElement, generation: String = "9"): ProviderAuthStatus {
+        val confirmedGroups = ((summary as? JsonObject)?.get("groups") as? JsonArray).orEmpty().mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = (obj["groupId"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val title = (obj["groupName"] as? JsonPrimitive)?.contentOrNull ?: id
+            fun win(key: String): CanonicalAgyQuotaWindow? {
+                val w = obj[key] as? JsonObject ?: return null
+                val frac = (w["remainingFraction"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it in 0.0..1.0 } ?: return null
+                return CanonicalAgyQuotaWindow(remainingFraction = frac, resetTime = (w["resetTime"] as? JsonPrimitive)?.contentOrNull)
+            }
+            val isClaude = (id + " " + title).lowercase().split(Regex("[^a-z0-9]+")).contains("claude")
+            CanonicalAgyQuotaGroup(id = id, title = title, fiveHour = win("fiveHour"), weekly = win("weekly"), isClaudeSharedBucket = isClaude)
+        }
+        return ProviderAuthStatus(ProviderId.AGY, "work", AuthPhase.SIGNED_IN,
             email = "owner@example.invalid", runtimeId = "linux-a", updatedAtMs = 123_000L, quotaObservedAtMs = 123_000L,
-            canonicalMeta = AuthCanonicalMeta(generation = generation, agyQuotaSummary = summary))
+            canonicalMeta = AuthCanonicalMeta(
+                generation = generation,
+                agyQuotaSummary = summary,
+                confirmedAgyQuotaSummary = CanonicalAgyQuotaSummary(groups = confirmedGroups),
+            ))
+    }
     private val auth = authWithSummary(buildJsonObject {
         put("groups", buildJsonArray {
             add(buildJsonObject {
