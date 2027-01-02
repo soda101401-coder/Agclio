@@ -252,12 +252,26 @@ fn extract_codex_user_attachments(
             Some("localImage") => {
                 let Some(path) = part["path"].as_str().map(str::trim).filter(|p| !p.is_empty()) else { continue };
                 let name = path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Image");
-                out.push(json!({ "id": format!("local_img:{idx}"), "type": "image", "name": name, "path": path }));
+                let mut desc = json!({ "id": format!("local_img:{idx}"), "type": "image", "name": name, "path": path });
+                if let (Some(s), Some(k)) = (store, key) {
+                    if let Some((rid, size)) = crate::services::attachment_resources::capture_preview_file(s, k, std::path::Path::new(path)) {
+                        desc["resourceId"] = json!(rid);
+                        desc["size"] = json!(size);
+                    }
+                }
+                out.push(desc);
             }
             Some("localAudio") => {
                 let Some(path) = part["path"].as_str().map(str::trim).filter(|p| !p.is_empty()) else { continue };
                 let name = path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Audio");
-                out.push(json!({ "id": format!("local_aud:{idx}"), "type": "audio", "name": name, "path": path }));
+                let mut desc = json!({ "id": format!("local_aud:{idx}"), "type": "audio", "name": name, "path": path });
+                if let (Some(s), Some(k)) = (store, key) {
+                    if let Some((rid, size)) = crate::services::attachment_resources::capture_preview_file(s, k, std::path::Path::new(path)) {
+                        desc["resourceId"] = json!(rid);
+                        desc["size"] = json!(size);
+                    }
+                }
+                out.push(desc);
             }
             _ => {}
         }

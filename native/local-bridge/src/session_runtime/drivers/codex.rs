@@ -667,7 +667,8 @@ async fn build_codex_turn_inputs(
     }
 
     if !notes.is_empty() {
-        let joined = notes.join("\n\n");
+        let raw_notes = notes.join("\n\n").replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
+        let joined = format!("<antigem-expansion command=\"\">\n{raw_notes}\n</antigem-expansion>");
         if let Some(first_text) = items
             .iter_mut()
             .find(|item| item["type"].as_str() == Some("text") && item["text"].is_string())
@@ -758,9 +759,10 @@ async fn append_codex_attachment(
 
     if !is_image && !is_audio && bytes.len() <= MAX_INLINE_TEXT_BYTES && !bytes.contains(&0) {
         if let Ok(text) = std::str::from_utf8(&bytes) {
+            let body = format!("Attached file: {name}\n{text}").replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
             items.push(json!({
                 "type": "text",
-                "text": format!("Attached file: {name}\n{text}")
+                "text": format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>")
             }));
             return Ok(());
         }

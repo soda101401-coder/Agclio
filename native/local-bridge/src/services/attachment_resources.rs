@@ -35,7 +35,7 @@ fn same_scope(a:&Owner,b:&Owner)->bool{a.host==b.host&&a.profile==b.profile&&a.p
 mod db;
 mod preview;
 pub(crate) mod media;
-pub(crate) use preview::{capture_preview, serve_preview};
+pub(crate) use preview::{capture_preview, capture_preview_file, serve_preview};
 
 fn transact(home:&Path,request:Request)->io::Result<Value>{
     let gc=matches!(&request.operation,Operation::References);

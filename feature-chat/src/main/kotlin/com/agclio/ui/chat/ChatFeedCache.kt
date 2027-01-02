@@ -335,10 +335,56 @@ object ChatFeedCache {
         return msgItems
     }
 
+    private val legacyAttachedPathLine = Regex("(?m)^Attached file: (/[^\n]+)$")
+
     fun userRow(message: ChatMessage): ChatFeedItem.User {
-        val shown = com.agclio.data.remote.PromptExpansion.collapse(message.content)
+        val collapsed = com.agclio.data.remote.PromptExpansion.collapse(message.content)
+        val (withoutBlocks, extractedCards) = if (collapsed.contains("<attached-files>")) {
+            com.agclio.data.files.AttachedFiles.extract(collapsed, message.id)
+        } else {
+            collapsed to emptyList()
+        }
+        val legacyPathCards = mutableListOf<com.agclio.domain.model.ChatAttachment>()
+        val withoutLegacyPaths = if (withoutBlocks.contains("Attached file: /")) {
+            legacyAttachedPathLine.replace(withoutBlocks) { match ->
+                val rawPath = match.groupValues[1].trim()
+                legacyPathCards.add(
+                    com.agclio.data.files.AttachedFiles.toChatAttachment(
+                        com.agclio.data.files.AttachedFiles.Ref(
+                            path = rawPath,
+                            mimeType = com.agclio.data.files.AttachedFiles.mimeOf(rawPath),
+                            size = 0L,
+                        ),
+                        "${message.id}_legacy_${legacyPathCards.size}",
+                    )
+                )
+                ""
+            }.trim()
+        } else {
+            withoutBlocks
+        }
+        val shown = if (message.attachments.isNotEmpty() && withoutLegacyPaths.contains("Attached file: ")) {
+            com.agclio.data.files.AttachedFiles.stripInlineText(withoutLegacyPaths, message.attachments).trim()
+        } else {
+            withoutLegacyPaths
+        }
+        val recovered = (extractedCards + legacyPathCards).filter { card ->
+            message.attachments.none { existing ->
+                (card.path.isNotBlank() && existing.path == card.path) ||
+                    (card.name.isNotBlank() && existing.name == card.name)
+            }
+        }
+        val mergedAttachments = if (recovered.isEmpty()) message.attachments else message.attachments + recovered
         return ChatFeedItem.User(
-            if (shown == message.content) message else message.copy(content = shown, sentContent = message.content)
+            if (shown == message.content && mergedAttachments === message.attachments) {
+                message
+            } else {
+                message.copy(
+                    content = shown,
+                    sentContent = message.sentContent ?: message.content,
+                    attachments = mergedAttachments,
+                )
+            }
         )
     }
 

@@ -51,6 +51,16 @@ pub(crate) fn capture_preview(store:&SessionStore,key:&SessionKey,encoded:&str)-
     save(home,owner,&bytes).ok().map(|id|(id,bytes.len()))
 }
 
+pub(crate) fn capture_preview_file(store:&SessionStore,key:&SessionKey,path:&Path)->Option<(String,usize)>{
+    let meta=fs::symlink_metadata(path).ok()?;
+    if !meta.is_file()||meta.file_type().is_symlink()||meta.len()==0||meta.len()>MAX_BYTES as u64{return None;}
+    let bytes=fs::read(path).ok()?;
+    if bytes.is_empty()||bytes.len()>MAX_BYTES{return None;}
+    let home=store.sync()?.home_dir();
+    let owner=store.inspect_snapshot(key,|snapshot|native_owner(key,Some(snapshot))).unwrap_or_else(||native_owner(key,None));
+    save(home,owner,&bytes).ok().map(|id|(id,bytes.len()))
+}
+
 fn authorized_file(home:&Path,snapshot:&SessionSnapshot,message:&str,id:&str)->io::Result<fs::File>{
     let missing=||io::Error::new(io::ErrorKind::NotFound,"attachment not found");
     if !valid_id(id)||message.is_empty()||message.len()>4096{return Err(missing());}
