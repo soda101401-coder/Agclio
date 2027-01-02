@@ -93,6 +93,7 @@ class RuntimeSharedBridgeConnection internal constructor(
     val bridgeGeneration: String?,
     val error: String?,
     val capabilities: List<String>,
+    val unixSocketPath: String? = null,
 )
 
 enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMUX_PTY }

@@ -349,6 +349,7 @@ class RuntimeHostService : Service() {
             putString("authHeaderName", owner.authHeaderName)
             putString("bridgeGeneration", owner.generation)
             putStringArrayList("capabilities", ArrayList(owner.capabilities))
+            owner.unixSocketPath?.let { putString("unixSocketPath", it) }
         }
     }
 

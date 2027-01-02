@@ -298,7 +298,8 @@ object RuntimeHostClient {
         val observed = RuntimeSharedBridgeConnection(checkNotNull(getString("generation")),
             getString("ownerRequest"), RuntimeSharedBridgePhase.valueOf(checkNotNull(getString("bridgePhase"))),
             getString("baseUrl"), getString("authHeaderName"), getString("bridgeGeneration"), getString("errorDetail"),
-            getStringArrayList("capabilities").orEmpty())
+            getStringArrayList("capabilities").orEmpty(),
+            unixSocketPath = getString("unixSocketPath"))
         if (observed.baseUrl != null) {
             val url = java.net.URI(observed.baseUrl)
             require(url.scheme == "http" && url.host == "127.0.0.1" && url.port in 1..65535 &&

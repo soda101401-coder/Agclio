@@ -12,7 +12,11 @@ import java.util.concurrent.TimeUnit
  * Loopback clients share a short-lived pool. Retrying a write is not safe by default.
  */
 object SharedHttpClient {
-    val root: OkHttpClient by lazy { OkHttpClient() }
+    val root: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .socketFactory(LocalBridgeSocketFactory)
+            .build()
+    }
 
     val loopbackConnectionPool: ConnectionPool = ConnectionPool(8, 15, TimeUnit.SECONDS)
 }

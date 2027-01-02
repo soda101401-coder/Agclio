@@ -137,6 +137,8 @@ struct Ready {
     capabilities: Vec<&'static str>,
     #[serde(rename = "codexError", skip_serializing_if = "Option::is_none")]
     codex_error: Option<String>,
+    #[serde(rename = "unixSocket", skip_serializing_if = "Option::is_none")]
+    unix_socket: Option<String>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -234,6 +236,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 
     let mut server_managed = false;
     let mut port_arg: Option<String> = None;
+    let mut unix_socket_arg: Option<PathBuf> = None;
     let mut token_file: Option<PathBuf> = None;
     let mut opencode_endpoint_file: Option<PathBuf> = None;
     let mut opencode_port: Option<u16> = None;
@@ -257,6 +260,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
             "--port" if i + 1 < args.len() => {
                 port_arg = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--unix-socket" if i + 1 < args.len() => {
+                unix_socket_arg = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--token-file" if i + 1 < args.len() => {
@@ -327,6 +334,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         workspace_dir_arg = Some(config.projects_dir());
         projects_dir_arg = Some(config.projects_dir());
         components_dir_arg = Some(config.components_dir());
+        if unix_socket_arg.is_none() {
+            unix_socket_arg = Some(config.unix_socket_path());
+        }
     }
     let Some(port) = port_arg else {
         return Err("missing required --port argument".into());
@@ -819,6 +829,31 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         shutdown_requested: shutdown_requested.clone(),
         capabilities: capabilities.clone(),
     });
+    #[cfg(unix)]
+    let (unix_listener, unix_socket_path) = {
+        use std::os::unix::fs::PermissionsExt;
+        if let Some(path) = unix_socket_arg.filter(|p| p.as_os_str().len() < 100) {
+            let _ = std::fs::remove_file(&path);
+            match tokio::net::UnixListener::bind(&path) {
+                Ok(uds) => {
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                    capabilities.push("unix-socket-v1");
+                    (Some(uds), Some(path))
+                }
+                Err(err) => {
+                    eprintln!("Unix socket bind skipped ({}): {err}", path.display());
+                    (None, None)
+                }
+            }
+        } else {
+            (None, None)
+        }
+    };
+    #[cfg(not(unix))]
+    let unix_socket_path: Option<PathBuf> = {
+        let _ = unix_socket_arg;
+        None
+    };
     let ready = Ready {
         protocol: "agclio-bridge-v1",
         backend: "rust",
@@ -828,6 +863,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         nonce,
         capabilities,
         codex_error,
+        unix_socket: unix_socket_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
     };
     {
         let mut stdout = io::stdout().lock();
@@ -925,6 +961,16 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
         });
     }
+    #[cfg(unix)]
+    let uds_task = unix_listener.map(|uds| {
+        let uds_app = app.clone();
+        let uds_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let _ = axum::serve(uds, uds_app)
+                .with_graceful_shutdown(wait_for_shutdown(uds_shutdown))
+                .await;
+        })
+    });
     let server = async {
         axum::serve(listener, app)
             .with_graceful_shutdown(wait_for_shutdown(shutdown.clone()))
@@ -941,6 +987,13 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     // HTTP stream teardown is independent of an owned Hub tree's cleanup.
     // A fast server exit must not abort the supervisor's stop task.
     shutdown_requested.send_replace(true);
+    #[cfg(unix)]
+    if let Some(task) = uds_task {
+        let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
+    }
+    if let Some(path) = unix_socket_path {
+        let _ = std::fs::remove_file(path);
+    }
     // Every native owner finishes its existing cleanup concurrently. Wait for
     // all results even if one fails; exiting early drops other reapers.
     let (direct_codex, codex, claude, open_code, dsh, acp, team_control, remote_open_code,

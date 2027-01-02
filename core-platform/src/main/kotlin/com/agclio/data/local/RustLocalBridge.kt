@@ -57,7 +57,11 @@ object RustLocalBridge {
         private val hostControlSecret: String? = null,
         private val serviceOwner: RuntimeSharedBridgeConnection? = null,
         private val clientContext: Context? = null,
+        val unixSocketPath: String? = null,
     ) : AutoCloseable {
+        init {
+            LocalBridgeUnixSockets.register(baseUrl, unixSocketPath)
+        }
         private val closing = AtomicBoolean()
         internal val serviceOwned: Boolean get() = serviceOwner != null
         private fun observedSameOwner(): RuntimeSharedBridgeConnection? {
@@ -423,6 +427,7 @@ object RustLocalBridge {
 
         @Synchronized
         override fun close() {
+            LocalBridgeUnixSockets.unregister(baseUrl, unixSocketPath)
             if (serviceOwned) closing.set(true) else closeProcess()
         }
 
@@ -504,7 +509,8 @@ object RustLocalBridge {
         require(owner.phase == RuntimeSharedBridgePhase.RUNNING)
         return Session(checkNotNull(owner.baseUrl), checkNotNull(owner.authHeaderName), null,
             capabilities = owner.capabilities, generation = checkNotNull(owner.bridgeGeneration),
-            serviceOwner = owner, clientContext = context.applicationContext)
+            serviceOwner = owner, clientContext = context.applicationContext,
+            unixSocketPath = owner.unixSocketPath)
     }
 
     /** Start the single Android Rust host. Only the private Android runtime Service may call this. */
@@ -595,8 +601,9 @@ object RustLocalBridge {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
+                val unixSocket = ready.optString("unixSocket").takeIf { it.isNotBlank() }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
-                    generation = nonce, hostControlSecret = hostControlSecret)
+                    generation = nonce, hostControlSecret = hostControlSecret, unixSocketPath = unixSocket)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 val tail = synchronized(stderrTail) { stderrTail.toString().trim() }

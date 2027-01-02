@@ -104,6 +104,10 @@ impl AndroidBootstrap {
 
     pub fn projects_dir(&self) -> PathBuf { self.files_dir.join("home/projects") }
     pub fn components_dir(&self) -> PathBuf { self.files_dir.join("components") }
+    pub fn unix_socket_path(&self) -> PathBuf {
+        let short_gen = &self.owner_generation[..self.owner_generation.len().min(12)];
+        self.cache_dir.join(format!("agclio-bridge-{short_gen}.sock"))
+    }
 }
 
 fn claim_process_owner(config: &AndroidBootstrap) -> io::Result<File> {
