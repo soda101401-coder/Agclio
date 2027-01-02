@@ -43,10 +43,22 @@ class CodexCloudSendGuardTest {
                 put("cloud", true)
                 put("cloudProjectId", "env-prod")
             },
+            canonicalMeta = SessionCanonicalMeta(
+                providerPresentation = SessionProviderPresentation(cloud = true, cloudProjectId = "env-prod"),
+            ),
         )
         val promoted = promoteSessionDraft(created, ProviderId.CODEX, AgentKind.CODEX, draft, "gpt-5.4", "fix tests", null)
         assertEquals("env-prod", promoted.cloudProjectId)
         assertEquals("", promoted.workspaceUri)
         assertNull(promoted.workingDirectory)
+
+        // Raw provider fields are compatibility input, not canonical owner evidence.
+        assertNull(created.copy(canonicalMeta = SessionCanonicalMeta()).canonicalCloudProjectId())
+        assertNull(created.copy(canonicalMeta = SessionCanonicalMeta(
+            providerPresentation = SessionProviderPresentation(cloud = false, cloudProjectId = "env-prod"),
+        )).canonicalCloudProjectId())
+        assertEquals("", created.copy(canonicalMeta = SessionCanonicalMeta(
+            providerPresentation = SessionProviderPresentation(cloud = true),
+        )).canonicalCloudProjectId())
     }
 }
