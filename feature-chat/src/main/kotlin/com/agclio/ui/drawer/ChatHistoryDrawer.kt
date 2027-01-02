@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -71,7 +73,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatHistoryDrawer(
     drawerState: DrawerState,
@@ -343,7 +345,7 @@ fun ChatHistoryDrawer(
                     )
                     val bottomFadeHeight = 82.dp
                     val navigationBottom = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                    val visibleNavigationHeight = (if (drawerVisible) navigationBottom.exclude(WindowInsets.ime) else navigationBottom)
+                    val visibleNavigationHeight = (if (drawerVisible) navigationBottom.exclude(WindowInsets.imeAnimationTarget) else navigationBottom)
                         .asPaddingValues().calculateBottomPadding()
                     val bottomEdgeHeight = bottomFadeHeight + visibleNavigationHeight
                     val bottomControlInsets = Modifier.windowInsetsPadding(navigationBottom)

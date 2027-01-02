@@ -444,8 +444,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             val focusCoordinator = remember { com.agclio.ui.components.AppFocusCoordinator() }
-                            val density = androidx.compose.ui.platform.LocalDensity.current
-                            val imeInsets = WindowInsets.ime
+                            val activityRootView = LocalView.current
 
                             var previousModeForFocus by remember { mutableStateOf(currentViewMode) }
 
@@ -457,7 +456,8 @@ class MainActivity : ComponentActivity() {
                                 chatViewModel.setNativeTerminalOpen(currentViewMode == AppViewMode.TERMINAL)
                                 com.agclio.data.run.RunPanel.setVisible(currentViewMode == AppViewMode.RUN)
                                 if (modeChanged) {
-                                    val isKeyboardOpen = imeInsets.getBottom(density) > 0
+                                    val isKeyboardOpen = androidx.core.view.ViewCompat.getRootWindowInsets(activityRootView)
+                                        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
                                     focusCoordinator.transition(previousModeForFocus, currentViewMode, isKeyboardOpen)
                                     previousModeForFocus = currentViewMode
                                 }
