@@ -56,9 +56,14 @@ mod native_guest_config;
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
 const REVIEW_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
+const AUTO_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO";
+const EAGER_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
 const PLANNING_MODE_ON: &str = "PLANNING_MODE_ON";
 const PLANNING_MODE_OFF: &str = "PLANNING_MODE_OFF";
 const PLANNING_MODE_UNSPECIFIED: &str = "PLANNING_MODE_UNSPECIFIED";
+const PRESET_DEFAULT: &str = "AGENT_PERMISSION_PRESET_DEFAULT";
+const PRESET_AUTO: &str = "AGENT_PERMISSION_PRESET_AUTO";
+const PRESET_TURBO: &str = "AGENT_PERMISSION_PRESET_TURBO";
 const PRESET_NONE: &str = "AGENT_PERMISSION_PRESET_NONE";
 const PRESET_UNSPECIFIED: &str = "AGENT_PERMISSION_PRESET_UNSPECIFIED";
 const POLICY_ALLOW: &str = "AGENT_SETTING_POLICY_ALLOW";
@@ -389,6 +394,22 @@ pub(crate) fn validate_config_update(req: &AgyConfigUpdateRequest) -> Result<(),
     Ok(())
 }
 
+pub(super) fn derive_native_permission_preset(
+    auto_exec: &str,
+    file_access: &str,
+    sandbox: bool,
+) -> &'static str {
+    if sandbox {
+        return PRESET_NONE;
+    }
+    match (auto_exec, file_access) {
+        (EAGER_AUTO_EXEC, POLICY_ALLOW) => PRESET_TURBO,
+        (AUTO_AUTO_EXEC, POLICY_ASK) => PRESET_AUTO,
+        (REVIEW_AUTO_EXEC, POLICY_ASK) => PRESET_DEFAULT,
+        _ => PRESET_NONE,
+    }
+}
+
 pub(crate) fn apply_config_patch(
     current: &AgyGlobalConfigDto,
     req: &AgyConfigUpdateRequest,
@@ -403,11 +424,20 @@ pub(crate) fn apply_config_patch(
         current.auto_execution_policy.clone()
     };
 
+    let resolved_file_access = req
+        .non_workspace_file_access_policy
+        .clone()
+        .unwrap_or_else(|| current.non_workspace_file_access_policy.clone());
+    let resolved_sandbox = req
+        .enable_terminal_sandbox
+        .unwrap_or(current.enable_terminal_sandbox);
+
     let resolved_preset = if req.enable_terminal_sandbox.is_some()
         || req.auto_execution_policy.is_some()
         || req.non_workspace_file_access_policy.is_some()
     {
-        PRESET_NONE.to_owned()
+        derive_native_permission_preset(&resolved_auto_exec, &resolved_file_access, resolved_sandbox)
+            .to_owned()
     } else {
         current.permission_preset.clone()
     };
@@ -420,17 +450,12 @@ pub(crate) fn apply_config_patch(
 
     AgyGlobalConfigDto {
         auto_execution_policy: resolved_auto_exec,
-        non_workspace_file_access_policy: req
-            .non_workspace_file_access_policy
-            .clone()
-            .unwrap_or_else(|| current.non_workspace_file_access_policy.clone()),
+        non_workspace_file_access_policy: resolved_file_access,
         artifact_review_mode: req
             .artifact_review_mode
             .clone()
             .unwrap_or_else(|| current.artifact_review_mode.clone()),
-        enable_terminal_sandbox: req
-            .enable_terminal_sandbox
-            .unwrap_or(current.enable_terminal_sandbox),
+        enable_terminal_sandbox: resolved_sandbox,
         secure_mode_enabled: resolved_secure_mode,
         permission_preset: resolved_preset,
         planning_mode: req
@@ -821,6 +846,36 @@ mod tests {
         assert_eq!(updated.auto_execution_policy, REVIEW_AUTO_EXEC);
         assert_eq!(updated.permission_preset, PRESET_NONE);
         assert_eq!(updated.planning_mode, PLANNING_MODE_OFF);
+    }
+
+    #[test]
+    fn maps_global_security_presets_to_native_agy_permission_presets() {
+        let base = parse_global_config(&json!({
+            "autoExecutionPolicy": REVIEW_AUTO_EXEC,
+            "nonWorkspaceFileAccessPolicy": POLICY_ASK,
+            "enableTerminalSandbox": false,
+            "permissionPreset": PRESET_NONE
+        }));
+        let turbo = apply_config_patch(&base, &AgyConfigUpdateRequest {
+            auto_execution_policy: Some(EAGER_AUTO_EXEC.to_owned()),
+            non_workspace_file_access_policy: Some(POLICY_ALLOW.to_owned()),
+            ..Default::default()
+        });
+        assert_eq!(turbo.permission_preset, PRESET_TURBO);
+
+        let auto = apply_config_patch(&turbo, &AgyConfigUpdateRequest {
+            auto_execution_policy: Some(AUTO_AUTO_EXEC.to_owned()),
+            non_workspace_file_access_policy: Some(POLICY_ASK.to_owned()),
+            ..Default::default()
+        });
+        assert_eq!(auto.permission_preset, PRESET_AUTO);
+
+        let default = apply_config_patch(&auto, &AgyConfigUpdateRequest {
+            auto_execution_policy: Some(REVIEW_AUTO_EXEC.to_owned()),
+            non_workspace_file_access_policy: Some(POLICY_ASK.to_owned()),
+            ..Default::default()
+        });
+        assert_eq!(default.permission_preset, PRESET_DEFAULT);
     }
 
     #[test]

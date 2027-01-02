@@ -129,7 +129,24 @@ fn patched_project(mut raw: Value, patch: &PolicyPatch<'_>) -> Result<Value, Str
         set(settings, "sandboxMode", "sandbox_mode", json!(value));
     }
     if patch.inherit || patch.auto.is_some() || patch.file.is_some() || patch.sandbox.is_some() {
-        set(settings, "permissionPreset", "permission_preset", json!(if patch.inherit { PRESET_UNSPECIFIED } else { PRESET_NONE }));
+        let preset_value = if patch.inherit {
+            PRESET_UNSPECIFIED
+        } else {
+            let eff_auto = settings
+                .get("autoExecutionPolicy")
+                .and_then(Value::as_str)
+                .unwrap_or(AUTO_UNSET);
+            let eff_file = settings
+                .get("fileAccessPolicy")
+                .and_then(Value::as_str)
+                .unwrap_or(POLICY_UNSPECIFIED);
+            let eff_sandbox = settings
+                .get("sandboxMode")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            derive_native_permission_preset(eff_auto, eff_file, eff_sandbox)
+        };
+        set(settings, "permissionPreset", "permission_preset", json!(preset_value));
     }
     Ok(raw)
 }
@@ -323,5 +340,22 @@ mod tests {
         assert_eq!(view.conversation_ids, vec!["c".to_owned()]);
         assert_eq!(updated["settings"]["securityPlugins"], json!({"keep":{}}));
         assert!(!PolicyPatch { inherit:true, auto:Some(REVIEW_AUTO_EXEC), ..PolicyPatch::default() }.valid());
+    }
+    #[test]
+    fn project_turbo_and_auto_presets_write_native_permission_preset() {
+        let raw = json!({"id":"proj-1","name":"Video","settings":{"sandboxMode":false}});
+        let turbo = patched_project(raw.clone(), &PolicyPatch {
+            auto: Some(EAGER_AUTO_EXEC),
+            file: Some(POLICY_ALLOW),
+            ..PolicyPatch::default()
+        }).unwrap();
+        assert_eq!(project_view(&turbo).unwrap().preset.as_deref(), Some(PRESET_TURBO));
+
+        let auto = patched_project(raw, &PolicyPatch {
+            auto: Some(AUTO_AUTO_EXEC),
+            file: Some(POLICY_ASK),
+            ..PolicyPatch::default()
+        }).unwrap();
+        assert_eq!(project_view(&auto).unwrap().preset.as_deref(), Some(PRESET_AUTO));
     }
 }
