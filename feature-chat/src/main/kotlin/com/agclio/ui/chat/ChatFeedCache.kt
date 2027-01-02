@@ -396,9 +396,13 @@ object ChatFeedCache {
         val msgItems = mutableListOf<ChatFeedItem>()
         when (msg.role) {
             MessageRole.SYSTEM -> {
-                // Only explicitly projected errors are user-facing. Never expose system prompts.
-                val errors = msg.structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>()
-                if (errors.isNotEmpty()) emitStructuredBlocks(msg.copy(structuredBlocks = errors), false, msgItems)
+                // Only explicitly projected receipts/errors are user-facing. Never expose system prompts.
+                if (msg.structuredBlocks.singleOrNull() is StructuredBlock.CompactionEvent) {
+                    msgItems.add(ChatFeedItem.Summary(msg))
+                } else {
+                    val errors = msg.structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>()
+                    if (errors.isNotEmpty()) emitStructuredBlocks(msg.copy(structuredBlocks = errors), false, msgItems)
+                }
             }
             MessageRole.SUMMARY -> {
                 msgItems.add(ChatFeedItem.Summary(msg))

@@ -222,7 +222,8 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls, nativeToolFileChanges, canonicalPlanProjection, canonicalSubagentProjection) + projectPresentedDeliverables(provider, agyCloudPresentation)
+    val mappedBlocks = projectNativeCompactionReceipt(provider)?.let { listOf(it) }
+        ?: (projectStructuredBlocks(mappedToolCalls, nativeToolFileChanges, canonicalPlanProjection, canonicalSubagentProjection) + projectPresentedDeliverables(provider, agyCloudPresentation))
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -275,6 +276,50 @@ fun SessionMessage.toChatMessage(
         renderClientId = clientId,
         nativeToolFileChanges = nativeToolFileChanges,
         isSupplement = mappedRole == MessageRole.USER && (metaObj?.bool("isSupplement") == true || "agclio:steer" in userTags),
+    )
+}
+
+/** Only terminal native receipts that otherwise disappear or look like a successful summary.
+ * Never derive a status or a visible summary from the model's compressed context. */
+private fun SessionMessage.projectNativeCompactionReceipt(provider: ProviderId?): StructuredBlock.CompactionEvent? {
+    if (!(provider == ProviderId.ACP && role == "system") && !(provider == ProviderId.DSH && role == "summary")) return null
+    if (streaming || toolCalls.isNotEmpty()) return null
+    // The Rust reducer synthesizes a single text block for these native rows.
+    if (blocks.isNotEmpty() && (blocks.singleOrNull() as? MessageBlock.Text)?.text != text) return null
+    val fields = meta.objOrNull() ?: return null
+    fun JsonObject.nativeString(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotEmpty() }
+
+    val receiptId: String
+    val state: ExecutionState
+    val detail: String
+    when {
+        provider == ProviderId.ACP && role == "system" -> {
+            val receipt = fields["acpCompaction"]?.objOrNull() ?: return null
+            receiptId = receipt.nativeString("compactionId") ?: return null
+            if (id != "acp-compaction:$receiptId" || fields.nativeString("nativeEventId") != receiptId) return null
+            state = when (receipt.nativeString("status")) {
+                "completed" -> if (receipt["error"] == null || receipt["error"] == JsonNull) ExecutionState.SUCCESS else return null
+                "failed" -> ExecutionState.FAILED
+                "cancelled", "canceled" -> ExecutionState.CANCELED
+                else -> return null
+            }
+            // ACP's failed/cancelled raw text can contain partial compressed context.
+            detail = ""
+        }
+        provider == ProviderId.DSH && role == "summary" -> {
+            receiptId = fields.nativeString("compactionId") ?: return null
+            if (id != "dsh-compact-$receiptId" || fields.nativeString("itemType") != "compaction" ||
+                fields.nativeString("status") != "failed") return null
+            state = ExecutionState.FAILED
+            // The DSH bridge only publishes an explicit error or a checkpoint marker, not compressed text.
+            detail = fields.nativeString("error") ?: text.takeUnless { it == "Context compacted" }.orEmpty()
+        }
+        else -> return null
+    }
+    return StructuredBlock.CompactionEvent(
+        id = "$id:compaction", timestampMs = updatedAtMs, nativeEventId = receiptId,
+        status = state, summary = detail,
     )
 }
 

@@ -57,13 +57,16 @@ fun MessageBubble(
 ) {
     val context = LocalContext.current
 
-    if (message.role == MessageRole.SUMMARY) {
+    val compaction = message.structuredBlocks.singleOrNull() as? com.agclio.domain.model.StructuredBlock.CompactionEvent
+    if (message.role == MessageRole.SUMMARY || (message.role == MessageRole.SYSTEM && compaction != null)) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            if (message.isStreaming) {
+            if (compaction != null) {
+                CompactionEventBanner(compaction)
+            } else if (message.isStreaming) {
                 LiveSummarizingCard(
                     modelName = summarizingModelName,
                     pendingQueuedMessage = pendingQueuedUserMessage

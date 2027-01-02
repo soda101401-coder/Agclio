@@ -368,7 +368,10 @@ internal fun ChatTimeline(
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 6.dp)
                                             ) {
-                                                if (feedItem.message.isStreaming) {
+                                                val compaction = feedItem.message.structuredBlocks.singleOrNull() as? com.agclio.domain.model.StructuredBlock.CompactionEvent
+                                                if (compaction != null) {
+                                                    com.agclio.ui.components.CompactionEventBanner(compaction)
+                                                } else if (feedItem.message.isStreaming) {
                                                     LiveSummarizingCard(
                                                         modelName = feedItem.message.modelId.orEmpty()
                                                     )

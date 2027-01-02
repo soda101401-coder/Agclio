@@ -83,6 +83,17 @@ class ChatExactRenderIdentityTest {
         assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("session", messages + user.copy(id = "second")))
     }
 
+    @Test fun visibleCompactionReceiptPreventsTheProvisionalUserOnlyFeed() {
+        val user = row("first").message
+        val system = user.copy(id = "system", role = MessageRole.SYSTEM, content = "hidden")
+        assertEquals(firstUserFeed("session", listOf(user)), firstUserFeed("session", listOf(user, system)))
+        val compaction = system.copy(structuredBlocks = listOf(
+            com.agclio.domain.model.StructuredBlock.CompactionEvent(id = "compaction",
+                status = com.agclio.domain.model.ExecutionState.CANCELED, summary = ""),
+        ))
+        assertEquals(emptyList<ChatFeedItem>(), firstUserFeed("session", listOf(user, compaction)))
+    }
+
     @Test fun aFinishedOneTurnHistoryIsNotMountedAsAProvisionalShortList() {
         val user = row("past", conversation = "history").message
         val reply = user.copy(id = "reply", role = MessageRole.ASSISTANT, content = "A completed answer")
