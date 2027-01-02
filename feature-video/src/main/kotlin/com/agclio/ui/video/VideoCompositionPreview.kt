@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,13 +42,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.CompositionPlayer
 import androidx.media3.effect.MultipleInputVideoGraph
-import com.agclio.core.video.AssetKind
+import androidx.media3.transformer.CompositionPlayer
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.AssetKind
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.Media3VideoEngine
+import com.agclio.core.video.PreviewLiveApplyResult
 import com.agclio.core.video.VideoPlanSources
+import com.agclio.core.video.VideoPreviewAssetKey
+import com.agclio.core.video.VideoPreviewLiveHandle
+import com.agclio.core.video.VideoPreviewTopologyKey
+import com.agclio.core.video.previewAssetSourceKey
+import com.agclio.core.video.previewLiveUpdateKey
+import com.agclio.core.video.previewTopologyKey
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSquircleShape
@@ -65,7 +71,12 @@ import kotlinx.coroutines.withContext
  * WYSIWYG Media3 `CompositionPlayer` preview stage sharing the exact same [Media3VideoEngine]
  * `Composition` graph as hardware export (720p preview canvas, RIFE disabled).
  *
- * - Debounces plan edits by 120ms so continuous slider drags stay responsive.
+ * - Gates `setComposition()` + `prepare()` behind [VideoPreviewTopologyKey] and caches
+ *   [VideoPlanSources.resolve] by [VideoPreviewAssetKey] so non-render metadata edits never
+ *   tear down the player.
+ * - Hot-updates pro-color/beauty shader uniforms and caption bitmaps via [VideoPreviewLiveHandle]
+ *   in place without rebuilding the `Composition`.
+ * - Debounces structural edits by 120ms so continuous edits stay responsive.
  * - Automatically falls back to the legacy `ExoPlayer` stage on any playback or surface error
  *   via [onFallbackToCompat], guaranteeing zero black-screen dead ends on quirky Android ROMs.
  */
@@ -84,7 +95,11 @@ internal fun VideoCompositionPreviewStage(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val topologyKey = remember(plan) { plan.previewTopologyKey() }
+    val liveUpdateKey = remember(plan) { plan.previewLiveUpdateKey() }
     val latestPlan by rememberUpdatedState(plan)
+    val latestTopologyKey by rememberUpdatedState(topologyKey)
+    val latestCurrentOutputMs by rememberUpdatedState(currentOutputMs)
     val latestOnTick by rememberUpdatedState(onPlaybackTick)
     val latestVisible by rememberUpdatedState(isVisible)
     val latestFallback by rememberUpdatedState(onFallbackToCompat)
@@ -112,14 +127,17 @@ internal fun VideoCompositionPreviewStage(
     }
 
     var actualPlaying by remember(compositionPlayer) { mutableStateOf(false) }
-    var preparedPlan by remember(compositionPlayer) { mutableStateOf<EditPlan?>(null) }
-    var attemptedPlan by remember(compositionPlayer) { mutableStateOf<EditPlan?>(null) }
+    var preparedTopologyKey by remember(compositionPlayer) { mutableStateOf<VideoPreviewTopologyKey?>(null) }
+    var attemptedTopologyKey by remember(compositionPlayer) { mutableStateOf<VideoPreviewTopologyKey?>(null) }
+    var liveHandle by remember(compositionPlayer) { mutableStateOf<VideoPreviewLiveHandle?>(null) }
+    var cachedAssetKey by remember(compositionPlayer) { mutableStateOf<VideoPreviewAssetKey?>(null) }
+    var cachedAssetUris by remember(compositionPlayer) { mutableStateOf<Map<String, Uri>?>(null) }
     var liveOutMs by remember(compositionPlayer) {
         mutableLongStateOf(currentOutputMs)
     }
 
     fun publishPosition() {
-        if (preparedPlan != latestPlan) return
+        if (preparedTopologyKey != latestTopologyKey) return
         val outDuration = latestPlan.stats.outputDurationMs.coerceAtLeast(1L)
         val outMs = compositionPlayer.currentPosition.coerceIn(0L, outDuration)
         liveOutMs = outMs
@@ -131,7 +149,7 @@ internal fun VideoCompositionPreviewStage(
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 actualPlaying = compositionPlayer.isPlaying
-                if (preparedPlan == latestPlan && compositionPlayer.playbackState == Player.STATE_ENDED) {
+                if (preparedTopologyKey == latestTopologyKey && compositionPlayer.playbackState == Player.STATE_ENDED) {
                     compositionPlayer.pause()
                     compositionPlayer.seekTo(0L)
                 }
@@ -139,10 +157,13 @@ internal fun VideoCompositionPreviewStage(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val failedPlan = attemptedPlan ?: latestPlan
-                android.util.Log.w("VideoCompositionPreview",
-                    "CompositionPlayer failed ${failedPlan.planId} v${failedPlan.version}: ${error.errorCodeName}", error)
-                if (failedPlan != latestPlan) return
+                val failedKey = attemptedTopologyKey ?: latestTopologyKey
+                android.util.Log.w(
+                    "VideoCompositionPreview",
+                    "CompositionPlayer failed ${latestPlan.planId} v${latestPlan.version}: ${error.errorCodeName}",
+                    error,
+                )
+                if (failedKey != latestTopologyKey) return
                 val root = generateSequence<Throwable>(error) { it.cause?.takeUnless { cause -> cause === it } }
                     .take(8).last()
                 val detail = root.message?.takeIf { it.isNotBlank() } ?: root.javaClass.simpleName
@@ -156,37 +177,63 @@ internal fun VideoCompositionPreviewStage(
         }
     }
 
-    // Debounce plan mutations (120ms) so slider drags don't hammer CompositionPlayer.setComposition().
-    LaunchedEffect(compositionPlayer, sourceUri, plan) {
+    // Rebuild Composition only when structural topology changes (120ms debounce); reuse resolved asset URIs.
+    LaunchedEffect(compositionPlayer, sourceUri, topologyKey) {
         delay(120L)
-        val wasPlaying = compositionPlayer.playWhenReady && isVisible
-        val anchorOutMs = currentOutputMs
-            .coerceIn(0L, plan.stats.outputDurationMs.coerceAtLeast(0L))
+        val targetPlan = latestPlan
+        val wasPlaying = compositionPlayer.playWhenReady && latestVisible
+        val anchorOutMs = latestCurrentOutputMs
+            .coerceIn(0L, targetPlan.stats.outputDurationMs.coerceAtLeast(0L))
+        val assetKey = targetPlan.previewAssetSourceKey(sourceUri.toString())
+        val existingAssets = if (cachedAssetKey == assetKey) cachedAssetUris else null
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val assets = VideoPlanSources.resolve(context, plan, sourceUri)
-                Media3VideoEngine.buildPreviewComposition(
+                val assets = existingAssets ?: VideoPlanSources.resolve(context, targetPlan, sourceUri)
+                val built = Media3VideoEngine.buildLivePreviewComposition(
                     assetUris = assets,
                     sourceUri = sourceUri,
-                    plan = plan,
+                    plan = targetPlan,
                     context = context,
                 )
+                assets to built
             }
         }
-        val comp = result.getOrElse { err ->
+        val (resolvedAssets, built) = result.getOrElse { err ->
             latestFallback(err.message ?: context.getString(R.string.video_preview_composition_build_failed))
             return@LaunchedEffect
         }
+        cachedAssetKey = assetKey
+        cachedAssetUris = resolvedAssets
         runCatching {
-            preparedPlan = null
-            attemptedPlan = plan
-            compositionPlayer.setComposition(comp, anchorOutMs)
+            preparedTopologyKey = null
+            liveHandle = null
+            attemptedTopologyKey = topologyKey
+            compositionPlayer.setComposition(built.composition, anchorOutMs)
             compositionPlayer.prepare()
-            preparedPlan = plan
+            liveHandle = built.liveHandle
+            preparedTopologyKey = topologyKey
+            // Catch any hot-update that landed while buildLivePreviewComposition ran on IO.
+            if (latestTopologyKey == topologyKey) {
+                built.liveHandle.apply(context, latestPlan)
+            }
             if (wasPlaying) compositionPlayer.play() else compositionPlayer.pause()
             publishPosition()
         }.onFailure { err ->
             latestFallback(err.message ?: context.getString(R.string.video_preview_composition_load_failed))
+        }
+    }
+
+    // Hot-update beauty/pro-color uniforms and caption bitmaps without tearing down CompositionPlayer.
+    LaunchedEffect(compositionPlayer, liveUpdateKey, preparedTopologyKey) {
+        if (preparedTopologyKey != topologyKey) return@LaunchedEffect
+        val handle = liveHandle ?: return@LaunchedEffect
+        val applyResult = handle.apply(context, latestPlan)
+        if (applyResult == PreviewLiveApplyResult.APPLIED && !compositionPlayer.isPlaying) {
+            // Coalesce paused slider drags (~30Hz) and nudge the paused frame to repaint with updated uniforms/captions.
+            delay(32L)
+            if (preparedTopologyKey == latestTopologyKey && !compositionPlayer.isPlaying) {
+                compositionPlayer.seekTo(compositionPlayer.currentPosition)
+            }
         }
     }
 
@@ -197,8 +244,8 @@ internal fun VideoCompositionPreviewStage(
         publishPosition()
     }
 
-    LaunchedEffect(compositionPlayer, seekRequestMs, preparedPlan, isVisible) {
-        if (seekRequestMs != null && preparedPlan == latestPlan && isVisible) {
+    LaunchedEffect(compositionPlayer, seekRequestMs, preparedTopologyKey, isVisible) {
+        if (seekRequestMs != null && preparedTopologyKey == latestTopologyKey && isVisible) {
             val targetOutMs = when (seekRequestMs) {
                 is VideoSeekRequest.Output -> seekRequestMs.ms
                 is VideoSeekRequest.Source -> VideoStudioUiLogic.mapSourceToOutputMs(latestPlan, seekRequestMs.ms)
@@ -309,8 +356,6 @@ internal fun VideoCompositionPreviewStage(
                 color = Color.White.copy(alpha = 0.90f),
             )
         }
-
-
     }
 }
 

@@ -11,26 +11,32 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Single-pass OpenGL ES 2.0/3.0 shader combining:
  * - Pro color grading: temperature, highlights, shadows, and unsharp-mask sharpen.
  * - Pure-GLSL talking-head beauty: YCbCr skin-masked edge-preserving bilateral smoothing,
  *   natural skin brightening (whitening), and subtle rosy warmth (zero external ML weights).
+ *
+ * Supports lock-free live uniform updates via [updateParams] so preview slider drags take effect
+ * on the next GL frame without rebuilding the Media3 `Composition`.
  */
 @OptIn(UnstableApi::class)
 internal class BeautyAndColorGlEffect(
-    private val temperature: Float = 0f,
-    private val highlights: Float = 0f,
-    private val shadows: Float = 0f,
-    private val sharpen: Float = 0f,
-    private val skinSmooth: Float = 0f,
-    private val skinWhiten: Float = 0f,
-    private val skinRosy: Float = 0f,
+    initialParams: Params,
 ) : GlEffect {
 
-    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-        BeautyColorShaderProgram(
+    internal data class Params(
+        val temperature: Float = 0f,
+        val highlights: Float = 0f,
+        val shadows: Float = 0f,
+        val sharpen: Float = 0f,
+        val skinSmooth: Float = 0f,
+        val skinWhiten: Float = 0f,
+        val skinRosy: Float = 0f,
+    ) {
+        fun clamped(): Params = Params(
             temperature = temperature.coerceIn(-1f, 1f),
             highlights = highlights.coerceIn(-1f, 1f),
             shadows = shadows.coerceIn(-1f, 1f),
@@ -38,17 +44,65 @@ internal class BeautyAndColorGlEffect(
             skinSmooth = skinSmooth.coerceIn(0f, 1f),
             skinWhiten = skinWhiten.coerceIn(0f, 1f),
             skinRosy = skinRosy.coerceIn(0f, 1f),
+        )
+
+        companion object {
+            val IDENTITY = Params()
+
+            fun from(grade: ColorGrade?): Params {
+                if (grade == null) return IDENTITY
+                return Params(
+                    temperature = grade.temperature,
+                    highlights = grade.highlights,
+                    shadows = grade.shadows,
+                    sharpen = grade.sharpen,
+                    skinSmooth = grade.skinSmooth,
+                    skinWhiten = grade.skinWhiten,
+                    skinRosy = grade.skinRosy,
+                ).clamped()
+            }
+        }
+    }
+
+    private val liveParams = AtomicReference(initialParams.clamped())
+
+    constructor(
+        temperature: Float = 0f,
+        highlights: Float = 0f,
+        shadows: Float = 0f,
+        sharpen: Float = 0f,
+        skinSmooth: Float = 0f,
+        skinWhiten: Float = 0f,
+        skinRosy: Float = 0f,
+    ) : this(
+        Params(
+            temperature = temperature,
+            highlights = highlights,
+            shadows = shadows,
+            sharpen = sharpen,
+            skinSmooth = skinSmooth,
+            skinWhiten = skinWhiten,
+            skinRosy = skinRosy,
+        ),
+    )
+
+    fun currentParams(): Params = liveParams.get()
+
+    /** Atomically updates shader uniforms; returns true if any clamped parameter changed. */
+    fun updateParams(params: Params): Boolean {
+        val clamped = params.clamped()
+        val prev = liveParams.getAndSet(clamped)
+        return prev != clamped
+    }
+
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+        BeautyColorShaderProgram(
+            liveParams = liveParams,
             useHdr = useHdr,
         )
 
     private class BeautyColorShaderProgram(
-        private val temperature: Float,
-        private val highlights: Float,
-        private val shadows: Float,
-        private val sharpen: Float,
-        private val skinSmooth: Float,
-        private val skinWhiten: Float,
-        private val skinRosy: Float,
+        private val liveParams: AtomicReference<Params>,
         useHdr: Boolean,
     ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
@@ -75,16 +129,17 @@ internal class BeautyAndColorGlEffect(
 
         override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
             try {
+                val p = liveParams.get()
                 glProgram.use()
                 glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
                 glProgram.setFloatsUniform("uTexelSize", floatArrayOf(1f / width.toFloat(), 1f / height.toFloat()))
-                glProgram.setFloatUniform("uTemperature", temperature)
-                glProgram.setFloatUniform("uHighlights", highlights)
-                glProgram.setFloatUniform("uShadows", shadows)
-                glProgram.setFloatUniform("uSharpen", sharpen)
-                glProgram.setFloatUniform("uSkinSmooth", skinSmooth)
-                glProgram.setFloatUniform("uSkinWhiten", skinWhiten)
-                glProgram.setFloatUniform("uSkinRosy", skinRosy)
+                glProgram.setFloatUniform("uTemperature", p.temperature)
+                glProgram.setFloatUniform("uHighlights", p.highlights)
+                glProgram.setFloatUniform("uShadows", p.shadows)
+                glProgram.setFloatUniform("uSharpen", p.sharpen)
+                glProgram.setFloatUniform("uSkinSmooth", p.skinSmooth)
+                glProgram.setFloatUniform("uSkinWhiten", p.skinWhiten)
+                glProgram.setFloatUniform("uSkinRosy", p.skinRosy)
                 glProgram.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             } catch (e: Exception) {
