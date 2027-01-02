@@ -37,20 +37,42 @@ fn open_pidfd(pid: libc::pid_t) -> Option<OwnedFd> {
 }
 
 // pidfd is a wakeup only: waitid/waitpid still own child exit and reaping.
-// A finite timeout also observes parent death on kernels without a signal.
-fn wait_exit_hint(fd: Option<&OwnedFd>) -> io::Result<()> {
-    if let Some(fd) = fd {
-        let mut event = libc::pollfd {
+// Polling both child and parent pidfds wakes immediately on either exit or
+// signal (EINTR) while avoiding 10 Hz idle CPU wakeups on Android.
+fn wait_exit_hint(
+    child_fd: Option<&OwnedFd>,
+    parent_fd: Option<&OwnedFd>,
+    timeout_ms: libc::c_int,
+) -> io::Result<()> {
+    let mut events = [
+        libc::pollfd { fd: -1, events: 0, revents: 0 },
+        libc::pollfd { fd: -1, events: 0, revents: 0 },
+    ];
+    let mut count = 0usize;
+    if let Some(fd) = child_fd {
+        events[count] = libc::pollfd {
             fd: fd.as_raw_fd(),
             events: libc::POLLIN,
             revents: 0,
         };
-        if unsafe { libc::poll(&mut event, 1, 100) } < 0 {
+        count += 1;
+    }
+    if let Some(fd) = parent_fd {
+        events[count] = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        count += 1;
+    }
+    if count > 0 {
+        if unsafe { libc::poll(events.as_mut_ptr(), count as libc::nfds_t, timeout_ms) } < 0 {
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
         }
     } else {
-        std::thread::sleep(Duration::from_millis(50));
+        let sleep_ms = (timeout_ms.clamp(50, 250)) as u64;
+        std::thread::sleep(Duration::from_millis(sleep_ms));
     }
     Ok(())
 }
@@ -102,8 +124,10 @@ impl SupervisedChild {
     /// The fd is only a wakeup. waitid still pins and verifies the group leader.
     pub fn wait_until_exit(&mut self, cancelled: impl Fn() -> bool) -> io::Result<()> {
         let fd = open_pidfd(self.pid);
+        let parent_fd = open_pidfd(unsafe { libc::getppid() });
+        let timeout_ms = if fd.is_some() && parent_fd.is_some() { 5_000 } else { 1_000 };
         while !cancelled() && !self.exited()? {
-            wait_exit_hint(fd.as_ref())?;
+            wait_exit_hint(fd.as_ref(), parent_fd.as_ref(), timeout_ms)?;
         }
         Ok(())
     }
@@ -202,6 +226,7 @@ pub fn supervise_owned(
         unsafe { libc::_exit(status) };
     }
     let mut worker_fd = open_pidfd(worker);
+    let mut parent_fd = open_pidfd(app_parent);
     let mut forwarded_at: Option<Instant> = None;
     let mut escalated = false;
     let mut status = 0;
@@ -226,10 +251,18 @@ pub fn supervise_owned(
                 return Err(error);
             }
         }
-        if wait_exit_hint(worker_fd.as_ref()).is_err() {
+        let hint_timeout_ms = if forwarded_at.is_some() {
+            100
+        } else if worker_fd.is_some() && parent_fd.is_some() {
+            5_000
+        } else {
+            1_000
+        };
+        if wait_exit_hint(worker_fd.as_ref(), parent_fd.as_ref(), hint_timeout_ms).is_err() {
             // Keep the owning supervisor alive if a wakeup fd becomes unusable.
             worker_fd = None;
-            wait_exit_hint(None)?;
+            parent_fd = None;
+            wait_exit_hint(None, None, 250)?;
         }
     }
     reap_descendants(-1, Instant::now() + REAP_DEADLINE)?;

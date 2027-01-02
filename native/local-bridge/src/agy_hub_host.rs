@@ -679,6 +679,8 @@ async fn observe_hub(
     let mut last_ready_csrf = None;
     let mut last_confirmed_auth: Option<ConfirmedAuth> = None;
     let mut failed_probes = 0;
+    let mut csrf_missing_probes: u32 = 0;
+    let mut rpc_unready_probes: u32 = 0;
     let mut auth_unknown_probes: u32 = 0;
     loop {
         if *host.shutdown.borrow() { break; }
@@ -755,15 +757,34 @@ async fn observe_hub(
                 }
             }
         }
+        if last_ready_csrf.is_some() {
+            csrf_missing_probes = 0;
+        } else {
+            csrf_missing_probes = csrf_missing_probes.saturating_add(1);
+        }
+        if rpc_ready {
+            rpc_unready_probes = 0;
+        } else if last_ready_csrf.is_some() {
+            rpc_unready_probes = rpc_unready_probes.saturating_add(1);
+        }
         if auth_known {
             auth_unknown_probes = 0;
         } else if rpc_ready {
             auth_unknown_probes = auth_unknown_probes.saturating_add(1);
         }
         let interval = if last_ready_csrf.is_none() {
-            Duration::from_millis(80)
+            match csrf_missing_probes {
+                1..=25 => Duration::from_millis(80),
+                26..=50 => Duration::from_millis(250),
+                51..=80 => Duration::from_secs(1),
+                _ => Duration::from_secs(5),
+            }
         } else if !rpc_ready {
-            Duration::from_millis(300)
+            match rpc_unready_probes {
+                1..=10 => Duration::from_millis(300),
+                11..=20 => Duration::from_secs(1),
+                _ => Duration::from_secs(5),
+            }
         } else if !auth_known {
             match auth_unknown_probes {
                 1..=6 => Duration::from_millis(200),
