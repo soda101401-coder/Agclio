@@ -83,7 +83,6 @@ pub const O_RDWR: usize = 2;
 pub const O_CREAT: usize = 0o100;
 pub const O_EXCL: usize = 0o200;
 pub const O_TRUNC: usize = 0o1000;
-pub const O_NONBLOCK: usize = 0o0004000;  // AArch64 asm-generic/fcntl.h
 pub const O_DIRECTORY: usize = 0o0040000; // AArch64 asm-generic/fcntl.h
 pub const O_NOFOLLOW: usize = 0o0100000;  // AArch64 asm-generic/fcntl.h
 pub const O_CLOEXEC: usize = 0o2000000;
@@ -125,9 +124,6 @@ pub const SA_SIGINFO: u64 = 0x0000_0004;
 pub const SA_RESTORER: u64 = 0x0400_0000;
 pub const SA_ONSTACK: u64 = 0x0800_0000;
 pub const SA_NODEFER: u64 = 0x4000_0000;
-
-pub const SS_ONSTACK: i32 = 1;
-pub const SS_DISABLE: i32 = 2;
 
 pub const PR_SET_NO_NEW_PRIVS: usize = 38;
 pub const PR_GET_AUXV: usize = 0x4155_5856;
@@ -228,17 +224,6 @@ global_asm!(
     "agclio_syscall_gadget_ret:",
     "    ret",
     ".balign 4",
-    ".global agclio_bounce_wait",
-    ".global agclio_bounce_wait_ret",
-    ".global agclio_bounce_complete_ret",
-    "agclio_bounce_wait:",
-    "    svc #0",
-    "agclio_bounce_wait_ret:",
-    "    mov x8, #56",
-    "    svc #0",
-    "agclio_bounce_complete_ret:",
-    "    brk #0",
-    ".balign 4",
     ".global agclio_rt_sigreturn_trampoline",
     "agclio_rt_sigreturn_trampoline:",
     "    mov x8, #139",
@@ -256,9 +241,6 @@ unsafe extern "C" {
         a5: usize,
     ) -> isize;
     pub static agclio_syscall_gadget_ret: u8;
-    pub static agclio_bounce_wait: u8;
-    pub static agclio_bounce_wait_ret: u8;
-    pub static agclio_bounce_complete_ret: u8;
     pub fn agclio_rt_sigreturn_trampoline();
 }
 
