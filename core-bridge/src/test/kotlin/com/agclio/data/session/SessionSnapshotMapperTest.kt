@@ -433,7 +433,7 @@ class SessionSnapshotMapperTest {
 
     @Test
     fun acpCostProjectionAndIncrementalBlockDeltas() {
-        val base = SessionSnapshot(
+        val rawOnly = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "conv-cost"),
             messages = listOf(
                 SessionMessage(
@@ -456,11 +456,15 @@ class SessionSnapshotMapperTest {
             },
             updatedAtMs = 200L,
         )
+        // The legacy provider payload is not authoritative usage after Rust ownership migration.
+        assertEquals(null, rawOnly.toSessionUsageSummary().totalCostUsd)
+        assertEquals(null, rawOnly.toSessionUsageSummary().costCurrency)
+        val base = rawOnly.copy(usage = UsageSummary(costUsd = 0.25, costCurrency = "USD"))
         val usageWithCost = base.toSessionUsageSummary()
         assertEquals(0.25, usageWithCost.totalCostUsd!!, 1e-6)
         assertEquals("USD", usageWithCost.costCurrency)
 
-        val cleared = base.applyEnvelope(
+        val rawCleared = base.applyEnvelope(
             SessionEventEnvelope(
                 key = base.key,
                 revision = 2L,
@@ -472,7 +476,18 @@ class SessionSnapshotMapperTest {
                 ),
             )
         )
+        assertEquals(0.25, rawCleared.toSessionUsageSummary().totalCostUsd!!, 1e-6)
+        val cleared = base.applyEnvelope(
+            SessionEventEnvelope(
+                key = base.key,
+                revision = 2L,
+                tsMs = 210L,
+                delta = SessionDelta.UsageUpdated(UsageSummary()),
+            )
+        )
+        // A stale raw cost may remain, but it must not resurrect cleared Rust usage.
         assertEquals(null, cleared.toSessionUsageSummary().totalCostUsd)
+        assertEquals(null, cleared.toSessionUsageSummary().costCurrency)
 
         val appended = base.applyEnvelope(
             SessionEventEnvelope(

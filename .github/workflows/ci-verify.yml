@@ -17,7 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - reference-compaction
+          - compaction-fixture
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -107,8 +107,8 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: Reference and compaction targeted Kotlin regressions
-        if: ${{ inputs.profile == 'reference-compaction' }}
+      - name: Compaction fixture targeted Kotlin regressions
+        if: ${{ inputs.profile == 'compaction-fixture' }}
         run: |
           set -euo pipefail
           ./gradlew :core-bridge:compileReleaseKotlin :core-ui-components:compileReleaseKotlin :feature-chat:compileReleaseKotlin --no-parallel --max-workers=2 --console=plain
@@ -183,7 +183,7 @@ jobs:
 
   rust-check:
     needs: kotlin-check
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit","reference-compaction"]'), inputs.profile || 'normal') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit"]'), inputs.profile || 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -205,7 +205,7 @@ jobs:
 
       - name: FORMAL public reference regressions
         id: reference_formal
-        if: ${{ inputs.profile == 'reference-compaction' }}
+        if: ${{ inputs.profile == 'compaction-fixture' }}
         working-directory: native
         run: |
           set -euo pipefail
@@ -215,7 +215,7 @@ jobs:
           done
 
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'reference-compaction' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'compaction-fixture' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
       - name: Run Rust workspace + Android NDK validation
