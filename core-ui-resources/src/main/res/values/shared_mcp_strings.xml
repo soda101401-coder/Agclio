@@ -52,4 +52,5 @@
     <string name="shared_extension_tab_discover">Discover</string>
     <string name="shared_mcp_search_placeholder">Search MCP servers…</string>
     <string name="shared_skills_search_placeholder">Search skills…</string>
+    <string name="shared_mcp_state_unconfirmed">Native state unconfirmed</string>
 </resources>

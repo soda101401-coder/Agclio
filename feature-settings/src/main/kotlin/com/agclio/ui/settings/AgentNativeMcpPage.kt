@@ -298,7 +298,7 @@ internal fun AgentNativeMcpPage(
                 DsSettingsGroup(availableDefs.size, dividerStartIndent = 64.dp, itemKey = { availableDefs[it].id }) { index ->
                     val def = availableDefs[index]
                     val state = stateOf(def)
-                    val canEnable = state != SharedMcpState.CONFLICT && state != SharedMcpState.UNAVAILABLE
+                    val canEnable = state.sharedMcpChipAction(oldAddress = false) != null
                     val logoUrls = remember(def.id, def.name, def.url, def.command) {
                         BrandLogoResolver.resolveUrls(
                             name = def.name,
@@ -341,7 +341,7 @@ internal fun AgentNativeMcpPage(
     inspecting?.let { def ->
         val state = stateOf(def)
         val active = state.isSelectedForSharedMcp()
-        val canToggle = active || (state != SharedMcpState.CONFLICT && state != SharedMcpState.UNAVAILABLE)
+        val canToggle = active || (state.sharedMcpChipAction(oldAddress = false) != null)
         SettingsSheet(
             title = def.name,
             subtitle = stringResource(if (def.remote) R.string.agent_mcp_source_remote else R.string.agent_mcp_source_local),
@@ -435,7 +435,7 @@ private fun AgentMcpServerRow(
     onInspect: () -> Unit,
 ) {
     val active = state.isSelectedForSharedMcp()
-    val canToggle = active || (state != SharedMcpState.CONFLICT && state != SharedMcpState.UNAVAILABLE)
+    val canToggle = active || (state.sharedMcpChipAction(oldAddress = false) != null)
     val pillTone = when (state) {
         SharedMcpState.ASSIGNED -> DsStatusTone.SUCCESS
         SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING -> DsStatusTone.WARNING
@@ -509,6 +509,7 @@ private fun agentMcpStateLabel(state: SharedMcpState): String = when (state) {
     SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_wait_session)
     SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending)
     SharedMcpState.CONFLICT -> stringResource(R.string.shared_mcp_conflict)
-    SharedMcpState.UNAVAILABLE -> stringResource(R.string.shared_mcp_unavailable)
+    SharedMcpState.UNAVAILABLE -> stringResource(R.string.shared_mcp_state_unconfirmed)
+    SharedMcpState.PENDING_AUTHORIZATION -> stringResource(R.string.shared_mcp_wait_auth)
     SharedMcpState.OFF -> stringResource(R.string.shared_mcp_disabled)
 }
