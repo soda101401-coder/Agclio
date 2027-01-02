@@ -230,6 +230,7 @@ internal suspend fun LocalPtySession.connectSsh() = withContext(Dispatchers.IO) 
 internal fun LocalPtySession.notifySessionClosedImpl(reason: String? = null) {
     if (_isExited.value) return
     _isExited.value = true
+    osc133Parser.reset()
     Log.d(TAG, "[$id] notifySessionClosed: reason=$reason")
     val why = if (reason.isNullOrBlank()) "" else "\r\n\r\n\u001b[1;31m$reason\u001b[0m"
     if (!showExitNotice) {

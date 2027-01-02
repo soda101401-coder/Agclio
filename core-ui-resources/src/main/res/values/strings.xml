@@ -946,4 +946,18 @@
     <string name="remote_backup_download">Download</string>
     <string name="remote_backup_delete">Delete</string>
     <string name="remote_backup_retry">Retry</string>
+    <string name="local_terminal_state_running">Running</string>
+    <string name="local_terminal_dock_control_keys">Keys</string>
+    <string name="local_terminal_dock_input_placeholder">Enter command…</string>
+    <string name="local_terminal_dock_send_command">Run command</string>
+    <string name="local_terminal_dock_send_enter">Send Enter</string>
+    <string name="local_terminal_dock_stop_command">Stop command (^C)</string>
+    <string name="local_terminal_dock_more_actions">Snippets &amp; actions</string>
+    <string name="local_terminal_dock_snippets">Snippets</string>
+    <string name="local_terminal_dock_snippet_list_files">List files</string>
+    <string name="local_terminal_dock_snippet_pwd">Current path</string>
+    <string name="local_terminal_dock_snippet_disk">Disk usage</string>
+    <string name="local_terminal_dock_snippet_sysinfo">System info</string>
+    <string name="local_terminal_dock_paste">Paste</string>
+    <string name="local_terminal_dock_clear">Clear screen</string>
 </resources>

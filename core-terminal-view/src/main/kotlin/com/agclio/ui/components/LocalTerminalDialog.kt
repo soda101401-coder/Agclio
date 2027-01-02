@@ -256,6 +256,7 @@ fun LocalTerminalContent(
     val isExited by activeSession.isExited.collectAsStateWithLifecycle()
     val hostStatus by activeSession.hostStatus.collectAsStateWithLifecycle()
     val exitCode by activeSession.exitCode.collectAsStateWithLifecycle()
+    val commandState by activeSession.commandState.collectAsStateWithLifecycle()
     val terminalConnected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
     val activeSessionTone = terminalSessionTone(isExited, exitCode, activeSession.serviceOwned, terminalConnected, hostStatus != null)
 
@@ -458,13 +459,34 @@ fun LocalTerminalContent(
                 context = context
             )
 
-            // EXTRA-KEYS TOOLBAR (Physical visual click feedback, auto-repeat for arrows, one-shot/lock modifiers)
+            // AGCLIO UI V1 TERMINAL DOCK (4-slot neutral strip + single floating composer capsule)
             LocalTerminalExtraKeysBar(
                 ctrlState = ctrlState,
                 altState = altState,
+                commandState = commandState,
                 onCtrlStateChange = { ctrlState = it },
                 onAltStateChange = { altState = it },
-                onSendKey = sendKeyToTerminal
+                onSendKey = sendKeyToTerminal,
+                onRunCommand = { cmd ->
+                    val currentPty = customSession
+                        ?: LocalTerminalManager.sessions.value.find { it.id == LocalTerminalManager.activeSessionId.value }
+                        ?: activeSession
+                    if (!currentPty.isExited.value) {
+                        currentPty.write(cmd + "")
+                    }
+                },
+                onStopCommand = {
+                    val currentPty = customSession
+                        ?: LocalTerminalManager.sessions.value.find { it.id == LocalTerminalManager.activeSessionId.value }
+                        ?: activeSession
+                    if (!currentPty.isExited.value) {
+                        currentPty.write("")
+                    }
+                },
+                onReadClipboard = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                }
             )
         }
 

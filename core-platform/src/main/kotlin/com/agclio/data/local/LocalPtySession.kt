@@ -143,6 +143,13 @@ class LocalPtySession(
     val isExited: StateFlow<Boolean> = _isExited.asStateFlow()
     internal val _exitCode = MutableStateFlow<Int?>(null)
     val exitCode: StateFlow<Int?> = _exitCode.asStateFlow()
+    internal val _commandState = MutableStateFlow(TerminalCommandState())
+    val commandState: StateFlow<TerminalCommandState> = _commandState.asStateFlow()
+    internal val osc133Parser = Osc133StateParser { _commandState.value = it }
+
+    internal fun observeOutputBytes(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
+        if (count > 0) osc133Parser.feed(bytes, offset, count)
+    }
     internal val textChangedListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
 
     internal val _title = MutableStateFlow(initialTitle)

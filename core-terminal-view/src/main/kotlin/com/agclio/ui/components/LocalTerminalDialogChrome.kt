@@ -10,6 +10,8 @@ import com.agclio.data.local.LinuxTerminalRuntime
 import com.agclio.data.local.LocalEnvironmentManager
 import com.agclio.data.local.LocalPtySession
 import com.agclio.data.local.LocalTerminalManager
+import com.agclio.data.local.TerminalCommandPhase
+import kotlinx.coroutines.delay
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.ui.designsystem.DsActionItem
@@ -291,6 +293,28 @@ internal fun LocalTerminalFloatingTabPill(
             // Active Tab Name & Switcher Dropdown Anchor
             Box {
                 val activeTitle by activeSession.title.collectAsStateWithLifecycle()
+                val commandState by activeSession.commandState.collectAsStateWithLifecycle()
+                var showTransientResult by remember(commandState) {
+                    mutableStateOf(
+                        commandState.phase == TerminalCommandPhase.SUCCEEDED ||
+                            commandState.phase == TerminalCommandPhase.FAILED
+                    )
+                }
+                LaunchedEffect(commandState) {
+                    when (commandState.phase) {
+                        TerminalCommandPhase.SUCCEEDED -> {
+                            showTransientResult = true
+                            delay(1600L)
+                            showTransientResult = false
+                        }
+                        TerminalCommandPhase.FAILED -> {
+                            showTransientResult = true
+                            delay(3200L)
+                            showTransientResult = false
+                        }
+                        else -> showTransientResult = false
+                    }
+                }
                 val tabSwitchShape = RoundedCornerShape(12.dp)
                 Row(
                     modifier = Modifier
@@ -298,7 +322,8 @@ internal fun LocalTerminalFloatingTabPill(
                         .clip(tabSwitchShape)
                         .clickable { isTabsMenuExpanded = true }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = if (hostStatus == null) activeTitle else "$activeTitle · ${hostStatus.orEmpty()}",
@@ -308,6 +333,41 @@ internal fun LocalTerminalFloatingTabPill(
                         fontWeight = FontWeight.SemiBold,
                         color = AppColors.current.terminalFg
                     )
+                    if (hostStatus == null && !isSyncingTmux) {
+                        when {
+                            commandState.phase == TerminalCommandPhase.RUNNING -> {
+                                DsActivityIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    color = AppColors.current.primary,
+                                    strokeWidth = 1.5.dp
+                                )
+                                Text(
+                                    text = stringResource(R.string.local_terminal_state_running),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.current.primary,
+                                    maxLines = 1
+                                )
+                            }
+                            showTransientResult && commandState.phase == TerminalCommandPhase.SUCCEEDED -> {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = AppColors.current.success,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            showTransientResult && commandState.phase == TerminalCommandPhase.FAILED -> {
+                                Text(
+                                    text = "✕ ${commandState.exitCode ?: 1}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     Icon(
                         imageVector = DsRoundedIcons.Down,
                         contentDescription = stringResource(R.string.local_terminal_dialog_switch_tab),

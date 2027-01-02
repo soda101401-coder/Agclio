@@ -257,6 +257,7 @@ internal fun LocalPtySession.attachHosted(session: RuntimeHostSession) {
                         _hostStatus.value = "部分历史已截断，终端画面未完整恢复；请在程序中重绘"
                     }
                     if (bytes.isNotEmpty()) {
+                        observeOutputBytes(bytes, 0, bytes.size)
                         terminalSession.emulator?.append(bytes, bytes.size)
                         if (!gap && (obsPhase.active || next != end)) {
                             scheduleTextChanged()
@@ -330,6 +331,7 @@ internal fun LocalPtySession.attachExternal(transport: ExternalPtyTransport) {
                 withContext(Dispatchers.Main.immediate) {
                     when (event) {
                         is ExternalPtyEvent.Output -> {
+                            observeOutputBytes(event.bytes, 0, event.bytes.size)
                             terminalSession.emulator?.append(event.bytes, event.bytes.size)
                             scheduleTextChanged()
                         }

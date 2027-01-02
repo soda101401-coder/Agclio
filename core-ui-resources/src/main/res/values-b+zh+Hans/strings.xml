@@ -946,4 +946,18 @@
     <string name="remote_backup_download">下载</string>
     <string name="remote_backup_delete">删除</string>
     <string name="remote_backup_retry">重试</string>
+    <string name="local_terminal_state_running">执行中</string>
+    <string name="local_terminal_dock_control_keys">控制键</string>
+    <string name="local_terminal_dock_input_placeholder">输入命令…</string>
+    <string name="local_terminal_dock_send_command">发送命令</string>
+    <string name="local_terminal_dock_send_enter">发送回车</string>
+    <string name="local_terminal_dock_stop_command">中断命令 (^C)</string>
+    <string name="local_terminal_dock_more_actions">快捷片段与操作</string>
+    <string name="local_terminal_dock_snippets">快捷片段</string>
+    <string name="local_terminal_dock_snippet_list_files">列出目录</string>
+    <string name="local_terminal_dock_snippet_pwd">当前路径</string>
+    <string name="local_terminal_dock_snippet_disk">磁盘占用</string>
+    <string name="local_terminal_dock_snippet_sysinfo">系统信息</string>
+    <string name="local_terminal_dock_paste">粘贴</string>
+    <string name="local_terminal_dock_clear">清屏</string>
 </resources>

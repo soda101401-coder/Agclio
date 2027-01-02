@@ -321,10 +321,14 @@ sealed class RuntimeEnvironment {
 
         internal fun terminalRequest(cwd: String, environment: Map<String, String> = emptyMap()): RuntimeLaunchRequest {
             val preferred = TerminalShells.selectedPath(context, this)
-            val defaults = terminalArgv()
-            val argv = if (preferred == null) defaults else listOf(preferred, defaults.last())
-            return RuntimeLaunchRequest(argv, cwd,
-                if (preferred == null) environment else environment + ("SHELL" to preferred))
+            return TerminalShellIntegration.prepareIndependentLinuxRequest(
+                context = context,
+                distro = distro,
+                preferredShell = preferred,
+                defaultArgv = terminalArgv(),
+                cwd = cwd,
+                environment = environment
+            )
         }
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxEnvironmentManager.canLaunchExecutor(context, distro, preference)
