@@ -626,7 +626,8 @@ impl ProviderDriver for CodexDriver {
             }
             history::ensure_history_epoch(epoch_before, &reply)?;
             let receipt_epoch = reply["account_epoch"].as_u64();
-            let hydrated = self.hydrate_resume_history(ctx, key, result, thin, receipt_epoch).await?;
+            let native_result = reply["result"].take();
+            let hydrated = self.hydrate_resume_history(ctx, key, native_result, thin, receipt_epoch).await?;
             let result = &hydrated;
             #[cfg(test)]
             if matches!(&self.source, CodexSource::Mock(..)) {
@@ -640,8 +641,8 @@ impl ProviderDriver for CodexDriver {
             }
             let prior_pending = self
                 .store
-                .snapshot(key)
-                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+                .inspect_snapshot(key, |s| s.native_ext.get("pendingConfig").cloned())
+                .flatten()
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let mut snapshot = build_codex_snapshot_with_store(Some(&self.store), key, result);
             if let (Some(paths), Some(rollout_path)) = (

@@ -324,7 +324,7 @@ impl ClaudeDriver {
         &self,key:&SessionKey,params:Option<&Value>,full:bool,
         captured:Option<Vec<Value>>,require_history:bool,
     )->SessionSnapshot{
-        let revision = self.store.snapshot_or_empty(key).revision;
+        let revision = self.store.inspect_snapshot(key, |snapshot| snapshot.revision).unwrap_or(0);
         let mut history_entries = Vec::new();
         let mut model_ref = String::new();
         if let Ok(dir) = self
