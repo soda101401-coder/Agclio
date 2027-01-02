@@ -50,6 +50,7 @@
     <string name="team_dot_routing_auto_relay">Auto Relay</string>
     <string name="team_dot_routing_round_robin">Round Robin</string>
     <string name="team_dot_group_max_rounds_section">Max Auto Rounds</string>
+    <string name="team_dot_work_max_handoff_rounds">Max Handoff Rounds</string>
     <string name="team_dot_group_round_value">%1$d rounds</string>
     <string name="team_dot_group_composer_placeholder">Message or @member</string>
     <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>

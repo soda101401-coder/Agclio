@@ -64,6 +64,7 @@ internal fun TeamDotHubSheet(
     onSetMode: (TeamDotMode) -> Unit,
     onToggleGroupMember: (TeamDotModelOption) -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
+    onSetWorkAdministrator: (String, GroupAdministratorRef?) -> Unit = { _, _ -> },
     onSetMaxRelayRounds: (Int) -> Unit,
     onSelectModel: (TeamDotModelOption) -> Unit,
     onSelectReasoningTier: (TeamDotReasoningOption, String) -> Unit,
@@ -212,6 +213,7 @@ internal fun TeamDotHubSheet(
                             route = DotHubRoute(DotHubPage.MEMORY)
                         },
                         onSetRoutingPolicy = onSetRoutingPolicy,
+                        onSetWorkAdministrator = onSetWorkAdministrator,
                         onSetMaxRelayRounds = onSetMaxRelayRounds,
                         onSetWorkProfile = onSetWorkProfile,
                         onSelectBubbleStyle = onSelectBubbleStyle,

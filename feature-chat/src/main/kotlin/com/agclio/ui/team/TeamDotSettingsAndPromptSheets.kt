@@ -348,6 +348,7 @@ internal fun DotSettingsPage(
     onOpenPersona: () -> Unit,
     onOpenMemory: () -> Unit,
     onSetRoutingPolicy: (GroupRoutingPolicy) -> Unit,
+    onSetWorkAdministrator: (String, GroupAdministratorRef?) -> Unit = { _, _ -> },
     onSetMaxRelayRounds: (Int) -> Unit,
     onSetWorkProfile: (DotWorkProfile) -> Unit,
     onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
@@ -385,14 +386,14 @@ internal fun DotSettingsPage(
             val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
             if (state.mode == TeamDotMode.GROUP_CHAT) {
                 val showRoutingPolicy = state.dotWorkProfile == DotWorkProfile.PURE_CHAT
-                val showMaxRounds = showRoutingPolicy && (
+                val showMaxRounds = !showRoutingPolicy ||
                     state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
-                        state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS
-                    )
+                    state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS
+                val maxRoundsIndex = if (showRoutingPolicy) 2 else 1
                 val baseCount = when {
-                    !showRoutingPolicy -> 1
-                    showMaxRounds -> 3
-                    else -> 2
+                    showRoutingPolicy && showMaxRounds -> 3
+                    showRoutingPolicy || showMaxRounds -> 2
+                    else -> 1
                 }
                 DsSettingsGroup(count = if (fastTarget != null) baseCount + 1 else baseCount) { index ->
                     when {
@@ -418,8 +419,11 @@ internal fun DotSettingsPage(
                             selected = state.groupRoutingPolicy,
                             onSelect = onSetRoutingPolicy,
                         )
-                        showMaxRounds && index == 2 -> DsOptionRow(
-                            title = stringResource(R.string.team_dot_group_max_rounds_section),
+                        showMaxRounds && index == maxRoundsIndex -> DsOptionRow(
+                            title = stringResource(
+                                if (showRoutingPolicy) R.string.team_dot_group_max_rounds_section
+                                else R.string.team_dot_work_max_handoff_rounds
+                            ),
                             options = (3..5).map { DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it)) },
                             selected = state.maxRelayRounds,
                             onSelect = onSetMaxRelayRounds,
@@ -430,6 +434,9 @@ internal fun DotSettingsPage(
                             trailing = { DsStatusPill(label = stringResource(R.string.team_dot_voice_fast_badge)) },
                         )
                     }
+                }
+                if (!showRoutingPolicy) {
+                    WorkAdministratorSetting(state, onSetWorkAdministrator)
                 }
             } else {
                 val reasoningSuffix = state.reasoningOption?.let { opt ->
