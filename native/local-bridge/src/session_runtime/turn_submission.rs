@@ -66,21 +66,54 @@ impl SubmittedTurn {
     }
 }
 
-// Exact native admission and persistence are independent facts. The current
-// Managed clients use their stable transaction ID as the native editor echo
-// for providers whose protocol accepts that exact string. Old/direct callers
-// may still supply their own explicit native ID; never replace it. Do this
-// only after the original intent fingerprint so old send receipts stay valid.
-fn native_editor_echo_defaults(provider:ProviderId, params:&mut serde_json::Map<String,Value>, txn:&str) {
-    let field=match provider {
-        ProviderId::Agy => "clientMessageId",
-        ProviderId::Codex => "clientUserMessageId",
-        ProviderId::Dsh => "requestId",
-        // Claude UUID and OpenCode's ordered message ID need a verified
-        // txn-to-native mapping before their existing client contract retires.
-        _ => return,
+fn is_canonical_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && b[8] == b'-'
+        && b[13] == b'-'
+        && b[18] == b'-'
+        && b[23] == b'-'
+        && b.iter().enumerate().all(|(i, &c)| {
+            matches!(i, 8 | 13 | 18 | 23) || c.is_ascii_hexdigit()
+        })
+}
+
+/// Deterministic transaction-to-native editor echo identity shared across all
+/// native providers. Returns `(wire_field, native_id)` only when `txn` carries
+/// a valid structure for the target provider's native ID contract.
+pub(crate) fn native_editor_echo_id(provider: ProviderId, txn: &str) -> Option<(&'static str, String)> {
+    match provider {
+        ProviderId::Agy => Some(("clientMessageId", txn.to_owned())),
+        ProviderId::Codex => Some(("clientUserMessageId", txn.to_owned())),
+        ProviderId::Dsh => Some(("requestId", txn.to_owned())),
+        ProviderId::Claude => {
+            let (_, suffix) = txn.split_once('-')?;
+            is_canonical_uuid(suffix).then(|| ("uuid", suffix.to_owned()))
+        }
+        ProviderId::Opencode => {
+            let (prefix, suffix) = txn.split_once('-')?;
+            let time: u64 = prefix.parse().ok()?;
+            let tail: String = suffix.chars().filter(|&c| c != '-').take(14).collect();
+            if tail.len() != 14 || !tail.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return None;
+            }
+            let hex = format!("{:012x}", time.wrapping_mul(0x1000) & 0xffffffffffff);
+            Some(("id", format!("msg_{hex}{tail}")))
+        }
+        _ => None,
+    }
+}
+
+// Exact native admission and persistence are independent facts. Managed clients
+// delegate their provider-native editor echo field to Rust for all five native
+// providers. Old/direct callers may still supply their own explicit native ID;
+// never replace it. Do this only after the original intent fingerprint so old
+// send receipts stay valid.
+fn native_editor_echo_defaults(provider: ProviderId, params: &mut serde_json::Map<String, Value>, txn: &str) {
+    let Some((field, id)) = native_editor_echo_id(provider, txn) else {
+        return;
     };
-    params.entry(field.to_owned()).or_insert_with(||json!(txn));
+    params.entry(field.to_owned()).or_insert_with(|| json!(id));
 }
 
 // Codex drivers validate these receipts before returning Ok. Expose that
@@ -577,21 +610,46 @@ fn replay_native_shaped_admission_receipts_without_claiming_terminal() {
 #[cfg(test)]
 #[test]
 fn managed_editor_echo_is_bound_to_the_transaction_without_replacing_legacy_identity() {
-    for (provider,field) in [(ProviderId::Agy,"clientMessageId"),(ProviderId::Codex,"clientUserMessageId"),(ProviderId::Dsh,"requestId")] {
-        let mut params=serde_json::Map::new();
-        native_editor_echo_defaults(provider,&mut params,"editor-txn");
-        assert_eq!(params[field],"editor-txn");
-        params.insert(field.into(),json!("explicit-native-id"));
-        native_editor_echo_defaults(provider,&mut params,"other-txn");
-        assert_eq!(params[field],"explicit-native-id");
+    let structured_txn = "1798272000000-d390fb74-d69f-4de0-932c-8912cc3105d4";
+    for (provider, field) in [
+        (ProviderId::Agy, "clientMessageId"),
+        (ProviderId::Codex, "clientUserMessageId"),
+        (ProviderId::Dsh, "requestId"),
+    ] {
+        let mut params = serde_json::Map::new();
+        native_editor_echo_defaults(provider, &mut params, "editor-txn");
+        assert_eq!(params[field], "editor-txn");
+        params.insert(field.into(), json!("explicit-native-id"));
+        native_editor_echo_defaults(provider, &mut params, "other-txn");
+        assert_eq!(params[field], "explicit-native-id");
         // Recovered/replayed native requests keep the same first identity.
-        let previous=params.clone();
-        native_editor_echo_defaults(provider,&mut params,"editor-txn");
-        assert_eq!(params,previous);
+        let previous = params.clone();
+        native_editor_echo_defaults(provider, &mut params, "editor-txn");
+        assert_eq!(params, previous);
     }
-    for provider in [ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp] {
-        let mut params=serde_json::Map::new();
-        native_editor_echo_defaults(provider,&mut params,"txn");
+    // Claude derives its canonical UUID from the transaction suffix.
+    {
+        let mut params = serde_json::Map::new();
+        native_editor_echo_defaults(ProviderId::Claude, &mut params, structured_txn);
+        assert_eq!(params["uuid"], "d390fb74-d69f-4de0-932c-8912cc3105d4");
+        params.insert("uuid".into(), json!("explicit-claude-uuid"));
+        native_editor_echo_defaults(ProviderId::Claude, &mut params, structured_txn);
+        assert_eq!(params["uuid"], "explicit-claude-uuid");
+    }
+    // OpenCode derives its ordered `msg_<12-hex><14-alnum>` ID deterministically.
+    {
+        let mut params = serde_json::Map::new();
+        native_editor_echo_defaults(ProviderId::Opencode, &mut params, structured_txn);
+        let expected_hex = format!("{:012x}", (1798272000000u64.wrapping_mul(0x1000)) & 0xffffffffffff);
+        assert_eq!(params["id"], format!("msg_{expected_hex}d390fb74d69f4d"));
+        params.insert("id".into(), json!("msg_explicit"));
+        native_editor_echo_defaults(ProviderId::Opencode, &mut params, structured_txn);
+        assert_eq!(params["id"], "msg_explicit");
+    }
+    // Unstructured transactions never fabricate invalid Claude/OpenCode IDs, and ACP uses clientTxnId.
+    for provider in [ProviderId::Claude, ProviderId::Opencode, ProviderId::Acp] {
+        let mut params = serde_json::Map::new();
+        native_editor_echo_defaults(provider, &mut params, "txn");
         assert!(params.is_empty());
     }
 }

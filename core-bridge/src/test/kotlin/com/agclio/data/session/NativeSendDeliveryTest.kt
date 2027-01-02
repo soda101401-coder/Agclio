@@ -176,7 +176,12 @@ class NativeSendDeliveryTest {
         }
         for ((provider, field) in listOf(ProviderId.CLAUDE to "uuid", ProviderId.OPENCODE to "id")) {
             val native = nativeDeliveryId(provider, txn)
-            assertEquals(JsonPrimitive(native), empty.withNativeDeliveryId(provider, native, rustOwnedClientTxnId = txn)[field])
+            assertEquals(empty, empty.withNativeDeliveryId(provider, native, rustOwnedClientTxnId = txn))
+            assertEquals(JsonPrimitive(native), empty.withNativeDeliveryId(provider, native)[field])
+            assertEquals(
+                JsonPrimitive(native),
+                empty.withNativeDeliveryId(provider, native, rustOwnedClientTxnId = "1798272000001-00000000-0000-4000-8000-000000000000")[field],
+            )
         }
     }
 }

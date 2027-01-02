@@ -234,19 +234,24 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
 internal fun nativeDeliveryId(provider: ProviderId, txn: String): String = when (provider) {
     ProviderId.CLAUDE -> txn.substringAfter('-') // editor transaction suffix is a UUID
     ProviderId.OPENCODE -> {
-        val time = txn.substringBefore('-').toLong()
+        val time = txn.substringBefore('-').toLongOrNull() ?: return txn
+        val tail = txn.substringAfter('-', "").replace("-", "").take(14)
+        if (tail.length != 14) return txn
         val hex = ((time * 0x1000) and 0xffffffffffff).toString(16).padStart(12, '0')
-        "msg_$hex${txn.substringAfter('-').replace("-", "").take(14)}"
+        "msg_$hex$tail"
     }
     else -> txn
 }
 
 internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: String?, rustOwnedClientTxnId: String? = null): JsonObject {
     if (echoId == null) return this
-    // The bundled Rust bridge binds these providers to the same transaction
-    // before native dispatch, so an early echo still matches the visual key.
-    // Direct/old bridge and non-reversible native IDs retain explicit mapping.
-    if (echoId == rustOwnedClientTxnId && provider in setOf(ProviderId.AGY, ProviderId.CODEX, ProviderId.DSH)) return this
+    // The bundled Rust bridge binds all five native providers (AGY, Codex, DSH,
+    // Claude UUID, OpenCode ordered msg_* ID) deterministically from clientTxnId
+    // before native dispatch. Direct/old bridges retain explicit wire mapping.
+    if (rustOwnedClientTxnId != null &&
+        provider in setOf(ProviderId.AGY, ProviderId.CODEX, ProviderId.DSH, ProviderId.CLAUDE, ProviderId.OPENCODE) &&
+        echoId == nativeDeliveryId(provider, rustOwnedClientTxnId)
+    ) return this
     val key = when (provider) {
         ProviderId.AGY -> "clientMessageId"
         ProviderId.CLAUDE -> "uuid"
