@@ -121,7 +121,7 @@ object MarkdownTextCache {
         val density: Float,
         val fontScale: Float
     )
-    private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(600)
+    private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(1200)
 
     fun trimMemory(maxEntries: Int = 96) {
         cache.trimToSize(maxEntries)
@@ -147,6 +147,47 @@ object MarkdownTextCache {
         density = density?.density ?: 0f,
         fontScale = density?.fontScale ?: 0f
     )
+
+    internal fun plainFastPath(
+        text: String,
+        isStrikethrough: Boolean = false,
+        isDark: Boolean = false
+    ): FormattedInlineResult? {
+        // Fast path for plain text without markdown tokens, link/path references, or semantic emoji:
+        // emoji substitution lives in the rich builder, so skipping it here would leave
+        // status emoji as raw glyphs in plain sentences.
+        if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
+            !text.contains('[') && !text.contains('<') && !text.contains('$') &&
+            !text.contains('\\') && !text.contains('~') &&
+            !text.contains("file://", true) && !text.contains("conversation://", true) &&
+            !ARTIFACT_PATH.containsMatchIn(text) && !WEB_LINK.containsMatchIn(text) &&
+            !PROJECT_REFERENCE.containsMatchIn(text) && !GIT_HASH.containsMatchIn(text) &&
+            !SEMANTIC_EMOJI_REGEX.containsMatchIn(text)
+        ) {
+            val clean = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
+            val str = if (isStrikethrough) {
+                AnnotatedString(clean, spanStyles = listOf(AnnotatedString.Range(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)), 0, clean.length)))
+            } else {
+                AnnotatedString(clean)
+            }
+            return FormattedInlineResult(str, emptyMap())
+        }
+        return null
+    }
+
+    fun peekOrPlain(
+        text: String,
+        isStrikethrough: Boolean = false,
+        isDark: Boolean = false,
+        density: Density? = null,
+        hasCommitHandler: Boolean = false,
+        muted: Boolean = false,
+        palette: ChatContentColors = ChatPaletteSettings.colors(isDark),
+        inlinePillsEnabled: Boolean = true
+    ): FormattedInlineResult? {
+        return peek(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette, inlinePillsEnabled)
+            ?: plainFastPath(text, isStrikethrough, isDark)
+    }
 
     fun peek(
         text: String,
@@ -189,25 +230,7 @@ object MarkdownTextCache {
         val cacheKey = makeKey(text, isStrikethrough, isDark, density, hasCommitHandler, muted, palette, inlinePillsEnabled)
         cache.get(cacheKey)?.let { return it }
 
-        // Fast path for plain text without markdown tokens, link/path references, or semantic emoji:
-        // emoji substitution lives in the rich builder, so skipping it here would leave
-        // status emoji as raw glyphs in plain sentences.
-        if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
-            !text.contains('[') && !text.contains('<') && !text.contains('$') &&
-            !text.contains('\\') && !text.contains('~') &&
-            !text.contains("file://", true) && !text.contains("conversation://", true) &&
-            !ARTIFACT_PATH.containsMatchIn(text) && !WEB_LINK.containsMatchIn(text) &&
-            !PROJECT_REFERENCE.containsMatchIn(text) && !GIT_HASH.containsMatchIn(text) &&
-            !SEMANTIC_EMOJI_REGEX.containsMatchIn(text)
-        ) {
-            val clean = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
-            val str = if (isStrikethrough) {
-                AnnotatedString(clean, spanStyles = listOf(AnnotatedString.Range(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)), 0, clean.length)))
-            } else {
-                AnnotatedString(clean)
-            }
-            return FormattedInlineResult(str, emptyMap())
-        }
+        plainFastPath(text, isStrikethrough, isDark)?.let { return it }
 
         // Cached results never capture a conversation-scoped FileLinkHandler closure:
         // reference pills read LocalFileLinkHandler.current at composition time and
@@ -257,7 +280,7 @@ fun FormattedInlineText(
     val inlinePillsEnabled = LocalMarkdownInlinePillsEnabled.current
     val palette = chatContentColors()
     val syncHit = remember(text, isStrikethrough, isDark, palette, density, hasCommitHandler, muted, inlinePillsEnabled) {
-        MarkdownTextCache.peek(
+        MarkdownTextCache.peekOrPlain(
             text = text,
             isStrikethrough = isStrikethrough,
             isDark = isDark,
@@ -268,85 +291,16 @@ fun FormattedInlineText(
             inlinePillsEnabled = inlinePillsEnabled
         )
     }
-    val latestText by rememberUpdatedState(text)
-    val asyncResult by produceState(
-        syncHit ?: remember {
-            val initial = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
-            val str = if (isStrikethrough) {
-                AnnotatedString(
-                    initial,
-                    spanStyles = listOf(
-                        AnnotatedString.Range(
-                            SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)),
-                            0,
-                            initial.length
-                        )
-                    )
-                )
-            } else {
-                AnnotatedString(initial)
-            }
-            FormattedInlineResult(str, emptyMap())
-        },
-        isStrikethrough,
-        isDark,
-        palette,
-        density,
-        hasCommitHandler,
-        muted,
-        inlinePillsEnabled
-    ) {
-        var cacheJob: Job? = null
-        snapshotFlow { latestText }
-            .conflate()
-            .collect { targetText ->
-                cacheJob?.cancel()
-                val hit = MarkdownTextCache.peek(
-                    text = targetText,
-                    isStrikethrough = isStrikethrough,
-                    isDark = isDark,
-                    density = density,
-                    hasCommitHandler = hasCommitHandler,
-                    muted = muted,
-                    palette = palette,
-                    inlinePillsEnabled = inlinePillsEnabled
-                )
-                if (hit != null) {
-                    value = hit
-                } else {
-                    val computed = withContext(Dispatchers.Default) {
-                        buildRichAnnotatedString(
-                            text = targetText,
-                            globalStrikethrough = isStrikethrough,
-                            isDark = isDark,
-                            density = density,
-                            fileLinkHandler = null,
-                            hasCommitHandler = hasCommitHandler,
-                            muted = muted,
-                            palette = palette,
-                            inlinePillsEnabled = inlinePillsEnabled
-                        )
-                    }
-                    value = computed
-                    // Persist only after streaming stabilizes to avoid thrashing the LRU cache.
-                    cacheJob = launch {
-                        delay(250L)
-                        MarkdownTextCache.put(
-                            text = targetText,
-                            isStrikethrough = isStrikethrough,
-                            isDark = isDark,
-                            density = density,
-                            hasCommitHandler = hasCommitHandler,
-                            muted = muted,
-                            palette = palette,
-                            inlinePillsEnabled = inlinePillsEnabled,
-                            result = computed
-                        )
-                    }
-                }
-            }
-    }
-    val result = syncHit ?: asyncResult
+    val result = syncHit ?: rememberAsyncFormattedInlineText(
+        text = text,
+        isStrikethrough = isStrikethrough,
+        isDark = isDark,
+        palette = palette,
+        density = density,
+        hasCommitHandler = hasCommitHandler,
+        muted = muted,
+        inlinePillsEnabled = inlinePillsEnabled
+    )
     val annotated = result.annotatedString
     val emphasisRanges = remember(annotated) {
         if (annotated.isEmpty()) emptyList()
@@ -441,6 +395,97 @@ fun FormattedInlineText(
     }
 }
 
+
+
+@Composable
+private fun rememberAsyncFormattedInlineText(
+    text: String,
+    isStrikethrough: Boolean,
+    isDark: Boolean,
+    palette: ChatContentColors,
+    density: Density,
+    hasCommitHandler: Boolean,
+    muted: Boolean,
+    inlinePillsEnabled: Boolean,
+): FormattedInlineResult {
+    val latestText by rememberUpdatedState(text)
+    val asyncResult by produceState(
+        initialValue = remember(isStrikethrough, isDark) {
+            val initial = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
+            val str = if (isStrikethrough) {
+                AnnotatedString(
+                    initial,
+                    spanStyles = listOf(
+                        AnnotatedString.Range(
+                            SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)),
+                            0,
+                            initial.length
+                        )
+                    )
+                )
+            } else {
+                AnnotatedString(initial)
+            }
+            FormattedInlineResult(str, emptyMap())
+        },
+        isStrikethrough,
+        isDark,
+        palette,
+        density,
+        hasCommitHandler,
+        muted,
+        inlinePillsEnabled
+    ) {
+        snapshotFlow { latestText }
+            .conflate()
+            .collect { targetText ->
+                val hit = MarkdownTextCache.peekOrPlain(
+                    text = targetText,
+                    isStrikethrough = isStrikethrough,
+                    isDark = isDark,
+                    density = density,
+                    hasCommitHandler = hasCommitHandler,
+                    muted = muted,
+                    palette = palette,
+                    inlinePillsEnabled = inlinePillsEnabled
+                )
+                if (hit != null) {
+                    value = hit
+                } else {
+                    val computed = withContext(Dispatchers.Default) {
+                        buildRichAnnotatedString(
+                            text = targetText,
+                            globalStrikethrough = isStrikethrough,
+                            isDark = isDark,
+                            density = density,
+                            fileLinkHandler = null,
+                            hasCommitHandler = hasCommitHandler,
+                            muted = muted,
+                            palette = palette,
+                            inlinePillsEnabled = inlinePillsEnabled
+                        )
+                    }
+                    value = computed
+                    // Cache immediately when targetText is still current (no newer streaming token arrived),
+                    // so paragraphs scrolled past during a fast fling hit cache synchronously on scroll-back.
+                    if (targetText == latestText) {
+                        MarkdownTextCache.put(
+                            text = targetText,
+                            isStrikethrough = isStrikethrough,
+                            isDark = isDark,
+                            density = density,
+                            hasCommitHandler = hasCommitHandler,
+                            muted = muted,
+                            palette = palette,
+                            inlinePillsEnabled = inlinePillsEnabled,
+                            result = computed
+                        )
+                    }
+                }
+            }
+    }
+    return asyncResult
+}
 
 private fun strikethroughColor(isDark: Boolean): Color =
     if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
@@ -643,15 +644,12 @@ internal fun SwipeQuoteContent(
     val label = stringResource(R.string.agclio_gesture_quote)
     val thresholdPx = with(density) { 76.dp.toPx() }
     val overpullLimitPx = with(density) { 34.dp.toPx() }
-    var drag by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val latestReduced by rememberUpdatedState(reduced)
+    val offsetAnim = remember { androidx.compose.animation.core.Animatable(0f) }
     var held by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf(false) }
-    val offsetState = animateFloatAsState(
-        targetValue = drag,
-        animationSpec = Ios27Motion.pullTriggerReturnSpring(held || reduced),
-        label = "quote_return",
-    )
-    val showReplyBadge by remember { computedStateOf { offsetState.value > 1.5f } }
+    val showReplyBadge by remember { computedStateOf { offsetAnim.value > 1.5f } }
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
@@ -660,7 +658,7 @@ internal fun SwipeQuoteContent(
         val badgeStartOffsetPx = with(density) { (-10).dp.toPx() }
         val badgeEndOffsetPx = with(density) { 6.dp.toPx() }
         if (showReplyBadge) {
-            val currentOffset = offsetState.value
+            val currentOffset = offsetAnim.value
             val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
             val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
             val badgeAlpha = ((progress - 0.08f) / 0.48f).coerceIn(0f, 1f)
@@ -684,14 +682,19 @@ internal fun SwipeQuoteContent(
             )
         }
         Box(Modifier.fillMaxWidth().graphicsLayer {
-            val currentOffset = offsetState.value
-            val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
-            val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
-            translationX = progress * maxContentNudgePx + overpull * maxOverpullNudgePx
+            val currentOffset = offsetAnim.value
+            if (currentOffset > 0f) {
+                val progress = DsPullTriggerPhysics.progress(currentOffset, thresholdPx)
+                val overpull = DsPullTriggerPhysics.overpullFraction(currentOffset, thresholdPx, overpullLimitPx)
+                translationX = progress * maxContentNudgePx + overpull * maxOverpullNudgePx
+            } else {
+                translationX = 0f
+            }
         }
             .pointerInput(thresholdPx, overpullLimitPx) {
                 val leftEdgeExclusion = 32.dp.toPx()
                 val maxRawDrag = thresholdPx + overpullLimitPx * 3.5f
+                var animJob: kotlinx.coroutines.Job? = null
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.position.x < leftEdgeExclusion) return@awaitEachGesture
@@ -703,31 +706,46 @@ internal fun SwipeQuoteContent(
                         }
                     } ?: return@awaitEachGesture
                     if (overSlop <= 0f) return@awaitEachGesture
+                    animJob?.cancel()
                     held = true
-                    var rawDrag = overSlop.coerceIn(0f, maxRawDrag)
-                    drag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
-                    armed = rawDrag >= thresholdPx
-                    if (armed) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    val completed = horizontalDrag(dragChange.id) { change ->
-                        val amount = change.positionChange().x
-                        if (amount > 0f || rawDrag > 0f) {
-                            change.consume()
-                            val wasArmed = armed
-                            rawDrag = (rawDrag + amount).coerceIn(0f, maxRawDrag)
-                            drag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
-                            val nowArmed = rawDrag >= thresholdPx
-                            if (!wasArmed && nowArmed) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    try {
+                        var rawDrag = overSlop.coerceIn(0f, maxRawDrag)
+                        val initialDrag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
+                        animJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            offsetAnim.snapTo(initialDrag)
+                        }
+                        armed = rawDrag >= thresholdPx
+                        if (armed) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        val completed = horizontalDrag(dragChange.id) { change ->
+                            val amount = change.positionChange().x
+                            if (amount > 0f || rawDrag > 0f) {
+                                change.consume()
+                                val wasArmed = armed
+                                rawDrag = (rawDrag + amount).coerceIn(0f, maxRawDrag)
+                                val nextDrag = DsPullTriggerPhysics.rubberBandDrag(rawDrag, thresholdPx, overpullLimitPx)
+                                animJob?.cancel()
+                                animJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                    offsetAnim.snapTo(nextDrag)
+                                }
+                                val nowArmed = rawDrag >= thresholdPx
+                                if (!wasArmed && nowArmed) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                armed = nowArmed
                             }
-                            armed = nowArmed
+                        }
+                        if (completed && armed) latestSwipeQuote(latestText)
+                    } finally {
+                        held = false
+                        armed = false
+                        animJob?.cancel()
+                        animJob = scope.launch {
+                            if (latestReduced) offsetAnim.snapTo(0f)
+                            else offsetAnim.animateTo(0f, Ios27Motion.pullTriggerReturnSpring(false))
                         }
                     }
-                    if (completed && armed) latestSwipeQuote(latestText)
-                    held = false
-                    armed = false
-                    drag = 0f
                 }
             }) { content() }
     }

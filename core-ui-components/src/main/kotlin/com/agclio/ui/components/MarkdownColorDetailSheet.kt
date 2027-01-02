@@ -71,7 +71,7 @@ internal data class ColorDetailSelection(
 internal val LocalColorDetailOpener = compositionLocalOf<((ColorDetailSelection) -> Unit)?> { null }
 
 @Composable
-internal fun ColorDetailSheetHost(content: @Composable () -> Unit) {
+fun ColorDetailSheetHost(content: @Composable () -> Unit) {
     if (LocalColorDetailOpener.current != null) {
         content()
         return

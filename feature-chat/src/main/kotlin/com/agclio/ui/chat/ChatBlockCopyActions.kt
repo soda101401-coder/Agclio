@@ -62,7 +62,6 @@ internal fun ChatBlockCopyActions(
         return
     }
     val context = LocalContext.current
-    val quote = remember(markdown) { stripInlineMarkdownForReading(markdown) }
     var showMenu by remember(item.key) { mutableStateOf(false) }
     var showSelection by remember(item.key) { mutableStateOf(false) }
     var selectAfterMenuClose by remember(item.key) { mutableStateOf(false) }
@@ -100,7 +99,7 @@ internal fun ChatBlockCopyActions(
                 if (onQuote != null) {
                     BlockAction(stringResource(R.string.agclio_gesture_quote), DsRoundedIcons.Reply) {
                         showMenu = false
-                        onQuote(quote)
+                        onQuote(stripInlineMarkdownForReading(markdown))
                     }
                 }
                 val onForkFromHere = remember(resolveForkFromHere, item.messageId) {
@@ -125,7 +124,11 @@ internal fun ChatBlockCopyActions(
             }
         }
     }
-    if (onQuote != null) SwipeQuoteContent(quote, onQuote, onSwipeQuote, interactive) else interactive()
+    if (onQuote != null) {
+        val lazyQuote = remember(onQuote) { { raw: String -> onQuote(stripInlineMarkdownForReading(raw)) } }
+        val lazySwipeQuote = remember(onSwipeQuote) { { raw: String -> onSwipeQuote(stripInlineMarkdownForReading(raw)) } }
+        SwipeQuoteContent(markdown, lazyQuote, lazySwipeQuote, interactive)
+    } else interactive()
     if (showSelection) {
         val fullReply = remember(item.messageId, markdown) {
             messagesProvider().firstOrNull { it.id == item.messageId }?.let { responseTextForActions(it) }

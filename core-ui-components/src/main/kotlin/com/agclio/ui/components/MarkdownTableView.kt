@@ -99,43 +99,51 @@ fun MarkdownTableView(
 
     val muted = LocalChatContentMuted.current
     val palette = chatContentColors()
-    val plainHeaders = remember(normalizedHeaders) {
-        normalizedHeaders.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) }
-    }
-    val plainRows = remember(normalizedRows) {
-        normalizedRows.map { row -> row.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } }
-    }
     val inlinePillsEnabled = LocalMarkdownInlinePillsEnabled.current
-    val cachedHeaders by produceState(
-        initialValue = plainHeaders,
-        normalizedHeaders, isDark, palette, density, muted, literalCells, inlinePillsEnabled
+    val syncTableCells = remember(
+        normalizedHeaders, normalizedRows, isDark, palette, density, muted, literalCells, inlinePillsEnabled
     ) {
         if (literalCells) {
-            value = plainHeaders
+            normalizedHeaders.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } to
+                normalizedRows.map { row -> row.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } }
         } else {
-            value = withContext(Dispatchers.Default) {
-                normalizedHeaders.map { header ->
-                    buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled)
-                }
+            val hList = ArrayList<FormattedInlineResult>(normalizedHeaders.size)
+            var allHit = true
+            for (header in normalizedHeaders) {
+                val hit = MarkdownTextCache.peekOrPlain(
+                    text = header, isStrikethrough = false, isDark = isDark, density = density,
+                    hasCommitHandler = false, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled
+                )
+                if (hit == null) { allHit = false; break }
+                hList.add(hit)
             }
-        }
-    }
-    val cachedRows by produceState(
-        initialValue = plainRows,
-        normalizedRows, isDark, palette, density, muted, literalCells, inlinePillsEnabled
-    ) {
-        if (literalCells) {
-            value = plainRows
-        } else {
-            value = withContext(Dispatchers.Default) {
-                normalizedRows.map { row ->
-                    row.map { cell ->
-                        buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled)
+            if (!allHit) null else {
+                val rList = ArrayList<List<FormattedInlineResult>>(normalizedRows.size)
+                outer@ for (row in normalizedRows) {
+                    val cells = ArrayList<FormattedInlineResult>(row.size)
+                    for (cell in row) {
+                        val hit = MarkdownTextCache.peekOrPlain(
+                            text = cell, isStrikethrough = false, isDark = isDark, density = density,
+                            hasCommitHandler = false, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled
+                        )
+                        if (hit == null) { allHit = false; break@outer }
+                        cells.add(hit)
                     }
+                    rList.add(cells)
                 }
+                if (allHit) hList to rList else null
             }
         }
     }
+    val (cachedHeaders, cachedRows) = syncTableCells ?: rememberAsyncTableCells(
+        normalizedHeaders = normalizedHeaders,
+        normalizedRows = normalizedRows,
+        isDark = isDark,
+        palette = palette,
+        density = density,
+        muted = muted,
+        inlinePillsEnabled = inlinePillsEnabled,
+    )
 
     val colSpecs = remember(normalizedHeaders, normalizedRows, numCols) {
         (0 until numCols).map { colIdx ->
@@ -260,7 +268,7 @@ fun MarkdownTableView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
+                                .then(if (grid) Modifier.height(IntrinsicSize.Min) else Modifier)
                                 .background(
                                     if (headerFillAlpha > 0f) scheme.surfaceVariant.copy(alpha = headerFillAlpha)
                                     else Color.Transparent
@@ -281,7 +289,7 @@ fun MarkdownTableView(
                                 Box(
                                     modifier = Modifier
                                         .width(colWidth)
-                                        .fillMaxHeight()
+                                        .then(if (grid) Modifier.fillMaxHeight() else Modifier)
                                         .padding(start = startPad, end = cellHorizPad, top = cellVertPad, bottom = cellVertPad),
                                     contentAlignment = Alignment.TopStart
                                 ) {
@@ -307,7 +315,7 @@ fun MarkdownTableView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
+                                .then(if (grid) Modifier.height(IntrinsicSize.Min) else Modifier)
                                 .background(
                                     if (stripeAlpha > 0f && rowIdx % 2 == 1) scheme.surfaceVariant.copy(alpha = stripeAlpha)
                                     else Color.Transparent
@@ -328,7 +336,7 @@ fun MarkdownTableView(
                                 Box(
                                     modifier = Modifier
                                         .width(colWidth)
-                                        .fillMaxHeight()
+                                        .then(if (grid) Modifier.fillMaxHeight() else Modifier)
                                         .padding(start = startPad, end = cellHorizPad, top = cellVertPad, bottom = cellVertPad),
                                     contentAlignment = Alignment.TopStart
                                 ) {
@@ -404,4 +412,42 @@ private fun tableAlignmentToTextAlign(alignment: TableAlignment): TextAlign = wh
     TableAlignment.CENTER -> TextAlign.Center
     TableAlignment.RIGHT -> TextAlign.End
     TableAlignment.LEFT -> TextAlign.Start
+}
+
+@Composable
+private fun rememberAsyncTableCells(
+    normalizedHeaders: List<String>,
+    normalizedRows: List<List<String>>,
+    isDark: Boolean,
+    palette: com.agclio.theme.ChatContentColors,
+    density: androidx.compose.ui.unit.Density,
+    muted: Boolean,
+    inlinePillsEnabled: Boolean,
+): Pair<List<FormattedInlineResult>, List<List<FormattedInlineResult>>> {
+    val result by produceState(
+        initialValue = remember(normalizedHeaders, normalizedRows) {
+            normalizedHeaders.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } to
+                normalizedRows.map { row -> row.map { FormattedInlineResult(AnnotatedString(it), emptyMap()) } }
+        },
+        normalizedHeaders, normalizedRows, isDark, palette, density, muted, inlinePillsEnabled
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val h = normalizedHeaders.map { header ->
+                MarkdownTextCache.getOrCompute(
+                    text = header, isStrikethrough = false, isDark = isDark, density = density,
+                    fileLinkHandler = null, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled
+                )
+            }
+            val r = normalizedRows.map { row ->
+                row.map { cell ->
+                    MarkdownTextCache.getOrCompute(
+                        text = cell, isStrikethrough = false, isDark = isDark, density = density,
+                        fileLinkHandler = null, muted = muted, palette = palette, inlinePillsEnabled = inlinePillsEnabled
+                    )
+                }
+            }
+            h to r
+        }
+    }
+    return result
 }

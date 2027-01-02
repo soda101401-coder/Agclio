@@ -331,6 +331,7 @@ internal fun ChatTimeline(
                                 val previews = remember(listState, previewRouteVisible) {
                                     ChatTimelinePreviews(listState, previewRouteVisible)
                                 }
+                                com.agclio.ui.components.ColorDetailSheetHost {
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier).then(tailResize),
@@ -766,6 +767,7 @@ internal fun ChatTimeline(
                                     item(key = "bottom_anchor") {
                                         Spacer(modifier = Modifier.height(8.dp))
                                     }
+                                }
                                 }
                         }
                     }
