@@ -1,35 +1,23 @@
 package com.agclio.ui.settings.marketplace
 
-import com.agclio.theme.rememberDsPopupTriggerState
-import com.agclio.ui.designsystem.dsPopupMenuTrigger
 import com.agclio.core.resources.R
 import com.agclio.data.agent.extensions.marketplace.McpPlazaPreset
 import com.agclio.data.agent.extensions.marketplace.McpRegistryEntry
-import com.agclio.data.agent.extensions.marketplace.OpenCodeNpmPluginItem
-import com.agclio.data.agent.extensions.marketplace.PluginMarketplaceSourcePreset
 import com.agclio.data.agent.extensions.marketplace.SkillsDirectoryItem
 import com.agclio.data.agent.extensions.marketplace.SkillsPlazaRepoPreset
-import com.agclio.data.agent.extensions.marketplace.UnifiedPluginItem
-import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsAction
 import com.agclio.ui.designsystem.DsActionGroup
-import com.agclio.ui.designsystem.DsActionItem
-import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
-import com.agclio.ui.designsystem.DsHintBanner
-import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -108,9 +96,6 @@ internal class PlazaItemActionState(val configured: Boolean, busy: Boolean) {
     fun onClick(onConfigure: () -> Unit, onInstall: () -> Unit): () -> Unit =
         if (configured) onConfigure else onInstall
 }
-
-internal fun UnifiedPluginItem.plazaAction(busy: Boolean) =
-    PlazaItemActionState(installed || !canInstall, busy)
 
 @Composable
 private fun PlazaItemAction(
@@ -376,163 +361,6 @@ internal fun TrendingSkillRow(
         subtitle = subtitle,
         leading = { PlazaBrandIcon(brandHint = "trending skills.sh ${item.sourceRepo}", fallbackKind = "skills") },
         trailing = { PlazaItemAction(installed, onConfigure, onInstall) },
-        onClick = onOpenDetail
-    )
-}
-
-@Composable
-internal fun UnifiedPluginSourceRow(
-    preset: PluginMarketplaceSourcePreset,
-    availableTargets: List<AgentKind>,
-    isBusy: (AgentKind) -> Boolean,
-    onAddSource: (AgentKind) -> Unit,
-    onOpenRepo: () -> Unit,
-    onOpenDetail: (() -> Unit)? = null
-) {
-    var pickerOpen by remember(preset.id) { mutableStateOf(false) }
-    val anyBusy = availableTargets.any(isBusy)
-    val subtitle = preset.description.ifBlank { preset.repo }
-
-    PlazaUnifiedRow(
-        title = preset.name,
-        subtitle = subtitle,
-        leading = { PlazaBrandIcon(brandHint = "${preset.id} ${preset.repo} ${preset.name}", fallbackKind = "plugin") },
-        trailing = {
-            Box {
-                when (availableTargets.size) {
-                    0 -> DsButton(
-                        text = stringResource(R.string.ext_plaza_action_open_docs),
-                        onClick = onOpenRepo,
-                        kind = DsButtonKind.TEXT,
-                        size = DsButtonSize.COMPACT
-                    )
-                    1 -> {
-                        val target = availableTargets.single()
-                        DsButton(
-                            text = stringResource(
-                                if (target == AgentKind.CODEX) R.string.ext_plaza_open_in_codex else R.string.ext_plaza_plugins_add_source
-                            ),
-                            onClick = { onAddSource(target) },
-                            kind = DsButtonKind.SECONDARY,
-                            size = DsButtonSize.COMPACT,
-                            loading = isBusy(target)
-                        )
-                    }
-                    else -> {
-                        val popupTrigger = rememberDsPopupTriggerState()
-                        DsButton(
-                            text = stringResource(R.string.ext_plaza_plugins_add_source),
-                            modifier = Modifier.dsPopupMenuTrigger(expanded = pickerOpen, trigger = popupTrigger, onOpen = { pickerOpen = true }, enabled = !anyBusy),
-                            onClick = { pickerOpen = true },
-                            kind = DsButtonKind.SECONDARY,
-                            size = DsButtonSize.COMPACT,
-                            loading = anyBusy
-                        )
-                        DsAnchoredPopup(
-                            expanded = pickerOpen,
-                            trigger = popupTrigger,
-                            onDismissRequest = { pickerOpen = false },
-                            fitContent = true
-                        ) {
-                            availableTargets.forEach { target ->
-                                DsActionItem(
-                                    text = {
-                                        Text(if (target == AgentKind.CODEX) stringResource(R.string.ext_plaza_open_in_codex) else plazaAgentLabel(target))
-                                    },
-                                    enabled = !isBusy(target),
-                                    onClick = {
-                                        pickerOpen = false
-                                        onAddSource(target)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        onClick = onOpenDetail
-    )
-}
-
-@Composable
-internal fun UnifiedNativePluginRow(
-    item: UnifiedPluginItem,
-    busy: Boolean,
-    browseOnly: Boolean = false,
-    onInstall: () -> Unit,
-    onConfigure: () -> Unit,
-    onOpenDetail: (() -> Unit)? = null
-) {
-    val subtitle = item.description.ifBlank {
-        listOfNotNull(
-            plazaAgentLabel(item.targetAgent),
-            item.sourceLabel.takeIf { it.isNotBlank() && it != plazaAgentLabel(item.targetAgent) }
-        ).joinToString(" · ")
-    }
-
-    PlazaUnifiedRow(
-        title = item.displayName.ifBlank { item.name },
-        subtitle = subtitle,
-        leading = {
-            PlazaBrandIcon(
-                brandHint = "${item.targetAgent.name} ${item.name} ${item.displayName}",
-                fallbackKind = "plugin",
-                logoUrl = item.logoUrl
-            )
-        },
-        trailing = {
-            if (browseOnly) {
-                DsButton(
-                    text = stringResource(R.string.ext_plaza_details),
-                    onClick = onConfigure,
-                    kind = DsButtonKind.TEXT,
-                    size = DsButtonSize.COMPACT
-                )
-            } else {
-                PlazaItemAction(item.plazaAction(busy), onConfigure, onInstall)
-            }
-        },
-        onClick = onOpenDetail
-    )
-}
-
-@Composable
-internal fun OpenCodeNpmRow(
-    item: OpenCodeNpmPluginItem,
-    onInstall: (() -> Unit)?,
-    onCopy: () -> Unit,
-    onOpenDetail: (() -> Unit)? = null
-) {
-    val subtitle = item.description.ifBlank {
-        listOfNotNull(
-            "OpenCode npm",
-            item.version.takeIf { it.isNotBlank() }?.let { "v$it" }
-        ).joinToString(" · ")
-    }
-
-    PlazaUnifiedRow(
-        title = item.packageName,
-        subtitle = subtitle,
-        leading = { PlazaBrandIcon(brandHint = "opencode npm ${item.packageName}", fallbackKind = "plugin") },
-        trailing = {
-            if (onInstall != null) {
-                DsButton(
-                    text = stringResource(R.string.agclio_opencode_native_plugin_install),
-                    onClick = onInstall,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT
-                )
-            } else {
-                DsButton(
-                    text = stringResource(R.string.ext_plaza_plugins_opencode_copy_name),
-                    onClick = onCopy,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    leadingIcon = DsRoundedIcons.Copy
-                )
-            }
-        },
         onClick = onOpenDetail
     )
 }

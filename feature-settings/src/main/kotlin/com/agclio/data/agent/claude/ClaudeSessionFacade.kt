@@ -166,7 +166,7 @@ class ClaudeSessionFacade(
         val owner = rustBackend.draftControlOwner(conversationId) ?: return
         val wireOption = ConfigOption(
             id = option.id,
-            category = option.category,
+            category = option.category ?: return,
             label = option.label,
             value = JsonPrimitive(option.selectedId ?: "default"),
             choices = option.choices.map { JsonPrimitive(it.id) },
