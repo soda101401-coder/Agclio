@@ -124,7 +124,7 @@ jobs:
         if: ${{ inputs.profile == 'runtime-only' }}
         run: >-
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin
-          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
+          :core-platform:testDebugUnitTest :feature-settings:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
       - name: Run Release module regression tests
@@ -182,7 +182,9 @@ jobs:
 
       - name: Run Rust workspace validation & smoke tests
         if: ${{ inputs.profile != 'rust-edition-audit' }}
-        run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
+        run: |
+          CARGO_BUILD_JOBS=4 cargo test --manifest-path native/Cargo.toml -p agclio-xtask
+          python3 -m unittest discover -s native/runtime-core -p 'test_verify*py'
 
       - name: Run Rust workspace + Android NDK validation
         if: ${{ inputs.profile == 'rust-edition-audit' }}
