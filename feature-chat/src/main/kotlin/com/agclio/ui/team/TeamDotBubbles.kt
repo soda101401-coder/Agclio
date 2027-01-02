@@ -453,9 +453,10 @@ internal fun TeamDotLeftBubble(
                                     contentAlignment = Alignment.Center,
                                     label = "team_dot_typing_noto_icon",
                                 ) { cp ->
+                                    val emojiAnimMode = LocalDotEmojiAnimationMode.current
                                     TeamDotNotoAvatarImage(
                                         codepoint = cp,
-                                        animated = !AgclioDesign.reducedMotion,
+                                        animated = !AgclioDesign.reducedMotion && emojiAnimMode != DotEmojiAnimationMode.OFF,
                                         size = 20.dp,
                                     )
                                 }

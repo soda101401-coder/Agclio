@@ -437,6 +437,7 @@ internal class TeamDotController(
     fun setDotChatStyle(style: DotChatStyle) = prefs.setDotChatStyle(style)
 
     fun setDotBubbleStyle(style: DotBubbleStyle) = prefs.setDotBubbleStyle(style)
+    fun setDotEmojiAnimationMode(mode: DotEmojiAnimationMode) = prefs.setDotEmojiAnimationMode(mode)
 
     fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
 

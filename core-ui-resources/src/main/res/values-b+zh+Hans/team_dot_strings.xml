@@ -385,4 +385,13 @@
     <string name="team_dot_emoji_cache_empty">暂无缓存</string>
     <string name="team_dot_emoji_cache_size">已缓存 %1$s · 点击清理</string>
     <string name="team_dot_emoji_cache_cleared">表情包缓存已清理</string>
+    <string name="team_dot_settings_title">Dot 设置</string>
+    <string name="team_dot_settings_section_model">模型与路由</string>
+    <string name="team_dot_settings_section_persona">人设与记忆</string>
+    <string name="team_dot_settings_section_appearance">外观与互动</string>
+    <string name="team_dot_settings_section_storage">对话与存储</string>
+    <string name="team_dot_emoji_motion_section">动态表情</string>
+    <string name="team_dot_emoji_motion_once">播一次</string>
+    <string name="team_dot_emoji_motion_loop">循环</string>
+    <string name="team_dot_emoji_motion_off">关闭</string>
 </resources>

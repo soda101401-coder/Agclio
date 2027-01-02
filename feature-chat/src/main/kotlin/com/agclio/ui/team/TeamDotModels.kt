@@ -4,6 +4,7 @@ import com.agclio.data.local.TeamControlNode
 import com.agclio.data.local.TeamControlRecoveryStats
 import com.agclio.domain.model.AgentKind
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 
 internal enum class TeamDotMode { COORDINATOR, GROUP_CHAT }
 
@@ -18,6 +19,14 @@ internal enum class GroupReadStatus { READING, SPEAKING, READ, SPOKE, PASSED }
 internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
 internal enum class DotWorkProfile { PURE_CHAT, WORK }
+
+internal enum class DotEmojiAnimationMode {
+    PLAY_ONCE,
+    LOOP,
+    OFF,
+}
+
+internal val LocalDotEmojiAnimationMode = compositionLocalOf { DotEmojiAnimationMode.PLAY_ONCE }
 
 internal enum class DotBubbleStyle {
     APPLE_BLUE,
@@ -283,6 +292,7 @@ internal data class TeamDotUiState(
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
     val dotBubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
+    val dotEmojiAnimationMode: DotEmojiAnimationMode = DotEmojiAnimationMode.PLAY_ONCE,
     val dotCustomInstructions: String = "",
     val pinnedModelKeys: List<String> = emptyList(),
     val fastVoiceTarget: TeamDotFastVoiceTarget? = null,

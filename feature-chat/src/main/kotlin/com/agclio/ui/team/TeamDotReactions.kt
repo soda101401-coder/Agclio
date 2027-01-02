@@ -146,6 +146,10 @@ internal fun TeamDotReactionPickerBar(
 ) {
     val isDark = isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
+    val emojiAnimMode = LocalDotEmojiAnimationMode.current
+    val quickAnimated = !reducedMotion && emojiAnimMode != DotEmojiAnimationMode.OFF
+    val quickRepeatCount = if (emojiAnimMode == DotEmojiAnimationMode.LOOP) null else 0
+    val chargeAnimated = !reducedMotion && emojiAnimMode != DotEmojiAnimationMode.OFF
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
@@ -216,8 +220,8 @@ internal fun TeamDotReactionPickerBar(
                                     emoji = emoji,
                                     staggerIndex = orderIdx,
                                     selected = emoji in selectedEmojis,
-                                    animated = !reducedMotion,
-                                    repeatCount = 0,
+                                    animated = quickAnimated,
+                                    repeatCount = quickRepeatCount,
                                     pickerRootCoords = pickerRootCoords,
                                     activeCharge = activeCharge,
                                     repulsionRadiusPx = repulsionRadiusPx,

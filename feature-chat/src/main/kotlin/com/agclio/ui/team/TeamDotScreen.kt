@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -452,6 +453,7 @@ private fun TeamDotRoomConversation(
     }
     val density = LocalDensity.current.density
 
+    CompositionLocalProvider(LocalDotEmojiAnimationMode provides state.dotEmojiAnimationMode) {
     Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = activePage,
@@ -732,6 +734,7 @@ private fun TeamDotRoomConversation(
         },
         onSelectChatStyle = controller::setDotChatStyle,
         onSelectBubbleStyle = controller::setDotBubbleStyle,
+        onSelectEmojiAnimationMode = controller::setDotEmojiAnimationMode,
         onUpdateCustomInstructions = controller::setDotCustomInstructions,
         onUpdateDotProfile = controller::updateDotProfile,
         onStartNewTopic = controller::startNewTopic,
@@ -982,4 +985,5 @@ private fun TeamDotRoomConversation(
         requestedOwner = browser.requestedOwner,
         onRequestShown = browser.consumeRequestedOwner,
     )
+    }
 }

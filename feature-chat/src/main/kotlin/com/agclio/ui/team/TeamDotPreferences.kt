@@ -63,6 +63,7 @@ internal data class TeamDotConfig(
     val dotBuiltInTemplate: String? = null,
     val dotChatStyle: DotChatStyle = DotChatStyle.NATURAL_CHAT,
     val dotBubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
+    val dotEmojiAnimationMode: DotEmojiAnimationMode = DotEmojiAnimationMode.PLAY_ONCE,
     val dotCustomInstructions: String = "",
     val pinnedModelKeys: List<String> = emptyList(),
 )
@@ -307,6 +308,10 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     fun setDotBubbleStyle(style: DotBubbleStyle) {
         update { prev -> prev.copy(dotBubbleStyle = style) }
+    }
+
+    fun setDotEmojiAnimationMode(mode: DotEmojiAnimationMode) {
+        update { prev -> prev.copy(dotEmojiAnimationMode = mode) }
     }
 
     fun setDotCustomInstructions(instructions: String) {
@@ -591,6 +596,9 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 dotBubbleStyle = obj.optString("dotBubbleStyle", "").let { raw ->
                     runCatching { DotBubbleStyle.valueOf(raw) }.getOrDefault(DotBubbleStyle.APPLE_BLUE)
                 },
+                dotEmojiAnimationMode = obj.optString("dotEmojiAnimationMode", "").let { raw ->
+                    runCatching { DotEmojiAnimationMode.valueOf(raw) }.getOrDefault(DotEmojiAnimationMode.PLAY_ONCE)
+                },
                 dotCustomInstructions = obj.optString("dotCustomInstructions", "").take(1_200),
                 pinnedModelKeys = buildList {
                     val arr = obj.optJSONArray("pinnedModelKeys") ?: return@buildList
@@ -668,6 +676,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 if (cfg.dotBuiltInTemplate != null) put("dotBuiltInTemplate", cfg.dotBuiltInTemplate.take(4_000))
                 put("dotChatStyle", cfg.dotChatStyle.name)
                 put("dotBubbleStyle", cfg.dotBubbleStyle.name)
+                put("dotEmojiAnimationMode", cfg.dotEmojiAnimationMode.name)
                 put("dotCustomInstructions", cfg.dotCustomInstructions.take(1_200))
                 val pinnedArr = JSONArray()
                 cfg.pinnedModelKeys.take(MAX_PINNED_MODELS).forEach { pinnedArr.put(it) }

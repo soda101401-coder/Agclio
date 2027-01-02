@@ -66,6 +66,7 @@ internal fun TeamDotReactionBadgeHost(
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val reducedMotion = AgclioDesign.reducedMotion
+    val emojiAnimMode = LocalDotEmojiAnimationMode.current
     val useBottomStraddle = reactions.size >= 3
     val topClearance by animateDpAsState(
         targetValue = if (reactions.isNotEmpty() && !useBottomStraddle) 8.dp else 0.dp,
@@ -219,11 +220,17 @@ internal fun TeamDotReactionBadgeHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                     ) {
+                        val badgeAnimated = !reducedMotion && when (emojiAnimMode) {
+                            DotEmojiAnimationMode.OFF -> false
+                            DotEmojiAnimationMode.LOOP -> true
+                            DotEmojiAnimationMode.PLAY_ONCE -> badgePlayNonce > 0
+                        }
+                        val badgeRepeat = if (emojiAnimMode == DotEmojiAnimationMode.LOOP) null else 0
                         ReactionAnimatedEmoji(
                             emoji = reaction.emoji,
                             size = 16.dp,
-                            animated = !reducedMotion && badgePlayNonce > 0,
-                            repeatCount = 0,
+                            animated = badgeAnimated,
+                            repeatCount = badgeRepeat,
                             playbackNonce = badgePlayNonce,
                         )
                         val showCount = reaction.count > 1 || (inGroup && reactions.size >= 3)
