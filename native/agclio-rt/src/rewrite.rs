@@ -31,9 +31,10 @@ use crate::sys::{
 
 pub const SVC0_INSN: u32 = 0xD400_0001;
 const B_OPCODE: u32 = 0x1400_0000;
+const BL_OPCODE: u32 = 0x9400_0000;
 const BRANCH_REACH: isize = 1isize << 27; // +-128 MiB
 const SAFE_HOLE_REACH: usize = 120 * 1024 * 1024; // 120 MiB margin for +-128 MiB `b`
-const LAZY_POOL_SIZE: usize = 128 * 1024; // 128 KiB (~560 trampolines per VMA)
+const LAZY_POOL_SIZE: usize = 128 * 1024; // 128 KiB (~8,000 16-byte stubs per VMA)
 const MAX_LAZY_REGIONS: usize = 64;
 
 // Guard window around agclio-rt's static link base (0x7000_0000).
@@ -41,7 +42,7 @@ const MONITOR_GUARD_LO: usize = 0x6F80_0000;
 const MONITOR_GUARD_HI: usize = 0x7080_0000;
 
 // Lock-free 8 x 32 KiB scratch stacks for trampoline dispatch (zero binary size cost in .bss).
-const TRAMP_STACK_COUNT: usize = 8;
+pub const TRAMP_STACK_COUNT: usize = 8;
 const TRAMP_STACK_SIZE: usize = 32 * 1024;
 
 #[repr(C, align(16))]
@@ -80,39 +81,26 @@ static mut LAZY_COUNT: usize = 0;
 static mut LAZY_REGIONS: [LazyRegion; MAX_LAZY_REGIONS] =
     [const { LazyRegion::empty() }; MAX_LAZY_REGIONS];
 
-// Trampoline template lives in `.rodata` (copied to RWX->RX pool, never executed in place)
-// so `.text.sigsys` remains strictly free of `x28` for `check_rt_abi.py`.
+// Shared trampoline + 16-byte per-site stub templates live in `.rodata` (copied into each
+// region's RX pool, never executed in place) so `.text.sigsys` remains strictly free of
+// `x28` for `check_rt_abi.py`.
+//
+// Callee-saved GPRs (`x19..x28`) are preserved by AArch64 AAPCS64 in our softfloat Rust
+// dispatcher, saving 160 bytes of stack traffic per syscall and shrinking per-site I-Cache
+// footprint from ~240 bytes to 16 bytes (15x).
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 global_asm!(
     ".section .rodata, \"a\", @progbits",
     ".balign 8",
-    ".global agclio_svc_tramp_tpl",
-    ".global agclio_svc_tramp_clone_back",
-    ".global agclio_svc_tramp_back",
-    ".global agclio_svc_tramp_disp",
-    ".global agclio_svc_tramp_tpl_end",
-    "agclio_svc_tramp_tpl:",
-    "    sub sp, sp, #272",
-    "    stp x16, x17, [sp, #128]",
+    ".global agclio_svc_shared_tpl",
+    ".global agclio_svc_shared_disp",
+    ".global agclio_svc_shared_tpl_end",
+    "agclio_svc_shared_tpl:",
     "    mrs x16, nzcv",
-    "    str x16, [sp, #256]",
-    // Thread-creation clone bypass: if a rewritten generic syscall() wrapper is called
-    // with SYS_CLONE (220) + CLONE_VM (0x100) without CLONE_VFORK (0x4000), run native
-    // svc #0 so the new thread lands directly on its guest stack without touching our frame.
     "    cmp w8, #220",
-    "    b.ne 2f",
-    "    tst x0, #0x100",
-    "    b.eq 2f",
-    "    tst x0, #0x4000",
-    "    b.ne 2f",
-    "    ldr x16, [sp, #256]",
-    "    msr nzcv, x16",
-    "    ldp x16, x17, [sp, #128]",
-    "    add sp, sp, #272",
-    "    svc #0",
-    "agclio_svc_tramp_clone_back:",
-    "    brk #0",
+    "    b.eq 3f",
     "2:",
+    "    sub sp, sp, #176",
     "    stp x0, x1, [sp, #0]",
     "    stp x2, x3, [sp, #16]",
     "    stp x4, x5, [sp, #32]",
@@ -121,45 +109,75 @@ global_asm!(
     "    stp x10, x11, [sp, #80]",
     "    stp x12, x13, [sp, #96]",
     "    stp x14, x15, [sp, #112]",
-    "    stp x18, x19, [sp, #144]",
-    "    stp x20, x21, [sp, #160]",
-    "    stp x22, x23, [sp, #176]",
-    "    stp x24, x25, [sp, #192]",
-    "    stp x26, x27, [sp, #208]",
-    "    stp x28, x29, [sp, #224]",
-    "    add x16, sp, #272",
-    "    stp x30, x16, [sp, #240]",
+    "    stp x17, x18, [sp, #128]",
+    "    stp x29, x30, [sp, #144]",
+    "    add x17, sp, #192",
+    "    stp x16, x17, [sp, #160]",
     "    mov x0, sp",
-    "    add x1, sp, #248",
-    "    ldr x16, agclio_svc_tramp_disp",
+    "    add x1, sp, #168",
+    "    ldr x16, agclio_svc_shared_disp",
     "    blr x16",
     "    str x0, [sp, #0]",
-    "    ldp x0, x1, [sp, #0]",
-    "    ldp x2, x3, [sp, #16]",
-    "    ldp x4, x5, [sp, #32]",
-    "    ldp x6, x7, [sp, #48]",
-    "    ldp x8, x9, [sp, #64]",
-    "    ldp x10, x11, [sp, #80]",
-    "    ldp x12, x13, [sp, #96]",
-    "    ldp x14, x15, [sp, #112]",
-    "    ldp x18, x19, [sp, #144]",
-    "    ldp x20, x21, [sp, #160]",
-    "    ldp x22, x23, [sp, #176]",
-    "    ldp x24, x25, [sp, #192]",
-    "    ldp x26, x27, [sp, #208]",
-    "    ldp x28, x29, [sp, #224]",
-    "    ldr x30, [sp, #240]",
-    "    ldr x16, [sp, #256]",
+    "    ldp x16, x17, [sp, #160]",
     "    msr nzcv, x16",
-    "    ldp x16, x17, [sp, #128]",
-    "    add sp, sp, #272",
-    "agclio_svc_tramp_back:",
-    "    brk #0",
+    "    ldp x29, x30, [sp, #144]",
+    "    ldp x17, x18, [sp, #128]",
+    "    ldp x14, x15, [sp, #112]",
+    "    ldp x12, x13, [sp, #96]",
+    "    ldp x10, x11, [sp, #80]",
+    "    ldp x8, x9, [sp, #64]",
+    "    ldp x6, x7, [sp, #48]",
+    "    ldp x4, x5, [sp, #32]",
+    "    ldp x2, x3, [sp, #16]",
+    "    ldp x0, x1, [sp, #0]",
+    "    add sp, sp, #176",
+    "    ret",
+    // Out-of-line thread-creation clone bypass: if a rewritten generic syscall() wrapper is
+    // called with SYS_CLONE (220) + CLONE_VM (0x100) without CLONE_VFORK (0x4000), copy the
+    // stub's saved (guest_x16, guest_x30) onto child's new stack so both parent and child
+    // cleanly unwind through stub+8 (`ldp x16, x30, [sp], #16; b ret_site`).
+    "3:",
+    "    tst x0, #0x100",
+    "    b.eq 2b",
+    "    tst x0, #0x4000",
+    "    b.ne 2b",
+    "    cmp x1, #4096",
+    "    b.lo 4f",
+    "    sub sp, sp, #32",
+    "    stp x17, x18, [sp, #0]",
+    "    str x16, [sp, #16]",
+    "    ldp x17, x18, [sp, #32]",
+    "    sub x1, x1, #16",
+    "    stp x17, x18, [x1, #0]",
+    "    ldr x16, [sp, #16]",
+    "    msr nzcv, x16",
+    "    ldp x17, x18, [sp, #0]",
+    "    add sp, sp, #32",
+    "    svc #0",
+    "    add x1, x1, #16",
+    "    ret",
+    "4:",
+    "    msr nzcv, x16",
+    "    svc #0",
+    "    ret",
     ".balign 8",
-    "agclio_svc_tramp_disp:",
+    "agclio_svc_shared_disp:",
     "    .quad 0",
-    "agclio_svc_tramp_tpl_end:",
-    // Stack switch helper: agclio_tramp_run_on_stack(newsp, fn, a0, a1) -> isize
+    "agclio_svc_shared_tpl_end:",
+    ".balign 4",
+    ".global agclio_svc_stub_tpl",
+    ".global agclio_svc_stub_bl",
+    ".global agclio_svc_stub_back",
+    ".global agclio_svc_stub_tpl_end",
+    "agclio_svc_stub_tpl:",
+    "    stp x16, x30, [sp, #-16]!",
+    "agclio_svc_stub_bl:",
+    "    brk #0",
+    "    ldp x16, x30, [sp], #16",
+    "agclio_svc_stub_back:",
+    "    brk #0",
+    "agclio_svc_stub_tpl_end:",
+    // Stack switch helper: agclio_tramp_run_on_stack(newsp, fn, a0, a1, slot_idx) -> isize
     ".section .text, \"ax\", @progbits",
     ".balign 16",
     ".global agclio_tramp_run_on_stack",
@@ -170,6 +188,7 @@ global_asm!(
     "    stp x10, x30, [sp, #-16]!",
     "    mov x0, x2",
     "    mov x1, x3",
+    "    mov x2, x4",
     "    blr x9",
     "    ldp x10, x30, [sp], #16",
     "    mov sp, x10",
@@ -178,16 +197,19 @@ global_asm!(
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 unsafe extern "C" {
-    static agclio_svc_tramp_tpl: u8;
-    static agclio_svc_tramp_clone_back: u8;
-    static agclio_svc_tramp_back: u8;
-    static agclio_svc_tramp_disp: u8;
-    static agclio_svc_tramp_tpl_end: u8;
+    static agclio_svc_shared_tpl: u8;
+    static agclio_svc_shared_disp: u8;
+    static agclio_svc_shared_tpl_end: u8;
+    static agclio_svc_stub_tpl: u8;
+    static agclio_svc_stub_bl: u8;
+    static agclio_svc_stub_back: u8;
+    static agclio_svc_stub_tpl_end: u8;
     fn agclio_tramp_run_on_stack(
         newsp: usize,
-        func: unsafe extern "C" fn(*mut u64, *mut u64) -> isize,
+        func: unsafe extern "C" fn(*mut u64, *mut u64, usize) -> isize,
         a0: *mut u64,
         a1: *mut u64,
+        slot_idx: usize,
     ) -> isize;
 }
 
@@ -199,6 +221,16 @@ pub fn encode_b(at: usize, target: usize) -> Option<u32> {
         return None;
     }
     Some(B_OPCODE | (((delta >> 2) as u32) & 0x03FF_FFFF))
+}
+
+/// Encode AArch64 `bl <target>` at `at`. Returns `None` if out of +-128 MiB range.
+#[inline]
+pub fn encode_bl(at: usize, target: usize) -> Option<u32> {
+    let delta = (target as isize).wrapping_sub(at as isize);
+    if delta < -BRANCH_REACH || delta >= BRANCH_REACH || (delta & 3) != 0 {
+        return None;
+    }
+    Some(BL_OPCODE | (((delta >> 2) as u32) & 0x03FF_FFFF))
 }
 
 #[inline]
@@ -256,12 +288,12 @@ fn is_hot_rewritable_syscall(nr: usize) -> bool {
     )
 }
 
-/// Run `inner(regs, user_sp)` on a 32 KiB `.bss` scratch stack if a slot is free,
-/// otherwise directly on the caller's stack.
+/// Run `inner(regs, user_sp, slot_idx)` on a 32 KiB `.bss` scratch stack if a slot is free,
+/// passing its exclusive `slot_idx` (or `usize::MAX` when falling back to the caller's stack).
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 #[inline]
 pub unsafe fn run_on_tramp_stack(
-    inner: unsafe extern "C" fn(*mut u64, *mut u64) -> isize,
+    inner: unsafe extern "C" fn(*mut u64, *mut u64, usize) -> isize,
     regs: *mut u64,
     user_sp: *mut u64,
 ) -> isize { unsafe {
@@ -284,11 +316,11 @@ pub unsafe fn run_on_tramp_stack(
     if let Some(idx) = slot {
         let base = (&raw mut TRAMP_STACKS as *mut TrampStack).add(idx) as usize;
         let top = (base + TRAMP_STACK_SIZE) & !15usize;
-        let ret = agclio_tramp_run_on_stack(top, inner, regs, user_sp);
+        let ret = agclio_tramp_run_on_stack(top, inner, regs, user_sp, idx);
         TRAMP_STACK_BUSY.fetch_and(!(1u8 << idx), Ordering::Release);
         ret
     } else {
-        inner(regs, user_sp)
+        inner(regs, user_sp, usize::MAX)
     }
 }}
 
@@ -451,8 +483,8 @@ unsafe fn find_vma_and_hole(site: usize, pagesz: usize) -> Option<(MapsVma, usiz
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 unsafe fn emit_trampoline(r: &mut LazyRegion, site: usize, pagesz: usize) -> Option<usize> { unsafe {
-    let tpl_start = (&agclio_svc_tramp_tpl as *const u8) as usize;
-    let tpl_end = (&agclio_svc_tramp_tpl_end as *const u8) as usize;
+    let tpl_start = (&agclio_svc_stub_tpl as *const u8) as usize;
+    let tpl_end = (&agclio_svc_stub_tpl_end as *const u8) as usize;
     let tsz = tpl_end - tpl_start;
     let aligned_tsz = (tsz + 7) & !7usize;
     if r.used + aligned_tsz > LAZY_POOL_SIZE {
@@ -460,12 +492,11 @@ unsafe fn emit_trampoline(r: &mut LazyRegion, site: usize, pagesz: usize) -> Opt
     }
     let slot = r.pool + r.used;
     let ret_site = site + 4;
-    let clone_back_off = (&agclio_svc_tramp_clone_back as *const u8) as usize - tpl_start;
-    let back_off = (&agclio_svc_tramp_back as *const u8) as usize - tpl_start;
-    let disp_off = (&agclio_svc_tramp_disp as *const u8) as usize - tpl_start;
+    let bl_off = (&agclio_svc_stub_bl as *const u8) as usize - tpl_start;
+    let back_off = (&agclio_svc_stub_back as *const u8) as usize - tpl_start;
 
     let _entry_br = encode_b(site, slot)?;
-    let clone_back_br = encode_b(slot + clone_back_off, ret_site)?;
+    let bl_shared = encode_bl(slot + bl_off, r.pool)?;
     let back_br = encode_b(slot + back_off, ret_site)?;
 
     let p0 = page_down(slot, pagesz);
@@ -475,9 +506,8 @@ unsafe fn emit_trampoline(r: &mut LazyRegion, site: usize, pagesz: usize) -> Opt
     }
 
     core::ptr::copy_nonoverlapping(tpl_start as *const u8, slot as *mut u8, tsz);
-    *((slot + clone_back_off) as *mut u32) = clone_back_br;
+    *((slot + bl_off) as *mut u32) = bl_shared;
     *((slot + back_off) as *mut u32) = back_br;
-    *((slot + disp_off) as *mut u64) = (agclio_tramp_dispatch as *const () as usize) as u64;
     flush_icache(slot, tsz);
 
     let _ = syscall3(SYS_MPROTECT, p0, p1 - p0, PROT_READ | PROT_EXEC);
@@ -486,7 +516,7 @@ unsafe fn emit_trampoline(r: &mut LazyRegion, site: usize, pagesz: usize) -> Opt
 }}
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
-unsafe fn alloc_pool_at(hole: usize, pagesz: usize) -> Option<usize> { unsafe {
+unsafe fn alloc_pool_at(hole: usize, pagesz: usize) -> Option<(usize, usize)> { unsafe {
     if hole == 0 || overlaps_monitor(hole, hole + LAZY_POOL_SIZE) {
         return None;
     }
@@ -507,13 +537,27 @@ unsafe fn alloc_pool_at(hole: usize, pagesz: usize) -> Option<usize> { unsafe {
         let _ = syscall2(SYS_MUNMAP, addr, LAZY_POOL_SIZE);
         return None;
     }
-    // Probe execmem immediately; if Android SELinux denies RW->RX, turn off lazy rewrite globally.
+    // Emit the region's shared trampoline at offset 0 while still RW, then flip to RX
+    // (simultaneously probing Android SELinux execmem with zero extra mprotect).
+    let shared_start = (&agclio_svc_shared_tpl as *const u8) as usize;
+    let shared_end = (&agclio_svc_shared_tpl_end as *const u8) as usize;
+    let shared_sz = shared_end - shared_start;
+    let disp_off = (&agclio_svc_shared_disp as *const u8) as usize - shared_start;
+    let used = (shared_sz + 15) & !15usize;
+    if used > pagesz {
+        let _ = syscall2(SYS_MUNMAP, addr, LAZY_POOL_SIZE);
+        return None;
+    }
+    core::ptr::copy_nonoverlapping(shared_start as *const u8, addr as *mut u8, shared_sz);
+    *((addr + disp_off) as *mut u64) = (agclio_tramp_dispatch as *const () as usize) as u64;
+    flush_icache(addr, shared_sz);
+
     if syscall3(SYS_MPROTECT, addr, pagesz, PROT_READ | PROT_EXEC) < 0 {
         let _ = syscall2(SYS_MUNMAP, addr, LAZY_POOL_SIZE);
         LAZY_OFF.store(1, Ordering::Release);
         return None;
     }
-    Some(addr)
+    Some((addr, used))
 }}
 
 /// Attempt to lazily rewrite a trapped `svc #0` site at `site` (`si_call_addr - 4`) to `b tramp`.
@@ -562,17 +606,17 @@ pub unsafe fn try_lazy_rewrite_site(site: usize, nr: usize) { unsafe {
             return;
         };
         let usable = vma.private && (vma.prot & PROT_EXEC) != 0 && hole != 0;
-        let pool = if usable {
-            alloc_pool_at(hole, pagesz).unwrap_or(0)
+        let (pool, used) = if usable {
+            alloc_pool_at(hole, pagesz).unwrap_or((0, 0))
         } else {
-            0
+            (0, 0)
         };
         regions[count] = LazyRegion {
             lo: vma.lo,
             hi: vma.hi,
             prot: vma.prot,
             pool,
-            used: 0,
+            used,
             live: pool != 0,
         };
         *(&raw mut LAZY_COUNT) = count + 1;
@@ -703,6 +747,9 @@ mod tests {
         // Out of +-128 MiB reach rejected
         assert_eq!(encode_b(0x1000, 0x1000 + (128 * 1024 * 1024)), None);
         assert_eq!(encode_b(0x1000_0000, 0x1000_0000 - (128 * 1024 * 1024) - 4), None);
+        // BL encoding forward/backward
+        assert_eq!(encode_bl(0x1000, 0x1010), Some(0x9400_0004));
+        assert_eq!(encode_bl(0x1004, 0x1000), Some(0x97FF_FFFF));
     }
 
     #[test]

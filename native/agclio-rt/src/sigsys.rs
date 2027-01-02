@@ -77,10 +77,15 @@ static SCRATCH_BUSY: AtomicU32 = AtomicU32::new(0);
 // Called only after successful exec on its new stack with exclusive mm.
 pub(crate) fn reset_scratch_after_exec(){
     SCRATCH_BUSY.store(0,Ordering::Release);
+    bump_nonlink_gen();
     crate::elf::loader::reset_exec_work_after_exec();
     unsafe { crate::rewrite::reset_after_exec(); }
 }
 static mut SCRATCH_POOL: [ScratchSlot; SCRATCH_SLOTS] = [const { ScratchSlot::zeroed() }; SCRATCH_SLOTS];
+// Dedicated per-trampoline-stack scratch slots (1:1 with `rewrite::TRAMP_STACKS`),
+// avoiding a second atomic CAS/release on every trampolined single-path syscall.
+static mut TRAMP_SCRATCH: [ScratchSlot; crate::rewrite::TRAMP_STACK_COUNT] =
+    [const { ScratchSlot::zeroed() }; crate::rewrite::TRAMP_STACK_COUNT];
 
 struct ScratchGuard {
     idx: usize,
@@ -131,34 +136,9 @@ impl Drop for ScratchGuard {
     }
 }
 
-/// Lock-free 2048-slot negative-symlink cache in `.bss` (16 KiB).
-const NONLINK_SLOTS: usize = 2048;
-static NONLINK_GEN: AtomicU64 = AtomicU64::new(1);
-static NONLINK_CACHE: [AtomicU64; NONLINK_SLOTS] = [const { AtomicU64::new(0) }; NONLINK_SLOTS];
-
-#[inline]
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        h ^= bytes[i] as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        i += 1;
-    }
-    h
-}
-
-#[inline]
-fn nonlink_key(host_path: &[u8], r#gen: u64) -> (usize, u64) {
-    let h = fnv1a_64(host_path);
-    let slot = (h as usize) & (NONLINK_SLOTS - 1);
-    let tag = (h ^ r#gen.wrapping_mul(0x9e37_79b9_7f4a_7c15)) | 1;
-    (slot, tag)
-}
-
 #[inline]
 fn bump_nonlink_gen() {
-    NONLINK_GEN.fetch_add(1, Ordering::AcqRel);
+    crate::path_cache::invalidate_all();
 }
 
 /// Per-slot seqlock-protected AF_UNIX bind table in `.bss` (zero heap).
@@ -444,6 +424,70 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_MKNODAT as u32,
 ];
 
+const FAKE_ROOT_SYSCALLS: &[u32] = &[
+    SYS_FSTAT as u32,
+    SYS_GETUID as u32,
+    SYS_GETEUID as u32,
+    SYS_GETGID as u32,
+    SYS_GETEGID as u32,
+    SYS_GETRESUID as u32,
+    SYS_GETRESGID as u32,
+    SYS_FCHOWN as u32,
+    SYS_SETUID as u32,
+    SYS_SETGID as u32,
+    SYS_SETREUID as u32,
+    SYS_SETREGID as u32,
+    SYS_SETRESUID as u32,
+    SYS_SETRESGID as u32,
+    SYS_SETFSUID as u32,
+    SYS_SETFSGID as u32,
+    SYS_SETGROUPS as u32,
+];
+
+const SINGLE_PATH_SYSCALLS: &[u32] = &[
+    SYS_GETCWD as u32,
+    SYS_CHDIR as u32,
+    SYS_STATFS as u32,
+    SYS_TRUNCATE as u32,
+    SYS_INOTIFY_ADD_WATCH as u32,
+    SYS_OPENAT as u32,
+    SYS_NEWFSTATAT as u32,
+    SYS_STATX as u32,
+    SYS_FACCESSAT as u32,
+    SYS_FACCESSAT2 as u32,
+    SYS_READLINKAT as u32,
+    SYS_MKDIRAT as u32,
+    SYS_MKNODAT as u32,
+    SYS_UNLINKAT as u32,
+    SYS_SYMLINKAT as u32,
+    SYS_FCHMODAT as u32,
+    SYS_FCHMODAT2 as u32,
+    SYS_UTIMENSAT as u32,
+    SYS_FCHOWNAT as u32,
+];
+
+const fn build_nr_bitmap(nrs: &[u32]) -> [u64; 8] {
+    let mut map = [0u64; 8];
+    let mut i = 0usize;
+    while i < nrs.len() {
+        let nr = nrs[i] as usize;
+        if nr < 512 {
+            map[nr >> 6] |= 1u64 << (nr & 63);
+        }
+        i += 1;
+    }
+    map
+}
+
+#[inline(always)]
+const fn bitmap_has(map: &[u64; 8], nr: usize) -> bool {
+    nr < 512 && ((map[nr >> 6] >> (nr & 63)) & 1) != 0
+}
+
+const TRAPPED_BITMAP: [u64; 8] = build_nr_bitmap(TRAPPED_SYSCALLS);
+const FAKE_ROOT_BITMAP: [u64; 8] = build_nr_bitmap(FAKE_ROOT_SYSCALLS);
+const SINGLE_PATH_BITMAP: [u64; 8] = build_nr_bitmap(SINGLE_PATH_SYSCALLS);
+
 /// Install the `SIGSYS` handler and `nr`-first seccomp BPF filter.
 pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     // Install a dedicated 64 KiB alternate signal stack for SIGSYS delivery.
@@ -532,25 +576,7 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     // Only trap fake_root identity/ownership syscalls when fake_root is enabled;
     // otherwise leave them on kernel SECCOMP_CACHE with zero trap overhead.
     if (&*(&raw const RUNTIME_CFG)).fake_root {
-        for &nr in &[
-            SYS_FSTAT as u32,
-            SYS_GETUID as u32,
-            SYS_GETEUID as u32,
-            SYS_GETGID as u32,
-            SYS_GETEGID as u32,
-            SYS_GETRESUID as u32,
-            SYS_GETRESGID as u32,
-            SYS_FCHOWN as u32,
-            SYS_SETUID as u32,
-            SYS_SETGID as u32,
-            SYS_SETREUID as u32,
-            SYS_SETREGID as u32,
-            SYS_SETRESUID as u32,
-            SYS_SETRESGID as u32,
-            SYS_SETFSUID as u32,
-            SYS_SETFSGID as u32,
-            SYS_SETGROUPS as u32,
-        ] {
+        for &nr in FAKE_ROOT_SYSCALLS {
             prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
             i += 1;
         }
@@ -938,6 +964,21 @@ unsafe fn resolve_guest_path_impl(
         return Err(-ENAMETOOLONG);
     }
 
+    // Capture generation before reading any filesystem state so concurrent mutations
+    // invalidate any entry stored at the end of this walk.
+    let cache_gen = crate::path_cache::current_gen();
+    if let Some(hit) = crate::path_cache::lookup_resolved_path(
+        base_guest,
+        raw_path,
+        follow_last,
+        cache_gen,
+        guest_out,
+        host_out,
+    ) {
+        return Ok(hit);
+    }
+    let mut cacheable = true;
+
     // Right-aligned remaining path queue so symlink targets can be prepended in-place.
     let mut rem_pos = PATH_MAX - raw_path.len();
     rem[rem_pos..PATH_MAX].copy_from_slice(raw_path);
@@ -1010,6 +1051,7 @@ unsafe fn resolve_guest_path_impl(
             // `execve("/proc/self/exe", ...)` (e.g. BusyBox standalone applets) and `open`/`stat`
             // on `/proc/self/exe` target the guest binary instead of host `agclio-rt`.
             if is_self_exe(&guest_out[..cur_len]) && GUEST_EXEC_PATH_LEN > 0 {
+                cacheable = false;
                 symlinks_followed += 1;
                 if symlinks_followed > 16 {
                     return Err(-ELOOP);
@@ -1037,10 +1079,13 @@ unsafe fn resolve_guest_path_impl(
             }
             let tr = guest_to_host(cfg, &guest_out[..cur_len], host_out).ok_or(-ENAMETOOLONG)?;
             if tr.kind != MountKind::VirtualProcSys {
-                let r#gen = NONLINK_GEN.load(Ordering::Acquire);
-                let (cslot, ctag) = nonlink_key(&host_out[..tr.host_len], r#gen);
-                let rl = if NONLINK_CACHE[cslot].load(Ordering::Relaxed) == ctag {
+                let host_slice = &host_out[..tr.host_len];
+                let rl = if crate::path_cache::is_nonlink_cached(host_slice, cache_gen) {
                     -EINVAL
+                } else if let Some(tlen) =
+                    crate::path_cache::lookup_symlink(host_slice, cache_gen, link_buf)
+                {
+                    tlen as isize
                 } else {
                     let r = syscall4(
                         SYS_READLINKAT,
@@ -1050,7 +1095,15 @@ unsafe fn resolve_guest_path_impl(
                         link_buf.len() - 1,
                     );
                     if r == -EINVAL {
-                        NONLINK_CACHE[cslot].store(ctag, Ordering::Relaxed);
+                        crate::path_cache::record_nonlink(host_slice, cache_gen);
+                    } else if r > 0 {
+                        crate::path_cache::store_symlink(
+                            host_slice,
+                            &link_buf[..r as usize],
+                            cache_gen,
+                        );
+                    } else {
+                        cacheable = false;
                     }
                     r
                 };
@@ -1092,6 +1145,17 @@ unsafe fn resolve_guest_path_impl(
     }
     guest_out[cur_len] = 0;
     let tr = guest_to_host(cfg, &guest_out[..cur_len], host_out).ok_or(-ENAMETOOLONG)?;
+    if cacheable && tr.kind != MountKind::VirtualProcSys {
+        crate::path_cache::store_resolved_path(
+            base_guest,
+            raw_path,
+            follow_last,
+            cache_gen,
+            &guest_out[..cur_len],
+            &host_out[..tr.host_len],
+            tr.kind,
+        );
+    }
     Ok((cur_len, tr.host_len, tr.kind))
 }}
 
@@ -1484,7 +1548,7 @@ unsafe fn openat2_beneath(cfg:&RuntimeConfig,dirfd:isize,raw:&[u8],how:&[u64;3])
 // resolve=0 uses the existing guest translator. BENEATH uses a pinned
 // native directory only when one physical subtree represents the guest.
 #[inline(never)]
-unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
+unsafe fn handle_openat2(cfg:&RuntimeConfig,x:&[u64;9])->isize {unsafe {
     const HOW_SIZE:usize=24;
     let len=x[3] as usize;
     if len<HOW_SIZE{return -EINVAL;}
@@ -1588,9 +1652,18 @@ unsafe fn write_fake_root_res_ids(r_ptr: usize, e_ptr: usize, s_ptr: usize) { un
 }}
 
 #[inline(never)]
-unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> isize { unsafe {
     let mut scratch = match ScratchGuard::acquire() {Ok(s)=>s,Err(e)=>return e};
-    let slot = scratch.slot_mut();
+    handle_single_path_with_slot(cfg, nr, x, scratch.slot_mut())
+}}
+
+#[inline(never)]
+unsafe fn handle_single_path_with_slot(
+    cfg: &RuntimeConfig,
+    nr: usize,
+    x: &[u64; 9],
+    slot: &mut ScratchSlot,
+) -> isize { unsafe {
     let g = &mut slot.g;
     let h = &mut slot.h;
     match nr {
@@ -1957,7 +2030,7 @@ unsafe fn handle_single_path(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> i
 }}
 
 #[inline]
-unsafe fn invoke_sockaddr_in(nr: usize, x: &[u64; 31], addr: usize, addrlen: usize) -> isize { unsafe {
+unsafe fn invoke_sockaddr_in(nr: usize, x: &[u64; 9], addr: usize, addrlen: usize) -> isize { unsafe {
     if nr == SYS_SENDTO {
         syscall6(
             SYS_SENDTO,
@@ -1974,7 +2047,7 @@ unsafe fn invoke_sockaddr_in(nr: usize, x: &[u64; 31], addr: usize, addrlen: usi
 }}
 
 #[inline(never)]
-unsafe fn handle_sockaddr(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_sockaddr(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> isize { unsafe {
     let (addr_ptr, addrlen) = if nr == SYS_SENDTO {
         (x[4] as usize, x[5] as usize)
     } else {
@@ -2108,7 +2181,7 @@ unsafe fn handle_sockaddr(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isiz
 }}
 
 #[inline(never)]
-unsafe fn handle_sockname_out(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_sockname_out(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> isize { unsafe {
     let (addr_ptr, addrlen_ptr) = if nr == SYS_RECVFROM {
         (x[4] as usize, x[5] as usize)
     } else {
@@ -2224,7 +2297,7 @@ unsafe fn handle_sockname_out(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> 
 }}
 
 #[inline(never)]
-unsafe fn handle_getdents64(x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_getdents64(x: &[u64; 9]) -> isize { unsafe {
     let dirp = x[1] as *mut u8;
     if dirp.is_null() {
         return syscall3(SYS_GETDENTS64, x[0] as usize, x[1] as usize, x[2] as usize);
@@ -2263,7 +2336,7 @@ unsafe fn handle_getdents64(x: &[u64; 31]) -> isize { unsafe {
 }}
 
 #[inline(never)]
-unsafe fn handle_rename(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_rename(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> isize { unsafe {
     let mut scratch = match ScratchGuard::acquire() {Ok(s)=>s,Err(e)=>return e};
     let slot = scratch.slot_mut();
     let (_, _, sk) = match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, &mut slot.g, &mut slot.h, &mut slot.path) {
@@ -2483,7 +2556,7 @@ unsafe fn handle_rootfs_l2s_link(
 const LINK_AT_EMPTY_PATH:usize=0x1000;
 
 #[inline(never)]
-unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
+unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;9])->isize {unsafe {
     let flags=x[4] as usize;
     if flags&!(LINK_AT_EMPTY_PATH|AT_SYMLINK_FOLLOW)!=0{return -EINVAL;}
     let fd=x[0] as i32 as isize;
@@ -2545,7 +2618,7 @@ unsafe fn link_tmpfile_fd(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
 }}
 
 #[inline(never)]
-unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_linkat(cfg: &RuntimeConfig, x: &[u64; 9]) -> isize { unsafe {
     if x[4] as usize&LINK_AT_EMPTY_PATH!=0 {
         let mut first=[0u8;1];
         if let Err(e)=crate::guest_memory::read_exact(x[1] as usize,&mut first){return e;}
@@ -2730,7 +2803,7 @@ unsafe fn exec_at_open_path(cfg:&RuntimeConfig,raw:&[u8],nofollow:bool,guest:&mu
 }}
 
 #[inline(never)]
-unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
+unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;9])->isize {unsafe {
     let dirfd=x[0] as i32 as isize;
     let flags=x[4] as u32 as usize;
     if flags&!(EXEC_AT_EMPTY_PATH|AT_SYMLINK_NOFOLLOW)!=0{return -EINVAL;}
@@ -2796,7 +2869,7 @@ unsafe fn handle_execveat(cfg:&RuntimeConfig,x:&[u64;31])->isize {unsafe {
 }}
 
 #[inline(never)]
-unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> isize { unsafe {
+unsafe fn handle_exec(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> isize { unsafe {
     if nr==SYS_EXECVEAT{return handle_execveat(cfg,x);}
     let mut work=match ExecWorkGuard::acquire(){Ok(v)=>v,Err(e)=>return e};
     let addr=work.addr();
@@ -3121,45 +3194,20 @@ pub unsafe extern "C" fn agclio_sigsys_entry(
     {
         return;
     }
-    mctx.regs[0] = agclio_sigsys_dispatch(nr, &mut mctx.regs, &mut mctx.sp) as u64;
+    let x9 = &mut *(mctx.regs.as_mut_ptr() as *mut [u64; 9]);
+    mctx.regs[0] = agclio_sigsys_dispatch(nr, x9, &mut mctx.sp) as u64;
     if !small_alt && si.call_addr >= 4 {
         crate::rewrite::try_lazy_rewrite_site(si.call_addr - 4, nr);
     }
 }}
 
 #[inline]
-fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
-    let nr32 = nr as u32;
-    let mut i = 0usize;
-    while i < TRAPPED_SYSCALLS.len() {
-        if TRAPPED_SYSCALLS[i] == nr32 {
-            return true;
-        }
-        i += 1;
+fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 9]) -> bool {
+    if bitmap_has(&TRAPPED_BITMAP, nr) {
+        return true;
     }
-    if cfg.fake_root {
-        if matches!(
-            nr,
-            SYS_FSTAT
-                | SYS_GETUID
-                | SYS_GETEUID
-                | SYS_GETGID
-                | SYS_GETEGID
-                | SYS_GETRESUID
-                | SYS_GETRESGID
-                | SYS_FCHOWN
-                | SYS_SETUID
-                | SYS_SETGID
-                | SYS_SETREUID
-                | SYS_SETREGID
-                | SYS_SETRESUID
-                | SYS_SETRESGID
-                | SYS_SETFSUID
-                | SYS_SETFSGID
-                | SYS_SETGROUPS
-        ) {
-            return true;
-        }
+    if cfg.fake_root && bitmap_has(&FAKE_ROOT_BITMAP, nr) {
+        return true;
     }
     if nr == crate::exec_reclaim::SYS_SET_ROBUST_LIST && !crate::exec_reclaim::robust_get_supported() {
         return true;
@@ -3180,8 +3228,12 @@ fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
 }
 
 #[inline(never)]
-unsafe extern "C" fn agclio_tramp_dispatch_inner(regs: *mut u64, user_sp: *mut u64) -> isize { unsafe {
-    let x = &mut *(regs as *mut [u64; 31]);
+unsafe extern "C" fn agclio_tramp_dispatch_inner(
+    regs: *mut u64,
+    user_sp: *mut u64,
+    tramp_slot: usize,
+) -> isize { unsafe {
+    let x = &mut *(regs as *mut [u64; 9]);
     let sp = &mut *user_sp;
     let nr = x[8] as usize;
     if matches!(
@@ -3192,6 +3244,9 @@ unsafe extern "C" fn agclio_tramp_dispatch_inner(regs: *mut u64, user_sp: *mut u
     }
     let cfg = &*(&raw const RUNTIME_CFG);
     if is_trapped_by_filter(cfg, nr, x) {
+        if tramp_slot < crate::rewrite::TRAMP_STACK_COUNT && bitmap_has(&SINGLE_PATH_BITMAP, nr) {
+            return handle_single_path_with_slot(cfg, nr, x, &mut TRAMP_SCRATCH[tramp_slot]);
+        }
         agclio_sigsys_dispatch(nr, x, sp)
     } else {
         syscall6(
@@ -3215,7 +3270,7 @@ pub unsafe extern "C" fn agclio_tramp_dispatch(regs: *mut u64, user_sp: *mut u64
 #[unsafe(link_section = ".sigsys.text")]
 pub unsafe extern "C" fn agclio_sigsys_dispatch(
     nr: usize,
-    x: &mut [u64; 31],
+    x: &mut [u64; 9],
     user_sp: &mut u64,
 ) -> isize { unsafe {
     let cfg = &*(&raw const RUNTIME_CFG);
@@ -3706,5 +3761,16 @@ mod tests {
         }
         assert_eq!(ruid, 0);
         assert_eq!(suid, 0);
+    }
+
+    #[test]
+    fn syscall_bitmaps_match_tables_exactly() {
+        for nr in 0usize..512 {
+            let nr32 = nr as u32;
+            assert_eq!(bitmap_has(&TRAPPED_BITMAP, nr), TRAPPED_SYSCALLS.contains(&nr32));
+            assert_eq!(bitmap_has(&FAKE_ROOT_BITMAP, nr), FAKE_ROOT_SYSCALLS.contains(&nr32));
+            assert_eq!(bitmap_has(&SINGLE_PATH_BITMAP, nr), SINGLE_PATH_SYSCALLS.contains(&nr32));
+        }
+        assert!(!bitmap_has(&TRAPPED_BITMAP, 512));
     }
 }

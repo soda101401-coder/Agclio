@@ -9,6 +9,7 @@ mod exec_reclaim;
 mod guest_memory;
 pub mod fmt;
 pub mod path;
+pub mod path_cache;
 pub mod procfs_fallback;
 pub mod tty;
 
