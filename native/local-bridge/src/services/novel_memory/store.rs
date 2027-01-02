@@ -2017,23 +2017,6 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(dead_code)]
-pub fn build_adjacency(snap: &MemorySnapshot) -> HashMap<String, Vec<MemoryEdge>> {
-    let mut adj: HashMap<String, Vec<MemoryEdge>> = HashMap::new();
-    for edge in snap.edges.values() {
-        if edge.validity != Validity::Active {
-            continue;
-        }
-        adj.entry(edge.from_id.clone())
-            .or_default()
-            .push(edge.clone());
-        adj.entry(edge.to_id.clone())
-            .or_default()
-            .push(edge.clone());
-    }
-    adj
-}
-
 fn has_valid_finalized_prose_ref(refs: &[SourceRef]) -> bool {
     refs.iter().any(|r| {
         let path = r.file_path.trim().to_lowercase();

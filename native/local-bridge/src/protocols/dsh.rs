@@ -4,8 +4,8 @@
 use super::{obj_bool, obj_content_str, obj_str};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde::Serialize;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use url::Url;
@@ -90,16 +90,6 @@ pub enum DshHostEvent {
         event_type: String,
         raw: Value,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DshModelInfo {
-    pub id: String,
-    pub display_name: String,
-    pub available: bool,
-    pub efforts: Vec<String>,
-    pub supports_images: Option<bool>,
 }
 
 pub fn validate_endpoint(endpoint: &str) -> Result<(), DshProtocolError> {
@@ -387,73 +377,6 @@ pub fn localized_text(el: &Value) -> Option<String> {
     }
 }
 
-pub fn extract_model_efforts(obj: &Map<String, Value>) -> Vec<String> {
-    let candidate = obj
-        .get("reasoning")
-        .and_then(Value::as_object)
-        .and_then(|r| r.get("efforts").or_else(|| r.get("levels")))
-        .or_else(|| obj.get("reasoningEfforts"))
-        .or_else(|| obj.get("reasoning_efforts"))
-        .or_else(|| obj.get("thinkingLevels"))
-        .or_else(|| obj.get("effortLevels"))
-        .and_then(Value::as_array);
-    let Some(arr) = candidate else {
-        return Vec::new();
-    };
-    arr.iter()
-        .filter_map(|item| match item {
-            Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
-            Value::Object(m) => obj_str(m, "id")
-                .or_else(|| obj_str(m, "value"))
-                .or_else(|| obj_str(m, "level"))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned),
-            _ => None,
-        })
-        .collect()
-}
-
-pub fn extract_supports_images(obj: &Map<String, Value>) -> Option<bool> {
-    for key in ["supportsImages", "supports_images", "imageInput", "image_input"] {
-        if let Some(b) = obj_bool(obj, key) {
-            return Some(b);
-        }
-    }
-    if let Some(caps) = obj.get("capabilities").and_then(Value::as_object) {
-        for key in ["image", "vision", "supportsImages"] {
-            if let Some(b) = obj_bool(caps, key) {
-                return Some(b);
-            }
-        }
-    }
-    let modalities = obj
-        .get("inputModalities")
-        .or_else(|| obj.get("input_modalities"))
-        .or_else(|| obj.get("input"))
-        .or_else(|| {
-            obj.get("capabilities")
-                .and_then(Value::as_object)
-                .and_then(|c| c.get("inputModalities"))
-        })
-        .or_else(|| {
-            obj.get("modalities")
-                .and_then(Value::as_object)
-                .and_then(|m| m.get("input"))
-        })
-        .and_then(Value::as_array);
-    if let Some(arr) = modalities {
-        if !arr.is_empty() {
-            return Some(
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .any(|s| s.eq_ignore_ascii_case("image")),
-            );
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,17 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn extracts_localized_text_efforts_and_image_modalities() {
+    fn extracts_localized_text() {
         assert_eq!(
             localized_text(&json!({"en": "Hi", "zh-CN": "你好"})).as_deref(),
             Some("你好")
         );
-        let model: Map<String, Value> = serde_json::from_value(json!({
-            "reasoning": { "levels": [{"id": "low"}, {"level": "high"}] },
-            "modalities": { "input": ["text", "image"] }
-        }))
-        .unwrap();
-        assert_eq!(extract_model_efforts(&model), vec!["low", "high"]);
-        assert_eq!(extract_supports_images(&model), Some(true));
     }
 }

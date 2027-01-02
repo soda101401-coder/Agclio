@@ -266,11 +266,6 @@ fn extract_codex_user_attachments(
     out
 }
 
-#[allow(dead_code)]
-pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Option<SessionMessage> {
-    parse_codex_text_item_with_store(None, None, item, turn_id)
-}
-
 pub(crate) fn parse_codex_text_item_with_store(
     store: Option<&SessionStore>,
     key: Option<&SessionKey>,

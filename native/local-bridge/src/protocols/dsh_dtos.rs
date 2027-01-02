@@ -15,7 +15,6 @@ pub use extensions::*;
 pub use model_catalog::*;
 
 use super::obj_str;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 fn obj_i64(map: &Map<String, Value>, key: &str) -> Option<i64> {
@@ -40,16 +39,6 @@ fn string_vec(val: Option<&Value>) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DshGoalState {
-    pub id: String,
-    pub revision: i64,
-    pub objective: String,
-    pub phase: String,
-    pub activation: Option<String>,
 }
 
 #[cfg(test)]

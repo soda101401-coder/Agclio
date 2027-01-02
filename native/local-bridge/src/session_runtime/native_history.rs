@@ -50,6 +50,13 @@ pub(crate) fn protobuf(value: &Value) -> Option<i64> {
     secs.checked_mul(1000)?.checked_add(nanos / 1_000_000).filter(|ms| *ms > 0)
 }
 
+/// Preserve the raw title; providers own any later cleaning or seed truncation.
+pub(super) fn summary_title_source<'a>(snapshot: &'a SessionSnapshot, fallback: &'a str) -> &'a str {
+    snapshot.canonical_meta.title.as_deref().filter(|s| !s.trim().is_empty())
+        .or_else(|| snapshot.messages.iter().find(|m| m.role == "user" && !m.text.trim().is_empty()).map(|m| m.text.as_str()))
+        .unwrap_or(fallback)
+}
+
 pub(super) fn summary_times(summary: &SessionSummary) -> (i64, i64) {
     let updated = millis(&summary.native_ext["updatedAtMs"]).unwrap_or(summary.updated_at_ms);
     let created = millis(&summary.native_ext["createdAtMs"]).unwrap_or(updated);
@@ -129,6 +136,22 @@ pub(super) fn project_catalog(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn history_title_source_preserves_native_whitespace_and_first_nonblank_user() {
+        use super::super::types::{ProviderId, SessionKey};
+        let mut snapshot=SessionSnapshot::empty(SessionKey::validated("default",ProviderId::Codex,"title").unwrap());
+        assert_eq!(summary_title_source(&snapshot,"Codex"),"Codex");
+        snapshot.messages=serde_json::from_value(json!([
+            {"id":"a","role":"assistant","text":"ignored"},
+            {"id":"empty","role":"user","text":" \t"},
+            {"id":"first","role":"user","text":"  First user  "},
+            {"id":"later","role":"user","text":"Later"}
+        ])).unwrap();
+        snapshot.canonical_meta.title=Some(" \n".into());
+        assert_eq!(summary_title_source(&snapshot,"Antigravity"),"  First user  ");
+        snapshot.canonical_meta.title=Some("  Native title  ".into());
+        assert_eq!(summary_title_source(&snapshot,"Codex"),"  Native title  ");
+    }
     #[test]
     fn reread_clock_is_not_conversation_activity() {
         use super::super::types::{SessionKey,ProviderId};
