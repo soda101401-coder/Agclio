@@ -358,6 +358,6 @@ internal fun LocalTerminalManager.openLinuxTerminalImpl(
 ) {
     managerScope.launch {
         com.agclio.data.remote.DataUiBridge.showToast(
-            context.getString(com.agclio.core.resources.R.string.linux_executor_retired_legacy), true, false)
+            context.getString(com.agclio.core.platform.R.string.linux_executor_retired_legacy), true, false)
     }
 }
