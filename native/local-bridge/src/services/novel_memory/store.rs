@@ -861,34 +861,33 @@ impl MemoryStore for JsonlGraphStore {
             .write()
             .map_err(|_| "memory snapshot lock poisoned".to_owned())?;
 
-        let mut affected: Vec<String> = Vec::new();
-        for node in guard.nodes.values() {
-            if node.validity != Validity::Active {
-                continue;
+        let source_changed = |sr: &SourceRef| {
+            if normalize_path(&sr.file_path) != target_norm {
+                return false;
             }
-            let matched = node.source_refs.iter().any(|sr| {
-                if normalize_path(&sr.file_path) != target_norm {
-                    return false;
+            match new_content_sha256 {
+                Some(new_hash) if !new_hash.trim().is_empty() => {
+                    sr.content_sha256.trim() != new_hash.trim()
                 }
-                match new_content_sha256 {
-                    Some(new_hash) if !new_hash.trim().is_empty() => {
-                        sr.content_sha256.trim() != new_hash.trim()
-                    }
-                    _ => true,
-                }
-            });
-            if matched {
-                affected.push(node.id.clone());
+                _ => true,
             }
-        }
+        };
+        let mut affected: Vec<String> = guard.nodes.values()
+            .filter(|node| node.validity == Validity::Active && node.source_refs.iter().any(source_changed))
+            .map(|node| node.id.clone()).collect();
+        let mut affected_edges: Vec<String> = guard.edges.values()
+            .filter(|edge| edge.validity == Validity::Active && edge.source_refs.iter().any(source_changed))
+            .map(|edge| edge.id.clone()).collect();
         affected.sort();
+        affected_edges.sort();
 
-        if !affected.is_empty() {
+        if !affected.is_empty() || !affected_edges.is_empty() {
             let event = LedgerEvent::MarkStale {
                 event_id: next_id("evt"),
                 timestamp: Utc::now().to_rfc3339(),
                 file_path: file_path.to_owned(),
                 affected_node_ids: affected.clone(),
+                affected_edge_ids: affected_edges.clone(),
                 reason: reason.to_owned(),
             };
             self.append_ledger_event(&event)?;
@@ -899,6 +898,7 @@ impl MemoryStore for JsonlGraphStore {
         Ok(MarkStaleResult {
             file_path: file_path.to_owned(),
             affected_node_ids: affected,
+            affected_edge_ids: affected_edges,
             reason: reason.to_owned(),
         })
     }
@@ -1229,12 +1229,13 @@ impl MemoryStore for JsonlGraphStore {
             if mfst_obs != target_obs {
                 continue;
             }
-            // Skip curated packets whose nodes became stale/superseded/archived after curation
+            // A packet's node and relationship evidence must both still be active.
             let all_live_active = packet.items.iter().all(|item| {
-                live_snap
-                    .nodes
-                    .get(&item.node_id)
+                live_snap.nodes.get(&item.node_id)
                     .is_some_and(|n| n.validity == Validity::Active)
+            }) && packet.edges.iter().all(|edge| {
+                live_snap.edges.get(&edge.edge_id)
+                    .is_some_and(|e| e.validity == Validity::Active)
             });
             if !all_live_active {
                 continue;
@@ -1307,7 +1308,9 @@ impl MemoryStore for JsonlGraphStore {
 
         let stale_res = self.mark_stale(&norm_rel, Some(&content_sha256), "prose_file_hash_changed")?;
         let stale_node_ids = stale_res.affected_node_ids;
-        let needs_extraction = existing_node_ids.is_empty() || !stale_node_ids.is_empty();
+        let stale_edge_ids = stale_res.affected_edge_ids;
+        let needs_extraction = existing_node_ids.is_empty() || !stale_node_ids.is_empty()
+            || !stale_edge_ids.is_empty();
 
         let chapter = chapter_label
             .map(str::trim)
@@ -1322,8 +1325,8 @@ impl MemoryStore for JsonlGraphStore {
             producer_role: producer_role.to_owned(),
             story_seq,
             content: format!(
-                "Synced finalized prose file '{norm_rel}' (story_seq={story_seq}, sha256={content_sha256}, needs_extraction={needs_extraction}, stale_count={}).",
-                stale_node_ids.len()
+                "Synced finalized prose file '{norm_rel}' (story_seq={story_seq}, sha256={content_sha256}, needs_extraction={needs_extraction}, stale_count={}, stale_edge_count={}).",
+                stale_node_ids.len(), stale_edge_ids.len()
             ),
             derived_from: Vec::new(),
             manifest_id: None,
@@ -1343,6 +1346,7 @@ impl MemoryStore for JsonlGraphStore {
             content_sha256,
             story_seq,
             stale_node_ids,
+            stale_edge_ids,
             existing_node_ids,
             needs_extraction,
             artifact_id: artifact.id,

@@ -318,6 +318,7 @@ internal fun firstUserFeed(conversationKey: String, messages: List<ChatMessage>)
     if (user.role != MessageRole.USER || user.isSupplement || messages.indices.any { index ->
             val message = messages[index]
             !message.belongsToFeed(conversationKey) ||
+                (message.role == MessageRole.SYSTEM && message.structuredBlocks.singleOrNull() is StructuredBlock.CompactionEvent) ||
                 (index != first && message.role != MessageRole.SYSTEM &&
                     (message.role != MessageRole.ASSISTANT || !message.isStreaming))
         }

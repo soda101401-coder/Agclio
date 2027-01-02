@@ -10,6 +10,24 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ChatFeedPrefixTest {
+    @Test
+    fun explicitCompactionReceiptsStayInSummaryPositionButOrdinarySystemRowsStayHidden() {
+        val messages = listOf(
+            ChatMessage(id = "system", conversationId = "c", role = MessageRole.SYSTEM, content = "private"),
+            ChatMessage(id = "acp", conversationId = "c", role = MessageRole.SYSTEM, content = "private partial",
+                structuredBlocks = listOf(StructuredBlock.CompactionEvent(id = "acp:compaction",
+                    status = com.agclio.domain.model.ExecutionState.CANCELED, summary = ""))),
+            ChatMessage(id = "dsh", conversationId = "c", role = MessageRole.SUMMARY, content = "Context compacted",
+                structuredBlocks = listOf(StructuredBlock.CompactionEvent(id = "dsh:compaction",
+                    status = com.agclio.domain.model.ExecutionState.FAILED, summary = "native failure"))),
+            ChatMessage(id = "legacy", conversationId = "c", role = MessageRole.SUMMARY, content = "historic summary"),
+        )
+        val rows = messages.flatMap(ChatFeedCache::getOrParse)
+        assertEquals(messages.drop(1).map { "summary_${it.id}" }, rows.map { it.key })
+        assertEquals(messages.drop(1), rows.map { (it as ChatFeedItem.Summary).message })
+        assertEquals(rows, messages.flatMap(ChatFeedCache.SessionParser()::getOrParse))
+    }
+
     private val modelName: (String) -> String = { it }
 
     private fun prompt(id: String, text: String = id, supplement: Boolean = false) = ChatMessage(

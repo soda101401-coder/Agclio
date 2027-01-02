@@ -488,6 +488,8 @@ pub struct TraceReport {
 pub struct MarkStaleResult {
     pub file_path: String,
     pub affected_node_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_edge_ids: Vec<String>,
     pub reason: String,
 }
 
@@ -532,6 +534,8 @@ pub enum LedgerEvent {
         timestamp: String,
         file_path: String,
         affected_node_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        affected_edge_ids: Vec<String>,
         reason: String,
     },
     StageAnchorCreated {
@@ -740,6 +744,8 @@ pub struct ProseSyncReport {
     pub content_sha256: String,
     pub story_seq: u64,
     pub stale_node_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale_edge_ids: Vec<String>,
     pub existing_node_ids: Vec<String>,
     pub needs_extraction: bool,
     pub artifact_id: String,

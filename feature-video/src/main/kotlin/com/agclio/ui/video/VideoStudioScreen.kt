@@ -593,6 +593,13 @@ fun VideoStudioScreen(
                     onRemoveOverlay = controller::removeOverlay,
                     onUpdatePipTrack = controller::updatePipTrack,
                     onRemovePipTrack = controller::removePipTrack,
+                    onRenameAsset = controller::renameAuxiliaryAsset,
+                    onRemoveAsset = controller::removeAuxiliaryAsset,
+                    assetMemoryEntries = state.assetMemoryEntries,
+                    isLoadingAssetMemory = state.isLoadingAssetMemory,
+                    onRefreshAssetMemory = controller::refreshAssetMemory,
+                    onDeleteAssetMemoryEntry = controller::deleteAssetMemoryEntry,
+                    onClearAssetMemory = controller::clearAssetMemory,
                     onDismiss = controller::dismissSheet,
                 )
             }

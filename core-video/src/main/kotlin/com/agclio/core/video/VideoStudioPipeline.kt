@@ -228,6 +228,33 @@ class VideoStudioPipeline(
         scope: VideoBridgeClient.Scope? = null,
     ): Boolean = bridgeClient.deleteSession(planId, scope)
 
+    suspend fun renameAsset(
+        planId: String,
+        assetId: String,
+        label: String?,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.AddedAssetResult = bridgeClient.renameAsset(planId, assetId, label, scope)
+
+    suspend fun removeAsset(
+        planId: String,
+        assetId: String,
+        force: Boolean = false,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSnapshot = bridgeClient.removeAsset(planId, assetId, force, scope)
+
+    suspend fun listAssetMemory(
+        scope: VideoBridgeClient.Scope? = null,
+    ): List<VideoBridgeClient.AssetMemoryEntry> = bridgeClient.listAssetMemory(scope)
+
+    suspend fun deleteAssetMemoryEntry(
+        fingerprint: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): Boolean = bridgeClient.deleteAssetMemoryEntry(fingerprint, scope)
+
+    suspend fun clearAssetMemory(
+        scope: VideoBridgeClient.Scope? = null,
+    ): Int = bridgeClient.clearAssetMemory(scope)
+
     suspend fun addAssetFromUri(
         planId: String,
         uri: Uri,

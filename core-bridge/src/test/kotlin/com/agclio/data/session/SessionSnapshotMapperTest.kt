@@ -13,6 +13,73 @@ import org.junit.Test
 
 class SessionSnapshotMapperTest {
     @Test
+    fun explicitNativeCompactionTerminalReceiptsMapWithoutReclassifyingOrdinarySummaries() {
+        fun acp(status: String, role: String = "system", rowId: String = "acp-compaction:c") = SessionMessage(
+            rowId, role, "Context compaction: $status",
+            blocks = listOf(MessageBlock.Text("Context compaction: $status")),
+            meta = buildJsonObject {
+                put("nativeEventId", JsonPrimitive("c"))
+                put("acpCompaction", buildJsonObject {
+                    put("compactionId", JsonPrimitive("c"))
+                    put("status", JsonPrimitive(status))
+                    put("summary", if (status == "completed") kotlinx.serialization.json.JsonNull else
+                        kotlinx.serialization.json.JsonArray(listOf(buildJsonObject {
+                            put("type", JsonPrimitive("text"))
+                            put("text", JsonPrimitive("private partial context"))
+                        })))
+                })
+            },
+        )
+        for ((status, expected) in listOf(
+            "completed" to com.agclio.domain.model.ExecutionState.SUCCESS,
+            "failed" to com.agclio.domain.model.ExecutionState.FAILED,
+            "cancelled" to com.agclio.domain.model.ExecutionState.CANCELED,
+        )) {
+            val message = acp(status).toChatMessage("c", provider = ProviderId.ACP)
+            val receipt = message.structuredBlocks.single() as com.agclio.domain.model.StructuredBlock.CompactionEvent
+            assertEquals(MessageRole.SYSTEM, message.role)
+            assertEquals(expected, receipt.status)
+            assertEquals("c", receipt.nativeEventId)
+            assertEquals("", receipt.summary)
+        }
+        for (row in listOf(acp("unknown"), acp("failed", rowId = "other"), acp("completed", role = "summary"),
+            acp("failed").copy(streaming = true))) {
+            assertTrue(row.toChatMessage("c", provider = ProviderId.ACP).structuredBlocks.none {
+                it is com.agclio.domain.model.StructuredBlock.CompactionEvent
+            })
+        }
+        assertTrue(acp("failed").toChatMessage("c", provider = ProviderId.CODEX).structuredBlocks.none {
+            it is com.agclio.domain.model.StructuredBlock.CompactionEvent
+        })
+    }
+
+    @Test
+    fun failedDshCheckpointUsesNativeFailureNotOldSuccessText() {
+        val row = SessionMessage(
+            "dsh-compact-c", "summary", "Context compacted",
+            blocks = listOf(MessageBlock.Text("Context compacted")),
+            meta = buildJsonObject {
+                put("itemType", JsonPrimitive("compaction"))
+                put("compactionId", JsonPrimitive("c"))
+                put("status", JsonPrimitive("failed"))
+                put("error", JsonPrimitive("native failure"))
+            },
+        )
+        val receipt = row.toChatMessage("c", provider = ProviderId.DSH).structuredBlocks.single()
+            as com.agclio.domain.model.StructuredBlock.CompactionEvent
+        assertEquals(com.agclio.domain.model.ExecutionState.FAILED, receipt.status)
+        assertEquals("native failure", receipt.summary)
+        val completed = row.copy(meta = buildJsonObject {
+            put("itemType", JsonPrimitive("compaction"))
+            put("compactionId", JsonPrimitive("c"))
+            put("status", JsonPrimitive("completed"))
+        })
+        assertTrue(completed.toChatMessage("c", provider = ProviderId.DSH).structuredBlocks.none {
+            it is com.agclio.domain.model.StructuredBlock.CompactionEvent
+        })
+    }
+
+    @Test
     fun realtimeDelegationDisplaysOnlyNativeProvenInputAndKeepsRawHistory() {
         val raw = "<realtime_delegation><input>你好</input><transcript_delta>private</transcript_delta></realtime_delegation>"
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())

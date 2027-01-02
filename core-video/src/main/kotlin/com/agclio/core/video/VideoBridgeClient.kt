@@ -122,6 +122,47 @@ class VideoBridgeClient(
     }
 
     @Serializable
+    data class AssetMemoryEntry(
+        val fingerprint: String,
+        val fileName: String = "",
+        val durationMs: Long = 0L,
+        val width: Int = 0,
+        val height: Int = 0,
+        val hasAudio: Boolean = false,
+        val updatedAtMs: Long = 0L,
+        val hitCount: Int = 0,
+        val shots: List<ShotCard> = emptyList(),
+    )
+
+    @Serializable
+    private data class RenameAssetPayload(
+        val label: String? = null,
+    )
+
+    @Serializable
+    private data class AssetMemoryListEnvelope(
+        val success: Boolean = false,
+        val count: Int = 0,
+        val maxEntries: Int = 512,
+        val entries: List<AssetMemoryEntry> = emptyList(),
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class AssetMemoryDeleteEnvelope(
+        val success: Boolean = false,
+        val deleted: Boolean = false,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class AssetMemoryClearEnvelope(
+        val success: Boolean = false,
+        val cleared: Int = 0,
+        val error: String? = null,
+    )
+
+    @Serializable
     private data class RenameSessionPayload(
         val title: String? = null,
     )
@@ -344,6 +385,71 @@ class VideoBridgeClient(
             parentVersion = env.parentVersion,
         )
         AddedAssetResult(asset = env.asset, snapshot = snap)
+    }
+
+    suspend fun renameAsset(
+        planId: String,
+        assetId: String,
+        label: String?,
+        scope: Scope? = null,
+    ): AddedAssetResult = scoped(scope) { captured ->
+        val env = patchJson<AddAssetEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/assets/${android.net.Uri.encode(assetId)}",
+            captured.headers,
+            json.encodeToString(RenameAssetPayload(label = label)),
+        )
+        if (!env.success || env.asset == null || env.plan == null) {
+            throw IOException(env.error ?: "重命名素材失败")
+        }
+        val snap = SessionSnapshot(
+            activeVersion = env.activeVersion ?: env.plan.version,
+            versionCount = env.versionCount ?: env.plan.version,
+            request = env.request ?: throw IOException("剪辑方案缺少原生请求"),
+            plan = env.plan,
+            parentVersion = env.parentVersion,
+        )
+        AddedAssetResult(asset = env.asset, snapshot = snap)
+    }
+
+    suspend fun removeAsset(
+        planId: String,
+        assetId: String,
+        force: Boolean = false,
+        scope: Scope? = null,
+    ): SessionSnapshot = scoped(scope) { captured ->
+        val query = if (force) "?force=true" else ""
+        val env = deleteJson<PlanEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/assets/${android.net.Uri.encode(assetId)}$query",
+            captured.headers,
+        )
+        env.snapshot()
+    }
+
+    suspend fun listAssetMemory(scope: Scope? = null): List<AssetMemoryEntry> = scoped(scope) { captured ->
+        val env = getJson<AssetMemoryListEnvelope>(
+            "${captured.baseUrl}/api/video/asset-memory",
+            captured.headers,
+        )
+        if (!env.success) throw IOException(env.error ?: "读取素材记忆失败")
+        env.entries
+    }
+
+    suspend fun deleteAssetMemoryEntry(fingerprint: String, scope: Scope? = null): Boolean = scoped(scope) { captured ->
+        val env = deleteJson<AssetMemoryDeleteEnvelope>(
+            "${captured.baseUrl}/api/video/asset-memory/${android.net.Uri.encode(fingerprint)}",
+            captured.headers,
+        )
+        if (!env.success) throw IOException(env.error ?: "删除素材记忆失败")
+        env.deleted
+    }
+
+    suspend fun clearAssetMemory(scope: Scope? = null): Int = scoped(scope) { captured ->
+        val env = deleteJson<AssetMemoryClearEnvelope>(
+            "${captured.baseUrl}/api/video/asset-memory",
+            captured.headers,
+        )
+        if (!env.success) throw IOException(env.error ?: "清空素材记忆失败")
+        env.cleared
     }
 
     suspend fun listSessions(scope: Scope? = null): List<SessionSummary> = scoped(scope) { captured ->

@@ -258,3 +258,130 @@ internal fun VideoStudioController.addCatalogSticker(entry: StickerCatalogEntry)
         }
     }
 }
+
+
+internal fun VideoStudioController.renameAuxiliaryAsset(assetId: String, newLabel: String?) {
+    val plan = state.plan ?: return
+    val primaryUri = state.sourceUri ?: return
+    val previous = sessionScope ?: return
+    if (state.isAddingAsset) return
+    val revision = beginOperation()
+    state = state.copy(isAddingAsset = true, errorMessage = null)
+    activeJob = scope.launch {
+        try {
+            val owner = selectedScope(previous)
+            if (!operations.isCurrent(revision)) return@launch
+            val renamed = withContext(Dispatchers.IO) {
+                pipeline.renameAsset(plan.planId, assetId, newLabel, scope = owner)
+            }
+            if (!operations.isCurrent(revision)) return@launch
+            val display = renamed.asset.label?.takeIf { it.isNotBlank() } ?: renamed.asset.probe.fileName.ifBlank { assetId }
+            publish(
+                snapshot = renamed.snapshot,
+                owner = owner,
+                uri = primaryUri,
+                replaceSource = false,
+                syncNotice = str(R.string.video_assets_renamed_fmt, display),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (operations.isCurrent(revision)) {
+                state = state.copy(
+                    isAddingAsset = false,
+                    errorMessage = failure.message ?: str(R.string.video_assets_rename_failed),
+                )
+            }
+        }
+    }
+}
+
+internal fun VideoStudioController.removeAuxiliaryAsset(assetId: String, force: Boolean) {
+    val plan = state.plan ?: return
+    val primaryUri = state.sourceUri ?: return
+    val previous = sessionScope ?: return
+    if (state.isAddingAsset) return
+    val display = plan.assets.firstOrNull { it.assetId == assetId }?.let {
+        it.label?.takeIf { l -> l.isNotBlank() } ?: it.probe.fileName.ifBlank { it.assetId }
+    } ?: assetId
+    val revision = beginOperation()
+    state = state.copy(isAddingAsset = true, errorMessage = null)
+    activeJob = scope.launch {
+        try {
+            val owner = selectedScope(previous)
+            if (!operations.isCurrent(revision)) return@launch
+            val snap = withContext(Dispatchers.IO) {
+                pipeline.removeAsset(plan.planId, assetId, force = force, scope = owner)
+            }
+            if (!operations.isCurrent(revision)) return@launch
+            publish(
+                snapshot = snap,
+                owner = owner,
+                uri = primaryUri,
+                replaceSource = false,
+                syncNotice = str(R.string.video_assets_removed_fmt, display),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (operations.isCurrent(revision)) {
+                state = state.copy(
+                    isAddingAsset = false,
+                    errorMessage = failure.message ?: str(R.string.video_assets_remove_failed),
+                )
+            }
+        }
+    }
+}
+
+internal fun VideoStudioController.refreshAssetMemory() {
+    if (state.isLoadingAssetMemory) return
+    state = state.copy(isLoadingAssetMemory = true)
+    scope.launch {
+        try {
+            val entries = withContext(Dispatchers.IO) {
+                pipeline.listAssetMemory()
+            }
+            state = state.copy(assetMemoryEntries = entries, isLoadingAssetMemory = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            state = state.copy(isLoadingAssetMemory = false)
+        }
+    }
+}
+
+internal fun VideoStudioController.deleteAssetMemoryEntry(fingerprint: String) {
+    scope.launch {
+        try {
+            withContext(Dispatchers.IO) {
+                pipeline.deleteAssetMemoryEntry(fingerprint)
+            }
+            state = state.copy(
+                assetMemoryEntries = state.assetMemoryEntries.filterNot { it.fingerprint == fingerprint },
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            state = state.copy(errorMessage = failure.message)
+        }
+    }
+}
+
+internal fun VideoStudioController.clearAssetMemory() {
+    scope.launch {
+        try {
+            val cleared = withContext(Dispatchers.IO) {
+                pipeline.clearAssetMemory()
+            }
+            state = state.copy(
+                assetMemoryEntries = emptyList(),
+                syncBannerMessage = str(R.string.video_asset_memory_cleared_fmt, cleared),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            state = state.copy(errorMessage = failure.message)
+        }
+    }
+}
