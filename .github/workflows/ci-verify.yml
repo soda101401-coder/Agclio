@@ -18,6 +18,7 @@ on:
           - ui-only
           - dependency-cache
           - consolidated-dead-code
+          - consolidated-chat-recheck
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -180,6 +181,39 @@ jobs:
                   skipped = int(suite.get("skipped", 0))
                   assert total > skipped and int(suite.get("failures", 0)) == int(suite.get("errors", 0)) == 0, f"{module}: invalid test receipt for {name}"
                   print(f"{module}: {name}: tests={total}, skipped={skipped}")
+          CHECK
+
+      - name: Recheck focused feature-chat JVM tests after JSON fixture dependency fix
+        if: ${{ inputs.profile == 'consolidated-chat-recheck' }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-parallel --max-workers=2 --console=plain \
+            -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+            :feature-chat:testReleaseUnitTest \
+              --tests 'com.agclio.ui.team.TeamDotRoomProjectionTest' \
+              --tests 'com.agclio.ui.team.TeamDotSchedulingTest' \
+              --tests 'com.agclio.ui.team.DotExecutionRoomProjectionTest' \
+              --tests 'com.agclio.ui.team.DotExecutionPresentationTest' \
+              --tests 'com.agclio.ui.chat.TeamExecutionProjectionTest' \
+              --tests 'com.agclio.ui.chat.RustAccountQuotaProjectionTest' \
+              --tests 'com.agclio.ui.chat.AgyScopedQuotaSummaryTest' \
+              --tests 'com.agclio.ui.team.TeamDotModelPickerTest'
+          python3 - <<'CHECK'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          names = [
+              "TeamDotRoomProjectionTest", "TeamDotSchedulingTest", "DotExecutionRoomProjectionTest", "DotExecutionPresentationTest",
+              "TeamExecutionProjectionTest", "RustAccountQuotaProjectionTest", "AgyScopedQuotaSummaryTest", "TeamDotModelPickerTest"
+          ]
+          reports = pathlib.Path("feature-chat/build/test-results/testReleaseUnitTest").glob("TEST-*.xml")
+          suites = {ET.parse(path).getroot().get("name", "").rsplit(".", 1)[-1]: ET.parse(path).getroot() for path in reports}
+          for name in names:
+              assert name in suites, f"no test receipt for {name}"
+              suite = suites[name]
+              total = int(suite.get("tests", 0))
+              skipped = int(suite.get("skipped", 0))
+              assert total > skipped and int(suite.get("failures", 0)) == int(suite.get("errors", 0)) == 0, f"invalid receipt for {name}"
+              print(f"{name}: tests={total}, skipped={skipped}")
           CHECK
 
       - name: Run Release module regression tests

@@ -46,5 +46,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20250107")
     testImplementation(libs.kotlinx.coroutines.test)
 }
