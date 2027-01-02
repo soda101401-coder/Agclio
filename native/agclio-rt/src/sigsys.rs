@@ -75,7 +75,11 @@ impl ScratchSlot {
 const SCRATCH_SLOTS: usize = 32;
 static SCRATCH_BUSY: AtomicU32 = AtomicU32::new(0);
 // Called only after successful exec on its new stack with exclusive mm.
-pub(crate) fn reset_scratch_after_exec(){SCRATCH_BUSY.store(0,Ordering::Release); unsafe { crate::rewrite::reset_after_exec(); }}
+pub(crate) fn reset_scratch_after_exec(){
+    SCRATCH_BUSY.store(0,Ordering::Release);
+    crate::elf::loader::reset_exec_work_after_exec();
+    unsafe { crate::rewrite::reset_after_exec(); }
+}
 static mut SCRATCH_POOL: [ScratchSlot; SCRATCH_SLOTS] = [const { ScratchSlot::zeroed() }; SCRATCH_SLOTS];
 
 struct ScratchGuard {
@@ -482,6 +486,11 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
         return Err(r);
     }
 
+    // Probe once after SIGSYS is installed (so an outer Android Zygote seccomp
+    // RET_TRAP on get_robust_list cleanly returns -ENOSYS) whether we need to
+    // trap SYS_SET_ROBUST_LIST to support full exec address-space reclaim.
+    let need_set_robust_trap = !crate::exec_reclaim::probe_robust_list_query();
+
     let nnp = syscall5(SYS_PRCTL, PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     if nnp < 0 {
         return Err(nnp);
@@ -544,6 +553,10 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
             prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
             i += 1;
         }
+    }
+    if need_set_robust_trap {
+        prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: crate::exec_reclaim::SYS_SET_ROBUST_LIST as u32 };
+        i += 1;
     }
     let trap_jump_end = i;
 
@@ -3126,6 +3139,9 @@ fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
             return true;
         }
     }
+    if nr == crate::exec_reclaim::SYS_SET_ROBUST_LIST && !crate::exec_reclaim::robust_get_supported() {
+        return true;
+    }
     match nr {
         SYS_CLONE => (x[0] as usize & CLONE_VFORK) != 0,
         SYS_SENDTO | SYS_RECVFROM => x[4] != 0,
@@ -3189,6 +3205,12 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
             crate::exec_reclaim::begin_pointer_registration();
             let r=syscall4(nr,x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);
             if r==0{crate::exec_reclaim::note_rseq(x[0] as usize,x[1] as usize,x[2] as usize,x[3] as usize);}
+            crate::exec_reclaim::end_pointer_registration(nr,r);r
+        }
+        crate::exec_reclaim::SYS_SET_ROBUST_LIST => {
+            crate::exec_reclaim::begin_pointer_registration();
+            let r=syscall2(nr,x[0] as usize,x[1] as usize);
+            if r==0{crate::exec_reclaim::note_robust_list(x[0] as usize,x[1] as usize);}
             crate::exec_reclaim::end_pointer_registration(nr,r);r
         }
         crate::exec_reclaim::SYS_TIMER_CREATE=>{

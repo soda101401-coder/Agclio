@@ -227,7 +227,8 @@ fn fill_entropy_with(mut dst:&mut [u8],mut get:impl FnMut(&mut [u8])->isize)->Re
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 pub mod loader {
     use core::arch::asm;
-    use core::mem::size_of;
+    use core::mem::{size_of, MaybeUninit};
+    use core::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use crate::auxv::{
@@ -325,9 +326,34 @@ pub mod loader {
         mapper: MapWork,
     }
     struct ExecWork { paths: TrapExecPaths, loader: LoaderWork }
+    // Single-slot lock-free .bss fast path avoids per-exec SYS_MMAP + page faults
+    // + SYS_MUNMAP (including failed $PATH ENOENT probes); concurrent execve falls
+    // back to a private anonymous mapping.
+    static EXEC_WORK_BUSY: AtomicBool = AtomicBool::new(false);
+    static mut EXEC_WORK_STATIC: MaybeUninit<ExecWork> = MaybeUninit::uninit();
+
+    pub(crate) fn reset_exec_work_after_exec() {
+        EXEC_WORK_BUSY.store(false, Ordering::Release);
+    }
+
     pub(crate) struct ExecWorkGuard { addr: usize }
     impl ExecWorkGuard {
         pub(crate) fn acquire()->Result<Self,isize>{
+            if EXEC_WORK_BUSY.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+                let addr = (&raw mut EXEC_WORK_STATIC) as usize;
+                unsafe {
+                    let w = addr as *mut ExecWork;
+                    core::ptr::write(&raw mut (*w).loader.main._pending_span, PendingSpan { addr: 0, len: 0 });
+                    core::ptr::write(&raw mut (*w).loader.interp._pending_span, PendingSpan { addr: 0, len: 0 });
+                    (*w).loader.main.rx_count = 0;
+                    (*w).loader.main.interp_len = 0;
+                    (*w).loader.main.load_span = (0, 0);
+                    (*w).loader.interp.rx_count = 0;
+                    (*w).loader.interp.interp_len = 0;
+                    (*w).loader.interp.load_span = (0, 0);
+                }
+                return Ok(Self { addr });
+            }
             let addr=unsafe{syscall6(SYS_MMAP,0,size_of::<ExecWork>(),PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS,usize::MAX,0)};
             if addr<0 && addr>-4096{return Err(addr);}
@@ -349,7 +375,14 @@ pub mod loader {
     }
     #[inline]
     unsafe fn release_exec_work(addr:usize){unsafe{
-        let _=syscall2(SYS_MUNMAP,addr,size_of::<ExecWork>());
+        if addr == (&raw const EXEC_WORK_STATIC) as usize {
+            let w = addr as *mut ExecWork;
+            (*w).loader.main._pending_span.len = 0;
+            (*w).loader.interp._pending_span.len = 0;
+            EXEC_WORK_BUSY.store(false, Ordering::Release);
+        } else {
+            let _=syscall2(SYS_MUNMAP,addr,size_of::<ExecWork>());
+        }
     }}
 
     fn elf_flags_to_prot(flags: u32) -> usize {

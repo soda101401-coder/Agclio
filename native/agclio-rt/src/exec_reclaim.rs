@@ -3,11 +3,11 @@
 //! and incoming image when kernel pointer-bearing state is accounted for.
 
 use core::arch::asm;
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use crate::sys::{
     syscall1, syscall2, syscall3, syscall4, KernelSigAction, AT_FDCWD, CLONE_VM,
     O_RDONLY, O_CLOEXEC, SIGSYS, SIG_BLOCK, SIG_SETMASK, SYS_OPENAT, SYS_CLOSE,
-    SYS_READ, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SIGALTSTACK,
+    SYS_GETPID, SYS_READ, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SIGALTSTACK,
 };
 
 // Linux asm-generic AArch64 syscall (not an Android permission change).
@@ -92,27 +92,153 @@ static mut SWEEP_ACTIVE:bool=false;
 static mut BRK_ZERO:usize=0;
 static mut RESET_BRK:usize=0;
 
-// Only registration syscalls, never mmap/brk/path hot calls. An append-only
-// set survives private fork (including the parent's registrations) without
-// relying on recycled TIDs. A lost/partially published record disarms broad
-// reclaim, not execution. Legacy RX retirement remains available.
+// Only registration syscalls, never mmap/brk/path hot calls. Survives private
+// fork without relying on recycled TIDs. A lost/partially published record
+// disarms broad reclaim, not execution. Legacy RX retirement remains available.
 const MAX_RSEQ_TUPLES:usize=128;
-struct RseqTuple { area:AtomicUsize, shape:AtomicU64 }
-impl RseqTuple{const fn new()->Self{Self{area:AtomicUsize::new(0),shape:AtomicU64::new(0)}}}
+struct RseqTuple { area:AtomicUsize, shape:AtomicU64, tp:AtomicUsize }
+impl RseqTuple{const fn new()->Self{Self{area:AtomicUsize::new(0),shape:AtomicU64::new(0),tp:AtomicUsize::new(0)}}}
 static RSEQ_TUPLES:[RseqTuple;MAX_RSEQ_TUPLES]=[const{RseqTuple::new()};MAX_RSEQ_TUPLES];
 static RSEQ_LOST:AtomicBool=AtomicBool::new(false);
 static LIFECYCLE_INFLIGHT:AtomicUsize=AtomicUsize::new(0);
-static TIMER_POSSIBLE:AtomicBool=AtomicBool::new(false);
+// PID of the process that called timer_create (0 = none, -1 = unknown/sticky).
+// POSIX timers are not inherited across fork(2), so a child with a new PID is
+// not poisoned by the parent's timers.
+static TIMER_PID:AtomicI32=AtomicI32::new(0);
+
+// On kernels/sandboxes where SYS_GET_ROBUST_LIST is denied (e.g. Android
+// Zygote outer seccomp returns -ENOSYS), probe once at startup and fall back
+// to tracking SYS_SET_ROBUST_LIST per guest tpidr_el0.
+const MAX_ROBUST_TUPLES:usize=256;
+struct RobustTuple { tp_key:AtomicUsize, head:AtomicUsize, len:AtomicUsize }
+impl RobustTuple{const fn new()->Self{Self{tp_key:AtomicUsize::new(0),head:AtomicUsize::new(0),len:AtomicUsize::new(0)}}}
+static ROBUST_GET_SUPPORTED:AtomicBool=AtomicBool::new(true);
+static ROBUST_TUPLES:[RobustTuple;MAX_ROBUST_TUPLES]=[const{RobustTuple::new()};MAX_ROBUST_TUPLES];
+static ROBUST_LOST:AtomicBool=AtomicBool::new(false);
+static LAST_SWEEP_FAIL_REASON:AtomicU32=AtomicU32::new(0);
+
+#[inline(never)]
+fn current_tpidr_el0()->usize{
+    #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
+    unsafe {
+        let tp:usize;
+        asm!("mrs {}, tpidr_el0", out(reg) tp, options(nomem, nostack, preserves_flags));
+        tp
+    }
+    #[cfg(not(all(target_arch = "aarch64", feature = "freestanding-aarch64")))]
+    { 0 }
+}
+
+#[inline]
+fn encode_tp_key(tp:usize)->Option<usize>{
+    if tp>=usize::MAX-1{None}else{Some(tp+2)}
+}
+
+/// Probe once at startup (after SIGSYS handler install, before seccomp filter)
+/// whether SYS_GET_ROBUST_LIST is permitted by the host kernel/sandbox.
+#[inline(never)]
+pub unsafe fn probe_robust_list_query()->bool{unsafe{
+    let mut head=0usize;let mut len=0usize;
+    let r=syscall3(SYS_GET_ROBUST_LIST,0,&mut head as *mut usize as usize,&mut len as *mut usize as usize);
+    let ok=r>=0;
+    ROBUST_GET_SUPPORTED.store(ok,Ordering::Release);
+    ok
+}}
+
+#[inline]
+pub fn robust_get_supported()->bool{
+    ROBUST_GET_SUPPORTED.load(Ordering::Acquire)
+}
+
+#[inline(never)]
+pub fn note_robust_list(head:usize,len:usize){
+    note_robust_list_for_tp(current_tpidr_el0(),head,len);
+}
+
+fn note_robust_list_for_tp(tp:usize,head:usize,len:usize){
+    let Some(key)=encode_tp_key(tp) else {ROBUST_LOST.store(true,Ordering::Release);return;};
+    // First try updating an existing entry for this thread's tpidr_el0 in place.
+    for e in &ROBUST_TUPLES {
+        if e.tp_key.load(Ordering::Acquire)==key {
+            if e.tp_key.compare_exchange(key,1,Ordering::AcqRel,Ordering::Relaxed).is_ok() {
+                e.head.store(head,Ordering::Relaxed);
+                e.len.store(len,Ordering::Relaxed);
+                e.tp_key.store(key,Ordering::Release);
+                return;
+            }
+        }
+    }
+    for e in &ROBUST_TUPLES {
+        if e.tp_key.compare_exchange(0,1,Ordering::AcqRel,Ordering::Relaxed).is_ok() {
+            e.head.store(head,Ordering::Relaxed);
+            e.len.store(len,Ordering::Relaxed);
+            e.tp_key.store(key,Ordering::Release);
+            return;
+        }
+    }
+    ROBUST_LOST.store(true,Ordering::Release);
+}
+
+fn lookup_recorded_robust_for_tp(tp:usize)->Option<(usize,usize)>{
+    if ROBUST_LOST.load(Ordering::Acquire){return None;}
+    let key=encode_tp_key(tp)?;
+    let zero_key=encode_tp_key(0)?;
+    let mut zero_fallback:Option<(usize,usize)>=None;
+    for e in &ROBUST_TUPLES {
+        let k=e.tp_key.load(Ordering::Acquire);
+        if k==1{return None;}
+        if k==key{
+            return Some((e.head.load(Ordering::Relaxed),e.len.load(Ordering::Relaxed)));
+        }
+        if tp!=0 && k==zero_key {
+            let h=e.head.load(Ordering::Relaxed);
+            if h!=0{zero_fallback=Some((h,e.len.load(Ordering::Relaxed)));}
+        }
+    }
+    Some(zero_fallback.unwrap_or((0,0)))
+}
+
+fn clear_recorded_robust(){
+    for e in &ROBUST_TUPLES {
+        if e.tp_key.load(Ordering::Acquire)!=0 {
+            e.head.store(0,Ordering::Relaxed);
+            e.len.store(0,Ordering::Relaxed);
+            e.tp_key.store(0,Ordering::Release);
+        }
+    }
+    ROBUST_LOST.store(false,Ordering::Release);
+}
+
+#[inline(never)]
 pub fn note_rseq(area:usize,len:usize,flags:usize,sig:usize){
-    if flags&RSEQ_UNREGISTER!=0{return;}
+    note_rseq_for_tp(current_tpidr_el0(),area,len,flags,sig);
+}
+
+fn note_rseq_for_tp(tp:usize,area:usize,len:usize,flags:usize,sig:usize){
     if area<=1 || len>u32::MAX as usize || len==0 || sig>u32::MAX as usize{
-        RSEQ_LOST.store(true,Ordering::Release);return;
+        if flags&RSEQ_UNREGISTER==0{RSEQ_LOST.store(true,Ordering::Release);}
+        return;
     }
     let shape=(len as u64)|((sig as u64)<<32);
+    if flags&RSEQ_UNREGISTER!=0{
+        for e in &RSEQ_TUPLES {
+            if e.area.load(Ordering::Acquire)==area && e.shape.load(Ordering::Relaxed)==shape {
+                let _=e.area.compare_exchange(area,0,Ordering::AcqRel,Ordering::Relaxed);
+                return;
+            }
+        }
+        return;
+    }
     for e in &RSEQ_TUPLES {
-        if e.area.load(Ordering::Acquire)==area && e.shape.load(Ordering::Relaxed)==shape{return;}
+        if e.area.load(Ordering::Acquire)==area && e.shape.load(Ordering::Relaxed)==shape{
+            e.tp.store(tp,Ordering::Relaxed);
+            return;
+        }
+    }
+    for e in &RSEQ_TUPLES {
         if e.area.compare_exchange(0,1,Ordering::AcqRel,Ordering::Relaxed).is_ok(){
             e.shape.store(shape,Ordering::Relaxed);
+            e.tp.store(tp,Ordering::Relaxed);
             e.area.store(area,Ordering::Release);return;
         }
     }
@@ -121,24 +247,40 @@ pub fn note_rseq(area:usize,len:usize,flags:usize,sig:usize){
 pub fn begin_pointer_registration(){LIFECYCLE_INFLIGHT.fetch_add(1,Ordering::AcqRel);}
 pub fn end_pointer_registration(nr:usize,result:isize){
     if result==0 && nr==SYS_TIMER_CREATE {
-        TIMER_POSSIBLE.store(true,Ordering::Release);
+        let pid=unsafe{syscall1(SYS_GETPID,0)} as i32;
+        TIMER_PID.store(if pid>0{pid}else{-1},Ordering::Release);
     }
     LIFECYCLE_INFLIGHT.fetch_sub(1,Ordering::AcqRel);
 }
 fn overlaps(a:Span,b:Span)->bool{a.0<b.1&&b.0<a.1}
+fn range_overlaps_any(r:Span,floor:&[Span],protected:&[Span],incoming:&[Span],alt:Span)->bool{
+    if r.0>=r.1{return false;}
+    overlaps(r,alt)
+        ||protected.iter().chain(incoming.iter()).chain(floor.iter()).any(|&p|overlaps(r,p))
+}
 fn known_overlap(r:Span,protected:&[Span],incoming:&[Span],alt:Span)->bool{
-    overlaps(r,alt)||protected.iter().chain(incoming.iter()).any(|&p|overlaps(r,p)) ||
-       unsafe{(*(&raw const FLOOR)).as_slice().iter().any(|&p|overlaps(r,p))}
+    range_overlaps_any(r,unsafe{(*(&raw const FLOOR)).as_slice()},protected,incoming,alt)
+}
+fn timer_blocks_pid(recorded_pid:i32,current_pid:i32)->bool{
+    if recorded_pid==0{return false;}
+    if recorded_pid<0 || current_pid<=0{return true;}
+    recorded_pid==current_pid
 }
 fn lifecycle_available(protected:&[Span],incoming:&[Span],alt:Span)->bool{
-    if !FLOOR_READY.load(Ordering::Acquire)||RSEQ_LOST.load(Ordering::Acquire)
-        ||LIFECYCLE_INFLIGHT.load(Ordering::Acquire)!=0||TIMER_POSSIBLE.load(Ordering::Acquire){return false;}
+    if !FLOOR_READY.load(Ordering::Acquire){LAST_SWEEP_FAIL_REASON.store(1<<0,Ordering::Relaxed);return false;}
+    if RSEQ_LOST.load(Ordering::Acquire){LAST_SWEEP_FAIL_REASON.store(1<<1,Ordering::Relaxed);return false;}
+    if LIFECYCLE_INFLIGHT.load(Ordering::Acquire)!=0{LAST_SWEEP_FAIL_REASON.store(1<<2,Ordering::Relaxed);return false;}
+    let tpid=TIMER_PID.load(Ordering::Acquire);
+    if tpid!=0 {
+        let cur=unsafe{syscall1(SYS_GETPID,0)} as i32;
+        if timer_blocks_pid(tpid,cur){LAST_SWEEP_FAIL_REASON.store(1<<3,Ordering::Relaxed);return false;}
+    }
     for e in &RSEQ_TUPLES {
         let a=e.area.load(Ordering::Acquire);
-        if a==0{break;} if a==1{return false;}
+        if a==0{continue;} if a==1{LAST_SWEEP_FAIL_REASON.store(1<<4,Ordering::Relaxed);return false;}
         let n=e.shape.load(Ordering::Relaxed) as u32 as usize;
-        let Some(end)=a.checked_add(n) else{return false;};
-        if known_overlap((a,end),protected,incoming,alt){return false;}
+        let Some(end)=a.checked_add(n) else{LAST_SWEEP_FAIL_REASON.store(1<<4,Ordering::Relaxed);return false;};
+        if known_overlap((a,end),protected,incoming,alt){LAST_SWEEP_FAIL_REASON.store(1<<5,Ordering::Relaxed);return false;}
     }
     true
 }
@@ -146,42 +288,76 @@ fn lifecycle_available(protected:&[Span],incoming:&[Span],alt:Span)->bool{
 // honestly emulated by merely nulling the pointer. Only an empty list is
 // cleared here; otherwise keep the old address space.
 fn empty_robust_head(protected:&[Span],incoming:&[Span],alt:Span)->Option<usize>{
-    let mut head=0usize;let mut len=0usize;
-    let r=unsafe{syscall3(SYS_GET_ROBUST_LIST,0,&mut head as *mut usize as usize,&mut len as *mut usize as usize)};
-    if r<0{return None;}
+    let (head,len)=if ROBUST_GET_SUPPORTED.load(Ordering::Acquire){
+        let mut h=0usize;let mut l=0usize;
+        let r=unsafe{syscall3(SYS_GET_ROBUST_LIST,0,&mut h as *mut usize as usize,&mut l as *mut usize as usize)};
+        if r<0{LAST_SWEEP_FAIL_REASON.store(1<<6,Ordering::Relaxed);return None;}
+        (h,l)
+    }else{
+        match lookup_recorded_robust_for_tp(current_tpidr_el0()){
+            Some(v)=>v,
+            None=>{LAST_SWEEP_FAIL_REASON.store(1<<7,Ordering::Relaxed);return None;}
+        }
+    };
     if head==0{return Some(0);}
-    if len!=24 || known_overlap((head,head.checked_add(len)?),protected,incoming,alt){return None;}
+    if len!=24 || known_overlap((head,head.checked_add(len)?),protected,incoming,alt){
+        LAST_SWEEP_FAIL_REASON.store(1<<8,Ordering::Relaxed);return None;
+    }
     let mut data=[0u8;24];
     // prepare holds the real async mask and kernel-proven exclusive mm.
     // Do not repeat two signal-mask syscalls around this single kernel copy.
-    unsafe{crate::guest_memory::read_exact_exec_masked(head,&mut data)}.ok()?;
+    if unsafe{crate::guest_memory::read_exact_exec_masked(head,&mut data)}.is_err(){
+        LAST_SWEEP_FAIL_REASON.store(1<<9,Ordering::Relaxed);return None;
+    }
     let next=usize::from_ne_bytes(data[..8].try_into().ok()?);
     let pending=usize::from_ne_bytes(data[16..24].try_into().ok()?);
-    (next==head&&pending==0).then_some(head)
+    if next==head&&pending==0{Some(head)}else{LAST_SWEEP_FAIL_REASON.store(1<<10,Ordering::Relaxed);None}
 }
 fn unregister_rseq()->bool{
+    let cur_tp=current_tpidr_el0();
     let mut all_absent=true;let mut removed=false;
+    // Fast pass: try entries registered on the current thread's tpidr_el0 first.
     for e in &RSEQ_TUPLES{
-        let a=e.area.load(Ordering::Acquire);if a==0{break;}
+        let a=e.area.load(Ordering::Acquire);
+        if a==0{continue;}
         if a==1{return false;}
+        if e.tp.load(Ordering::Relaxed)!=cur_tp{continue;}
         let shape=e.shape.load(Ordering::Relaxed);
         let r=unsafe{syscall4(SYS_RSEQ,a,shape as u32 as usize,RSEQ_UNREGISTER,(shape>>32) as usize)};
         if r==0{removed=true;break;}
         if r!=-EINVAL{all_absent=false;}
     }
-    if !removed&&!all_absent{return false;}
-    // Records are packed: claims only fill the first free slot, and no
-    // slot is removed except this exclusive reset. No new count is needed.
+    if !removed{
+        for e in &RSEQ_TUPLES{
+            let a=e.area.load(Ordering::Acquire);
+            if a==0{continue;}
+            if a==1{return false;}
+            if e.tp.load(Ordering::Relaxed)==cur_tp{continue;}
+            let shape=e.shape.load(Ordering::Relaxed);
+            let r=unsafe{syscall4(SYS_RSEQ,a,shape as u32 as usize,RSEQ_UNREGISTER,(shape>>32) as usize)};
+            if r==0{removed=true;break;}
+            if r!=-EINVAL{all_absent=false;}
+        }
+    }
+    if !removed&&!all_absent{LAST_SWEEP_FAIL_REASON.store(1<<11,Ordering::Relaxed);return false;}
     for e in &RSEQ_TUPLES{
-        if e.area.load(Ordering::Acquire)==0{break;}
-        e.area.store(0,Ordering::Release);
+        if e.area.load(Ordering::Acquire)!=0{
+            e.area.store(0,Ordering::Release);
+        }
     }
     true
 }
 fn reset_pointer_state(robust:usize)->bool{
     if !unregister_rseq(){return false;}
-    if robust!=0 && unsafe{syscall2(SYS_SET_ROBUST_LIST,0,24)}!=0{return false;}
-    unsafe{syscall1(SYS_SET_TID_ADDRESS,0)>=0}
+    if robust!=0 && unsafe{syscall2(SYS_SET_ROBUST_LIST,0,24)}!=0{
+        LAST_SWEEP_FAIL_REASON.store(1<<12,Ordering::Relaxed);return false;
+    }
+    if unsafe{syscall1(SYS_SET_TID_ADDRESS,0)}<0{
+        LAST_SWEEP_FAIL_REASON.store(1<<13,Ordering::Relaxed);return false;
+    }
+    if !ROBUST_GET_SUPPORTED.load(Ordering::Acquire){clear_recorded_robust();}
+    TIMER_PID.store(0,Ordering::Release);
+    true
 }
 
 
@@ -304,7 +480,18 @@ pub unsafe fn record_monitor_floor(){unsafe{
     let ok=walk_maps(|m,_,_|floor.push(m.span));
     FLOOR_READY.store(ok,Ordering::Release);
 }}
-fn add_sweep_parts(out:&mut SpanTable,r:Span,floor:&[Span],protected:&[Span],incoming:&[Span],alt:Span)->bool{
+fn push_sweep_coalesced(out:&mut SpanTable,s:Span,floor:&[Span],protected:&[Span],incoming:&[Span],alt:Span,last_barrier_hi:usize)->bool{
+    if s.1<=s.0{return true;}
+    if out.count>0 {
+        let prev=out.spans[out.count-1];
+        if prev.1==s.0 || (prev.1<s.0 && last_barrier_hi<=prev.1 && !range_overlaps_any((prev.1,s.0),floor,protected,incoming,alt)) {
+            out.spans[out.count-1].1=s.1;
+            return true;
+        }
+    }
+    out.push(s)
+}
+fn add_sweep_parts_coalesced(out:&mut SpanTable,r:Span,floor:&[Span],protected:&[Span],incoming:&[Span],alt:Span,last_barrier_hi:usize)->bool{
     let mut cursor=r.0;
     while cursor<r.1{
         let mut skip=cursor;let mut next=r.1;
@@ -314,7 +501,7 @@ fn add_sweep_parts(out:&mut SpanTable,r:Span,floor:&[Span],protected:&[Span],inc
             else if p.0>cursor{next=next.min(p.0);}
         }
         if skip>cursor{cursor=skip;continue;}
-        if !out.push((cursor,next)){return false;}
+        if !push_sweep_coalesced(out,(cursor,next),floor,protected,incoming,alt,last_barrier_hi){return false;}
         cursor=next;
     }
     true
@@ -323,6 +510,7 @@ fn current_rx(ranges:&Ranges,verified:&mut Ranges,mut full:bool,
               protected:&[Span],incoming:&[Span],alt:Span)->(bool,bool) {
     verified.count=0;
     let sweep=unsafe{&mut *(&raw mut SWEEP)};sweep.count=0;
+    let mut last_barrier_hi=0usize;
     let complete=walk_maps(|mapped,immutable,line|{
         if immutable {
             for &old in ranges.as_slice(){
@@ -331,8 +519,12 @@ fn current_rx(ranges:&Ranges,verified:&mut Ranges,mut full:bool,
                 }
             }
         }
-        if full&&!kernel_mapping(line)&&!add_sweep_parts(sweep,mapped.span,unsafe{(*(&raw const FLOOR)).as_slice()},protected,incoming,alt){
-            sweep.count=0;full=false;
+        if full {
+            if kernel_mapping(line) {
+                last_barrier_hi=last_barrier_hi.max(mapped.span.1);
+            } else if !add_sweep_parts_coalesced(sweep,mapped.span,unsafe{(*(&raw const FLOOR)).as_slice()},protected,incoming,alt,last_barrier_hi) {
+                sweep.count=0;full=false;
+            }
         }
         true
     });
@@ -528,6 +720,8 @@ pub unsafe extern "C" fn enter(sp:usize,entry:usize)->! { unsafe {
             asm!("msr tpidr_el0, xzr",options(nostack,preserves_flags));
             CAUGHT_SIGNALS.store(0,Ordering::Release);
         }else{
+            crate::elf::loader::reset_exec_work_after_exec();
+            crate::rewrite::reset_after_exec();
             for r in retired.as_slice(){
                 let (lo,hi)=r.span;let _=syscall2(SYS_MUNMAP,lo,hi-lo);
             }
@@ -547,11 +741,64 @@ mod tests {
     #[test]
     fn sweep_subtracts_floor_incoming_and_actual_altstack() {
         let mut spans=SpanTable::new();
-        assert!(add_sweep_parts(&mut spans,(0x1000,0xa000),&[(0x2000,0x3000)],
-            &[(0x6000,0x7000)],&[(0x3000,0x5000)],(0x8000,0x9000)));
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x1000,0xa000),&[(0x2000,0x3000)],
+            &[(0x6000,0x7000)],&[(0x3000,0x5000)],(0x8000,0x9000),0));
         assert_eq!(spans.as_slice(),&[(0x1000,0x2000),(0x5000,0x6000),(0x7000,0x8000),(0x9000,0xa000)]);
         assert!(spans.push((0xa000,0xb000)));
         assert_eq!(spans.as_slice().last(),Some(&(0x9000,0xb000)));
+    }
+
+    #[test]
+    fn sweep_coalesces_empty_holes_without_crossing_keep_or_kernel_barriers() {
+        let mut spans=SpanTable::new();
+        let floor=[(0x7000_0000usize,0x7002_0000usize)];
+        let protected=[(0x9000_0000usize,0x9001_0000usize)];
+        let incoming=[(0x4000_0000usize,0x4005_0000usize)];
+        let alt=(0x8000_0000usize,0x8001_0000usize);
+        // Two disjoint old VMAs before incoming coalesce into one munmap interval.
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x1000_0000,0x1001_0000),&floor,&protected,&incoming,alt,0));
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x2000_0000,0x2002_0000),&floor,&protected,&incoming,alt,0));
+        assert_eq!(spans.as_slice(),&[(0x1000_0000,0x2002_0000)]);
+        // A VMA past incoming must NOT coalesce across incoming.
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x4100_0000,0x4101_0000),&floor,&protected,&incoming,alt,0));
+        assert_eq!(spans.as_slice(),&[(0x1000_0000,0x2002_0000),(0x4100_0000,0x4101_0000)]);
+        // A kernel barrier (e.g. [heap] at 0x4200_0000..0x4201_0000) prevents merging across it.
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x4300_0000,0x4302_0000),&floor,&protected,&incoming,alt,0x4201_0000));
+        assert_eq!(spans.as_slice(),&[(0x1000_0000,0x2002_0000),(0x4100_0000,0x4101_0000),(0x4300_0000,0x4302_0000)]);
+        // Another VMA after the barrier with no keep/barrier in between merges with the third span.
+        assert!(add_sweep_parts_coalesced(&mut spans,(0x5000_0000,0x5001_0000),&floor,&protected,&incoming,alt,0x4201_0000));
+        assert_eq!(spans.as_slice(),&[(0x1000_0000,0x2002_0000),(0x4100_0000,0x4101_0000),(0x4300_0000,0x5001_0000)]);
+    }
+
+    #[test]
+    fn robust_fallback_tracks_per_tp_updates_and_resets() {
+        clear_recorded_robust();
+        assert_eq!(lookup_recorded_robust_for_tp(0x1000),Some((0,0)));
+        note_robust_list_for_tp(0x1000,0x2000,24);
+        note_robust_list_for_tp(0x3000,0x4000,24);
+        assert_eq!(lookup_recorded_robust_for_tp(0x1000),Some((0x2000,24)));
+        assert_eq!(lookup_recorded_robust_for_tp(0x3000),Some((0x4000,24)));
+        // In-place update on same tp (e.g. fork child or clear) must not leak slots.
+        note_robust_list_for_tp(0x1000,0,24);
+        assert_eq!(lookup_recorded_robust_for_tp(0x1000),Some((0,24)));
+        clear_recorded_robust();
+        assert_eq!(lookup_recorded_robust_for_tp(0x3000),Some((0,0)));
+    }
+
+    #[test]
+    fn timer_pid_blocks_only_same_process_and_rseq_unregister_recycles_slots() {
+        assert!(!timer_blocks_pid(0,100));
+        assert!(timer_blocks_pid(100,100));
+        assert!(!timer_blocks_pid(100,101));
+        assert!(timer_blocks_pid(-1,101));
+        for e in &RSEQ_TUPLES { e.area.store(0,Ordering::Release); }
+        RSEQ_LOST.store(false,Ordering::Release);
+        for i in 0..(MAX_RSEQ_TUPLES + 16) {
+            let area = 0x10000 + i * 64;
+            note_rseq_for_tp(0x5000, area, 32, 0, 0x1234);
+            note_rseq_for_tp(0x5000, area, 32, RSEQ_UNREGISTER, 0x1234);
+        }
+        assert!(!RSEQ_LOST.load(Ordering::Acquire));
     }
 
     #[test]
