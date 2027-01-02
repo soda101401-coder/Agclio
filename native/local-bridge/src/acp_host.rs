@@ -61,6 +61,9 @@ use tokio::{
 const LAUNCH_LIMIT: usize = 256 * 1024;
 const MESSAGE_LIMIT: usize = 64 * 1024 * 1024;
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(target_os = "android")]
+const WS_PING_INTERVAL: Duration = Duration::from_secs(90);
+#[cfg(not(target_os = "android"))]
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_PONG_TIMEOUT: Duration = Duration::from_secs(20);
 const READY_ACK: &str = "AGCLIO_ACP_READY";

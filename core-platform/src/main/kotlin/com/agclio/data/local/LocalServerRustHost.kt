@@ -23,6 +23,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -324,12 +326,24 @@ private suspend fun LocalServerManager.publishServiceOwnedActivityLoop(
         BackgroundChatTurn.receipt.map { Unit },
         RuntimeBridgeHooks.nativeMemoryChanges,
     )
-    val heartbeat = flow {
-        while (rustHost === session && !session.processExited) {
-            emit(Unit)
-            delay(15_000)
+    // Only emit a low-frequency fallback refresh while the UI is in the foreground.
+    // In the background, real state transitions are pushed immediately by `changes`
+    // without waking a frozen/tombstoned `:runtime` process every 15 seconds.
+    val heartbeat = LocalAgentLifecycleSignal.window
+        .map { it.foreground }
+        .distinctUntilChanged()
+        .flatMapLatest { foreground ->
+            if (!foreground) {
+                emptyFlow()
+            } else {
+                flow {
+                    while (rustHost === session && !session.processExited) {
+                        delay(60_000)
+                        emit(Unit)
+                    }
+                }
+            }
         }
-    }
     (changes + heartbeat).merge().conflate().collect {
         if (rustHost === session && !session.processExited) {
             runCatching {

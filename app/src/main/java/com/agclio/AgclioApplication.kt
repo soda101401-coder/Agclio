@@ -36,6 +36,11 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             .build()
         return coil.ImageLoader.Builder(this)
             .okHttpClient(client)
+            .memoryCache {
+                coil.memory.MemoryCache.Builder(this)
+                    .maxSizePercent(0.12)
+                    .build()
+            }
             .diskCache {
                 coil.disk.DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_media_cache"))

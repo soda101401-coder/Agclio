@@ -142,6 +142,9 @@ struct GuestBinding {
 
 const GUEST_IMAGE: &str = "/root/.agclio/agy-hub-preview/agy-hub";
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(target_os = "android")]
+const WS_PING_INTERVAL: Duration = Duration::from_secs(90);
+#[cfg(not(target_os = "android"))]
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 

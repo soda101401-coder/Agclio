@@ -28,6 +28,9 @@ use tokio::{
 
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+#[cfg(target_os = "android")]
+const WS_PING_INTERVAL: Duration = Duration::from_secs(90);
+#[cfg(not(target_os = "android"))]
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const WS_PONG_TIMEOUT: Duration = Duration::from_secs(20);
 const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
