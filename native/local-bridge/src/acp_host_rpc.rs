@@ -12,12 +12,12 @@ pub(super) struct StdinFrame {
 }
 
 impl StdinFrame {
-    pub(super) async fn write(self, stdin: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+    pub(super) async fn write(mut self, stdin: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
         // Start at actual dispatch, never when a request is merely queued.
         if let Some(timing)=&self.timing{timing.start();}
         let result=timeout(Duration::from_secs(30), async {
-            stdin.write_all(self.line.as_bytes()).await?;
-            stdin.write_all(b"\n").await
+            self.line.push('\n');
+            stdin.write_all(self.line.as_bytes()).await
         }).await;
         if !matches!(&result,Ok(Ok(()))){if let Some(timing)=&self.timing{timing.invalidate();}}
         result??;
@@ -458,5 +458,98 @@ impl Host {
                 Err(io::Error::other(format!("ACP RPC error ({code}): {msg}")))
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod stdin_frame_tests {
+    use super::*;
+    use std::{future::{Future, poll_fn}, pin::Pin, task::{Context, Poll}};
+
+    struct Writer {
+        bytes: Vec<u8>,
+        writes: Vec<usize>,
+        max_chunk: usize,
+        stop_at: usize,
+        stall: bool,
+        timing: Arc<FirstVisibleClock>,
+    }
+
+    impl Writer {
+        fn new(max_chunk: usize, stop_at: usize, stall: bool, timing: Arc<FirstVisibleClock>) -> Self {
+            Self { bytes: vec![], writes: vec![], max_chunk, stop_at, stall, timing }
+        }
+    }
+
+    impl AsyncWrite for Writer {
+        fn poll_write(mut self: Pin<&mut Self>, _: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            self.timing.observe("fixture first visible", Instant::now());
+            if self.bytes.len() >= self.stop_at {
+                return if self.stall { Poll::Pending } else {
+                    Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "fixture closed")))
+                };
+            }
+            let n = buf.len().min(self.max_chunk).min(self.stop_at - self.bytes.len());
+            self.writes.push(n);
+            self.bytes.extend_from_slice(&buf[..n]);
+            Poll::Ready(Ok(n))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+    }
+
+    fn frame(line: &str, timing: Arc<FirstVisibleClock>) -> (StdinFrame, oneshot::Receiver<()>) {
+        let (tx, rx) = oneshot::channel();
+        (StdinFrame { line: line.to_owned(), written: Some(tx), phone: None, timing: Some(timing) }, rx)
+    }
+
+    #[tokio::test]
+    async fn owned_frame_writes_one_complete_line_and_handles_short_writes() {
+        for line in ["", r#"{"id":7,"method":"fixture","params":{"text":"你好\n"}}"#, "already terminated\n"] {
+            let expected = format!("{line}\n");
+            for max_chunk in [usize::MAX, 2] {
+                let timing = Arc::new(FirstVisibleClock::default());
+                let (frame, mut ack) = frame(line, timing.clone());
+                let mut writer = Writer::new(max_chunk, usize::MAX, false, timing.clone());
+                assert!(matches!(ack.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+                frame.write(&mut writer).await.unwrap();
+                assert_eq!(writer.bytes, expected.as_bytes());
+                assert_eq!(writer.writes.iter().sum::<usize>(), expected.len());
+                if max_chunk == usize::MAX { assert_eq!(writer.writes, [expected.len()]); }
+                assert_eq!(ack.await, Ok(()));
+                assert!(timing.receipt(1).is_some());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn incomplete_frame_never_acknowledges_and_failure_invalidates_timing() {
+        let line = r#"{"id":7,"method":"fixture"}"#;
+        for stop_at in [0, 3, line.len()] {
+            let timing = Arc::new(FirstVisibleClock::default());
+            let (frame, ack) = frame(line, timing.clone());
+            let mut writer = Writer::new(2, stop_at, false, timing.clone());
+            assert_eq!(frame.write(&mut writer).await.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+            assert_eq!(writer.bytes, &line.as_bytes()[..stop_at]);
+            assert!(ack.await.is_err());
+            assert!(timing.receipt(1).is_none());
+        }
+        // Dropping the outer write future while the terminating byte is stuck
+        // must not produce a successful dispatch acknowledgement.
+        let timing = Arc::new(FirstVisibleClock::default());
+        let (frame, mut ack) = frame(line, timing.clone());
+        let mut writer = Writer::new(2, line.len(), true, timing.clone());
+        {
+            let mut pending = Box::pin(frame.write(&mut writer));
+            poll_fn(|cx| {
+                assert!(pending.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }).await;
+            assert!(matches!(ack.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        }
+        assert_eq!(writer.bytes, line.as_bytes());
+        assert!(ack.await.is_err());
     }
 }

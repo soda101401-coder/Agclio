@@ -81,7 +81,7 @@ private fun TeamDotDiscussionPaceSetting(roomId: String) {
 }
 
 @Composable
-private fun WorkAdministratorSetting(
+internal fun WorkAdministratorSetting(
     state: TeamDotUiState,
     onSelect: (String, GroupAdministratorRef?) -> Unit,
 ) {
@@ -316,6 +316,16 @@ internal fun TeamDotGroupInfoSheet(
 
                         if (state.dotWorkProfile == DotWorkProfile.WORK) {
                             WorkAdministratorSetting(state, onSetWorkAdministrator)
+                            DsSettingsGroup(count = 1) {
+                                DsOptionRow(
+                                    title = stringResource(R.string.team_dot_work_max_handoff_rounds),
+                                    options = (3..5).map {
+                                        DsSegmentOption(it, stringResource(R.string.team_dot_group_round_value, it))
+                                    },
+                                    selected = state.maxRelayRounds,
+                                    onSelect = onSetMaxRelayRounds,
+                                )
+                            }
                         } else {
                         val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
                             state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS

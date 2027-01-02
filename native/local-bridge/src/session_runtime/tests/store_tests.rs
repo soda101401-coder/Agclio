@@ -679,3 +679,77 @@ fn authoritative_empty_history_retries_after_failed_projection() {
     let count:i64=db.query_row("SELECT COUNT(*) FROM history_messages",[],|r|r.get(0)).unwrap();
     assert_eq!(count,0);
 }
+
+#[test]
+fn saturated_tool_append_preserves_full_wire_record_and_replay() {
+    use super::super::{store::MAX_TOOL_OUTPUT_BYTES, types::ToolRecord};
+    const MARKER: &str = "\n...[output truncated]...\n";
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Dsh,"saturated-tool").unwrap();
+    let cap=MAX_TOOL_OUTPUT_BYTES;
+    let mut expected=ToolRecord{
+        id:"tool".into(),kind:"bash".into(),name:"fixture".into(),status:"SUCCESS".into(),
+        command:Some("echo fixture".into()),output:"日".repeat(cap/3),exit_code:Some(0),
+        meta:json!({"nested":{"ids":[1,2],"text":"preserve all fields"}})
+    };
+    expected.output.push_str(&"x".repeat(cap-expected.output.len()));
+    let (mut receiver,_)=store.subscribe(&key,None);
+    let start=store.apply_delta(&key,SessionDelta::ToolRecordUpsert{
+        message_id:"message".into(),turn_id:Some("turn".into()),tool:expected.clone(),
+    });
+    assert_eq!(receiver.try_recv().unwrap().revision,start.revision);
+    let chunks=["Z".to_owned(),"🎵".repeat(4),"界".repeat(cap/3+20),"qrst".to_owned()];
+    let mut live=Vec::new();
+    for chunk in chunks {
+        expected.output.push_str(&chunk);
+        let mut start_at=expected.output.len()-(cap-MARKER.len());
+        while !expected.output.is_char_boundary(start_at){start_at+=1;}
+        expected.output=format!("{MARKER}{}",&expected.output[start_at..]);
+        let event=store.apply_delta(&key,SessionDelta::ToolOutputAppend{
+            message_id:"message".into(),tool_id:"tool".into(),delta:chunk,
+        });
+        let SessionDelta::ToolRecordUpsert{message_id,turn_id,tool}=&event.delta else{panic!("saturation must use full replacement")};
+        assert_eq!(message_id,"message");
+        assert_eq!(turn_id.as_deref(),Some("turn"));
+        assert_eq!(tool,&expected);
+        assert_eq!(store.inspect_snapshot(&key,|s|s.messages[0].tool_calls[0].clone()),Some(expected.clone()));
+        let wire=serde_json::to_value(&*event).unwrap();
+        assert_eq!(serde_json::to_value(&*receiver.try_recv().unwrap()).unwrap(),wire);
+        live.push(wire);
+    }
+    let (_,replay)=store.subscribe_with_epoch(&key,Some(start.revision),Some(start.bridge_epoch));
+    let ReplayResult::Events(events)=replay else{panic!("expected full replacement replay")};
+    assert_eq!(events.iter().map(|event|serde_json::to_value(&**event).unwrap()).collect::<Vec<_>>(),live);
+}
+
+#[test]
+fn saturated_native_device_login_preserves_challenge_and_terminal_record() {
+    use super::super::{store::MAX_TOOL_OUTPUT_BYTES,types::ToolRecord};
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Codex,"saturated-device-login").unwrap();
+    let code="\n! First copy your one-time code: AB12-CD34\n";
+    let prior=ToolRecord{
+        id:"gh".into(),kind:"bash".into(),name:"commandExecution".into(),status:"RUNNING".into(),
+        command:Some("gh auth login --web".into()),output:format!("{}{code}","x".repeat(MAX_TOOL_OUTPUT_BYTES-code.len())),
+        exit_code:None,meta:json!({"retained":true}),
+    };
+    store.apply_delta(&key,SessionDelta::ToolRecordUpsert{
+        message_id:"msg".into(),turn_id:Some("turn".into()),tool:prior.clone(),
+    });
+    let result=store.apply_delta(&key,SessionDelta::ToolOutputAppend{
+        message_id:"msg".into(),tool_id:"gh".into(),
+        delta:"Open this URL to continue in your web browser: https://github.com/login/device\n".into(),
+    });
+    let SessionDelta::ToolRecordUpsert{tool,..}=&result.delta else{panic!("expected saturated upsert")};
+    assert_eq!(tool.meta["externalConnectionRequest"]["kind"],"githubDevice");
+    assert_eq!(tool.meta["retained"],true);
+    assert!(!tool.meta.to_string().contains("AB12"));
+    let mut completed=prior;
+    completed.output.clear();completed.status="SUCCESS".into();completed.exit_code=Some(0);
+    store.apply_delta(&key,SessionDelta::ToolRecordUpsert{message_id:"msg".into(),turn_id:Some("turn".into()),tool:completed});
+    let settled=store.inspect_snapshot(&key,|s|s.messages[0].tool_calls[0].clone()).unwrap();
+    assert_eq!(settled.exit_code,Some(0));
+    assert_eq!(settled.output,tool.output);
+    assert!(settled.meta.get("externalConnectionRequest").is_none());
+    assert_eq!(settled.meta["retained"],true);
+}

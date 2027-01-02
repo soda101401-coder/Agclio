@@ -721,6 +721,7 @@ private fun TeamDotRoomConversation(
         onSetMode = controller::setMode,
         onToggleGroupMember = controller::toggleGroupMember,
         onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetWorkAdministrator = controller::setWorkAdministrator,
         onSetMaxRelayRounds = controller::setMaxRelayRounds,
         onSelectModel = { option ->
             controller.selectModel(option)

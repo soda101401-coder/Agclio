@@ -1673,8 +1673,13 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage
                 output.push_str(&existing.output[start..]);
                 output.push_str(chunk);
             }
-            let mut tool = existing.clone();
-            tool.output = output;
+            // The bounded output is already built. Copy the remaining fields,
+            // not the old (potentially cap-sized) output that it replaces.
+            let ToolRecord { id, kind, name, status, command, output: _, exit_code, meta } = existing;
+            let mut tool = ToolRecord {
+                id: id.clone(), kind: kind.clone(), name: name.clone(), status: status.clone(),
+                command: command.clone(), output, exit_code: *exit_code, meta: meta.clone(),
+            };
             if snapshot.key.provider == ProviderId::Codex {
                 connection_challenge::project(&mut tool, None);
             }
