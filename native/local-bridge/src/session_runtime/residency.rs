@@ -15,7 +15,7 @@ impl HostActivity {
  pub fn provider_protected(&self,provider:ProviderId)->bool{self.foreground&&self.protected_providers.iter().any(|p|p.eq_ignore_ascii_case(provider.as_str()))}
 }
 #[derive(Clone)]pub(crate) struct Observation{pub sample:HostActivity,pub at:Instant}
-impl Observation{pub fn current(&self)->Option<HostActivity>{let age=self.at.elapsed();if age>Duration::from_secs(45){return None}let ms=age.as_millis().min(u64::MAX as u128) as u64;let mut s=self.sample.clone();s.background_age_ms=s.background_age_ms.map(|v|v.saturating_add(ms));s.startup_remaining_ms=s.startup_remaining_ms.map(|v|v.saturating_sub(ms));Some(s)}}
+impl Observation{pub fn current(&self)->Option<HostActivity>{let age=self.at.elapsed();if age>Duration::from_secs(150){return None}let ms=age.as_millis().min(u64::MAX as u128) as u64;let mut s=self.sample.clone();s.background_age_ms=s.background_age_ms.map(|v|v.saturating_add(ms));s.startup_remaining_ms=s.startup_remaining_ms.map(|v|v.saturating_sub(ms));Some(s)}}
 #[derive(Debug,Clone,Hash,PartialEq,Eq)]pub(crate) struct Key{pub provider:ProviderId,pub runtime:String,pub generation:String}
 #[derive(Debug,Clone)]pub(crate) struct Candidate{pub key:Key,pub focused:bool,pub protected:bool}
 #[derive(Default)]struct Lease{last_use:u64,idle_since:Option<u64>,retry_at:Option<u64>}

@@ -24,6 +24,7 @@ import org.json.JSONObject
 
 internal data class EnabledCliStartCompletion(
     val agent: AgentKind, val revision: Long, val failed: Boolean, val failedAt: Long?,
+    val deferredCached: Boolean = false,
 )
 
 /** Read the actual native account once after the launch receipt. AGY's aggregate
@@ -50,6 +51,7 @@ internal fun readStartupAccountReceipt(
 internal class EnabledCliStartupState {
     private var selectionRevision: Long? = null
     private val attempted = mutableSetOf<AgentKind>()
+    private val deferredCached = mutableSetOf<AgentKind>()
     private val failedAt = mutableMapOf<AgentKind, Long>()
     private val starting = mutableMapOf<AgentKind, Long>()
 
@@ -57,6 +59,7 @@ internal class EnabledCliStartupState {
         if (selectionRevision == revision) return false
         selectionRevision = revision
         attempted.clear()
+        deferredCached.clear()
         failedAt.clear()
         // Existing flights must settle before another wake can share the
         // same runtime-wide launcher after an executor revision.
@@ -65,13 +68,19 @@ internal class EnabledCliStartupState {
 
     fun retain(enabled: Set<AgentKind>) {
         attempted.retainAll(enabled)
+        deferredCached.retainAll(enabled)
         failedAt.keys.retainAll(enabled)
     }
 
-    fun pending(enabled: Set<AgentKind>, focus: AgentKind?, now: Long): List<AgentKind> =
-        (enabled - attempted).filter { agent ->
+    fun pending(enabled: Set<AgentKind>, focus: AgentKind?, now: Long): List<AgentKind> {
+        if (focus != null && focus in enabled && focus in deferredCached && focus !in starting) {
+            deferredCached.remove(focus)
+            attempted.remove(focus)
+        }
+        return (enabled - attempted).filter { agent ->
             agent !in starting && (failedAt[agent]?.let { now - it >= 5_000L } ?: true)
         }.sortedBy { if (it == focus) 0 else 1 }
+    }
 
     fun begin(agent: AgentKind, revision: Long) {
         attempted.add(agent)
@@ -81,7 +90,12 @@ internal class EnabledCliStartupState {
     fun complete(completion: EnabledCliStartCompletion) {
         if (starting[completion.agent] != completion.revision) return
         starting.remove(completion.agent)
-        if (selectionRevision != completion.revision || !completion.failed) return
+        if (selectionRevision != completion.revision) return
+        if (completion.deferredCached && !completion.failed) {
+            deferredCached.add(completion.agent)
+            return
+        }
+        if (!completion.failed) return
         attempted.remove(completion.agent)
         completion.failedAt?.let { failedAt[completion.agent] = it }
     }
@@ -102,7 +116,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
     val state = EnabledCliStartupState()
     val completions = Channel<EnabledCliStartCompletion>(Channel.UNLIMITED)
     val events = listOf<Flow<*>>(RuntimeSharedBridgeScope.selected, preferences.enabled, preferences.hasChosen,
-        signal.admission, LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges,
+        signal.focus, signal.admission, LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges,
         ComponentTasks.busy, LocalCliJobs.busy, AgentPersistentStorage.observeActiveProfile(context))
     val observations: Flow<EnabledCliStartCompletion?> = events.map { it.map { null } }.merge().conflate()
     try {
@@ -145,6 +159,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                 state.begin(agent, revision)
                 var failed = false
                 var failedAt: Long? = null
+                var deferredCached = false
                 val task = launch(start = CoroutineStart.LAZY) {
                     fun stillRequested() = current() && agent in preferences.enabled.value
                     try {
@@ -154,6 +169,24 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         }
                         check(stillRequested())
                         val provider = agent.name.lowercase(java.util.Locale.ROOT)
+                        val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
+                        // Plan A: Non-focused enabled CLIs with an existing persisted at-rest
+                        // control catalog stay asleep until focused or messaged, avoiding cold-start
+                        // CPU/RAM spikes while keeping UI model/config pickers instant from SQLite.
+                        if (!isPrimaryFocus && signal.focus.value?.agent != agent) {
+                            val cachedSource = runCatching {
+                                session.call(
+                                    "/api/v2/providers/controls?$scopeQuery&provider=${Uri.encode(provider)}&cacheOnly=true",
+                                    timeoutSeconds = 10,
+                                ).optString("source")
+                            }.onFailure { err ->
+                                if (err is CancellationException) throw err
+                            }.getOrNull()
+                            if (cachedSource == "atRestCached" || cachedSource == "sessionCached") {
+                                deferredCached = true
+                                return@launch
+                            }
+                        }
                         // Claude CLI is per native conversation. Only probe its
                         // native authentication; never create a blank conversation
                         // just to keep a process resident.
@@ -173,7 +206,6 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         // Observe native auth and quota panels asynchronously without blocking startup.
                         if (stillRequested()) {
                             launch {
-                                val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
                                 val authObserved = runCatching {
                                     readStartupAccountReceipt(agent, provider, profile, scopeQuery, agyGeneration) { path, body, seconds, headers ->
                                         session.call(path, body, timeoutSeconds = seconds, headers = headers)
@@ -209,7 +241,8 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                 // mark the newly selected environment as failed or suppress its wake.
                 task.invokeOnCompletion { cause ->
                     completions.trySend(EnabledCliStartCompletion(agent, revision,
-                        failed || cause != null, failedAt ?: cause?.let { android.os.SystemClock.elapsedRealtime() }))
+                        failed || cause != null, failedAt ?: cause?.let { android.os.SystemClock.elapsedRealtime() },
+                        deferredCached = deferredCached && !failed && cause == null))
                     // Idle scheduling also needs to observe a newly bound owner,
                     // including an old scope whose native launch settled late.
                     signal.changed()

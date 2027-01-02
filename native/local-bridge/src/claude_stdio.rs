@@ -50,12 +50,30 @@ use tokio::{
 };
 
 const MAX_FRAME: usize = 64 * 1024 * 1024;
+const ANDROID_MAX_FRAME: usize = 16 * 1024 * 1024;
 const REPLAY_BUDGET: usize = 32 * 1024 * 1024;
+const ANDROID_REPLAY_BUDGET: usize = 4 * 1024 * 1024;
 const STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
 const STOP_REAP_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SESSIONS: usize = 8;
+const ANDROID_MAX_SESSIONS: usize = 4;
+
+#[inline]
+fn max_frame() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_FRAME } else { MAX_FRAME }
+}
+
+#[inline]
+fn replay_budget() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_REPLAY_BUDGET } else { REPLAY_BUDGET }
+}
+
+#[inline]
+fn max_sessions() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_SESSIONS } else { MAX_SESSIONS }
+}
 const MAX_PENDING: usize = 256;
 const MAX_PROMPTS: usize = 16384;
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -333,7 +351,8 @@ impl Stream {
         self.next += 1;
         self.bytes += bytes;
         // Keep the latest pair even when large; each frame is bounded by MAX_FRAME.
-        while self.replay.len() > 4096 || (self.bytes > REPLAY_BUDGET && self.replay.len() > 2) {
+        let budget = replay_budget();
+        while self.replay.len() > 4096 || (self.bytes > budget && self.replay.len() > 2) {
             if let Some((_, size, _)) = self.replay.pop_front() { self.bytes -= size; }
         }
         Ok(usage)
@@ -548,15 +567,16 @@ impl Instance {
             let mut line = Vec::new();
             let reason = loop {
                 reset_protocol_read_buffer(&mut line);
-                let mut bounded = (&mut reader).take(MAX_FRAME as u64 + 1);
+                let limit = max_frame();
+                let mut bounded = (&mut reader).take(limit as u64 + 1);
                 let result = tokio::select! {
                     _ = crate::wait_for_shutdown(stopping.clone()) => break "stopped",
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match result {
-                    Ok(n) if n > 0 && n <= MAX_FRAME && line.iter().all(u8::is_ascii_whitespace) => continue,
+                    Ok(n) if n > 0 && n <= limit && line.iter().all(u8::is_ascii_whitespace) => continue,
                     Ok(0) => break "stdout_closed",
-                    Ok(n) if n <= MAX_FRAME && line.last() == Some(&b'\n') => {
+                    Ok(n) if n <= limit && line.last() == Some(&b'\n') => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(v) if v.is_object() => {
                                 if owner.intercept_phone_control(&v).await { continue; }
@@ -638,7 +658,7 @@ impl Instance {
     async fn send(&self, frame: Value) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(&frame)?;
         bytes.push(b'\n');
-        if bytes.len() > MAX_FRAME { return Err(invalid("Claude input frame too large")); }
+        if bytes.len() > max_frame() { return Err(invalid("Claude input frame too large")); }
         // Serialize admission and pipe writes; do not hold Stream while writing.
         let mut writer = timeout(STDIN_WRITE_TIMEOUT, self.writer.lock()).await
             .map_err(|_| invalid("Claude writer busy"))?;
@@ -912,7 +932,7 @@ impl Host {
             }
             if let Some(old) = sessions.get(&id) {
                 if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
-            } else if sessions.len() + starting.len() >= MAX_SESSIONS {
+            } else if sessions.len() + starting.len() >= max_sessions() {
                 // Only evict completed generations whose native transcript is present.
                 let candidate = sessions.iter()
                     .find(|(_, i)| *i.reaped.borrow() && i.history.as_ref().is_some_and(|h| h.open().is_ok()))
@@ -1170,7 +1190,8 @@ async fn socket(State(host): State<Host>, Path(id): Path<String>, Query(req): Qu
     let Some(instance) = host.instance(&id,req.generation).await else {
         return fail(StatusCode::CONFLICT,"Claude generation changed");
     };
-    ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME)
+    let limit = max_frame();
+    ws.max_message_size(limit).max_frame_size(limit)
         .on_upgrade(move |socket| serve_socket(socket,instance,req.since))
 }
 
@@ -1304,7 +1325,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/restart",post(restart))
         .route("/api/local/claude/{id}/socket",get(socket))
         .route("/api/local/claude/{id}/history",get(history))
-        .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
+        .layer(DefaultBodyLimit::max(max_frame()+256*1024))
         .merge(native_history::routes())
         .merge(native_storage::routes())
         .with_state(host.clone())
@@ -1380,7 +1401,7 @@ fn transcript_chain_cut(bytes:&[u8],sidechain:bool,cut:Option<&str>)->io::Result
     let mut order=Vec::new();
     let mut leaf=None;
     for line in bytes.split(|b| *b==b'\n').filter(|l| !l.is_empty()) {
-        if line.len()>MAX_FRAME { return Err(invalid("Claude history line exceeds limit")); }
+        if line.len()>max_frame() { return Err(invalid("Claude history line exceeds limit")); }
         let v:Value=serde_json::from_slice(line)?;
         if !sidechain && v["isSidechain"]==true { continue; }
         let Some(id)=v["uuid"].as_str().map(str::to_owned) else { continue };

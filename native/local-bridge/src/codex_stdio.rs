@@ -27,9 +27,33 @@ use tokio::{
 };
 
 const MAX_LINE: usize = 64 * 1024 * 1024;
+const ANDROID_MAX_LINE: usize = 16 * 1024 * 1024;
 const EVENT_BYTES: usize = 16 * 1024 * 1024;
+const ANDROID_EVENT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_EVENTS: usize = 512;
+const ANDROID_MAX_EVENTS: usize = 128;
 const EVENT_BROADCAST_CAPACITY: usize = 512;
+const ANDROID_EVENT_BROADCAST_CAPACITY: usize = 128;
+
+#[inline]
+fn max_line() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_LINE } else { MAX_LINE }
+}
+
+#[inline]
+fn event_bytes() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_EVENT_BYTES } else { EVENT_BYTES }
+}
+
+#[inline]
+fn max_events() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_EVENTS } else { MAX_EVENTS }
+}
+
+#[inline]
+fn event_broadcast_capacity() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_EVENT_BROADCAST_CAPACITY } else { EVENT_BROADCAST_CAPACITY }
+}
 const EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(30);
 const STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
@@ -415,7 +439,7 @@ impl Codex {
             }
         });
 
-        let (events, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
+        let (events, _) = broadcast::channel(event_broadcast_capacity());
         let (reaped_tx, reaped) = watch::channel(false);
         let server = Self {
             inner: Arc::new(Mutex::new(Session {
@@ -449,14 +473,15 @@ impl Codex {
             let mut line = Vec::new();
             let reason = loop {
                 reset_protocol_read_buffer(&mut line);
-                let mut bounded = (&mut reader).take(MAX_LINE as u64 + 1);
+                let limit = max_line();
+                let mut bounded = (&mut reader).take(limit as u64 + 1);
                 let read = tokio::select! {
                     _ = crate::wait_for_shutdown(stopping.clone()) => break None,
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match read {
-                    Ok(n) if n > 0 && n <= MAX_LINE && line.iter().all(u8::is_ascii_whitespace) => continue,
-                    Ok(1..=MAX_LINE) => {
+                    Ok(n) if n > 0 && n <= limit && line.iter().all(u8::is_ascii_whitespace) => continue,
+                    Ok(n) if n > 0 && n <= limit => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(value) if value.is_object() => receiver.receive(value).await,
                             // Do not silently skip a corrupted protocol frame,
@@ -769,7 +794,9 @@ impl Codex {
         let frame: Utf8Bytes = frame.to_string().into();
         session.event_bytes += frame.len();
         session.events.push_back((seq, frame.clone()));
-        while session.events.len() > 1 && (session.events.len() > MAX_EVENTS || session.event_bytes > EVENT_BYTES) {
+        let max_ev = max_events();
+        let max_bytes = event_bytes();
+        while session.events.len() > 1 && (session.events.len() > max_ev || session.event_bytes > max_bytes) {
             if let Some((_, old)) = session.events.pop_front() {
                 session.event_bytes -= old.len();
             }
@@ -802,7 +829,7 @@ impl Codex {
     /// Exactly one authoritative projector per native generation; observers
     /// must keep using the broadcast/replay contract.
     pub(crate) fn subscribe_projector(&self) -> Option<mpsc::Receiver<NativeProjectionEvent<Utf8Bytes>>> {
-        self.projector.subscribe(EVENT_BROADCAST_CAPACITY,||self.is_running_fast())
+        self.projector.subscribe(event_broadcast_capacity(),||self.is_running_fast())
     }
 
     async fn publish_to_projector(&self, frame: Utf8Bytes) {

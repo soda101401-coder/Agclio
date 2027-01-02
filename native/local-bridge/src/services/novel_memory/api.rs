@@ -86,6 +86,16 @@ impl NovelMemoryState {
         }
         let opened = Arc::new(JsonlGraphStore::open(&root)?);
         if let Ok(mut guard) = self.stores.write() {
+            let max_stores = if crate::bootstrap::android().is_some() { 4 } else { 16 };
+            while guard.len() >= max_stores {
+                let victim = guard
+                    .iter()
+                    .find(|(k, v)| *k != &root && Arc::strong_count(v) == 1)
+                    .or_else(|| guard.iter().find(|(k, _)| *k != &root))
+                    .map(|(k, _)| k.clone());
+                let Some(victim) = victim else { break };
+                guard.remove(&victim);
+            }
             guard.insert(root, opened.clone());
         }
         Ok(opened)

@@ -33,7 +33,8 @@ pub struct WsHub {
 
 impl WsHub {
     pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(2048);
+        let capacity = if crate::bootstrap::android().is_some() { 256 } else { 2048 };
+        let (tx, _) = broadcast::channel(capacity);
         let epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)

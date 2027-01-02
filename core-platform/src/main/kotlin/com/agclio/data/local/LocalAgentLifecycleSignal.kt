@@ -87,8 +87,11 @@ object LocalAgentLifecycleSignal {
     }.getOrDefault(false)
 
     fun notifyTrimMemory(level: Int) {
-        // BACKGROUND alone is normal on modern Android, not proof of critical pressure.
-        val low = application?.let(::lowMemory) == true
+        // UI_HIDDEN / BACKGROUND alone are normal on modern Android, not proof of pressure.
+        // RUNNING_LOW / RUNNING_CRITICAL (foreground) and MODERATE / COMPLETE (background) are real pressure signals.
+        val severeTrim = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level in android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        val low = severeTrim || application?.let(::lowMemory) == true
         windowState.update { it.copy(pressure = low) }
         if (low) {
             _startupWindowUntilMs.value = null

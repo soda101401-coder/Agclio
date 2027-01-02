@@ -174,13 +174,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let is_android = bootstrap::android().is_some();
     let workers = std::thread::available_parallelism()
-        .map(|n| n.get().clamp(4, 8))
-        .unwrap_or(4);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(workers)
-        .enable_all()
-        .build()?;
+        .map(|n| if is_android { n.get().clamp(2, 4) } else { n.get().clamp(4, 8) })
+        .unwrap_or(if is_android { 2 } else { 4 });
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.worker_threads(workers).enable_all();
+    if is_android {
+        builder.max_blocking_threads(16);
+    }
+    let runtime = builder.build()?;
     runtime.block_on(run_bridge_async(args))
 }
 

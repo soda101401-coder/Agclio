@@ -110,7 +110,7 @@ private suspend fun LocalServerManager.publishResidencyActivityLoop(
     val heartbeat = flow {
         while (session.isAlive && rustHost === session) {
             emit(Unit)
-            delay(15_000)
+            delay(60_000)
         }
     }
     val events = listOf<Flow<*>>(

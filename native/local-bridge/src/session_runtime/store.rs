@@ -34,12 +34,37 @@ use std::{
 use tokio::sync::{broadcast, watch};
 
 const MAX_SESSIONS: usize = 256;
+const ANDROID_MAX_SESSIONS: usize = 32;
+const ANDROID_MAX_COLD_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
+const ANDROID_MAX_EVENTS_PER_SESSION: usize = 64;
 const BROADCAST_CAPACITY: usize = 512;
+const ANDROID_BROADCAST_CAPACITY: usize = 128;
 const PERSISTENCE_SHARDS: usize = 64;
 const STREAM_CHECKPOINT_BYTES: usize = 4 * 1024;
 const STREAM_CHECKPOINT_INTERVAL_MS: i64 = 2_000;
 pub(crate) const MAX_TOOL_OUTPUT_BYTES: usize = 256 * 1024;
+const ANDROID_MAX_TOOL_OUTPUT_BYTES: usize = 64 * 1024;
+
+#[inline]
+fn max_sessions() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_SESSIONS } else { MAX_SESSIONS }
+}
+
+#[inline]
+fn max_events_per_session() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_EVENTS_PER_SESSION } else { MAX_EVENTS_PER_SESSION }
+}
+
+#[inline]
+fn broadcast_capacity() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_BROADCAST_CAPACITY } else { BROADCAST_CAPACITY }
+}
+
+#[inline]
+fn max_tool_output_bytes() -> usize {
+    if crate::bootstrap::android().is_some() { ANDROID_MAX_TOOL_OUTPUT_BYTES } else { MAX_TOOL_OUTPUT_BYTES }
+}
 const TOOL_OUTPUT_TRUNCATION_MARKER: &str = "\n...[output truncated]...\n";
 
 static EPOCH_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -67,7 +92,7 @@ struct SessionSlot {
 
 impl SessionSlot {
     fn new(key: SessionKey, bridge_epoch: u64) -> Self {
-        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        let (tx, _) = broadcast::channel(broadcast_capacity());
         let mut snapshot = SessionSnapshot::empty(key);
         snapshot.bridge_epoch = bridge_epoch;
         snapshot.canonical_meta.subagent_projection_complete = true;
@@ -89,7 +114,7 @@ impl SessionSlot {
     }
 
     fn from_snapshot(mut snapshot: SessionSnapshot, bridge_epoch: u64) -> Self {
-        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        let (tx, _) = broadcast::channel(broadcast_capacity());
         snapshot.bridge_epoch = bridge_epoch;
         sync_canonical_meta(&mut snapshot);
         for msg in &mut snapshot.messages {
@@ -143,7 +168,7 @@ impl SessionSlot {
 
     fn push_event(&mut self, event: Arc<SessionEventEnvelope>) {
         self.events.push_back(event.clone());
-        while self.events.len() > MAX_EVENTS_PER_SESSION {
+        while self.events.len() > max_events_per_session() {
             self.events.pop_front();
         }
         let _ = self.tx.send(event);
@@ -1453,7 +1478,7 @@ fn evict_if_needed(index: &mut SessionIndex, incoming: &SessionKey, durable: boo
     if index.loaded.contains_key(incoming) {
         return;
     }
-    while index.loaded.len() >= MAX_SESSIONS {
+    while index.loaded.len() >= max_sessions() {
         let victim = index.loaded
             .iter()
             // The cache limit is soft: keep genuine outstanding work (including
@@ -1479,6 +1504,17 @@ fn evict_if_needed(index: &mut SessionIndex, incoming: &SessionKey, durable: boo
             }
         }
     }
+    if crate::bootstrap::android().is_some() {
+        while index.cold.len() > ANDROID_MAX_COLD_SESSIONS {
+            let Some(oldest) = index.cold.iter()
+                .min_by_key(|(_, snap)| snap.updated_at_ms)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            index.cold.remove(&oldest);
+        }
+    }
 }
 
 fn ceil_char_boundary(text: &str, mut index: usize) -> usize {
@@ -1492,12 +1528,13 @@ fn ceil_char_boundary(text: &str, mut index: usize) -> usize {
 }
 
 fn truncate_tool_output(buf: &mut String) {
-    if buf.len() <= MAX_TOOL_OUTPUT_BYTES {
+    let limit = max_tool_output_bytes();
+    if buf.len() <= limit {
         return;
     }
-    let keep_budget = MAX_TOOL_OUTPUT_BYTES.saturating_sub(TOOL_OUTPUT_TRUNCATION_MARKER.len());
+    let keep_budget = limit.saturating_sub(TOOL_OUTPUT_TRUNCATION_MARKER.len());
     let start = ceil_char_boundary(buf, buf.len().saturating_sub(keep_budget));
-    let mut bounded = String::with_capacity(MAX_TOOL_OUTPUT_BYTES);
+    let mut bounded = String::with_capacity(limit);
     bounded.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
     bounded.push_str(&buf[start..]);
     *buf = bounded;
@@ -1567,7 +1604,8 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage
                 return delta;
             };
             if chunk.is_empty() { return delta; }
-            if existing.output.len().saturating_add(chunk.len()) <= MAX_TOOL_OUTPUT_BYTES {
+            let limit = max_tool_output_bytes();
+            if existing.output.len().saturating_add(chunk.len()) <= limit {
                 if snapshot.key.provider == ProviderId::Codex &&
                     connection_challenge::is_device_login(existing) &&
                     !connection_challenge::has_request(existing) {
@@ -1582,8 +1620,8 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta, usage
                 }
                 return delta;
             }
-            let keep_budget = MAX_TOOL_OUTPUT_BYTES - TOOL_OUTPUT_TRUNCATION_MARKER.len();
-            let mut output = String::with_capacity(MAX_TOOL_OUTPUT_BYTES);
+            let keep_budget = limit - TOOL_OUTPUT_TRUNCATION_MARKER.len();
+            let mut output = String::with_capacity(limit);
             output.push_str(TOOL_OUTPUT_TRUNCATION_MARKER);
             if chunk.len() >= keep_budget {
                 let start = ceil_char_boundary(chunk, chunk.len() - keep_budget);

@@ -259,6 +259,14 @@ internal fun captureCliSleepProtection(profile: String): CliSleepProtection {
 
 private const val SLEEP_TAG = "AndroidCliSleep"
 
+/** Only global Linux environment mutations / component installs pause all CLI idle stops;
+ * per-provider busy checks happen in Rust's stop-idle valve and focused/leased protection. */
+private fun sleepHostEnvironmentBusy(): Boolean =
+    ComponentTasks.busy.value ||
+        LocalCliJobs.hasActiveOperations() ||
+        LinuxEnvironmentManager.states.value.values.any { it.phase.busy } ||
+        RuntimeSharedBridgeScope.selected.value?.clientOsWork == true
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
     context: Context,
@@ -346,7 +354,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     startupWindowUntilMs = signal.startupWindowUntilMs.value,
                     focusedProvider = null,
                     protectedProviders = protectedKeys,
-                    hostBusy = platformHostHasActiveWork(),
+                    hostBusy = sleepHostEnvironmentBusy(),
                     liveProviders = owners.keys,
                 ),
             )
@@ -357,7 +365,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     AgentPersistentStorage.configuredProfile(context) != profile || RuntimeEnvironments.current(context).id != activeRuntimeId ||
                     RuntimeSharedBridgeScope.selected.value != headless) break
                 val owner = owners[key] ?: continue
-                if (platformHostHasActiveWork()) break
+                if (sleepHostEnvironmentBusy()) break
                 if (headless == null && signal.window.value.foreground &&
                     captureCliSleepProtection(profile).protects(owner)) continue
                 val result = withContext(Dispatchers.IO) {
