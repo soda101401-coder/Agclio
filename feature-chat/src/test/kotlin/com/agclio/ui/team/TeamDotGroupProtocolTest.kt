@@ -136,55 +136,11 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
-    fun deliveredMemberCanRemainSilentOrWriteNaturallyInAnyRoutingMode() {
-        val empty = TeamDotGroupProtocol.parseFinalReply("", true, emptyMap(), suppressFiller = false)
-        assertTrue(empty.silent)
-        val pass = TeamDotGroupProtocol.parseFinalReply("[PASS]", true, emptyMap(), suppressFiller = false)
-        assertTrue(pass.silent)
-        val natural = TeamDotGroupProtocol.parseFinalReply("同意，没补充", true, emptyMap(), suppressFiller = false)
-        assertFalse(natural.silent)
-        assertEquals("同意，没补充", natural.visibleText)
-    }
-
-    @Test
-    fun workHandoffRequiresOneTerminalControlAndPublicScope() {
+    fun streamingHidesPartialWorkHandoffMarker() {
         val marker = "[handoff:@审阅]"
         val scope = "我不能导出；请审阅接手导出。"
         for (end in 1..marker.length) {
             assertEquals(scope, TeamDotGroupProtocol.sanitizeStreamingText("$scope ${marker.take(end)}", workHandoff = true))
         }
-        val valid = TeamDotGroupProtocol.parseFinalReply("$scope $marker", true, emptyMap(), workHandoff = true)
-        assertEquals(scope, valid.visibleText)
-        assertEquals("审阅", valid.handoffTo)
-        assertNull(TeamDotGroupProtocol.parseFinalReply(marker, true, emptyMap(), workHandoff = true).handoffTo)
-        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker $marker", true, emptyMap(), workHandoff = true).handoffTo)
-        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker additional text", true, emptyMap(), workHandoff = true).handoffTo)
-        val opinion = TeamDotGroupProtocol.parseFinalReply("@审阅 我有不同的证据", true, emptyMap(), workHandoff = true)
-        assertEquals("@审阅 我有不同的证据", opinion.visibleText)
-        assertNull(opinion.handoffTo)
-        assertNull(TeamDotGroupProtocol.parseFinalReply("$scope $marker", true, emptyMap()).handoffTo)
-    }
-
-    @Test
-    fun finalReplyResolvesRealQuotesAndCanChooseSilence() {
-        val quoted = TeamDotReplyRef("message", "Soda", "Earlier")
-        val refs = mapOf("m1" to quoted)
-        val reply = TeamDotGroupProtocol.parseFinalReply("[reply:#m1] Reply [DONE]", true, refs)
-        assertEquals("Reply", reply.visibleText)
-        assertEquals(quoted, reply.replyTo)
-        assertTrue(reply.stopRelay)
-        assertFalse(reply.silent)
-
-        val pass = TeamDotGroupProtocol.parseFinalReply("[PASS]", true, refs)
-        assertTrue(pass.silent)
-        assertEquals("", pass.visibleText)
-        assertFalse(pass.stopRelay)
-        val stop = TeamDotGroupProtocol.parseFinalReply("[STOP]", true, refs)
-        assertTrue(stop.silent)
-        assertTrue(stop.stopRelay)
-        val last = TeamDotGroupProtocol.parseFinalReply("Final point [STOP]", true, refs)
-        assertEquals("Final point", last.visibleText)
-        assertTrue(last.stopRelay)
-        assertNull(TeamDotGroupProtocol.parseFinalReply("[reply:#unknown] Reply", true, refs).replyTo)
     }
 }

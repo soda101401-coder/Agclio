@@ -154,9 +154,9 @@ pub(super) struct WorkEvidence {
 pub(super) struct WaveReply {
     pub(super) member_id: String,
     pub(super) attempt_id: String,
-    text: String,
-    stop: bool,
-    silent: bool,
+    pub(super) text: String,
+    pub(super) stop: bool,
+    pub(super) silent: bool,
     #[serde(default)]
     pub(super) handoff_to: Option<String>,
 }
