@@ -147,13 +147,28 @@ internal fun SharedMcpContent(
     LaunchedEffect(snapshot?.definitions) {
         val defs = snapshot?.definitions.orEmpty()
         oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(emptyMap())
-        val remotePairs = defs.filter { it.isOAuthRemoteCandidate() }.map { it.id to it.url }
-        val renewed = runCatching { SharedMcpOAuthClient.refreshExpiringTokens(context, remotePairs) }
-            .getOrDefault(emptyMap())
+        val remotePairs = defs.filter { it.isOAuthRemoteCandidate() && it.id in snapshot?.editable.orEmpty() }.map { it.id to it.url }
+        if (remotePairs.isEmpty() || manager.readOwner(owner.workspace) != owner) return@LaunchedEffect
+        val renewed = try {
+            SharedMcpOAuthClient.refreshExpiringTokens(context, remotePairs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyMap()
+        }
         if (renewed.isNotEmpty()) {
+            var syncUnconfirmed = false
             renewed.forEach { (id, record) ->
-                runCatching { manager.updateAuthorizationHeader(id, record.authorizationHeaderValue()) }
+                try {
+                    check(manager.readOwner(owner.workspace) == owner)
+                    manager.updateAuthorizationHeader(id, record.authorizationHeaderValue())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    syncUnconfirmed = true
+                }
             }
+            if (syncUnconfirmed) oauthError = sharedOAuthFailure(localChanged = true)
             oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(oauthRecords)
             runCatching { refresh(true) }
         }
@@ -414,7 +429,7 @@ internal fun SharedMcpContent(
                                 }
                                 if (activeDef.isOAuthRemoteCandidate()) {
                                     val rec = oauthRecords[activeDef.id]?.takeIf { it.serverUrl == activeDef.url.trim() }
-                                    add(DsKeyValueItem("OAuth", sharedMcpOAuthStatusLabel(rec)))
+                                    add(DsKeyValueItem("OAuth", sharedMcpOAuthStatusLabel(rec, activeDef.assignments.isNotEmpty())))
                                 }
                                 if (activeDef.nativeName.isNotBlank() && activeDef.nativeName != activeDef.name) {
                                     add(DsKeyValueItem("ID", activeDef.nativeName, monospace = true))
@@ -425,6 +440,9 @@ internal fun SharedMcpContent(
                             oauthError?.let { message ->
                                 DsHintBanner(text = message, tone = DsStatusTone.DANGER)
                             }
+                            if (activeDef.isOAuthRemoteCandidate() && !canEdit) {
+                                DsHintBanner(text = SHARED_OAUTH_APPLY_UNAVAILABLE, tone = DsStatusTone.WARNING)
+                            }
                             if (activeDef.isOAuthRemoteCandidate() && showOAuthAdvanced) {
                                 SharedMcpOAuthAdvancedFields(
                                     clientId = oauthClientId,
@@ -433,7 +451,7 @@ internal fun SharedMcpContent(
                                     onClientSecretChange = { oauthClientSecret = it },
                                     scopeValue = oauthScope,
                                     onScopeChange = { oauthScope = it },
-                                    enabled = !busy && !oauthBusy
+                                    enabled = canApplySharedOAuthHeader(canEdit, busy, oauthBusy)
                                 )
                             }
                             if (oldPhoneAddress) {
@@ -453,6 +471,8 @@ internal fun SharedMcpContent(
                                         scope = scope,
                                         manager = manager,
                                         activeDef = activeDef,
+                                        owner = owner,
+                                        canApplyHeader = canEdit,
                                         oauthRecord = oauthRecord,
                                         busy = busy,
                                         oauthBusy = oauthBusy,
