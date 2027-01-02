@@ -323,6 +323,36 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             return outcome
         }
 
+        override suspend fun queueAndObserveTurn(
+            text: String,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? = queueAndObserveTurnWithAttachments(text, emptyList(), onText)
+
+        override suspend fun queueAndObserveTurnWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? {
+            if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            if (!binding.isLive() || !RustClaudeRuntime.managesLocal()) {
+                cleanup()
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude runtime is unavailable.")
+            }
+            if (!liveOwner() || cleanedUp.get()) {
+                cleanup()
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude Team owner changed")
+            }
+            val outcome = observeTurn(update = {}, onText = onText) {
+                val receipt = sendNative(text, attachments, TeamDeliveryMode.QUEUE)
+                receipt.exceptionOrNull()?.let { throw it }
+                (receipt.getOrNull() as? JsonObject)?.get("written") == JsonPrimitive(true)
+            }
+            if (outcome.status != TeamSessionStatus.COMPLETED || canceled) {
+                cleanup()
+            }
+            return outcome
+        }
+
         override suspend fun awaitNextTurn(
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,

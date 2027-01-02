@@ -399,6 +399,42 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             })
         }
 
+        override suspend fun queueAndObserveTurn(
+            text: String,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? = queueAndObserveTurnWithAttachments(text, emptyList(), onText)
+
+        override suspend fun queueAndObserveTurnWithAttachments(
+            text: String,
+            attachments: List<ChatAttachment>,
+            onText: suspend (String) -> Unit,
+        ): NativeTeamOutcome? {
+            if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED)
+            if (!binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                return NativeTeamOutcome(TeamSessionStatus.FAILED, "Codex runtime binding is unavailable.")
+            }
+            return observeTurn(update = {}, onText = onText, begin = {
+                val reply = sendMutex.withLock {
+                    if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
+                        throw IllegalStateException("Codex runtime binding is unavailable.")
+                    }
+                    val receiptId = "agclio-team-${UUID.randomUUID()}"
+                    dispatch.dispatchSend(
+                        key, binding.runtime.id, buildCodexInput(text, attachments), attachments.teamNativeMediaInputs(),
+                        params = buildJsonObject {
+                            retainTeamMediaResources(app, attachments)
+                            put("teamDeliveryMode", "queue")
+                            put("receiptId", receiptId)
+                        }, extraHeaders = route,
+                    ).getOrThrow().obj()
+                }
+                check(reply?.get("accepted") == JsonPrimitive(true)) {
+                    reply?.str("error")?.takeIf(String::isNotBlank) ?: "Codex queue delivery was not accepted."
+                }
+                reply?.o("result").o("turn").str("id")
+            })
+        }
+
         override suspend fun awaitNextTurn(
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
