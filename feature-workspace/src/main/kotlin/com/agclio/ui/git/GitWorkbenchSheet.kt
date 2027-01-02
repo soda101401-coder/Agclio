@@ -15,7 +15,7 @@ import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.checkpoint.FullDiffContent
 import com.agclio.ui.designsystem.DsActionPair
-import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
+import com.agclio.ui.designsystem.DsCategoryStrip
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -34,8 +34,6 @@ import com.agclio.ui.designsystem.DsSegmentedContent
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
-import com.agclio.ui.designsystem.DsSlidingSelectorSize
-import com.agclio.ui.designsystem.DsSlidingSelectorStyle
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
@@ -283,74 +281,46 @@ fun GitWorkbenchSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(stringResource(R.string.agclio_git_workbench_title), style = AgclioDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        snapshot?.let { snap ->
-                            val syncTag = buildString {
-                                append(snap.branch)
-                                if (snap.ahead > 0) append(" · ↑${snap.ahead}")
-                                if (snap.behind > 0) append(" · ↓${snap.behind}")
-                            }
-                            Text(
-                                text = syncTag,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = AgclioDesign.typography.monoBadge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = snapshot?.repoRoot ?: workspacePath,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            val headerSubtitle = buildString {
+                snapshot?.let { snap ->
+                    append(snap.branch)
+                    if (snap.ahead > 0) append(" · ↑${snap.ahead}")
+                    if (snap.behind > 0) append(" · ↓${snap.behind}")
+                    append(" · ")
                 }
-                if (loading || busy || historyRefs.loadingCommits || historyRefs.loadingRefs) {
-                    DsBlockScanIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        blockCount = 4,
-                        blockWidth = 5.dp,
-                        blockHeight = 7.dp,
-                        blockSpacing = 3.dp,
-                        lift = 2.dp,
-                        cornerRadius = 1.5.dp,
-                    )
-                }
+                append(snapshot?.repoRoot ?: workspacePath)
             }
-
-            // M15 Sliding Selector
-            if(!worktreesOnly)DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(GitWorkbenchTab.CHANGES, if (snapshot == null || !snapshot.statusKnown) stringResource(R.string.agclio_git_workbench_changes_label) else stringResource(R.string.agclio_git_workbench_change_count, snapshot.changes.size)),
-                    DsSegmentOption(GitWorkbenchTab.GRAPH, stringResource(WorkspaceR.string.workspace_git_tab_graph)),
-                    DsSegmentOption(GitWorkbenchTab.REFS, stringResource(WorkspaceR.string.workspace_git_tab_refs)),
-                    DsSegmentOption(GitWorkbenchTab.WORKTREES, if (snapshot == null) stringResource(R.string.agclio_git_workbench_worktrees_label) else stringResource(R.string.agclio_git_workbench_worktree_count, snapshot.worktrees.size)),
-                ),
-                selected = activeTab,
-                onSelect = { activeTab = it },
-                modifier = Modifier.fillMaxWidth(),
-                style = DsSlidingSelectorStyle.Soft,
-                size = DsSlidingSelectorSize.Compact,
-                textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
+            DsSheetHeader(
+                title = stringResource(R.string.agclio_git_workbench_title),
+                subtitle = headerSubtitle,
+                actions = if (loading || busy || historyRefs.loadingCommits || historyRefs.loadingRefs) {
+                    {
+                        DsBlockScanIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            blockCount = 4,
+                            blockWidth = 5.dp,
+                            blockHeight = 7.dp,
+                            blockSpacing = 3.dp,
+                            lift = 2.dp,
+                            cornerRadius = 1.5.dp,
+                        )
+                    }
+                } else null,
             )
+
+            if (!worktreesOnly) {
+                DsCategoryStrip(
+                    items = listOf(
+                        DsSegmentOption(GitWorkbenchTab.CHANGES, if (snapshot == null || !snapshot.statusKnown) stringResource(R.string.agclio_git_workbench_changes_label) else stringResource(R.string.agclio_git_workbench_change_count, snapshot.changes.size)),
+                        DsSegmentOption(GitWorkbenchTab.GRAPH, stringResource(WorkspaceR.string.workspace_git_tab_graph)),
+                        DsSegmentOption(GitWorkbenchTab.REFS, stringResource(WorkspaceR.string.workspace_git_tab_refs)),
+                        DsSegmentOption(GitWorkbenchTab.WORKTREES, if (snapshot == null) stringResource(R.string.agclio_git_workbench_worktrees_label) else stringResource(R.string.agclio_git_workbench_worktree_count, snapshot.worktrees.size)),
+                    ),
+                    selected = activeTab,
+                    onSelect = { activeTab = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             if (snapshot != null && error != null) DsHintBanner(text = error, tone = DsStatusTone.WARNING)

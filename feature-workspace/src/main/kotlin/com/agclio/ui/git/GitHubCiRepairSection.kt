@@ -95,17 +95,19 @@ internal fun GitHubCiRepairSection(cwd: String, isTargetCurrent: () -> Boolean) 
         }
     }
 
-    DsSettingsRow(
-        title = title,
-        icon = DsRoundedIcons.Wrench,
-        showChevron = true,
-        onClick = {
-            pageOpen = true
-            if (sessions.isEmpty() && pending == null && available) perform {
-                sessions = client.sessions().filter { client.accepts(it, cwd) }
-            }
-        },
-    )
+    DsSheetCardGroup(count = 1) {
+        DsSettingsRow(
+            title = title,
+            icon = DsRoundedIcons.Wrench,
+            showChevron = true,
+            onClick = {
+                pageOpen = true
+                if (sessions.isEmpty() && pending == null && available) perform {
+                    sessions = client.sessions().filter { client.accepts(it, cwd) }
+                }
+            },
+        )
+    }
 
     if (pageOpen) {
         val closePage = { pageOpen = false; picker = null }

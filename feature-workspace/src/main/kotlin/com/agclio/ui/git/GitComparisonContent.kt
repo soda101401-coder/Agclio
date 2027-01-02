@@ -64,12 +64,14 @@ internal fun GitComparisonContent(
     if (!RustPublicServices.hasSharedBridgeCapability("workspace-comparisons-v1") || onOpenSession == null) return
     var pageOpen by remember(repo.repositoryId, runtime.id) { mutableStateOf(false) }
     val title = stringResource(R.string.comparison_title)
-    DsSettingsRow(
-        title = title,
-        icon = DsRoundedIcons.Branch,
-        showChevron = true,
-        onClick = { pageOpen = true },
-    )
+    DsSheetCardGroup(count = 1) {
+        DsSettingsRow(
+            title = title,
+            icon = DsRoundedIcons.Branch,
+            showChevron = true,
+            onClick = { pageOpen = true },
+        )
+    }
     if (pageOpen) {
         val closePage = { pageOpen = false }
         DsFullScreenDialog(onDismissRequest = closePage) {

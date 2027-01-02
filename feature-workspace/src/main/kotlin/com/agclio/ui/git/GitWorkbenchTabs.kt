@@ -11,9 +11,14 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.theme.AppMotion
 import com.agclio.ui.checkpoint.DiffBlockPreview
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import com.agclio.ui.designsystem.DsActionPair
+import com.agclio.ui.designsystem.DsActionSearchField
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsSectionFooter
+import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsExpandableContent
@@ -83,6 +88,10 @@ internal fun GitChangesTabContent(
     val cardFill = dsSheetContainerColor()
     val addedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.SUCCESS))
     val deletedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.DANGER))
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
     Column(Modifier.fillMaxWidth()) {
         snap.changes.forEachIndexed { idx, change ->
             if (idx > 0) DsInsetDivider()
@@ -239,6 +248,7 @@ internal fun GitChangesTabContent(
             onPrimary = { onCommit(true) },
         )
     }
+    }
 }
 
 @Composable
@@ -255,19 +265,39 @@ internal fun GitWorktreesTabContent(
     onReviewWorktree: (GitWorktreeEntry) -> Unit,
     onCreateReview: (String) -> Unit,
 ) {
-    if (snap.worktrees.isNotEmpty()) {
-        val cardFill = dsSheetContainerColor()
-        Column(Modifier.fillMaxWidth()) {
-            snap.worktrees.forEachIndexed { idx, wt ->
-                if (idx > 0) DsInsetDivider()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (snap.worktrees.isNotEmpty()) {
+            DsSheetCardGroup(
+                count = snap.worktrees.size,
+                itemKey = { snap.worktrees[it].path },
+            ) { idx ->
+                val wt = snap.worktrees[idx]
+                val reviewBase = GitReviewIdentity.base(wt.path)
+                    .takeIf { wt.detached || wt.branch.startsWith("detached@") }
+                val canTapSwitch = reviewBase == null && !wt.isCurrent && !wt.prunable && canSwitch
+                val canRemove = !wt.isMain && !wt.isCurrent && reviewBase == null &&
+                    !wt.locked && !wt.prunable && wt.leases == 0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .then(
+                            if (canTapSwitch) {
+                                Modifier.clickable(enabled = !busy) { onSelectWorktree(wt) }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -280,31 +310,20 @@ internal fun GitWorktreesTabContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (wt.isMain) stringResource(R.string.agclio_git_workbench_main_repo) else stringResource(R.string.agclio_git_workbench_isolated),
+                                text = if (wt.isMain) {
+                                    stringResource(R.string.agclio_git_workbench_main_repo)
+                                } else {
+                                    stringResource(R.string.agclio_git_workbench_isolated)
+                                },
                                 style = AgclioDesign.typography.monoBadge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.xs))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                             )
-                            if (wt.isCurrent) {
-                                val currentColor = dsStatusContentColor(DsStatusTone.SUCCESS)
-                                val currentTint = currentColor.copy(alpha = 0.14f)
-                                Text(
-                                    text = stringResource(R.string.agclio_git_workbench_current),
-                                    style = AgclioDesign.typography.monoBadge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = dsReadableForeground(currentTint.compositeOver(cardFill), currentColor),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(currentTint)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                )
-                            }
                         }
                         val flags = buildList {
                             if (wt.prunable) add(stringResource(R.string.workspace_worktree_missing))
@@ -316,6 +335,8 @@ internal fun GitWorktreesTabContent(
                                 text = flags.joinToString(" · "),
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
@@ -326,71 +347,75 @@ internal fun GitWorktreesTabContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val reviewBase = GitReviewIdentity.base(wt.path).takeIf { wt.detached || wt.branch.startsWith("detached@") }
-                    if (reviewBase != null && canReview) {
-                        DsButton(
-                            text = stringResource(R.string.git_review_open),
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !busy,
-                            onClick = { onReviewWorktree(wt) },
-                        )
-                    } else if (!wt.isCurrent && !wt.prunable && canSwitch) {
-                        DsButton(
-                            text = stringResource(R.string.agclio_git_workbench_switch),
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !busy,
-                            onClick = { onSelectWorktree(wt) },
-                        )
-                    }
-                    if (!wt.isMain && !wt.isCurrent && reviewBase == null && !wt.locked && !wt.prunable && wt.leases==0) {
-                        DsButton(
-                            text = stringResource(R.string.agclio_git_workbench_remove),
-                            kind = DsButtonKind.DANGER,
-                            enabled = !busy,
-                            onClick = { onRequestRemove(wt) },
-                        )
+                    when {
+                        wt.isCurrent -> {
+                            Icon(
+                                imageVector = DsRoundedIcons.Check,
+                                contentDescription = stringResource(R.string.agclio_git_workbench_current),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        reviewBase != null && canReview -> {
+                            DsButton(
+                                text = stringResource(R.string.git_review_open),
+                                kind = DsButtonKind.SECONDARY,
+                                enabled = !busy,
+                                onClick = { onReviewWorktree(wt) },
+                            )
+                        }
+                        canRemove -> {
+                            DsButton(
+                                text = stringResource(R.string.agclio_git_workbench_remove),
+                                kind = DsButtonKind.DANGER,
+                                enabled = !busy,
+                                onClick = { onRequestRemove(wt) },
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(stringResource(R.string.agclio_git_workbench_create_title), style = AgclioDesign.typography.rowTitle)
-        DsTextField(
-            value = newBranch,
-            onValueChange = onNewBranchChange,
-            label = stringResource(R.string.agclio_git_workbench_branch),
-            placeholder = stringResource(R.string.agclio_git_workbench_branch_hint),
-            singleLine = true,
+        Column(
             modifier = Modifier.fillMaxWidth(),
-        )
-        Text(stringResource(R.string.workspace_worktree_native_location_hint),style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.size(2.dp))
-        DsButton(
-            text = if (canSwitch) stringResource(R.string.agclio_git_workbench_create_switch) else stringResource(R.string.agclio_git_workbench_create),
-            kind = DsButtonKind.PRIMARY,
-            enabled = !busy && WorkspaceGitRepository.isValidBranchName(newBranch),
-            onClick = onCreateWorktree,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val createActionLabel = if (canSwitch) {
+                stringResource(R.string.agclio_git_workbench_create_switch)
+            } else {
+                stringResource(R.string.agclio_git_workbench_create)
+            }
+            DsActionSearchField(
+                value = newBranch,
+                onValueChange = onNewBranchChange,
+                placeholder = stringResource(R.string.agclio_git_workbench_branch_hint),
+                submitDescription = createActionLabel,
+                onSubmit = onCreateWorktree,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                submitEnabled = !busy && WorkspaceGitRepository.isValidBranchName(newBranch),
+                loading = busy,
+                leadingIcon = DsRoundedIcons.Branch,
+                submitIcon = DsRoundedIcons.Add,
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+            )
+            DsSectionFooter(text = stringResource(R.string.workspace_worktree_native_location_hint))
+        }
+
         val base = snap.worktrees.firstOrNull { it.isCurrent }?.head?.takeIf(GitReviewIdentity::validOid)
         if (base != null && canReview) {
-            DsButton(
-                text = stringResource(R.string.git_review_create),
-                kind = DsButtonKind.SECONDARY,
-                enabled = !busy,
-                onClick = { onCreateReview(base) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                stringResource(R.string.git_review_create_hint),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            DsSheetCardGroup(count = 1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.git_review_create),
+                    subtitle = stringResource(R.string.git_review_create_hint),
+                    icon = DsRoundedIcons.Search,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = { onCreateReview(base) },
+                )
+            }
         }
     }
 }
