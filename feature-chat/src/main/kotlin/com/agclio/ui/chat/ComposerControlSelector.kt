@@ -121,8 +121,9 @@ internal fun ControlSelector(
     val confirmingLabel = stringResource(R.string.composer_confirming)
     val requestedId = options.firstOrNull { it.requested && (it.confirming || it.prepared) }?.id
     val preparedChoice = options.firstOrNull { it.requested && it.prepared }
-    // Use the same pill for a committed next-turn choice; the status still says when it applies.
-    val sliderSelectionId = preparedChoice?.id ?: selectedId
+    // Keep the pill on the user's requested target while confirming or prepared;
+    // it snaps back to selectedId automatically if the backend rejects the write.
+    val sliderSelectionId = requestedId ?: selectedId
     val preparedLabel = preparedChoice?.let { stringResource(R.string.composer_control_next_value, it.label) }
     val latestOptions by rememberUpdatedState(options)
     val latestSelectedId by rememberUpdatedState(selectedId)
@@ -136,7 +137,7 @@ internal fun ControlSelector(
         option.onSelect()
     }
     if (booleanToggle) {
-        DsSwitch(checked = selectedId == "true", enabled = enabled, modifier = modifier,
+        DsSwitch(checked = (requestedId ?: selectedId) == "true", enabled = enabled, modifier = modifier,
             onCheckedChange = { select(it.toString()) })
         return
     }
