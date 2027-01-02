@@ -207,7 +207,7 @@ const CHAT_UPLOAD_NAMESPACES: [&str; 2] = [".agclio", ".antigem"];
 
 // Only app-owned chat upload folders may be implicitly created. General
 // explorer uploads must still name an existing parent directory.
-fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
+fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString, bool)> {
     let canonical = root.canonicalize()?;
     let rel = target.strip_prefix(root).or_else(|_| target.strip_prefix(&canonical))
         .map_err(|_| invalid("path outside shared projects"))?;
@@ -215,13 +215,15 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
     if parts.len() != 4 || parts[1].as_os_str() != "uploads" ||
         !CHAT_UPLOAD_NAMESPACES.iter().any(|namespace| parts[0].as_os_str() == OsStr::new(namespace))
     {
-        return parent_and_name(root, target);
+        let (dir, shown, name) = parent_and_name(root, target)?;
+        return Ok((dir, shown, name, false));
     }
     let id = parts[2].as_os_str().to_str().ok_or_else(|| invalid("invalid upload folder"))?;
     if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(invalid("invalid upload folder"));
     }
     let Component::Normal(name) = parts[3] else { return Err(invalid("invalid upload filename")); };
+    let safe_name = super::upload_janitor::safe_upload_filename(&name.to_string_lossy());
     let mut dir = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(&canonical)?;
     let mut shown = canonical;
     for component in &parts[..3] {
@@ -235,7 +237,7 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
         dir = open_at(&dir, part, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         shown.push(part);
     }
-    Ok((dir, shown, c_name(name)?))
+    Ok((dir, shown, c_name(OsStr::new(&safe_name))?, true))
 }
 
 pub async fn upload(State(state): State<FsState>, Query(mut q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
@@ -262,8 +264,12 @@ pub(super) async fn upload_under(root: &Path, prefix: Option<&Path>, q: UploadQu
     if expected.is_some_and(|n| n > MAX_UPLOAD) { return fail(StatusCode::PAYLOAD_TOO_LARGE, "upload exceeds limit"); }
     let target = Path::new(&q.path);
     if let Err(e) = validate_target(target) { return fail(StatusCode::BAD_REQUEST, &e.to_string()); }
-    let parent = if prefix.is_some() { parent_and_name(root, target) } else { upload_parent(root, target) };
-    let (dir, shown, name) = match parent {
+    let parent = if prefix.is_some() {
+        parent_and_name(root, target).map(|(d, s, n)| (d, s, n, false))
+    } else {
+        upload_parent(root, target)
+    };
+    let (dir, shown, name, is_chat_upload) = match parent {
         Ok(v) => v,
         Err(e) => return fail(StatusCode::BAD_REQUEST, &e.to_string()),
     };
@@ -312,6 +318,9 @@ pub(super) async fn upload_under(root: &Path, prefix: Option<&Path>, q: UploadQu
     if let Err(e) = result {
         let status = if e.kind() == io::ErrorKind::AlreadyExists { StatusCode::CONFLICT } else { StatusCode::INTERNAL_SERVER_ERROR };
         return fail(status, &e.to_string());
+    }
+    if is_chat_upload {
+        let _ = super::upload_janitor::mark_pending(&pending.dir);
     }
     let path = shown.join(OsStr::from_bytes(published.as_bytes()));
     let displayed = if let Some(prefix) = prefix {
