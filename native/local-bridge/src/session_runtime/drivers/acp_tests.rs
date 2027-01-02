@@ -36,7 +36,7 @@ async fn acp_account_button_uses_only_the_advertised_method_of_the_same_native_o
     });
     let result = result.unwrap();
     assert_eq!(result["accepted"], true);
-    assert!(result["state"].is_null(), "the optional status was not negotiated");
+    assert_eq!(result["state"], "authenticated", "ACP v1 authenticate returning empty object confirms sign-in");
     assert!(wire.try_recv().is_err(), "do not send optional auth/status to this provider");
 }
 
@@ -1765,4 +1765,102 @@ fn draft_prompt_gate_long_history_keeps_lifecycle_errors_and_normal_sent_receipt
         if !ok {assert_eq!(result.unwrap_err().message,message);}
     }
     assert_eq!(store.inspect_snapshot(&key,|s|s.messages.len()),Some(10_000));
+}
+
+#[tokio::test]
+async fn acp_authenticate_without_status_projects_identity_and_rejects_success_false() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let host = crate::acp_host::Host::new(std::env::temp_dir(), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let mut wire = host.attach_ready_native_fixture("owner", "work", "android:linux", "gemini", "/repo");
+    host.seed_test_native_auth_negotiation("work", "owner", json!({"authMethods":[
+        {"id":"oauth-personal","name":"Google Sign-In"}
+    ]}));
+    let driver = AcpDriver::with_host(host.clone(), store);
+    let ctx = DriverContext { profile: "work".into(), runtime_id: Some("android:linux".into()), ..Default::default() };
+
+    let (failed, ()) = tokio::join!(
+        driver.auth_action(&ctx, "authenticate", json!({
+            "providerId": "gemini",
+            "cwd": "/repo",
+            "executionId": "owner",
+            "methodId": "oauth-personal"
+        })),
+        async {
+            let frame: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+            assert!(host.inject_stdout_for_test("owner", "work", &json!({
+                "jsonrpc": "2.0", "id": frame["id"], "result": {"success": false, "message": "Token expired"}
+            }).to_string()));
+        }
+    );
+    assert!(failed.is_err());
+
+    let (ok, ()) = tokio::join!(
+        driver.auth_action(&ctx, "authenticate", json!({
+            "providerId": "gemini",
+            "cwd": "/repo",
+            "executionId": "owner",
+            "methodId": "oauth-personal"
+        })),
+        async {
+            let frame: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+            assert!(host.inject_stdout_for_test("owner", "work", &json!({
+                "jsonrpc": "2.0", "id": frame["id"], "result": {"email": "dev@example.com"}
+            }).to_string()));
+        }
+    );
+    let ok = ok.unwrap();
+    assert_eq!(ok["accepted"], true);
+    assert_eq!(ok["state"], "authenticated");
+    assert_eq!(ok["accountLabel"], "dev@example.com");
+
+    let rows = catalog.list_for_profile("work", Some(ProviderId::Acp));
+    let acp = rows.first().unwrap();
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["phase"], "signedIn");
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["state"], "authenticated");
+    assert_eq!(acp.native_ext["acpProviders"]["gemini"]["accountLabel"], "dev@example.com");
+}
+
+#[tokio::test]
+async fn acp_probe_cli_auth_uses_host_mapped_extra_dirs_over_guest_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let host_qwen_dir = dir.path().join("host-qwen");
+    std::fs::create_dir_all(&host_qwen_dir).unwrap();
+    std::fs::write(host_qwen_dir.join("oauth_creds.json"), r#"{"access_token":"tok"}"#).unwrap();
+
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    let catalog = crate::session_runtime::auth_catalog::AuthCatalog::new();
+    let host = crate::acp_host::Host::new(dir.path().to_path_buf(), rx);
+    host.attach_auth_catalog(catalog.clone());
+    let driver = AcpDriver::with_host(host, SessionStore::new());
+    let ctx = DriverContext {
+        profile: "default".into(),
+        runtime_id: Some("android:linux".into()),
+        ..DriverContext::default()
+    };
+
+    let res = driver
+        .auth_action(
+            &ctx,
+            "probe_cli_auth",
+            json!({
+                "providerId": "qwen",
+                "registryId": "qwen-code",
+                "name": "Qwen Code",
+                "command": ["qwen", "--acp"],
+                "homePath": "/nonexistent-guest-home",
+                "extraDirs": [host_qwen_dir.to_str().unwrap()],
+                "hostOnly": true,
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(res["state"], "authenticated");
+    assert_eq!(res["accountLabel"], "Qwen");
+    let rows = catalog.list_for_profile("default", Some(ProviderId::Acp));
+    let acp = rows.first().unwrap();
+    assert_eq!(acp.native_ext["acpProviders"]["qwen"]["phase"], "signedIn");
 }

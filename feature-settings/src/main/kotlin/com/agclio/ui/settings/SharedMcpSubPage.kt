@@ -45,7 +45,7 @@ internal fun SharedMcpState.isSelectedForSharedMcp(): Boolean =
 internal fun SharedMcpState.sharedMcpChipAction(oldAddress: Boolean): Boolean? = when (this) {
     SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION -> false
     SharedMcpState.OFF, SharedMcpState.MISSING -> if (oldAddress) null else true
-    SharedMcpState.CONFLICT, SharedMcpState.UNAVAILABLE -> null
+    SharedMcpState.CONFLICT, SharedMcpState.UNAVAILABLE, SharedMcpState.PENDING_AUTHORIZATION -> null
 }
 
 @Composable
@@ -363,6 +363,9 @@ internal fun SharedMcpContent(
                                         val statusNote = when (state) {
                                             SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending_sync, agentName(agent))
                                             SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_next_session, agentName(agent))
+                                            SharedMcpState.PENDING_AUTHORIZATION -> stringResource(R.string.shared_mcp_wait_auth)
+                                            SharedMcpState.CONFLICT -> stringResource(R.string.shared_mcp_conflict)
+                                            SharedMcpState.UNAVAILABLE -> stringResource(R.string.shared_mcp_state_unconfirmed)
                                             else -> null
                                         }
                                         DsSettingsRow(

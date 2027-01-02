@@ -115,7 +115,7 @@ data class SharedMcpDefinition(
     }
 }
 
-enum class SharedMcpState { OFF, ASSIGNED, PENDING_SESSION, MISSING, CONFLICT, UNAVAILABLE }
+enum class SharedMcpState { OFF, ASSIGNED, PENDING_SESSION, MISSING, CONFLICT, UNAVAILABLE, PENDING_AUTHORIZATION }
 
 data class SharedMcpReadOwner(val scope: String, val runtimeId: String?, val profile: String, val enabledAgents: Set<AgentKind>, val agyAcp: String?, val workspace: String?)
 

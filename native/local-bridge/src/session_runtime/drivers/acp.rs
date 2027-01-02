@@ -466,6 +466,69 @@ impl AcpDriver {
     }
 }
 
+const ACP_AUTH_IDENTITY_KEYS: &[&str] = &[
+    "userNickname",
+    "nickname",
+    "userName",
+    "username",
+    "displayName",
+    "email",
+    "account",
+    "login",
+    "uid",
+    "userId",
+];
+
+fn extract_acp_auth_identity(value: &Value, depth: usize) -> Option<String> {
+    if depth > 4 {
+        return None;
+    }
+    let obj = value.as_object()?;
+    for key in ACP_AUTH_IDENTITY_KEYS {
+        if let Some(s) = obj.get(*key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(s.to_owned());
+        }
+    }
+    for nested_key in ["user", "userInfo", "account", "data", "profile"] {
+        if let Some(nested) = obj.get(nested_key) {
+            if let Some(found) = extract_acp_auth_identity(nested, depth + 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn parse_codebuddy_user_info_auth(value: &Value) -> Option<(&'static str, Option<String>)> {
+    let obj = value.as_object()?;
+    let logged_in_flag = obj
+        .get("isLoggedIn")
+        .or_else(|| obj.get("loggedIn"))
+        .or_else(|| obj.get("authenticated"))
+        .and_then(Value::as_bool);
+    let has_token = ["token", "accessToken", "access_token"].iter().any(|key| {
+        let top = obj.get(*key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+        let nested = obj
+            .get("data")
+            .and_then(Value::as_object)
+            .and_then(|d| d.get(*key))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+        top || nested
+    });
+    let identity = extract_acp_auth_identity(value, 0);
+    let authenticated = match logged_in_flag {
+        Some(false) => false,
+        Some(true) => true,
+        None => has_token || identity.is_some(),
+    };
+    if authenticated {
+        Some(("authenticated", identity))
+    } else {
+        Some(("unauthenticated", None))
+    }
+}
+
 fn cli_probe_input_from_params(params: &Value, default_host_only: bool) -> crate::acp_cli_auth_probe::CliAuthProbeInput {
     let command = params["command"]
         .as_array()
@@ -583,6 +646,7 @@ impl ProviderDriver for AcpDriver {
             verify()?;
             let negotiated = host.native_auth_negotiation(&ctx.profile, &execution).map_err(Self::map_io_err)?;
             let mut accepted = false;
+            let mut auth_rpc_result: Option<Value> = None;
             if action != "methods" {
                 let (method, body, timeout) = match action {
                     "authenticate" => {
@@ -593,16 +657,25 @@ impl ProviderDriver for AcpDriver {
                     "logout" if negotiated.supports_logout => ("logout", json!({}), DEFAULT_RPC_TIMEOUT),
                     _ => return Err(DriverError::not_implemented("ACP agent did not advertise logout")),
                 };
-                let (actual, _) = host.rpc_request(&ctx.profile, None, Some(&execution), method, body, timeout)
+                let (actual, rpc_payload) = host.rpc_request(&ctx.profile, None, Some(&execution), method, body, timeout)
                     .await.map_err(Self::map_io_err)?;
                 if actual != execution { return Err(DriverError::conflict("ACP authentication owner changed")); }
+                if action == "authenticate" && rpc_payload.get("success").and_then(Value::as_bool) == Some(false) {
+                    let detail = rpc_payload["message"]
+                        .as_str()
+                        .or_else(|| rpc_payload["error"].as_str())
+                        .or_else(|| rpc_payload["reason"].as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Authentication did not complete");
+                    return Err(DriverError::bad_request(detail));
+                }
                 accepted = true;
                 if action == "authenticate" {
                     host.clear_acp_provider_auth_error(&ctx.profile, provider);
+                    auth_rpc_result = Some(rpc_payload);
                 }
             }
-            // Independently read status only if advertised. Absence of status is
-            // unknown, not an implicit sign-in or sign-out.
             let auth_gen = host.acp_auth_generation(&ctx.profile, &execution);
             let status = if negotiated.supports_status {
                 host.rpc_request(&ctx.profile, None, Some(&execution), "auth/status", json!({}), Duration::from_secs(5)).await
@@ -621,21 +694,79 @@ impl ProviderDriver for AcpDriver {
                 || params["command"].as_array().is_some_and(|a| !a.is_empty())
                 || params["env"].as_object().is_some_and(|o| !o.is_empty())
                 || params["extraDirs"].as_array().is_some_and(|a| !a.is_empty());
-            if has_probe_hints && (state.is_none() || state.as_deref() == Some("unknown")) {
+            if state.is_none() || state.as_deref() == Some("unknown") {
                 let probe_input = cli_probe_input_from_params(&params, false);
-                if let Some(probed) = crate::acp_cli_auth_probe::probe_cli_auth(&probe_input).await {
-                    host.record_acp_cli_probe_status(
-                        &ctx.profile,
-                        Some(runtime),
-                        provider,
-                        probed.state,
-                        probed.account_label.clone(),
-                    );
-                    state = Some(probed.state.to_owned());
-                    if account_label.is_none() {
-                        account_label = probed.account_label;
+                if crate::acp_cli_auth_probe::identify_cli(
+                    probe_input.registry_id.as_deref(),
+                    &probe_input.command,
+                    probe_input.name.as_deref(),
+                ) == Some(crate::acp_cli_auth_probe::CliFamily::CodeBuddy)
+                {
+                    if let Ok((actual, user_info)) = host
+                        .rpc_request(&ctx.profile, None, Some(&execution), "_codebuddy.ai/getUserInfo", json!({}), Duration::from_secs(5))
+                        .await
+                    {
+                        if actual == execution {
+                            if let Some((cb_state, cb_label)) = parse_codebuddy_user_info_auth(&user_info) {
+                                host.record_acp_cli_probe_status(
+                                    &ctx.profile,
+                                    Some(runtime),
+                                    provider,
+                                    cb_state,
+                                    cb_label.clone(),
+                                );
+                                state = Some(cb_state.to_owned());
+                                if account_label.is_none() {
+                                    account_label = cb_label;
+                                }
+                            }
+                        }
                     }
                 }
+                if has_probe_hints && (state.is_none() || state.as_deref() == Some("unknown")) {
+                    if let Some(probed) = crate::acp_cli_auth_probe::probe_cli_auth(&probe_input).await {
+                        host.record_acp_cli_probe_status(
+                            &ctx.profile,
+                            Some(runtime),
+                            provider,
+                            probed.state,
+                            probed.account_label.clone(),
+                        );
+                        state = Some(probed.state.to_owned());
+                        if account_label.is_none() {
+                            account_label = probed.account_label;
+                        }
+                    }
+                }
+            }
+            if action == "authenticate" && (state.is_none() || state.as_deref() == Some("unknown")) {
+                if let Some(rpc_payload) = auth_rpc_result.as_ref() {
+                    let identity = extract_acp_auth_identity(rpc_payload, 0);
+                    let explicit_success = rpc_payload.get("success").and_then(Value::as_bool) == Some(true)
+                        || rpc_payload.get("authenticated").and_then(Value::as_bool) == Some(true);
+                    if identity.is_some() || explicit_success || rpc_payload.is_object() {
+                        state = Some("authenticated".to_owned());
+                        if account_label.is_none() {
+                            account_label = identity;
+                        }
+                        host.record_acp_cli_probe_status(
+                            &ctx.profile,
+                            Some(runtime),
+                            provider,
+                            "authenticated",
+                            account_label.clone(),
+                        );
+                    }
+                }
+            } else if action == "logout" && accepted && state.is_none() {
+                state = Some("unauthenticated".to_owned());
+                host.record_acp_cli_probe_status(
+                    &ctx.profile,
+                    Some(runtime),
+                    provider,
+                    "unauthenticated",
+                    None,
+                );
             }
             Ok(json!({"profile":ctx.profile,"runtimeId":runtime,"providerId":provider,"executionId":execution,
                 "cwd":cwd,"methods":negotiated.methods,"terminalMethods":negotiated.terminal_methods,

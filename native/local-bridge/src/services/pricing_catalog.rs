@@ -91,13 +91,29 @@ impl ModelPricingSnapshot {
                     .map(|p| p.trim().to_ascii_lowercase())
                     .filter(|p| !p.is_empty())
             });
-        if let Some(ref p) = provider {
-            let scoped_key = format!("{p}/{norm}");
-            if let Some(rates) = self.scoped_rates.get(&scoped_key) {
-                return Some(rates.clone());
+        let lookup = |token: &str| -> Option<ModelTokenRates> {
+            if let Some(ref p) = provider {
+                let scoped_key = format!("{p}/{token}");
+                if let Some(rates) = self.scoped_rates.get(&scoped_key) {
+                    return Some(rates.clone());
+                }
+            }
+            self.bare_rates.get(token).cloned()
+        };
+        if let Some(rates) = lookup(&norm) {
+            return Some(rates);
+        }
+        for suffix in [
+            "-xhigh", "-high", "-medium", "-low", "-minimal",
+            " (xhigh)", " (high)", " (medium)", " (low)", " (minimal)",
+        ] {
+            if let Some(base) = norm.strip_suffix(suffix).map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(rates) = lookup(base) {
+                    return Some(rates);
+                }
             }
         }
-        self.bare_rates.get(&norm).cloned()
+        None
     }
 
     pub(crate) fn resolve_context_window(
@@ -705,5 +721,19 @@ mod tests {
         svc.state.write().unwrap().fx.updated_at_ms = now;
         svc.state.write().unwrap().pricing.updated_at_ms = now - REFRESH_INTERVAL_MS - 1;
         assert!(svc.is_stale(), "expired pricing should trigger stale");
+    }
+
+    #[test]
+    fn agy_provider_and_effort_suffixes_resolve_google_rates() {
+        let pricing = parse_models_dev_json(
+            r#"{"google":{"models":{"gemini-2.5-pro":{"cost":{"input":1.25,"output":10.0,"cache_read":0.3125}}}}}"#,
+            1000,
+        );
+        let direct = pricing.resolve("gemini-2.5-pro", Some("agy")).expect("agy -> google");
+        assert_eq!(direct.input_per_million, 1.25);
+        let suffixed = pricing.resolve("gemini-2.5-pro-high", Some("agy")).expect("strip -high");
+        assert_eq!(suffixed.output_per_million, 10.0);
+        let paren = pricing.resolve("gemini-2.5-pro (Medium)", Some("antigravity")).expect("strip (Medium)");
+        assert_eq!(paren.cache_read_per_million, Some(0.3125));
     }
 }

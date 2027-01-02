@@ -280,7 +280,7 @@ pub(super) fn canonical_provider(raw: &str) -> Option<String> {
     let mapped = match lower.as_str() {
         "openai" | "codex" => "openai",
         "anthropic" | "claude" => "anthropic",
-        "google" | "gemini" | "google-ai-studio" | "vertex_ai" | "vertex-ai" => "google",
+        "google" | "gemini" | "agy" | "antigravity" | "google-ai-studio" | "vertex_ai" | "vertex-ai" => "google",
         "deepseek" | "dsh" => "deepseek",
         "xai" | "x-ai" => "xai",
         "mistral" | "mistralai" => "mistral",

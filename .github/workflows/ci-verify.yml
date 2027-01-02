@@ -17,7 +17,7 @@ on:
           - rust-edition-audit
           - ui-only
           - dependency-cache
-          - oauth-status
+          - mcp-assignment-status
       cache_path_ids:
         description: Base64 packed 20-byte hashes of already cached public Maven artifact paths (dependency-cache only)
         type: string
@@ -107,27 +107,26 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: OAuth status targeted Kotlin regressions
-        if: ${{ inputs.profile == 'oauth-status' }}
+      - name: MCP assignment status targeted Kotlin regressions
+        if: ${{ inputs.profile == 'mcp-assignment-status' }}
         run: |
           set -euo pipefail
-          ./gradlew :feature-settings:compileReleaseKotlin :feature-settings:testReleaseUnitTest \
-            --tests 'com.agclio.ui.settings.SharedMcpOAuthPresentationTest' \
+          ./gradlew :agent-providers:compileReleaseKotlin :feature-settings:compileReleaseKotlin :core-ui-resources:compileReleaseLibraryResources --no-parallel --max-workers=2 --console=plain
+          ./gradlew :feature-settings:testReleaseUnitTest \
             --tests 'com.agclio.ui.settings.SharedMcpAssignmentPresentationTest' \
+            --tests 'com.agclio.ui.settings.SharedMcpOAuthPresentationTest' \
             --tests 'com.agclio.ui.settings.ExtensionRouteReadTest' \
             -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
-          ./gradlew :core-platform:testReleaseUnitTest --tests 'com.agclio.data.local.SharedMcpOAuthStoreTest' -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-parallel --max-workers=2 --console=plain
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
-          expected = {'SharedMcpOAuthPresentationTest','SharedMcpAssignmentPresentationTest','ExtensionRouteReadTest','SharedMcpOAuthStoreTest'}
-          for module in ['feature-settings','core-platform']:
-              for p in glob.glob(module+'/build/test-results/testReleaseUnitTest/TEST-*.xml'):
-                  r = E.parse(p).getroot()
-                  n = r.attrib['name'].rsplit('.',1)[-1]
-                  if n not in expected: continue
-                  print(n, r.attrib)
-                  assert int(r.attrib['tests']) > int(r.attrib['skipped']) and int(r.attrib['failures']) == int(r.attrib['errors']) == 0
-                  expected.remove(n)
+          expected = {'SharedMcpAssignmentPresentationTest','SharedMcpOAuthPresentationTest','ExtensionRouteReadTest'}
+          for p in glob.glob('feature-settings/build/test-results/testReleaseUnitTest/TEST-*.xml'):
+              r = E.parse(p).getroot()
+              n = r.attrib['name'].rsplit('.',1)[-1]
+              if n not in expected: continue
+              print(n, r.attrib)
+              assert int(r.attrib['tests']) > int(r.attrib['skipped']) and int(r.attrib['failures']) == int(r.attrib['errors']) == 0
+              expected.remove(n)
           assert not expected, expected
           PY
 
@@ -206,8 +205,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
 
-      - name: OAuth status targeted Rust regressions
-        if: ${{ inputs.profile == 'oauth-status' }}
+      - name: MCP assignment status targeted Rust regressions
+        if: ${{ inputs.profile == 'mcp-assignment-status' }}
         working-directory: native
         run: |
           set -euo pipefail
@@ -218,7 +217,7 @@ jobs:
           done
 
       - name: Run Rust workspace validation & smoke tests
-        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'oauth-status' }}
+        if: ${{ inputs.profile != 'rust-edition-audit' && inputs.profile != 'mcp-assignment-status' }}
         run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
 
       - name: Run Rust workspace + Android NDK validation
