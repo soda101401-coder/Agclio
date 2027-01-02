@@ -181,7 +181,6 @@ fun DshSettingsGroup(
         } else null
     ) { onOpen(page) }
 
-    val context = LocalContext.current
     val topUpUrl = accountState.links?.topUpUrl?.takeIf { accountState.signedIn && it.isNotBlank() }
     SettingsRowList(
         cardBg = cardBg,
