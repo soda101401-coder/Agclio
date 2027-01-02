@@ -9,6 +9,14 @@
 
 use core::arch::{asm, global_asm};
 
+pub const SYS_SETXATTR: usize = 5;
+pub const SYS_LSETXATTR: usize = 6;
+pub const SYS_GETXATTR: usize = 8;
+pub const SYS_LGETXATTR: usize = 9;
+pub const SYS_LISTXATTR: usize = 11;
+pub const SYS_LLISTXATTR: usize = 12;
+pub const SYS_REMOVEXATTR: usize = 14;
+pub const SYS_LREMOVEXATTR: usize = 15;
 pub const SYS_GETCWD: usize = 17;
 pub const SYS_FCNTL: usize = 25;
 pub const SYS_INOTIFY_ADD_WATCH: usize = 27;

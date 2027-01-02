@@ -3,7 +3,113 @@
 //! Only invoked on the cold error path when host `openat`/`openat2` returns `-EACCES`
 //! for a known `/proc/...` entry that is not covered by an explicit `-b` bind.
 
-use crate::path::RuntimeConfig;
+use crate::path::{host_to_guest_exact_with_buf, parse_decimal_u64, RuntimeConfig, PATH_MAX};
+
+#[inline]
+fn is_ascii_digits(s: &[u8]) -> bool {
+    !s.is_empty() && s.iter().all(|b| b.is_ascii_digit())
+}
+
+/// Split `/proc/<id>/<leaf>` or `/proc/<id>/task/<tid>/<leaf>` into `(id, leaf)`.
+/// `<id>` must be `self`, `thread-self`, or an all-digit PID.
+fn split_proc_entry(guest: &[u8]) -> Option<(&[u8], &[u8])> {
+    let rest = guest.strip_prefix(b"/proc/")?;
+    let slash = rest.iter().position(|&b| b == b'/')?;
+    let proc_id = &rest[..slash];
+    if proc_id != b"self" && proc_id != b"thread-self" && !is_ascii_digits(proc_id) {
+        return None;
+    }
+    let tail = &rest[slash + 1..];
+    if let Some(after_task) = tail.strip_prefix(b"task/") {
+        let tid_slash = after_task.iter().position(|&b| b == b'/')?;
+        let tid = &after_task[..tid_slash];
+        if !is_ascii_digits(tid) {
+            return None;
+        }
+        return Some((proc_id, &after_task[tid_slash + 1..]));
+    }
+    Some((proc_id, tail))
+}
+
+#[inline]
+fn proc_id_matches_self(proc_id: &[u8], own_pid: impl FnOnce() -> u64) -> bool {
+    if proc_id == b"self" || proc_id == b"thread-self" {
+        return true;
+    }
+    is_ascii_digits(proc_id) && parse_decimal_u64(proc_id) == Some(own_pid())
+}
+
+/// Fast check for `/proc/{self,thread-self,<own_pid>}[/task/<tid>]/exe`.
+/// Only invokes `own_pid` when `guest` is a numeric `/proc/<digits>.../exe`.
+#[inline]
+pub fn is_self_exe(guest: &[u8], own_pid: impl FnOnce() -> u64) -> bool {
+    if !guest.starts_with(b"/proc/") || !guest.ends_with(b"/exe") {
+        return false;
+    }
+    let Some((proc_id, leaf)) = split_proc_entry(guest) else {
+        return false;
+    };
+    leaf == b"exe" && proc_id_matches_self(proc_id, own_pid)
+}
+
+/// Fast check for `/proc/{self,thread-self,<own_pid>}[/task/<tid>]/root`.
+/// Only invokes `own_pid` when `guest` is a numeric `/proc/<digits>.../root`.
+#[inline]
+pub fn is_self_root(guest: &[u8], own_pid: impl FnOnce() -> u64) -> bool {
+    if !guest.starts_with(b"/proc/") || !guest.ends_with(b"/root") {
+        return false;
+    }
+    let Some((proc_id, leaf)) = split_proc_entry(guest) else {
+        return false;
+    };
+    leaf == b"root" && proc_id_matches_self(proc_id, own_pid)
+}
+
+/// Returns `true` for `/proc` magic symlinks whose kernel `readlink` result exposes
+/// host paths (`cwd`, `root`, `exe`, `fd/<N>`). Zero work for non-`/proc/` paths.
+#[inline]
+pub fn is_proc_host_path_link(guest: &[u8]) -> bool {
+    if !guest.starts_with(b"/proc/") {
+        return false;
+    }
+    let Some((_, leaf)) = split_proc_entry(guest) else {
+        return false;
+    };
+    if leaf == b"cwd" || leaf == b"root" || leaf == b"exe" {
+        return true;
+    }
+    leaf.strip_prefix(b"fd/").is_some_and(is_ascii_digits)
+}
+
+/// Reverse-translate a host target returned by `readlink("/proc/.../{fd/N,cwd,root,exe}")`
+/// into a guest path (preserving a trailing `" (deleted)"` suffix when present).
+/// Returns `None` for non-path pseudo-targets (`pipe:[...]`, `socket:[...]`, `anon_inode:[...]`)
+/// or host paths outside rootfs and binds (caller emits the raw kernel string verbatim).
+pub fn translate_proc_readlink_target(
+    cfg: &RuntimeConfig,
+    raw_target: &[u8],
+    out: &mut [u8; PATH_MAX],
+    norm: &mut [u8; PATH_MAX],
+) -> Option<usize> {
+    if raw_target.is_empty() || raw_target[0] != b'/' {
+        return None;
+    }
+    const DELETED: &[u8] = b" (deleted)";
+    let (base_host, had_deleted) = match raw_target.strip_suffix(DELETED) {
+        Some(stripped) => (stripped, true),
+        None => (raw_target, false),
+    };
+    let glen = host_to_guest_exact_with_buf(cfg, base_host, out, norm)?;
+    if had_deleted {
+        if glen + DELETED.len() > out.len() {
+            return None;
+        }
+        out[glen..glen + DELETED.len()].copy_from_slice(DELETED);
+        Some(glen + DELETED.len())
+    } else {
+        Some(glen)
+    }
+}
 
 /// Linux UAPI `struct sysinfo` on 64-bit AArch64.
 #[repr(C)]
@@ -261,5 +367,77 @@ mod tests {
         assert!(!has_explicit_bind(&cfg, b"/proc/loadavg"));
         assert!(cfg.add_bind(b"/tmp/fake_loadavg", b"/proc/loadavg", crate::domain::MountKind::ReadOnlyBind));
         assert!(has_explicit_bind(&cfg, b"/proc/loadavg"));
+    }
+
+    #[test]
+    fn classifies_and_translates_proc_magic_links() {
+        let mut pid_calls = 0usize;
+        assert!(is_self_exe(b"/proc/self/exe", || { pid_calls += 1; 4242 }));
+        assert!(is_self_exe(b"/proc/thread-self/exe", || { pid_calls += 1; 4242 }));
+        assert!(!is_self_exe(b"/usr/bin/exe", || { pid_calls += 1; 4242 }));
+        assert_eq!(pid_calls, 0);
+
+        assert!(is_self_exe(b"/proc/4242/exe", || 4242));
+        assert!(is_self_exe(b"/proc/4242/task/4243/exe", || 4242));
+        assert!(!is_self_exe(b"/proc/9999/exe", || 4242));
+        assert!(!is_self_exe(b"/proc/4242/exe/extra", || 4242));
+
+        assert!(is_self_root(b"/proc/self/root", || 4242));
+        assert!(is_self_root(b"/proc/thread-self/root", || 4242));
+        assert!(is_self_root(b"/proc/4242/root", || 4242));
+        assert!(!is_self_root(b"/proc/9999/root", || 4242));
+
+        assert!(is_proc_host_path_link(b"/proc/self/fd/3"));
+        assert!(is_proc_host_path_link(b"/proc/thread-self/fd/12"));
+        assert!(is_proc_host_path_link(b"/proc/4242/fd/0"));
+        assert!(is_proc_host_path_link(b"/proc/4242/task/4243/fd/7"));
+        assert!(is_proc_host_path_link(b"/proc/self/cwd"));
+        assert!(is_proc_host_path_link(b"/proc/4242/root"));
+        assert!(is_proc_host_path_link(b"/proc/9999/exe"));
+        assert!(!is_proc_host_path_link(b"/proc/self/fd/abc"));
+        assert!(!is_proc_host_path_link(b"/proc/self/fd/3/extra"));
+        assert!(!is_proc_host_path_link(b"/proc/self/maps"));
+        assert!(!is_proc_host_path_link(b"/tmp/fd/3"));
+
+        let mut cfg = RuntimeConfig::new();
+        assert!(cfg.set_root(b"/data/user/0/ai.agclio/files/rootfs"));
+        assert!(cfg.add_bind(
+            b"/data/user/0/ai.agclio/files/workspace",
+            b"/workspace",
+            crate::domain::MountKind::PersistentBind
+        ));
+        let mut out = [0u8; PATH_MAX];
+        let mut norm = [0u8; PATH_MAX];
+
+        let n1 = translate_proc_readlink_target(
+            &cfg,
+            b"/data/user/0/ai.agclio/files/rootfs/usr/bin/codex",
+            &mut out,
+            &mut norm,
+        )
+        .unwrap();
+        assert_eq!(&out[..n1], b"/usr/bin/codex");
+
+        let n2 = translate_proc_readlink_target(
+            &cfg,
+            b"/data/data/ai.agclio/files/workspace/src/main.rs (deleted)",
+            &mut out,
+            &mut norm,
+        )
+        .unwrap();
+        assert_eq!(&out[..n2], b"/workspace/src/main.rs (deleted)");
+
+        assert_eq!(
+            translate_proc_readlink_target(&cfg, b"pipe:[12345]", &mut out, &mut norm),
+            None
+        );
+        assert_eq!(
+            translate_proc_readlink_target(&cfg, b"socket:[99999]", &mut out, &mut norm),
+            None
+        );
+        assert_eq!(
+            translate_proc_readlink_target(&cfg, b"/dev/pts/0", &mut out, &mut norm),
+            None
+        );
     }
 }

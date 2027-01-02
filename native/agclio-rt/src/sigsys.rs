@@ -26,7 +26,9 @@ use crate::sys::{
     CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3, SYS_IO_URING_ENTER, SYS_IO_URING_REGISTER, SYS_IO_URING_SETUP,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWN, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID,
-    SYS_GETEUID, SYS_GETGID, SYS_GETRESGID, SYS_GETRESUID, SYS_SETFSGID, SYS_SETFSUID,
+    SYS_GETEUID, SYS_GETGID, SYS_GETRESGID, SYS_GETRESUID, SYS_GETXATTR, SYS_LGETXATTR,
+    SYS_LISTXATTR, SYS_LLISTXATTR, SYS_LREMOVEXATTR, SYS_LSETXATTR, SYS_REMOVEXATTR, SYS_SETXATTR,
+    SYS_SETFSGID, SYS_SETFSUID,
     SYS_SETGID, SYS_SETGROUPS, SYS_SETREGID, SYS_SETRESGID, SYS_SETRESUID, SYS_SETREUID,
     SYS_SETUID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_IOCTL, SYS_LINKAT,
@@ -422,6 +424,15 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     crate::exec_reclaim::SYS_RSEQ as u32,
     crate::exec_reclaim::SYS_TIMER_CREATE as u32,
     SYS_MKNODAT as u32,
+    // Cold path-based xattr syscalls kept at tail so hot trapped syscalls exit BPF earlier.
+    SYS_GETXATTR as u32,
+    SYS_LGETXATTR as u32,
+    SYS_LISTXATTR as u32,
+    SYS_LLISTXATTR as u32,
+    SYS_SETXATTR as u32,
+    SYS_LSETXATTR as u32,
+    SYS_REMOVEXATTR as u32,
+    SYS_LREMOVEXATTR as u32,
 ];
 
 const FAKE_ROOT_SYSCALLS: &[u32] = &[
@@ -464,6 +475,14 @@ const SINGLE_PATH_SYSCALLS: &[u32] = &[
     SYS_FCHMODAT2 as u32,
     SYS_UTIMENSAT as u32,
     SYS_FCHOWNAT as u32,
+    SYS_GETXATTR as u32,
+    SYS_LGETXATTR as u32,
+    SYS_LISTXATTR as u32,
+    SYS_LLISTXATTR as u32,
+    SYS_SETXATTR as u32,
+    SYS_LSETXATTR as u32,
+    SYS_REMOVEXATTR as u32,
+    SYS_LREMOVEXATTR as u32,
 ];
 
 const fn build_nr_bitmap(nrs: &[u32]) -> [u64; 8] {
@@ -1047,9 +1066,9 @@ unsafe fn resolve_guest_path_impl(
         cur_len += comp_len;
 
         if has_more || follow_last {
-            // Virtualize `/proc/self/exe` & `/proc/thread-self/exe` during path resolution so
-            // `execve("/proc/self/exe", ...)` (e.g. BusyBox standalone applets) and `open`/`stat`
-            // on `/proc/self/exe` target the guest binary instead of host `agclio-rt`.
+            // Virtualize `/proc/{self,thread-self,<own_pid>}/{exe,root}` during path resolution so
+            // `execve`/`open`/`stat` on `/proc/.../exe` target the guest binary and `/proc/.../root`
+            // stays inside guest rootfs instead of escaping to Android host `/`.
             if is_self_exe(&guest_out[..cur_len]) && GUEST_EXEC_PATH_LEN > 0 {
                 cacheable = false;
                 symlinks_followed += 1;
@@ -1075,6 +1094,16 @@ unsafe fn resolve_guest_path_impl(
                     rem[PATH_MAX - tlen..PATH_MAX].copy_from_slice(exe_slice);
                     rem_pos = PATH_MAX - tlen;
                 }
+                continue;
+            }
+            if is_self_root(&guest_out[..cur_len]) {
+                cacheable = false;
+                symlinks_followed += 1;
+                if symlinks_followed > 16 {
+                    return Err(-ELOOP);
+                }
+                guest_out[0] = b'/';
+                cur_len = 1;
                 continue;
             }
             let tr = guest_to_host(cfg, &guest_out[..cur_len], host_out).ok_or(-ENAMETOOLONG)?;
@@ -1202,8 +1231,20 @@ fn cfg_mount_entries(cfg:&RuntimeConfig)->impl Iterator<Item=MountEntry<'_>>+Clo
         }))
 }
 
+#[inline]
+fn own_pid_u64() -> u64 {
+    let p = unsafe { syscall1(SYS_GETPID, 0) };
+    if p > 0 { p as u64 } else { 0 }
+}
+
+#[inline]
 fn is_self_exe(guest: &[u8]) -> bool {
-    guest == b"/proc/self/exe" || guest == b"/proc/thread-self/exe"
+    crate::procfs_fallback::is_self_exe(guest, own_pid_u64)
+}
+
+#[inline]
+fn is_self_root(guest: &[u8]) -> bool {
+    crate::procfs_fallback::is_self_root(guest, own_pid_u64)
 }
 
 fn basename(path: &[u8]) -> &[u8] {
@@ -1880,15 +1921,56 @@ unsafe fn handle_single_path_with_slot(
         SYS_READLINKAT => {
             match resolve_at_path_opts(cfg, x[0] as isize, x[1] as usize, false, g, h, &mut slot.path) {
                 Ok((glen, _, kind)) => {
-                    if is_self_exe(&g[..glen]) && GUEST_EXEC_PATH_LEN > 0 {
+                    let guest_path = &g[..glen];
+                    if guest_path.starts_with(b"/proc/") {
+                        let bufsiz = x[3] as isize;
+                        if bufsiz <= 0 {
+                            return -EINVAL;
+                        }
+                        if x[2] == 0 {
+                            return -EFAULT;
+                        }
+                        let max_out = bufsiz as usize;
                         let dst = x[2] as *mut u8;
-                        let sz = (x[3] as usize).min(GUEST_EXEC_PATH_LEN);
-                        core::ptr::copy_nonoverlapping(
-                            (&raw const GUEST_EXEC_PATH) as *const u8,
-                            dst,
-                            sz,
-                        );
-                        return sz as isize;
+                        if is_self_exe(guest_path) && GUEST_EXEC_PATH_LEN > 0 {
+                            let sz = max_out.min(GUEST_EXEC_PATH_LEN);
+                            core::ptr::copy_nonoverlapping(
+                                (&raw const GUEST_EXEC_PATH) as *const u8,
+                                dst,
+                                sz,
+                            );
+                            return sz as isize;
+                        }
+                        if is_self_root(guest_path) {
+                            *dst = b'/';
+                            return 1;
+                        }
+                        if crate::procfs_fallback::is_proc_host_path_link(guest_path) {
+                            let r = syscall4(
+                                SYS_READLINKAT,
+                                AT_FDCWD as usize,
+                                h.as_ptr() as usize,
+                                slot.path.raw.as_mut_ptr() as usize,
+                                slot.path.raw.len(),
+                            );
+                            if r <= 0 {
+                                return r;
+                            }
+                            let raw_slice = &slot.path.raw[..r as usize];
+                            if let Some(tlen) = crate::procfs_fallback::translate_proc_readlink_target(
+                                cfg,
+                                raw_slice,
+                                &mut slot.path.base,
+                                &mut slot.path.rem,
+                            ) {
+                                let sz = max_out.min(tlen);
+                                core::ptr::copy_nonoverlapping(slot.path.base.as_ptr(), dst, sz);
+                                return sz as isize;
+                            }
+                            let sz = max_out.min(raw_slice.len());
+                            core::ptr::copy_nonoverlapping(raw_slice.as_ptr(), dst, sz);
+                            return sz as isize;
+                        }
                     }
                     if kind == MountKind::Rootfs {
                         let mut probe = [0u8; 128];
@@ -2021,6 +2103,63 @@ unsafe fn handle_single_path_with_slot(
                             x[4] as usize,
                         )
                     }
+                }
+                Err(e) => e,
+            }
+        }
+        SYS_GETXATTR | SYS_LGETXATTR => {
+            let follow_last = nr == SYS_GETXATTR;
+            match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, follow_last, g, h, &mut slot.path) {
+                Ok((_, _, kind)) => {
+                    if !follow_last && kind == MountKind::Rootfs {
+                        let _ = maybe_deref_l2s_host(cfg, h);
+                    }
+                    syscall4(nr, h.as_ptr() as usize, x[1] as usize, x[2] as usize, x[3] as usize)
+                }
+                Err(e) => e,
+            }
+        }
+        SYS_LISTXATTR | SYS_LLISTXATTR => {
+            let follow_last = nr == SYS_LISTXATTR;
+            match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, follow_last, g, h, &mut slot.path) {
+                Ok((_, _, kind)) => {
+                    if !follow_last && kind == MountKind::Rootfs {
+                        let _ = maybe_deref_l2s_host(cfg, h);
+                    }
+                    syscall3(nr, h.as_ptr() as usize, x[1] as usize, x[2] as usize)
+                }
+                Err(e) => e,
+            }
+        }
+        SYS_SETXATTR | SYS_LSETXATTR => {
+            let follow_last = nr == SYS_SETXATTR;
+            match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, follow_last, g, h, &mut slot.path) {
+                Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
+                Ok((_, _, kind)) => {
+                    if !follow_last && kind == MountKind::Rootfs {
+                        let _ = maybe_deref_l2s_host(cfg, h);
+                    }
+                    syscall5(
+                        nr,
+                        h.as_ptr() as usize,
+                        x[1] as usize,
+                        x[2] as usize,
+                        x[3] as usize,
+                        x[4] as usize,
+                    )
+                }
+                Err(e) => e,
+            }
+        }
+        SYS_REMOVEXATTR | SYS_LREMOVEXATTR => {
+            let follow_last = nr == SYS_REMOVEXATTR;
+            match resolve_at_path_opts(cfg, AT_FDCWD, x[0] as usize, follow_last, g, h, &mut slot.path) {
+                Ok((_, _, MountKind::ReadOnlyBind)) => -EROFS,
+                Ok((_, _, kind)) => {
+                    if !follow_last && kind == MountKind::Rootfs {
+                        let _ = maybe_deref_l2s_host(cfg, h);
+                    }
+                    syscall2(nr, h.as_ptr() as usize, x[1] as usize)
                 }
                 Err(e) => e,
             }
@@ -3481,7 +3620,15 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
         | SYS_FCHMODAT
         | SYS_FCHMODAT2
         | SYS_UTIMENSAT
-        | SYS_FCHOWNAT => handle_single_path(cfg, nr, x),
+        | SYS_FCHOWNAT
+        | SYS_GETXATTR
+        | SYS_LGETXATTR
+        | SYS_LISTXATTR
+        | SYS_LLISTXATTR
+        | SYS_SETXATTR
+        | SYS_LSETXATTR
+        | SYS_REMOVEXATTR
+        | SYS_LREMOVEXATTR => handle_single_path(cfg, nr, x),
 
         SYS_BIND | SYS_CONNECT | SYS_SENDTO => handle_sockaddr(cfg, nr, x),
 
