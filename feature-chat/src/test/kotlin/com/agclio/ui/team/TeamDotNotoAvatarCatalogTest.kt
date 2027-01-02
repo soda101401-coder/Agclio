@@ -43,6 +43,11 @@ class TeamDotNotoAvatarCatalogTest {
         assertNull(resolveDotTypingNotoCodepoint(false, tool("browser_open", "COMPLETED")))
         assertEquals("1f30f", resolveDotTypingNotoCodepoint(false, tool("browser_open", "RUNNING")))
         assertEquals("270b", resolveDotTypingNotoCodepoint(true, tool("browser_open", "RUNNING")))
+        val first = resolveDotIdleThinkingNotoCodepoint("msg-42", tapOffset = 0, hourOfDay = 14)
+        assertEquals(first, resolveDotIdleThinkingNotoCodepoint("msg-42", tapOffset = 0, hourOfDay = 14))
+        assertNotEquals(first, resolveDotIdleThinkingNotoCodepoint("msg-42", tapOffset = 1, hourOfDay = 14))
+        val nightSet = (0..40).map { resolveDotIdleThinkingNotoCodepoint("night-$it", tapOffset = 0, hourOfDay = 2) }.toSet()
+        assertTrue(nightSet.any { it in setOf("1f989", "2615", "1f31d") })
     }
 
     @Test fun completeWebpRejectsTruncatedOrWrongTypeCache() {

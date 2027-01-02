@@ -777,15 +777,19 @@ internal class GroupChatRouter(
                     }
                     // The native attempt already committed its receipt atomically with the outcome.
                     receiptSettled = true
-                    val text = parsed.optString("text")
+                    val rawText = parsed.optString("text")
+                    val agentReaction = extractDotAgentReactionEmoji(result.text) ?: extractDotAgentReactionEmoji(rawText)
+                    val text = cleanDotReplyText(rawText)
                     val stop = parsed.optBoolean("stop")
                     when (parsed.optString("disposition")) {
                         "silent" -> {
+                            if (agentReaction != null) store.addAgentMessageReaction(roomId, user.id, agentReaction)
                             nativeMessages.discardFinal()
                             if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
                             return Reply("", stop = stop, silent = true)
                         }
                         "completed" -> {
+                            if (agentReaction != null) store.addAgentMessageReaction(roomId, user.id, agentReaction)
                             val quote = parsed.optString("quote").takeUnless { it.isBlank() || it == "null" }
                             val replyTo = quote?.let { groupContext.transcriptRefs[it] ?: groupContext.transcriptRefs["#$it"] }
                             finish(GroupBubbleStatus.COMPLETED, text, replyTo = replyTo)

@@ -115,6 +115,21 @@ private val REACTION_PARTICLE_PALETTES: Map<String, List<Color>> = mapOf(
     "\uD83D\uDCAF" to listOf(Color(0xFFFF2D55), Color(0xFFFF5252), Color(0xFFFFD740), Color(0xFFFFFFFF)),
     "\u26A1" to listOf(Color(0xFFFFD600), Color(0xFFFFF176), Color(0xFF40C4FF), Color(0xFFFFFFFF)),
     "\uD83C\uDF89" to listOf(Color(0xFFFF4081), Color(0xFF00E5FF), Color(0xFFFFD740), Color(0xFF69F0AE)),
+    "\u2764\uFE0F\u200D\uD83D\uDD25" to listOf(Color(0xFFFF3D00), Color(0xFFFF9100), Color(0xFFFFD740), Color(0xFFFF4081)),
+    "\uD83E\uDD2F" to listOf(Color(0xFFFF6D00), Color(0xFFFFD600), Color(0xFFEA80FC), Color(0xFF40C4FF)),
+    "\uD83E\uDD84" to listOf(Color(0xFFFF80AB), Color(0xFFB388FF), Color(0xFF80D8FF), Color(0xFFFFF59D)),
+    "\u2728" to listOf(Color(0xFFFFD740), Color(0xFFFFF59D), Color(0xFFFFFFFF), Color(0xFF80D8FF)),
+    "\uD83E\uDEE1" to listOf(Color(0xFF69F0AE), Color(0xFF40C4FF), Color(0xFFFFD740), Color(0xFFFFFFFF)),
+)
+
+private val FULL_CHARGE_COMPANION_EMOJIS: Map<String, String> = mapOf(
+    "\u2764\uFE0F" to "\uD83D\uDC96",
+    "\uD83E\uDD70" to "\uD83D\uDC96",
+    "\uD83D\uDD25" to "\uD83D\uDCA5",
+    "\u2764\uFE0F\u200D\uD83D\uDD25" to "\uD83D\uDCA5",
+    "\uD83C\uDF89" to "\uD83C\uDF8A",
+    "\uD83E\uDD2F" to "\uD83D\uDCAB",
+    "\u26A1" to "\uD83D\uDCA5",
 )
 
 private val DEFAULT_PARTICLE_PALETTE = listOf(
@@ -244,6 +259,16 @@ internal class TeamDotReactionFlightCoordinator {
                     includeMiniEmojis = true,
                     density = density,
                 )
+                if (clampedCharge >= 0.92f) {
+                    spawnBurst(
+                        origin = end,
+                        emoji = FULL_CHARGE_COMPANION_EMOJIS[emoji] ?: "\u2728",
+                        count = 10,
+                        speedScale = 1.42f,
+                        includeMiniEmojis = true,
+                        density = density,
+                    )
+                }
             },
         )
         flyers.add(flyer)

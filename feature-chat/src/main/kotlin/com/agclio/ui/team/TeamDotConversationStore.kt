@@ -379,6 +379,24 @@ internal class TeamDotConversationStore private constructor(private val appConte
         true
     }
 
+    fun addAgentMessageReaction(threadId: String, messageId: String, emoji: String): Boolean = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized false
+        val isActive = id == _activeThreadId.value
+        val current = if (isActive) readActiveMessagesLocked() else messagesOfThreadLocked(id)
+        val idx = current.indexOfFirst { it.id == messageId }
+        if (idx < 0) return@synchronized false
+        val existing = current[idx].takeIf { it.canReact() } ?: return@synchronized false
+        val prior = existing.messageReactions() ?: return@synchronized false
+        val reactions = addExternalTeamDotReaction(prior, emoji)
+        if (reactions == prior) return@synchronized false
+        val updatedItem = existing.withMessageReactions(reactions)
+        val updated = current.toMutableList().also { it[idx] = updatedItem }
+        setMutatedMessagesLocked(id, updated)
+        if (isActive) setActiveMessagesLocked(updated)
+        saveMessagesLocked(id, updated, DotHistoryIntent.SetReactions(messageId, reactions))
+        true
+    }
+
     fun removeMessage(threadId: String, itemId: String, persist: Boolean = false) = synchronized(lock) {
         val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
         val isActive = id == _activeThreadId.value

@@ -738,6 +738,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             appContext.getString(com.agclio.core.resources.R.string.team_dot_schedule_pending, draft.task.name)
                         }
                     } else cleanDotReplyText(result.text)
+                    extractDotAgentReactionEmoji(result.text)?.let { reactionEmoji ->
+                        convStore.addAgentMessageReaction(threadId, userBubbleId, reactionEmoji)
+                    }
                     if (finalText.isNotEmpty()) {
                         // Schedule controls retain the existing pending ID used by their proposal.
                         if (scheduling != null && isDotScheduleReply(result.text)) nativeMessages.discardFinal()

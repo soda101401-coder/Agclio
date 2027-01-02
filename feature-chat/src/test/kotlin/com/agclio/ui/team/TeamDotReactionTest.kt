@@ -64,4 +64,23 @@ class TeamDotReactionTest {
         val deleted = projectDotHistoryChange(replay, DotHistoryIntent.Remove("same").json()) as JSONArray
         assertEquals(0, (projectDotHistoryChange(deleted, change) as JSONArray).length())
     }
+
+    @Test fun agentReactionTagExtractsEmojiAndCleansVisibleReply() {
+        assertEquals("\uD83E\uDEE1", extractDotAgentReactionEmoji("[REACT:\uD83E\uDEE1] 收到，马上看"))
+        assertEquals("收到，马上看", cleanDotReplyText("[REACT:\uD83E\uDEE1] 收到，马上看"))
+        assertEquals("正在想", cleanDotReplyText("正在想 [REACT:\uD83D", streaming = true))
+        assertNull(extractDotAgentReactionEmoji("[REACT:ok] plain ascii rejected"))
+
+        val withUser = listOf(TeamDotReaction("\uD83D\uDC4D", count = 1, mine = true))
+        val afterSame = addExternalTeamDotReaction(withUser, "\uD83D\uDC4D")
+        assertEquals(listOf(TeamDotReaction("\uD83D\uDC4D", count = 2, mine = true)), afterSame)
+        val afterOther = addExternalTeamDotReaction(withUser, "\uD83D\uDD25")
+        assertEquals(
+            listOf(
+                TeamDotReaction("\uD83D\uDC4D", count = 1, mine = true),
+                TeamDotReaction("\uD83D\uDD25", count = 1, mine = false),
+            ),
+            afterOther,
+        )
+    }
 }

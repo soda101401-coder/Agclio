@@ -178,6 +178,57 @@ internal fun resolveDotTypingNotoCodepoint(hasRequest: Boolean, activeTool: Tool
         else -> null
     }
 
+private val DOT_IDLE_THINKING_POOL = listOf(
+    "1f914",     // 🤔 Thinking
+    "1f9d0",     // 🧐 Monocle
+    "1f9e0",     // 🧠 Brain
+    "270d_fe0f", // ✍️ Writing
+    "1f440",     // 👀 Eyes
+    "2728",      // ✨ Sparkles
+)
+
+private val DOT_IDLE_NIGHT_POOL = listOf(
+    "1f989", // 🦉 Owl
+    "2615",  // ☕ Coffee
+    "1f31d", // 🌕 Full Moon
+)
+
+private val DOT_IDLE_EASTER_EGG_POOL = listOf(
+    "1f92f", // 🤯 Mind Blown
+    "1f47e", // 👾 Arcade
+    "1f984", // 🦄 Unicorn
+    "1fae0", // 🫠 Melting
+    "1f409", // 🐉 Dragon
+)
+
+/**
+ * Picks a deterministic animated Noto emoji for pure thinking / queued waiting bubbles
+ * (when no real tool or approval request is active). Includes late-night (00:00-04:59)
+ * flavor and a ~8% rare easter-egg chance, plus tap-to-cycle via [tapOffset].
+ */
+internal fun resolveDotIdleThinkingNotoCodepoint(
+    seedKey: String,
+    tapOffset: Int = 0,
+    hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+): String {
+    val baseHash = (seedKey.hashCode().toLong() and 0x7fffffffL)
+    val isLateNight = hourOfDay in 0..4
+    if (tapOffset <= 0) {
+        if ((baseHash % 100L) < 8L) {
+            return DOT_IDLE_EASTER_EGG_POOL[((baseHash / 100L) % DOT_IDLE_EASTER_EGG_POOL.size).toInt()]
+        }
+        val pool = if (isLateNight) DOT_IDLE_THINKING_POOL + DOT_IDLE_NIGHT_POOL else DOT_IDLE_THINKING_POOL
+        return pool[(baseHash % pool.size).toInt()]
+    }
+    val fullPool = if (isLateNight) {
+        DOT_IDLE_THINKING_POOL + DOT_IDLE_NIGHT_POOL + DOT_IDLE_EASTER_EGG_POOL
+    } else {
+        DOT_IDLE_THINKING_POOL + DOT_IDLE_EASTER_EGG_POOL
+    }
+    val idx = ((baseHash + tapOffset.toLong()) % fullPool.size).toInt()
+    return fullPool[idx]
+}
+
 internal fun resolveActiveDotExecution(
     publications: Map<String, GroupExecutionPublication>,
     roomId: String,

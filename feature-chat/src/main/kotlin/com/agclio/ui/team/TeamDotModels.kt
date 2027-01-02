@@ -130,6 +130,21 @@ internal fun toggleTeamDotReaction(current: List<TeamDotReaction>, emoji: String
     return next
 }
 
+/** Adds an external (Agent) reaction without modifying the local user's `mine` flag. */
+internal fun addExternalTeamDotReaction(current: List<TeamDotReaction>, emoji: String): List<TeamDotReaction> {
+    val selected = emoji.trim()
+    if (selected.isEmpty()) return current
+    val next = current.toMutableList()
+    val index = next.indexOfFirst { it.emoji == selected }
+    if (index < 0) {
+        next += TeamDotReaction(emoji = selected, count = 1, mine = false)
+    } else {
+        val existing = next[index]
+        next[index] = existing.copy(count = (existing.count.toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+    return next
+}
+
 internal fun TeamDotThreadItem.messageReactions(): List<TeamDotReaction>? = when (this) {
     is TeamDotThreadItem.UserBubble -> reactions
     is TeamDotThreadItem.DotBubble -> reactions

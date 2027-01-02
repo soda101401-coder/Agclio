@@ -144,6 +144,21 @@ internal fun TeamDotReactionBadgeHost(
 
     val impact = coordinator?.impactFor(messageId)
     val badgeScale = remember(messageId) { Animatable(1f) }
+    val externalReactionTotal = reactions.sumOf { if (it.mine) (it.count - 1).coerceAtLeast(0) else it.count }
+    var lastExternalReactionTotal by remember(messageId) { mutableIntStateOf(externalReactionTotal) }
+    LaunchedEffect(externalReactionTotal, reducedMotion) {
+        val grew = externalReactionTotal > lastExternalReactionTotal
+        val wasEmpty = lastExternalReactionTotal == 0
+        lastExternalReactionTotal = externalReactionTotal
+        if (!grew || reducedMotion) return@LaunchedEffect
+        if (wasEmpty) {
+            badgeScale.snapTo(0.28f)
+            badgeScale.animateTo(1f, AppMotion.Springs.reactionBadgePop(reducedMotion))
+        } else {
+            badgeScale.animateTo(0.78f, AppMotion.standardTween(AppMotion.Durations.REACTION_BADGE_SQUASH, reducedMotion))
+            badgeScale.animateTo(1f, AppMotion.Springs.reactionBadgeBounce(reducedMotion))
+        }
+    }
     LaunchedEffect(impact?.seq, reducedMotion) {
         if (impact == null) return@LaunchedEffect
         if (reducedMotion) {

@@ -422,20 +422,40 @@ internal fun TeamDotLeftBubble(
                     label = "team_dot_bubble_body",
                 ) { typing ->
                     if (typing) {
+                        val isPureIdleThinking = activeToolNotoCodepoint == null && activeToolIcon == null
+                        var idleEmojiTapCount by remember(item.stableKey) { mutableStateOf(0) }
+                        val resolvedTypingCodepoint = activeToolNotoCodepoint ?: if (isPureIdleThinking) {
+                            remember(item.stableKey, idleEmojiTapCount) {
+                                resolveDotIdleThinkingNotoCodepoint(item.stableKey, idleEmojiTapCount)
+                            }
+                        } else null
+                        val typingRowModifier = if (isPureIdleThinking) {
+                            Modifier
+                                .defaultMinSize(minWidth = 40.dp)
+                                .clickable(
+                                    interactionSource = remember(item.stableKey) { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    idleEmojiTapCount += 1
+                                }
+                        } else {
+                            Modifier.defaultMinSize(minWidth = 40.dp)
+                        }
                         Row(
-                            modifier = Modifier.defaultMinSize(minWidth = 40.dp),
+                            modifier = typingRowModifier,
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (activeToolNotoCodepoint != null) {
+                            if (resolvedTypingCodepoint != null) {
                                 DsMorphingContent(
-                                    targetState = activeToolNotoCodepoint,
+                                    targetState = resolvedTypingCodepoint,
                                     contentAlignment = Alignment.Center,
                                     label = "team_dot_typing_noto_icon",
                                 ) { cp ->
                                     TeamDotNotoAvatarImage(
                                         codepoint = cp,
-                                        animated = true,
+                                        animated = !AgclioDesign.reducedMotion,
                                         size = 20.dp,
                                     )
                                 }

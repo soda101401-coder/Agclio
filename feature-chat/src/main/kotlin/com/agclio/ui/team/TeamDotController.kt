@@ -590,14 +590,26 @@ internal data class TeamDotGroupPresenceState(
 
 private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
+private val DOT_AGENT_REACTION_MARKER = Regex("\\[REACT:([^\\]\\s]{1,16})\\]\\s*", RegexOption.IGNORE_CASE)
+private val DOT_STREAMING_PARTIAL_REACTION_MARKER = Regex("\\[REACT:[^\\]\\n]*$", RegexOption.IGNORE_CASE)
+
+/** Extracts an optional single-emoji `[REACT:<emoji>]` control tag emitted by a Dot agent. */
+internal fun extractDotAgentReactionEmoji(raw: String): String? {
+    val candidate = DOT_AGENT_REACTION_MARKER.find(raw)?.groupValues?.getOrNull(1)?.trim() ?: return null
+    if (candidate.isEmpty() || candidate.length > 16) return null
+    // Reject plain ASCII words; accept only real emoji / symbol graphemes.
+    if (candidate.all { it.code < 0x80 }) return null
+    return candidate
+}
 
 internal fun cleanDotReplyText(raw: String, streaming: Boolean = false): String {
     val trimmed = dotVisibleReply(raw, streaming).trim()
     if (trimmed.isEmpty()) return ""
-    return trimmed
+    val cleaned = trimmed
         .replace(DOT_INTERNAL_HEADER_LINE, "")
+        .replace(DOT_AGENT_REACTION_MARKER, "")
         .replace(DOT_TRAILING_CONTROL_MARKER, "")
-        .trim()
+    return (if (streaming) cleaned.replace(DOT_STREAMING_PARTIAL_REACTION_MARKER, "") else cleaned).trim()
 }
 
 internal fun formatCoalescedForChat(raw: String): String {
