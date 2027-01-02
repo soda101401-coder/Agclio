@@ -270,8 +270,10 @@ internal fun ChatTimeline(
                         val backgroundCount = state.backgroundTaskCount
                         val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
                         val showWorkingRow = showTailWorkingSpinner && workingSnapshot != null && !hasBackgroundTasks
+                        val hasBrowserPreviewItem = browserPreviewVisible && browserOwnerMatches != null
                         val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
-                            (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
+                            (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0) +
+                            (if (hasBrowserPreviewItem) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         val currentDensity = LocalDensity.current
                         val shouldAutoScroll = state.shouldAutoScroll
@@ -751,7 +753,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (browserPreviewVisible && browserOwnerMatches != null) {
+                                    if (hasBrowserPreviewItem) {
                                         item(key = "agent_browser_inline_preview", contentType = "agent_browser_inline_preview") {
                                             com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
                                                 visible = true,

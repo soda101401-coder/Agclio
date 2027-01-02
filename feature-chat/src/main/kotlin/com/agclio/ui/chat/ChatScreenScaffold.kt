@@ -136,6 +136,20 @@ internal fun ChatScreenScaffold(
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
     val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val focusedRustChrome = observedRustChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
+    val observedBrowserRuntime by viewModel.focusedBrowserRuntime.collectAsStateWithLifecycle()
+    val browserVisible = !isReadOnlyChat && isBrowserSurfaceVisible &&
+        dialogs.settingsRequest == null && !drawerFullyOpen
+    val browserKey = viewModel.chatSessionKeyFor(currentConv)
+    val browserRuntime = observedBrowserRuntime?.takeIf { it.first == browserKey }?.second
+    val browserOwnerMatches = remember(browserKey, browserRuntime, viewModel) {
+        { owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner ->
+            browserKey != null && owner.profile == browserKey.profile && (
+                (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
+                    owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
+                    browserKey.provider.wire, browserKey.conversationId, owner)
+            )
+        }
+    }
     val legacyTaskMessages = if (focusedRustChrome.hasCanonicalPlan && focusedRustChrome.hasCanonicalSubagents) emptyList() else messages
     val chromeDerived by produceState(
         initialValue = Pair<com.agclio.domain.model.StructuredBlock.PlanProgress?, List<com.agclio.domain.model.StructuredBlock.SubagentActivity>>(
@@ -435,19 +449,6 @@ internal fun ChatScreenScaffold(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        val browserVisible = !isReadOnlyChat && isBrowserSurfaceVisible &&
-                            dialogs.settingsRequest == null && !drawerFullyOpen
-                        val browserKey = viewModel.chatSessionKeyFor(currentConv)
-                        val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
-                        val browserOwnerMatches = remember(browserKey, browserRuntime, viewModel) {
-                            { owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner ->
-                                browserKey != null && owner.profile == browserKey.profile && (
-                                    (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
-                                        owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
-                                        browserKey.provider.wire, browserKey.conversationId, owner)
-                                )
-                            }
-                        }
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -636,16 +637,8 @@ internal fun ChatScreenScaffold(
                 }
             }
             com.agclio.ui.components.OwnedAgentBrowserTakeoverHost(
-                visible = !isReadOnlyChat && isBrowserSurfaceVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
-                ownerMatches = { owner ->
-                    val browserKey = viewModel.chatSessionKeyFor(currentConv)
-                    val browserRuntime = viewModel.designTarget()?.takeIf { it.key == browserKey }?.runtimeId
-                    browserKey != null && owner.profile == browserKey.profile && (
-                        (owner.provider == browserKey.provider.wire && owner.conversationId == browserKey.conversationId &&
-                            owner.runtimeId == browserRuntime) || viewModel.teamRuntime.ownsBrowserChild(
-                            browserKey.provider.wire, browserKey.conversationId, owner)
-                    )
-                },
+                visible = browserVisible,
+                ownerMatches = browserOwnerMatches,
             )
             TopBarMorphingContextHudOverlay(
                 state = contextHudState,

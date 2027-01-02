@@ -368,6 +368,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
 
+    internal val focusedBrowserRuntime: StateFlow<Pair<SessionKey, String>?> = focusedRustSnapshots
+        .map { snapshot ->
+            val runtime = snapshot?.takeIf { !it.canonicalMeta.archived }
+                ?.canonicalMeta?.runtimeId?.takeIf { it.isNotBlank() }
+            if (snapshot != null && runtime != null) snapshot.key to runtime else null
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), null)
+
 
     // Structured SessionUsageSummary is authoritative on Rust SessionRuntime; only fall back
     // to opaque ReportedTokenUsage if a snapshot has raw counts without a structured summary.
