@@ -104,7 +104,7 @@ jobs:
           if-no-files-found: error
 
   native-executors:
-    name: Prepare or Build Native Executors (Crest, Burrow, Termux JNI)
+    name: Prepare or Build Native Executors (Agclio RT, Termux JNI, Host Git)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -195,7 +195,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --prerelease \
               --title "Native Executors ($TAG)" \
-              --notes "Locked ARM64 native executors (Crest-Chroot, Burrow experimental, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
+              --notes "Locked ARM64 Agclio RT, Termux JNI 16KB and Host Git.\n\nInputs fingerprint: \`$FP\`"
           fi
 
       - name: Upload native executors artifact
