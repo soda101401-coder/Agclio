@@ -3,6 +3,7 @@
 //! legacy synthetic AGY events into `SessionStore`.
 
 use super::execution::{self, Source};
+#[path = "agy_usage_receipts.rs"] mod metering;
 use super::approval_projection::{approval_from_step, resolve_interaction_type};
 use crate::session_runtime::{
     store::SessionStore,
@@ -102,9 +103,13 @@ pub(crate) fn snapshot_from_steps_with_store(
     let mut active_assistant_idx: Option<usize> = None;
     let mut receipt_ids: std::collections::HashSet<&str> = existing.into_iter()
         .flat_map(|old| old.messages.iter())
-        .filter(|row| crate::session_runtime::telemetry_recovery::has_reply_telemetry(row))
+        .filter(|row| crate::session_runtime::telemetry_recovery::has_reply_telemetry(row)
+            && (metering::leaves(&row.meta).is_empty() || row.meta["responseDurationMs"].as_u64().is_some()
+                || row.meta["turnUsage"]["quotaDeltaLabel"].as_str().is_some()
+                || row.meta["turnUsage"]["durationMs"].as_u64().is_some()))
         .map(|row| row.id.as_str()).collect();
-    if let Some(old) = existing.filter(|s| s.usage != Default::default()) {
+    if let Some(old) = existing.filter(|s| s.usage != Default::default()
+        && !s.messages.iter().any(|m|!metering::leaves(&m.meta).is_empty())) {
         // Keep the final observed native reply identity of each turn, even
         // when the provider only reported a session-level receipt.
         let mut last = None;
@@ -118,7 +123,18 @@ pub(crate) fn snapshot_from_steps_with_store(
         receipt_ids.extend(last);
     }
 
+    let pricing = store.and_then(SessionStore::pricing_service);
+    let mut complete_native_usage = snapshot.history_window.is_none();
+    let mut seen_responses = std::collections::HashSet::new();
     for (idx, step) in steps.iter().enumerate() {
+        let native_usage = metering::receipt(step, idx, &key.conversation_id,&trajectory_id,pricing);
+        if (step["type"] == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || step.get("plannerResponse").is_some())
+            && (native_usage.is_none() || !metering::complete_generation_coverage(step)) { complete_native_usage = false; }
+        let (native_usage,native_duplicate)=match native_usage {
+            Some(r) if r["responseId"].as_str().is_some_and(|id|!seen_responses.insert(id.to_owned())) =>
+                (None,Some(metering::duplicate_reference(&r))),
+            other => (other,None),
+        };
         execution::step(idx, step, Source::History, |delta| {
             if idx < plan_start && matches!(&delta,
                 SessionDelta::PlanUpdated { .. } | SessionDelta::PlanRemoved { .. }
@@ -138,11 +154,22 @@ pub(crate) fn snapshot_from_steps_with_store(
             step,
             &key.conversation_id,
             &trajectory_id,
+            native_usage,
+            native_duplicate,
         );
     }
-
     if !snapshot.native_ext.is_object() {
         snapshot.native_ext = json!({});
+    }
+    let usage = metering::native_summary(&snapshot);
+    let old_window_covered=existing.is_none_or(|old|old.usage.total_tokens==0
+        || old.native_ext["stepCount"].as_u64().is_some_and(|count|count>0 && count<=steps.len() as u64)
+        || metering::covers_existing_ledger(old,&snapshot));
+    if complete_native_usage && old_window_covered && usage.total_requests > 0 {
+        snapshot.usage = usage;
+        snapshot.native_ext["agyNativeUsageHistoryCoverage"]=json!("complete");
+    } else {
+        snapshot.native_ext["agyNativeUsageHistoryCoverage"]=json!("partial");
     }
     snapshot.native_ext["stepCount"] = json!(steps.len());
 
@@ -163,6 +190,8 @@ fn apply_step_to_snapshot(
     step: &Value,
     cascade_id: &str,
     trajectory_id: &str,
+    native_usage: Option<Value>,
+    native_duplicate: Option<Value>,
 ) {
     let step_type = step["type"].as_str().unwrap_or("");
     let step_status = super::tool_projection::map_step_status(&step["status"]);
@@ -238,8 +267,17 @@ fn apply_step_to_snapshot(
                 }
                 msg.streaming = streaming;
                 msg.updated_at_ms = msg.updated_at_ms.max(step_time);
+                if let Some(receipt)=native_usage {
+                    let previous=metering::leaves(&msg.meta).to_vec();
+                    metering::with_receipt(&mut msg.meta, &previous, receipt);
+                }
                 return;
             }
+        }
+        let mut meta=json!({"stepIndex":step_idx});
+        if let Some(reference)=native_duplicate {meta["agyNativeDuplicate"]=reference;}
+        if let Some(receipt)=native_usage {
+            metering::with_receipt(&mut meta,&[],receipt);
         }
         snapshot.messages.push(SessionMessage {
             id: msg_id,
@@ -249,7 +287,7 @@ fn apply_step_to_snapshot(
             tool_calls: Vec::new(),
             turn_id: Some(format!("step:{step_idx}")),
             streaming,
-            meta: json!({ "stepIndex": step_idx }),
+            meta,
             updated_at_ms: step_time,
             blocks: Vec::new(),
             content_rev: 0,
@@ -615,6 +653,8 @@ fn project_agent_state_update(
     let mut last_step_error: Option<(usize, String)> = None;
     let mut max_step_idx: Option<usize> = None;
     let mut has_waiting = false;
+    let mut native_usage_refresh: Option<bool> = None;
+    let mut native_usage_changed = false;
 
     if let Some(steps_update) = update
         .get("mainTrajectoryUpdate")
@@ -638,11 +678,20 @@ fn project_agent_state_update(
                 execution::step(step_idx, step, Source::Live, |delta| {
                     store.apply_delta(key, delta);
                 });
-                project_live_step(store, key, step_idx, step, trajectory_id, &mut has_waiting);
+                let native_index_proved=indices.and_then(|arr|arr.get(pos)).and_then(Value::as_u64).is_some()
+                    || steps_update["totalLength"].as_u64()==Some(steps.len() as u64)
+                    || step["metadata"]["sourceTrajectoryStepInfo"]["stepIndex"].as_u64()==Some(step_idx as u64);
+                project_live_step(store, key, step_idx, step, trajectory_id, &mut has_waiting,
+                    native_index_proved, &mut native_usage_refresh, &mut native_usage_changed);
             }
         }
     }
 
+    if native_usage_changed && native_usage_refresh == Some(true) {
+        if let Some(usage) = store.inspect_snapshot(key, metering::native_summary) {
+            store.apply_delta(key, SessionDelta::UsageUpdated { usage });
+        }
+    }
     execution::project_updates(store, key, update);
 
     if let Some(ctx) = update.get("contextWindowUsage").filter(|v| v.is_object()) {
@@ -729,6 +778,9 @@ fn project_live_step(
     step: &Value,
     trajectory_id: &str,
     has_waiting: &mut bool,
+    native_index_proved: bool,
+    native_usage_refresh: &mut Option<bool>,
+    native_usage_changed: &mut bool,
 ) {
     let step_type = step["type"].as_str().unwrap_or("");
     let step_status = super::tool_projection::map_step_status(&step["status"]);
@@ -787,6 +839,29 @@ fn project_live_step(
             step_status,
             "RUNNING"
         );
+        let mut meta=json!({"stepIndex":step_idx});
+        if let Some(receipt)=native_index_proved.then(||metering::receipt(step,step_idx,&key.conversation_id,trajectory_id,store.pricing_service())).flatten() {
+            let (allowed,previous,can_refresh)=store.inspect_snapshot(key, |snapshot| {
+                let row=snapshot.messages.iter().find(|row| row.id==msg_id && row.meta["stepIndex"].as_u64()==Some(step_idx as u64));
+                (!metering::belongs_to_other_row(snapshot,&msg_id,&receipt),
+                    row.map(|r| metering::leaves(&r.meta).to_vec()).unwrap_or_default(),
+                    native_usage_refresh.is_some() || metering::can_refresh_live(snapshot,step_idx))
+            }).unwrap_or((true,Vec::new(),true));
+            if allowed {
+                if !metering::complete_generation_coverage(step) { *native_usage_refresh=Some(false); }
+                native_usage_refresh.get_or_insert(can_refresh);
+                *native_usage_changed |= metering::with_receipt(&mut meta,&previous,receipt);
+            } else { meta["agyNativeDuplicate"]=metering::duplicate_reference(&receipt); }
+        } else if native_index_proved && step_status=="SUCCESS" {
+            // Sparse final replays may omit modelUsage. Preserve only an
+            // already-confirmed mirror reference for the exact same native row.
+            if let Some(reference)=store.inspect_snapshot(key,|snapshot|snapshot.messages.iter().find(|row|
+                row.id==msg_id && row.meta["stepIndex"].as_u64()==Some(step_idx as u64) && row.text==text
+                && row.meta["agyNativeDuplicate"].is_object()).and_then(|row| {
+                    let reference=&row.meta["agyNativeDuplicate"];
+                    metering::belongs_to_other_row(snapshot,&msg_id,reference).then(||reference.clone())
+                })).flatten() {meta["agyNativeDuplicate"]=reference;}
+        }
         store.apply_delta(
             key,
             SessionDelta::MessageUpsert {
@@ -798,7 +873,7 @@ fn project_live_step(
                     tool_calls: Vec::new(),
                     turn_id: Some(format!("step:{step_idx}")),
                     streaming,
-                    meta: json!({ "stepIndex": step_idx }),
+                    meta,
                     updated_at_ms: now_ms(),
                     blocks: Vec::new(),
                     content_rev: 0,
@@ -1006,4 +1081,139 @@ fn agy_fully_idle_receipt_keeps_root_and_supplement_memory_identity_on_replay() 
     let replay=store.snapshot(&key).unwrap();
     assert_eq!(replay.native_ext["teamTurnReceipt"]["turnId"],"root");
     assert_eq!(replay.native_ext["agyTerminalReceipts"],got.native_ext["agyTerminalReceipts"]);
+}
+
+#[cfg(test)]
+mod native_generation_usage_tests {
+    use super::*;
+
+    fn key() -> SessionKey { SessionKey::validated("default", ProviderId::Agy,"metering").unwrap() }
+    fn step(id:&str, response_id:&str, model:&str, input:u64) -> Value {
+        json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE",
+            "plannerResponse":{"messageId":id,"response":id},
+            "metadata":{"modelUsage":{"responseId":response_id,"model":model,
+                "inputTokens":input.to_string(),"outputTokens":"7","thinkingOutputTokens":"2",
+                "responseOutputTokens":"5","cacheReadTokens":"20","cacheWriteTokens":"3"}}})
+    }
+    fn frame(steps:Vec<Value>,indices:Vec<usize>) -> Value {
+        json!({"update":{"conversationId":"metering","trajectoryId":"trajectory",
+          "mainTrajectoryUpdate":{"stepsUpdate":{"steps":steps,"indices":indices,"totalLength":3}}}})
+    }
+
+    #[test]
+    fn live_native_generation_replay_and_late_counter_revision_are_not_additive() {
+        let store=SessionStore::new(); let key=key();
+        let first=step("one","response-1","model-one",10);
+        let second=step("two","response-2","model-two",30);
+        let duplicate=step("mirror","response-2","model-two",30);
+        let update=frame(vec![first.clone(),second.clone(),duplicate],vec![0,1,2]);
+        project_agy_event_inner(&store,&key,&update);
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.usage.total_tokens,100);
+        assert_eq!(snap.usage.input_tokens,40);
+        assert_eq!(snap.usage.output_tokens,10);
+        assert_eq!(snap.usage.reasoning_tokens,4);
+        assert_eq!(snap.usage.cached_input_tokens,40);
+        assert_eq!(snap.usage.cache_write_input_tokens,6);
+        assert_eq!(snap.usage.total_requests,2);
+        assert_eq!(snap.usage.model_records.len(),2);
+        let mut newer=step("two","response-2","model-two",31);
+        newer["metadata"]["stepGenerationVersion"]=json!(2);
+        let revised=frame(vec![newer],vec![1]);
+        project_agy_event_inner(&store,&key,&revised);
+        project_agy_event_inner(&store,&key,&revised);
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.usage.total_tokens,101);
+        assert_eq!(snap.usage.total_requests,2);
+        let mut stale=step("two","response-2","model-two",30);
+        stale["metadata"]["stepGenerationVersion"]=json!(1);
+        project_agy_event_inner(&store,&key,&frame(vec![stale],vec![1]));
+        let stale=store.snapshot(&key).unwrap();
+        assert_eq!(stale.usage.total_tokens,101);
+        assert_eq!(stale.messages.iter().find(|r|r.id=="two").unwrap().meta["turnUsage"]["totalTokens"],61);
+        let mut foreign=step("foreign","resp-foreign","model-one",100);
+        foreign["metadata"]["sourceTrajectoryStepInfo"]=json!({"cascadeId":"other","trajectoryId":"other","stepIndex":2});
+        project_agy_event_inner(&store,&key,&frame(vec![foreign],vec![2]));
+        let foreign=store.snapshot(&key).unwrap();
+        assert_eq!(foreign.usage.total_tokens,101);
+        assert!(foreign.messages.iter().find(|r|r.id=="foreign").unwrap().meta["turnUsage"].is_null());
+    }
+
+    #[test]
+    fn native_history_preserves_visible_grouping_and_metering_multiple_models() {
+        let key=key();
+        let steps=[step("one","response-1","model-one",10),step("two","response-2","model-two",30),
+            step("mirror","response-2","model-two",30)];
+        let snap=snapshot_from_steps(&key,&steps,None);
+        assert_eq!(snap.messages.len(),1);
+        assert_eq!(snap.messages[0].text,"one\ntwo\nmirror");
+        assert_eq!(metering::leaves(&snap.messages[0].meta).len(),2);
+        assert_eq!(snap.usage.total_tokens,100);
+        assert!(snap.messages[0].meta["turnUsage"]["model"].is_null());
+        let mut prior_without_count=snap.clone(); prior_without_count.native_ext.as_object_mut().unwrap().remove("stepCount");
+        let replay=snapshot_from_steps(&key,&steps,Some(&prior_without_count));
+        assert_eq!(replay.messages.len(),1);
+        assert_eq!(replay.usage.total_tokens,100);
+        let store=SessionStore::new(); store.replace_snapshot(snap);
+        let restored=store.snapshot(&key).unwrap();
+        assert_eq!(restored.usage.total_tokens,100);
+        assert_eq!(restored.usage.model_records.len(),2);
+    }
+
+    #[test]
+    fn history_native_summary_requires_known_old_window_before_replacing_old_aggregate() {
+        let key=key();
+        let steps=[step("one","response-1","model-one",10)];
+        let mut old=SessionSnapshot::empty(key.clone());
+        old.usage=crate::session_runtime::types::UsageSummary{input_tokens:777,total_tokens:777,..Default::default()};
+        let partial=snapshot_from_steps(&key,&steps,Some(&old));
+        assert_eq!(partial.usage.total_tokens,0,"unproven slice must not claim an authoritative total");
+        assert_eq!(partial.native_ext["agyNativeUsageHistoryCoverage"],"partial");
+        old.native_ext=json!({"stepCount":2});
+        let partial=snapshot_from_steps(&key,&steps,Some(&old));
+        assert_eq!(partial.usage.total_tokens,0);
+        old.native_ext["stepCount"]=json!(1);
+        let complete=snapshot_from_steps(&key,&steps,Some(&old));
+        assert_eq!(complete.usage.total_tokens,40);
+        assert_eq!(complete.native_ext["agyNativeUsageHistoryCoverage"],"complete");
+    }
+
+    #[test]
+    fn partial_history_append_preserves_old_total_only_for_exact_owner_and_prefix() {
+        let key=key();
+        let user=|id:&str|json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE",
+            "userInput":{"clientMessageId":id,"items":[{"text":id}]}});
+        let first=[user("u1"),step("one","response-1","model-one",10)];
+        let all=[first[0].clone(),first[1].clone(),user("u2"),step("two","response-2","model-two",30)];
+        let mut old=snapshot_from_steps(&key,&first,None);
+        old.native_ext=json!({"agyHub":{"runtimeId":"local","generation":7},"cloudAccount":"account"});
+        old.usage=crate::session_runtime::types::UsageSummary{input_tokens:777,total_tokens:777,..Default::default()};
+        old.messages[1].meta["turnUsage"]=json!({"totalTokens":777});
+        let next=snapshot_from_steps(&key,&all,Some(&old));
+        assert_eq!(next.native_ext["agyNativeUsageHistoryCoverage"],"partial");
+        let store=SessionStore::new(); store.replace_snapshot(old.clone());
+        store.replace_snapshot(next.clone());
+        assert_eq!(store.snapshot(&key).unwrap().usage.total_tokens,777);
+        let other=SessionStore::new(); other.replace_snapshot(old);
+        let mut changed=next; changed.native_ext["cloudAccount"]=json!("other-account");
+        other.replace_snapshot(changed);
+        assert_ne!(other.snapshot(&key).unwrap().usage.total_tokens,777);
+    }
+
+    #[test]
+    fn native_fragment_does_not_replace_old_unscoped_cumulative() {
+        let store=SessionStore::new(); let key=key();
+        store.apply_delta(&key,SessionDelta::UsageUpdated{usage:crate::session_runtime::types::UsageSummary{
+            input_tokens:777,total_tokens:777,..Default::default()}});
+        project_agy_event_inner(&store,&key,&frame(vec![step("one","r1","model-one",10)],vec![0]));
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.usage.total_tokens,777);
+        assert_eq!(snap.messages[0].meta["turnUsage"]["totalTokens"],40);
+        // Old synthetic usage cannot overwrite a native receipt or its
+        // independently preserved aggregate.
+        project_agy_event_inner(&store,&key,&json!({"type":"usage","inputTokens":999,"totalTokens":999}));
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.usage.total_tokens,777);
+        assert_eq!(snap.messages[0].meta["turnUsage"]["totalTokens"],40);
+    }
 }

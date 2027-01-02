@@ -380,11 +380,50 @@ pub(crate) fn normalize_legacy_dsh_prices(snapshot:&mut SessionSnapshot) {
 
 /// Fills missing cumulative cost / duration / requests on `UsageSummary` from per-turn
 /// `meta["turnUsage"]` entries or `PricingService` equivalent API rates.
+// AGY history can present several native model calls in one message row.
+// A row's outer turnUsage is a presentation total, never an additional receipt.
+fn usage_leaves<'a>(provider:ProviderId, msg:&'a crate::session_runtime::types::SessionMessage)
+    -> impl Iterator<Item=&'a Value> {
+    let parent=&msg.meta["turnUsage"];
+    let leaves=if provider==ProviderId::Agy {
+        parent["agyNativeGenerations"].as_array().filter(|rows|!rows.is_empty())
+    }else{None};
+    std::iter::once(parent).take(usize::from(leaves.is_none()))
+        .chain(leaves.into_iter().flatten())
+}
+
 pub(crate) fn enrich_usage_summary(
     usage: &mut UsageSummary,
     snapshot: &SessionSnapshot,
     pricing: Option<&PricingService>,
 ) {
+    // An old native-less cumulative AGY summary is not a baseline to which
+    // a partially observed new generation ledger can be added. Preserve it
+    // unchanged until a complete native snapshot/identical ledger replaces it.
+    let has_native_agy = snapshot.key.provider==ProviderId::Agy && snapshot.messages.iter().any(|m|
+        m.meta["turnUsage"]["agyNativeGenerations"].as_array().is_some_and(|rows|!rows.is_empty()));
+    // Native response identities are authoritative even when history recovery
+    // retained the same generation in a second presentation row. Deduplicate
+    // once for this existing aggregation, without another durable cache.
+    let mut native_receipts=std::collections::HashSet::<*const Value>::new();
+    let mut native_total=0u64;
+    if has_native_agy {
+        let mut steps=std::collections::HashSet::new();
+        let mut responses=std::collections::HashSet::new();
+        for receipt in snapshot.messages.iter().flat_map(|m|
+            m.meta["turnUsage"]["agyNativeGenerations"].as_array().into_iter().flatten()) {
+            let Some(step)=receipt["stepIndex"].as_u64() else{continue;};
+            let response=receipt["responseId"].as_str().filter(|id|!id.is_empty());
+            if steps.contains(&step)||response.is_some_and(|id|responses.contains(id)){continue;}
+            steps.insert(step); if let Some(id)=response{responses.insert(id);}
+            native_receipts.insert(receipt as *const Value);
+            native_total=native_total.saturating_add(receipt["totalTokens"].as_u64().unwrap_or(0));
+        }
+    }
+    let unique_receipt=|r:&Value|!has_native_agy||native_receipts.contains(&(r as *const Value));
+    if has_native_agy && usage.total_tokens>0 && usage.total_tokens!=native_total { return; }
+    let native_only=|m:&crate::session_runtime::types::SessionMessage| !has_native_agy ||
+        m.meta["turnUsage"]["agyNativeGenerations"].as_array().is_some_and(|rows|!rows.is_empty());
     let mut sum_duration_ms: u64 = 0;
     let mut sum_requests: u32 = 0;
     let mut sum_cost_usd: f64 = 0.0;
@@ -409,7 +448,8 @@ pub(crate) fn enrich_usage_summary(
         {
             sum_duration_ms = sum_duration_ms.saturating_add(ms);
         }
-        if tu.is_object() {
+        if !native_only(msg) { continue; }
+        for tu in usage_leaves(snapshot.key.provider,msg).filter(|r|r.is_object()&&unique_receipt(r)) {
             let invalid_dsh=snapshot.key.provider==ProviderId::Dsh&&dsh_invalid_priced_receipt(tu);
             if invalid_dsh{invalid_dsh_metered=true;}
             if tu["totalTokens"].as_u64().is_some_and(|n| n > 0) {
@@ -454,8 +494,10 @@ pub(crate) fn enrich_usage_summary(
     }
 
     // A history containing unpriced or missing rows is not a complete estimate.
-    let metered_total: u64 = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("assistant"))
-        .map(|m| m.meta["turnUsage"]["totalTokens"].as_u64().unwrap_or(0))
+    let metered_total: u64 = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("assistant") && native_only(m))
+        .flat_map(|m|usage_leaves(snapshot.key.provider,m))
+        .filter(|r|unique_receipt(r))
+        .map(|r| r["totalTokens"].as_u64().unwrap_or(0))
         .fold(0u64,u64::saturating_add);
     if metered_rows > 0 && metered_total == usage.total_tokens {
         if usage.equivalent_cost_usd.is_none() {usage.equivalent_cost_usd = all_usd.then_some(equivalent_usd);}
@@ -526,9 +568,9 @@ pub(crate) fn enrich_usage_summary(
         if !msg.role.eq_ignore_ascii_case("assistant") {
             continue;
         }
-        let Some(tu) = msg.meta.get("turnUsage").and_then(Value::as_object) else {
-            continue;
-        };
+        if !native_only(msg) {continue;}
+        for receipt in usage_leaves(snapshot.key.provider,msg).filter(|r|unique_receipt(r)) {
+        let Some(tu) = receipt.as_object() else { continue; };
         let input = tu.get("inputTokens").and_then(Value::as_u64).unwrap_or(0);
         let output = tu.get("outputTokens").and_then(Value::as_u64).unwrap_or(0);
         let reasoning = tu.get("reasoningTokens").and_then(Value::as_u64).unwrap_or(0);
@@ -613,6 +655,7 @@ pub(crate) fn enrich_usage_summary(
                 acc.cost_consistent = false;
             }
         }
+    }
     }
     if usage.input_tokens == 0 && sum_in > 0 {
         usage.input_tokens = sum_in;

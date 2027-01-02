@@ -111,6 +111,12 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
             let cached = ev["cachedInputTokens"].as_u64().unwrap_or(0);
             let reasoning = ev["reasoningTokens"].as_u64().unwrap_or(0);
             let total = ev["totalTokens"].as_u64().unwrap_or(input + output + reasoning);
+            // An unscoped synthetic event cannot replace a proven native
+            // generation receipt or its cumulative projection. Keep native
+            // context window processing below, independently of billing.
+            let native_metered=store.inspect_snapshot(key,|s|s.messages.iter().any(|m|
+                m.meta["turnUsage"]["agyNativeGenerations"].as_array().is_some_and(|rows|!rows.is_empty())))==Some(true);
+            if !native_metered {
             if let Some(mut msg) = store
                 .inspect_snapshot(key, |s| s.messages.iter().rev().find(|m| m.role == "assistant").cloned())
                 .flatten()
@@ -151,6 +157,7 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
                     },
                 },
             );
+            }
             if let Some(max_tokens) = ev["maxTokens"].as_u64().filter(|&m| m > 0) {
                 store.apply_delta(
                     key,

@@ -219,6 +219,19 @@ pub(super) fn retain_history_receipts(previous: &SessionSnapshot, incoming: &mut
         && history_signature(previous)
             .zip(history_signature(incoming))
             .is_some_and(|(old, new)| old == new);
+    // A partial native AGY replay cannot authoritatively replace an older
+    // aggregate. Retain it only for an exact owner and an unchanged complete
+    // transcript prefix; not a changed turn, fork, rewind or account.
+    let partial_native_append = incoming.key.provider==ProviderId::Agy
+        && incoming.native_ext["agyNativeUsageHistoryCoverage"]=="partial"
+        && previous.usage.total_tokens>0 && idle(previous) && idle(incoming)
+        && previous.native_ext["agyHub"].is_object()
+        && previous.native_ext["agyHub"]==incoming.native_ext["agyHub"]
+        && previous.native_ext["cloudAccount"]==incoming.native_ext["cloudAccount"]
+        && previous.canonical_meta.runtime_id==incoming.canonical_meta.runtime_id
+        && !previous.messages.is_empty()
+        && history_signature(previous).zip(history_signature(incoming))
+            .is_some_and(|(old,new)|new.starts_with(&old));
     let mut old = HashMap::new();
     let mut user = None;
     for row in &previous.messages {
@@ -238,7 +251,7 @@ pub(super) fn retain_history_receipts(previous: &SessionSnapshot, incoming: &mut
             }
         }
     }
-    if same_history {
+    if same_history || partial_native_append {
         // A completely omitted aggregate can be recovered for the identical
         // finalized transcript. A real native aggregate, including partial
         // partitions, is never overwritten by stale counters or pricing.
