@@ -1182,6 +1182,8 @@ pub fn finalize_curated_packet(
         .count();
 
     let snap_for_brief = store.snapshot_at(pool.cue.story_seq)?;
+    validate_live_working_set(&snap_for_brief, &included_items, &included_edges,
+        &format!("candidate pool '{}'", pool.pool_id))?;
     let post_prose_brief = build_post_prose_brief(&snap_for_brief, &pool.cue);
     let payload_sha256 = compute_packet_sha256(
         &included_items,
@@ -1241,6 +1243,31 @@ pub fn finalize_curated_packet(
     })
 }
 
+/// Historical packets remain immutable; current delivery/finalization must
+/// not reuse members whose accepted source evidence has since been invalidated.
+fn validate_live_working_set(
+    live: &MemorySnapshot,
+    items: &[WorkingSetItem],
+    edges: &[WorkingSetEdge],
+    label: &str,
+) -> Result<(), String> {
+    for item in items {
+        match live.nodes.get(&item.node_id) {
+            Some(node) if node.validity == Validity::Active => {}
+            Some(node) => return Err(format!("{label} is stale: node '{}' is now {:?}", item.node_id, node.validity)),
+            None => return Err(format!("{label} references missing node '{}'", item.node_id)),
+        }
+    }
+    for edge in edges {
+        match live.edges.get(&edge.edge_id) {
+            Some(current) if current.validity == Validity::Active => {}
+            Some(current) => return Err(format!("{label} is stale: edge '{}' is now {:?}", edge.edge_id, current.validity)),
+            None => return Err(format!("{label} references missing edge '{}'", edge.edge_id)),
+        }
+    }
+    Ok(())
+}
+
 /// Unified working-memory delivery entrypoint for consumers (`writer`, `novel-downstream-lead`,
 /// `blind_reader`, etc.):
 /// 1. If `cue.manifest_id` is explicitly specified, loads that exact curated packet after
@@ -1297,23 +1324,8 @@ pub fn deliver_working_memory(
             ));
         }
         let live_snap = store.snapshot_at(cue.story_seq)?;
-        for item in &packet.items {
-            match live_snap.nodes.get(&item.node_id) {
-                Some(live_node) if live_node.validity == Validity::Active => {}
-                Some(live_node) => {
-                    return Err(format!(
-                        "curated packet '{mid}' is stale: node '{}' is now {:?}",
-                        item.node_id, live_node.validity
-                    ));
-                }
-                None => {
-                    return Err(format!(
-                        "curated packet '{mid}' references missing node '{}'",
-                        item.node_id
-                    ));
-                }
-            }
-        }
+        validate_live_working_set(&live_snap, &packet.items, &packet.edges,
+            &format!("curated packet '{mid}'"))?;
         return Ok(CompileResult {
             packet,
             manifest: manifest.model_view(),
@@ -1436,6 +1448,10 @@ pub fn verify_packet_isolation(
         }
         for edge in &packet.edges {
             if let Some(live_edge) = live_snap.edges.get(&edge.edge_id) {
+                if live_edge.validity != Validity::Active {
+                    violations.push(format!("live-store drift: edge '{}' is now {:?} after packet curation",
+                        edge.edge_id, live_edge.validity));
+                }
                 if live_edge.story_seq > manifest.cue.story_seq {
                     violations.push(format!(
                         "future edge leak: edge '{}' has story_seq={} > cue.story_seq={}",
@@ -1450,6 +1466,8 @@ pub fn verify_packet_isolation(
                         manifest.cue.role
                     ));
                 }
+            } else {
+                violations.push(format!("live-store drift: edge '{}' is missing after packet curation", edge.edge_id));
             }
             for canary in &canaries {
                 if edge.rationale.contains(canary.as_str()) {

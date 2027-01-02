@@ -80,12 +80,18 @@ fn apply_event_for_story(snapshot: &mut MemorySnapshot, event: &LedgerEvent, sto
         LedgerEvent::MarkStale {
             timestamp,
             affected_node_ids,
+            affected_edge_ids,
             ..
         } => {
             for id in affected_node_ids {
                 if let Some(node) = snapshot.nodes.get_mut(id) {
                     node.validity = Validity::Stale;
                     node.updated_at = timestamp.clone();
+                }
+            }
+            for id in affected_edge_ids {
+                if let Some(edge) = snapshot.edges.get_mut(id) {
+                    edge.validity = Validity::Stale;
                 }
             }
         }
