@@ -470,3 +470,105 @@ fn recall_context_advances_only_on_owned_native_compact_boundary() {
     project_claude_stream_event_owned(&store,&key,&event("two"),Some(("linux",2)));
     assert_ne!(current(&store,&key),first);
 }
+
+#[test]
+fn long_history_stream_tool_delta_keeps_exact_message_and_generation() {
+    use crate::session_runtime::types::SessionSnapshot;
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "long-partials").unwrap();
+    let mut snapshot = SessionSnapshot::empty(key.clone());
+    snapshot.native_ext = json!({"claudeOwner":{"runtimeId":"linux","generation":7}});
+    snapshot.run_state.phase = RunPhase::Running;
+    snapshot.run_state.active_turn_id = Some("turn-1".into());
+    snapshot.messages = (0..10_000).map(|i| serde_json::from_value(json!({
+        "id":format!("old-{i}"),"role":"assistant","text":"historical content"
+    })).unwrap()).collect();
+    store.replace_snapshot(snapshot);
+    let current = Some(("linux", 7));
+    let start = |id: &str, tool: &str, index: u64| json!({
+        "type":"stream_event","uuid":id,"event":{"type":"content_block_start","index":index,
+            "content_block":{"type":"tool_use","id":tool,"name":"Bash","input":{}}}
+    });
+    let delta = |id: &str, index: Option<u64>, partial: &str| json!({
+        "type":"stream_event","uuid":id,"event":{"type":"content_block_delta","index":index,
+            "delta":{"type":"input_json_delta","partial_json":partial}}
+    });
+    for event in [start("target","tool-first",1),start("target","tool-second",2),start("later","tool-later",1)] {
+        project_claude_stream_event_owned(&store,&key,&event,current);
+    }
+    for partial in ["{\"command\":", "", "\"echo first\"}"] {
+        project_claude_stream_event_owned(&store,&key,&delta("target",Some(1),partial),current);
+    }
+    project_claude_stream_event_owned(&store,&key,&delta("target",None,"{\"command\":\"echo second\"}"),current);
+    for partial in ["{\"command\":", "\"echo later\"}"] {
+        project_claude_stream_event_owned(&store,&key,&delta("frame-uuid",Some(1),partial),current);
+    }
+    project_claude_stream_event_owned(&store,&key,&delta("target",Some(1),"stale"),Some(("linux",6)));
+    let snap=store.snapshot(&key).unwrap();
+    let target=snap.messages.iter().find(|m|m.id=="target").unwrap();
+    let first=target.tool_calls.iter().find(|t|t.id=="tool-first").unwrap();
+    let second=target.tool_calls.iter().find(|t|t.id=="tool-second").unwrap();
+    let later=snap.messages.iter().find(|m|m.id=="later").unwrap();
+    assert_eq!(first.meta["inputRaw"],"{\"command\":\"echo first\"}");
+    assert_eq!(first.command.as_deref(),Some("echo first"));
+    assert_eq!(second.command.as_deref(),Some("echo second"));
+    assert_eq!(later.tool_calls[0].command.as_deref(),Some("echo later"));
+    assert_eq!(snap.messages.len(),10_002);
+    // The full native assistant envelope must preserve its stream raw input and turn.
+    project_claude_stream_event_owned(&store,&key,&json!({
+        "type":"assistant","message":{"id":"target","content":[
+            {"type":"tool_use","id":"tool-first","name":"Bash","input":{"command":"echo first"}},
+            {"type":"tool_use","id":"tool-second","name":"Bash","input":{"command":"echo second"}}
+        ]}
+    }),current);
+    let snap=store.snapshot(&key).unwrap();
+    let target=snap.messages.iter().find(|m|m.id=="target").unwrap();
+    assert_eq!(target.tool_calls[0].meta["inputRaw"],"{\"command\":\"echo first\"}");
+    assert_eq!(target.tool_calls[1].meta["inputRaw"],"{\"command\":\"echo second\"}");
+    assert_eq!(target.meta["nativeTurnId"],"turn-1");
+    project_claude_stream_event_owned(&store,&key,&json!({
+        "type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"tool-second","content":"second output"},
+            {"type":"tool_result","tool_use_id":"tool-first","content":"first output"}
+        ]}
+    }),current);
+    let snap=store.snapshot(&key).unwrap();
+    let target=snap.messages.iter().find(|m|m.id=="target").unwrap();
+    assert_eq!(target.tool_calls[0].output,"first output");
+    assert_eq!(target.tool_calls[1].output,"second output");
+    project_claude_stream_event_owned(&store,&key,&json!({
+        "type":"stream_event","uuid":"todo-msg","event":{"type":"content_block_start","index":3,
+            "content_block":{"type":"tool_use","id":"todo-tool","name":"TodoWrite","input":{}}}
+    }),current);
+    for partial in ["{\"todos\":[", "{\"content\":\"synthetic task\",\"status\":\"pending\"}]}"] {
+        project_claude_stream_event_owned(&store,&key,&delta("todo-msg",Some(3),partial),current);
+    }
+    let snap=store.snapshot(&key).unwrap();
+    let plan=snap.plans.iter().find(|p|p.plan_id=="claude-todos").unwrap();
+    assert_eq!(plan.entries[0].content,"synthetic task");
+    assert_eq!(plan.entries[0].status,"pending");
+}
+
+#[test]
+fn retry_progress_is_scoped_to_native_parent_and_generation() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Claude,"retry-owner").unwrap();
+    store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"claudeOwner":{"runtimeId":"linux","generation":7}})});
+    store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{
+        phase:RunPhase::Running,active_turn_id:Some("turn-1".into()),status_text:None,error:None
+    }});
+    let current=Some(("linux",7));
+    let progress=|parent:&str|json!({"type":"stream_event","parent_tool_use_id":parent,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}});
+    for _ in 0..5 {project_claude_stream_event_owned(&store,&key,&progress("child-a"),current);}
+    assert!(store.snapshot(&key).unwrap().native_ext["claudeApiRetry"].is_null());
+    let retry=json!({"type":"system","subtype":"api_retry","attempt":2,"parent_tool_use_id":"child-a"});
+    project_claude_stream_event_owned(&store,&key,&retry,current);
+    project_claude_stream_event_owned(&store,&key,&progress("child-b"),current);
+    project_claude_stream_event_owned(&store,&key,&progress("child-a"),Some(("linux",6)));
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["claudeApiRetry"]["attempt"],2);
+    project_claude_stream_event_owned(&store,&key,&progress("child-a"),current);
+    let snap=store.snapshot(&key).unwrap();
+    assert!(snap.native_ext["claudeApiRetry"].is_null());
+    assert!(snap.run_state.status_text.is_none());
+    assert_eq!(snap.run_state.active_turn_id.as_deref(),Some("turn-1"));
+}

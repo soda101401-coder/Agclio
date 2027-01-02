@@ -1502,6 +1502,11 @@ async fn native_acp_draft_preview_reuses_one_hidden_session_and_applies_controls
     let adopted = driver.create_session(&context, adopted_params).await.unwrap();
     assert_eq!(prepared.key, adopted.key);
     assert_eq!(adopted.config_options[0].value, false);
+    assert!(driver.require_adopted_draft_before_prompt(&context,&adopted.key,None).is_ok());
+    assert!(driver.require_adopted_draft_before_prompt(&context,&adopted.key,Some("different-owner")).is_err());
+    assert!(driver.require_adopted_draft_before_prompt(&foreign_profile,&adopted.key,None).is_err());
+    let mismatched_runtime=DriverContext{runtime_id:Some("different".into()),..context.clone()};
+    assert!(driver.require_adopted_draft_before_prompt(&mismatched_runtime,&adopted.key,None).is_err());
     assert!(driver.list_sessions(&context).await.unwrap().is_empty());
     assert!(driver.send_turn(&context, &adopted.key, json!("wrong execution"), vec![], json!({"executionId":"other"}), Some(5000)).await.is_err());
     let submitted = driver.submit_turn(&context, &adopted.key, json!("first actual input"), vec![], json!({}), Some(5000)).await.unwrap();
@@ -1732,4 +1737,32 @@ async fn acp_list_summary_preserves_scope_drafts_and_first_user_title() {
     let rows = driver.list_sessions(&other).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "Other profile");
+}
+
+#[test]
+fn draft_prompt_gate_long_history_keeps_lifecycle_errors_and_normal_sent_receipt() {
+    let store=SessionStore::new();
+    let driver=AcpDriver::new(store.clone());
+    let key=SessionKey::validated("work",ProviderId::Acp,"long-history").unwrap();
+    let ctx=DriverContext{profile:"work".into(),runtime_id:Some("runtime".into()),..Default::default()};
+    assert!(driver.require_adopted_draft_before_prompt(&ctx,&key,None).is_ok());
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.messages=(0..10_000).map(|i|serde_json::from_value(json!({
+        "id":format!("old-{i}"),"role":"assistant","text":"historical content"
+    })).unwrap()).collect();
+    for (ext,ok,message) in [
+        (json!({}),true,""),
+        (json!({"acpDraftLifecycle":{"state":"sent"}}),true,""),
+        (json!({"acpDraftLifecycle":{"state":"prepared"}}),false,"ACP draft has not been adopted by its scope"),
+        (json!({"acpNativeDraftAlias":{},"acpDraftLifecycle":{"state":"sent"}}),false,"ACP draft alias cannot receive a prompt"),
+        (json!({"acpOptionsPreview":{}}),false,"ACP draft alias cannot receive a prompt"),
+        (json!({"acpDraftLifecycle":{"state":"adopted"}}),false,"ACP draft execution is missing"),
+    ] {
+        snapshot.native_ext=ext;
+        store.replace_snapshot(snapshot.clone());
+        let result=driver.require_adopted_draft_before_prompt(&ctx,&key,None);
+        assert_eq!(result.is_ok(),ok);
+        if !ok {assert_eq!(result.unwrap_err().message,message);}
+    }
+    assert_eq!(store.inspect_snapshot(&key,|s|s.messages.len()),Some(10_000));
 }

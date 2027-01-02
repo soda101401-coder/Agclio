@@ -246,7 +246,7 @@ impl DshDriver {
         }
     }
 
-    async fn upload_file(&self, ep: &DshEndpoint, session_id: &str, bytes: &[u8], name: Option<&str>) -> Result<String, DriverError> {
+    async fn upload_file(&self, ep: &DshEndpoint, session_id: &str, bytes: axum::body::Bytes, name: Option<&str>) -> Result<String, DriverError> {
         let cookie = self.ensure_cookie(ep).await?;
         let mut qs = format!("sessionId={}", url::form_urlencoded::byte_serialize(session_id.as_bytes()).collect::<String>());
         if let Some(n) = name.filter(|s| !s.is_empty()) {
@@ -260,7 +260,7 @@ impl DshDriver {
             .header("Host", &ep.authority)
             .header("Content-Type", "application/octet-stream")
             .header("Accept", "application/json")
-            .body(bytes.to_vec());
+            .body(bytes.clone());
         if let Some(c) = cookie {
             req = req.header("Cookie", c);
         }

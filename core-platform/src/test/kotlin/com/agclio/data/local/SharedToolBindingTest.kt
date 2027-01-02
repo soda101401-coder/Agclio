@@ -32,6 +32,31 @@ class SharedToolBindingTest {
         assertNull(view(row.copy(version = null)).exactManagedVersion(runtime, "codex", old))
     }
 
+    @Test fun agyColdVersionReusesOnlyExactManagedSource() {
+        val runtime = "app:linux:ubuntu"
+        val path = "/root/.local/share/agclio/cli/agy/v1/package/bin/agy"
+        val source = temp.newFile("agy").apply { assertTrue(setExecutable(true)) }
+        val changed = temp.newFile("other").apply { assertTrue(setExecutable(true)) }
+        val row = SharedTools.EnvToolStatus(runtime, "agy", true, path, "v1", true, true, source.absolutePath)
+        fun view(r: SharedTools.EnvToolStatus = row) = SharedEnvironmentView(runtime, listOf(r), SharedTools.Binding(emptyList()))
+        var verifies = 0
+        fun checkVersion(v: SharedEnvironmentView?, installed: String? = path,
+                         guest: String = path, file: File = source, owner: String = runtime) =
+            agyHubComponentVersion(v, owner, installed, guest, file) { verifies++; "verified" }
+        assertEquals("v1", checkVersion(view()))
+        assertEquals(0, verifies)
+        assertEquals("verified", checkVersion(null)) // prepared/recovery
+        assertEquals("verified", checkVersion(view(), installed = null)) // PATH/custom
+        assertEquals("verified", checkVersion(view(), guest = "/usr/bin/agy"))
+        assertEquals("verified", checkVersion(view(), file = changed))
+        assertEquals("verified", checkVersion(view(), owner = "app:linux:debian"))
+        assertEquals("verified", checkVersion(view(row.copy(managedImport = false))))
+        assertEquals("verified", checkVersion(view(row.copy(version = null))))
+        assertEquals("verified", checkVersion(view(row.copy(compatible = false))))
+        assertEquals(8, verifies)
+        assertNull(agyHubComponentVersion(null, runtime, path, path, source) { null })
+    }
+
     private fun release(store: File, version: String): File {
         val target = File(store, "node/linux-arm64")
         val root = File(target, version)

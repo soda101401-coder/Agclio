@@ -888,15 +888,13 @@ fn attach_parent_meta(meta: &mut Value, parent_id: Option<&str>) {
 }
 
 fn attach_parent_to_message(store: &ClaudeEventStore<'_>, key: &SessionKey, msg_id: &str, parent_id: &str) {
-    let Some(snap) = store.snapshot(key) else {
+    let Some(mut msg) = store.inspect_snapshot(key, |snap| {
+        snap.messages.iter().find(|m| m.id == msg_id)
+            .filter(|msg| msg.meta.get("parent_tool_use_id").and_then(Value::as_str) != Some(parent_id))
+            .cloned()
+    }).flatten() else {
         return;
     };
-    let Some(mut msg) = snap.messages.into_iter().find(|m| m.id == msg_id) else {
-        return;
-    };
-    if msg.meta.get("parent_tool_use_id").and_then(Value::as_str) == Some(parent_id) {
-        return;
-    }
     attach_parent_meta(&mut msg.meta, Some(parent_id));
     store.apply_delta(key, SessionDelta::MessageUpsert { message: msg });
 }

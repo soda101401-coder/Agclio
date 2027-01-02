@@ -502,3 +502,98 @@ fn dsh_subagent_tool_keeps_original_record() {
     assert_eq!(snapshot.subagents[0].child_session_id.as_deref(), Some("child"));
     assert_eq!(snapshot.messages[0].tool_calls[0].id, "tool-1");
 }
+
+
+#[tokio::test]
+async fn attachment_upload_shares_owned_bytes_and_preserves_native_fallback() {
+    use axum::{body::Bytes, extract::Query, http::{HeaderMap, StatusCode}};
+    let data = (0..=255).collect::<Vec<u8>>();
+    let raw = data.clone();
+    let original = raw.as_ptr();
+    let bytes = Bytes::from(raw);
+    assert_eq!(bytes.as_ptr(), original);
+    let body = reqwest::Body::from(bytes.clone());
+    assert_eq!(body.as_bytes().unwrap().as_ptr(), original);
+
+    for (status, binary_receipt, legacy_receipt, data) in [
+        (StatusCode::OK, "binary", "unused", data.clone()),
+        (StatusCode::OK, "binary", "unused", vec![]),
+        (StatusCode::NOT_FOUND, "", "legacy", data.clone()),
+        (StatusCode::OK, "", "legacy", data.clone()),
+        (StatusCode::NOT_FOUND, "", "", vec![]),
+        (StatusCode::FORBIDDEN, "", "unused", data.clone()),
+    ] {
+        let expected = data.clone();
+        let legacy_expected = data.clone();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let binary_calls = calls.clone();
+        let legacy_calls = calls.clone();
+        let authority = "dsh.fixture";
+        let cookie = format!("{}=fixture", expected_cookie_name(authority));
+        let expected_cookie = cookie.clone();
+        let legacy_cookie = cookie.clone();
+        let app = Router::new()
+            .route("/api/session/uploadFileBinary", post(move |headers: HeaderMap, Query(query): Query<HashMap<String, String>>, bytes: Bytes| {
+                let expected = expected.clone();
+                let calls = binary_calls.clone();
+                let cookie = expected_cookie.clone();
+                async move {
+                    assert_eq!(headers["host"], authority);
+                    assert_eq!(headers["cookie"], cookie);
+                    assert_eq!(headers["content-type"], "application/octet-stream");
+                    assert_eq!(headers["accept"], "application/json");
+                    assert_eq!(query["sessionId"], "session +&");
+                    assert_eq!(query["name"], "附件 +&.bin");
+                    assert_eq!(bytes.as_ref(), expected.as_slice());
+                    calls.lock().unwrap().push("binary");
+                    (status, Json(json!({"ok":true,"value":{"receiptId":binary_receipt}})))
+                }
+            }))
+            .route("/api/fileUploads/upload", post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let expected = legacy_expected.clone();
+                let calls = legacy_calls.clone();
+                let cookie = legacy_cookie.clone();
+                async move {
+                    assert_eq!(headers["host"], authority);
+                    assert_eq!(headers["cookie"], cookie);
+                    let args = &body["payload"]["args"];
+                    assert_eq!(args["agentId"], "session +&");
+                    assert_eq!(args["request"]["name"], "附件 +&.bin");
+                    assert_eq!(BASE64.decode(args["request"]["data"].as_str().unwrap()).unwrap(), expected);
+                    calls.lock().unwrap().push("legacy");
+                    Json(json!({"type":"server-response","result":{"ok":true,"value":{"receiptId":legacy_receipt}}}))
+                }
+            }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let driver = DshDriver::new(SessionStore::new());
+        let ep = DshEndpoint {
+            base_url: base_url.clone(), authority: authority.into(), launch_token: None,
+            owner: EndpointOwner::Direct { base_url, authority: authority.into(), generation: "fixture".into() },
+            profile: "fixture".into(),
+        };
+        driver.direct_endpoints.lock().unwrap().insert(ep.transport_key(), ep.clone());
+        driver.cookies.lock().unwrap().insert(ep.transport_key(), cookie);
+        let mut stale = ep.clone();
+        stale.profile = "other-profile".into();
+        assert!(driver.upload_file(&stale, "session +&", data.clone().into(), Some("附件 +&.bin")).await.is_err());
+        assert!(calls.lock().unwrap().is_empty());
+        let result = driver.upload_file(&ep, "session +&", data.into(), Some("附件 +&.bin")).await;
+        if status == StatusCode::FORBIDDEN {
+            assert!(result.unwrap_err().message.contains("403"));
+            assert_eq!(*calls.lock().unwrap(), ["binary"]);
+        } else if !binary_receipt.is_empty() {
+            assert_eq!(result.unwrap(), binary_receipt);
+            assert_eq!(*calls.lock().unwrap(), ["binary"]);
+        } else {
+            if legacy_receipt.is_empty() {
+                assert!(result.unwrap_err().message.contains("no receiptId"));
+            } else {
+                assert_eq!(result.unwrap(), legacy_receipt);
+            }
+            assert_eq!(*calls.lock().unwrap(), ["binary", "legacy"]);
+        }
+        server.abort();
+    }
+}

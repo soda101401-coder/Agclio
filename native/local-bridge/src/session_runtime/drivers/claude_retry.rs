@@ -37,13 +37,15 @@ fn retry_notice(ev: &Value) -> Option<Value> {
 
 pub(super) fn project_retry(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let Some(notice) = retry_notice(ev) else { return; };
-    let Some(snapshot) = store.snapshot(key) else { return; };
-    if !matches!(snapshot.run_state.phase, RunPhase::Running | RunPhase::Starting) { return; }
-    let mut run_state = snapshot.run_state.clone();
+    let Some(observed_state) = store.inspect_snapshot(key, |snapshot| {
+        matches!(snapshot.run_state.phase, RunPhase::Running | RunPhase::Starting)
+            .then(|| snapshot.run_state.clone())
+    }).flatten() else { return; };
+    let mut run_state = observed_state.clone();
     run_state.status_text = notice["label"].as_str().map(str::to_owned);
     // Do not replace a cancellation, approval, or new turn racing the native retry.
     let observed = store.store.apply_delta_if(key, SessionDelta::RunStateChanged {run_state},
-        |current| current.is_some_and(|s| store.accepts(s) && s.run_state == snapshot.run_state));
+        |current| current.is_some_and(|s| store.accepts(s) && s.run_state == observed_state));
     if observed.is_some() {
         store.apply_delta(key, SessionDelta::NativeExtPatched {patch:json!({"claudeApiRetry":notice})});
     }
@@ -51,18 +53,22 @@ pub(super) fn project_retry(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: 
 
 pub(super) fn clear_retry_on_progress(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     if !matches!(ev["type"].as_str(), Some("assistant" | "stream_event" | "result")) { return; }
-    let Some(snapshot) = store.snapshot(key) else { return; };
-    let Some(notice) = snapshot.native_ext.get("claudeApiRetry").filter(|v| v.is_object()) else { return; };
-    // Progress from another subagent is not evidence that this retry ended.
-    if ev["type"] != "result" && notice["parentToolUseId"] != ev["parent_tool_use_id"] { return; }
-    let mut run_state = snapshot.run_state.clone();
+    let Some((observed_state, notice)) = store.inspect_snapshot(key, |snapshot| {
+        let notice = snapshot.native_ext.get("claudeApiRetry").filter(|v| v.is_object())?;
+        // Progress from another subagent is not evidence that this retry ended.
+        if ev["type"] != "result" && notice["parentToolUseId"] != ev["parent_tool_use_id"] {
+            return None;
+        }
+        Some((snapshot.run_state.clone(), notice.clone()))
+    }).flatten() else { return; };
+    let mut run_state = observed_state.clone();
     if run_state.status_text.as_deref() == notice["label"].as_str() {
         run_state.status_text = None;
         let _ = store.store.apply_delta_if(key, SessionDelta::RunStateChanged {run_state},
-            |current| current.is_some_and(|s|store.accepts(s) && s.run_state == snapshot.run_state));
+            |current| current.is_some_and(|s|store.accepts(s) && s.run_state == observed_state));
     }
     let _ = store.store.apply_delta_if(key, SessionDelta::NativeExtPatched {patch:json!({"claudeApiRetry":Value::Null})},
-        |current| current.is_some_and(|s|store.accepts(s) && s.native_ext["claudeApiRetry"] == *notice));
+        |current| current.is_some_and(|s|store.accepts(s) && s.native_ext["claudeApiRetry"] == notice));
 }
 
 #[cfg(test)]
