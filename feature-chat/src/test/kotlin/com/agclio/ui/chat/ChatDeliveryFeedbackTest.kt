@@ -2,6 +2,7 @@ package com.agclio.ui.chat
 
 import com.agclio.domain.model.ChatMessage
 import com.agclio.data.session.ProviderId
+import com.agclio.data.session.CanonicalChatChrome
 import com.agclio.data.session.SessionCanonicalMeta
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionQueueEntry
@@ -81,12 +82,19 @@ class ChatDeliveryFeedbackTest {
             mergeLocalDeliveryMessages(emptyList(), listOf(pending.copy(deliveryFeedback = MessageDeliveryFeedback.Echoed))))
     }
 
-    private fun queueSnapshot(provider: ProviderId, queueId: String, conversationId: String = "session") =
+    private fun queueSnapshot(
+        provider: ProviderId,
+        queueId: String,
+        conversationId: String = "session",
+        agyClientIds: List<String>? = if (queueId == "slot") listOf("client") else emptyList(),
+    ) =
         SessionSnapshot(
             key = SessionKey("work", provider, conversationId),
             bridgeEpoch = 7,
-            canonicalMeta = SessionCanonicalMeta(queuedItems = listOf(SessionQueueEntry(queueId, "same content"))),
-            nativeExt = Json.parseToJsonElement("""{"agyQueueObservedEpoch":7,"agyQueuedSlots":[{"id":"slot","clientMessageId":"client"}]}"""),
+            canonicalMeta = SessionCanonicalMeta(
+                queuedItems = listOf(SessionQueueEntry(queueId, "same content")),
+                chatChrome = if (provider == ProviderId.AGY) CanonicalChatChrome(agyQueuedClientIds = agyClientIds) else null,
+            ),
         )
 
     @Test fun exactVisibleNativeQueueKeepsOneCardAndDoesNotSettleIntent() {
@@ -116,7 +124,7 @@ class ChatDeliveryFeedbackTest {
         val snapshot = queueSnapshot(ProviderId.AGY, "slot")
         assertEquals(emptyList<ChatMessage>(), mergeLocalDeliveryMessages(emptyList(), listOf(local), snapshot.nativeQueuePresentation()))
         assertEquals(listOf(local), mergeLocalDeliveryMessages(emptyList(), listOf(local), queueSnapshot(ProviderId.AGY, "other").nativeQueuePresentation()))
-        assertEquals(listOf(local), mergeLocalDeliveryMessages(emptyList(), listOf(local), snapshot.copy(bridgeEpoch = 8).nativeQueuePresentation()))
+        assertEquals(listOf(local), mergeLocalDeliveryMessages(emptyList(), listOf(local), queueSnapshot(ProviderId.AGY, "slot", agyClientIds = null).nativeQueuePresentation()))
         val unconfirmed = local.copy(supplementDelivery = SupplementDelivery.UNCONFIRMED)
         assertEquals(listOf(unconfirmed), mergeLocalDeliveryMessages(emptyList(), listOf(unconfirmed), snapshot.nativeQueuePresentation()))
     }

@@ -16,19 +16,26 @@ class AgySupplementReceiptTest {
 
     private fun snapshot(queued: String? = null, terminal: String? = null, complete: Boolean = true,
                          generation: Int = 9, epoch: Long = 1, profile: String = key.profile,
-                         queueEpoch: Long = epoch, runtime: String = "app:linux"): SessionSnapshot {
-        val ext = buildJsonObject {
-            put("agyHub", buildJsonObject { put("runtimeId", runtime); put("generation", generation) })
-            put("agyQueueObservedEpoch", queueEpoch); put("agyQueueComplete", complete)
-            put("agyQueuedSlots", buildJsonArray {
-                if (queued != null) add(buildJsonObject { put("clientMessageId", queued) })
-            })
-            if (terminal != null) put("teamTurnReceipt", buildJsonObject {
-                put("turnId", terminal); put("runtimeId", runtime); put("generation", generation); put("status", "COMPLETED")
-            })
-        }
-        return SessionSnapshot(key.copy(profile = profile), bridgeEpoch = epoch, nativeExt = ext)
-    }
+                         queueEpoch: Long = epoch, runtime: String = "app:linux"): SessionSnapshot =
+        SessionSnapshot(
+            key.copy(profile = profile),
+            bridgeEpoch = epoch,
+            canonicalMeta = SessionCanonicalMeta(
+                runtimeId = runtime,
+                ownerGeneration = generation.toString(),
+                chatChrome = CanonicalChatChrome(
+                    agyHubOwner = CanonicalAgyHubOwner(runtimeId = runtime, generation = generation.toString()),
+                    agyQueuedClientIds = if (queueEpoch == epoch) listOfNotNull(queued) else null,
+                ),
+                terminalReceipt = terminal?.let {
+                    CanonicalTerminalReceipt(
+                        identity = "${runtime.length}:$runtime|${generation.toString().length}:$generation|0:|${it.length}:$it",
+                        turnId = it,
+                        phase = "COMPLETED",
+                    )
+                },
+            ),
+        )
 
     private fun accepted(): NativeSendDelivery = NativeSendDelivery { it === route }.also {
         it.stage(route, conversation, transaction, "supplement", emptyList(), isSupplement = true,

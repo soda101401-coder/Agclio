@@ -431,7 +431,6 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             val snapshot = latestOwned ?: return false
             if (rootTeam == null || canceled || !liveOwner() || !belongs(snapshot)) return false
             val mode = (snapshot.configOptions.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull
-                ?: ((snapshot.nativeExt as? JsonObject)?.get("permissionMode") as? JsonPrimitive)?.contentOrNull
             // Match the actual native write-capable mode used for this root. Plan/read-only
             // roots cannot dispatch children merely because a launch requested write access.
             return mode == "acceptEdits"

@@ -11,9 +11,8 @@ import kotlinx.serialization.json.*
 data class AgyReviewOwner(val key: SessionKey, val bridgeEpoch: Long, val runtimeId: String, val generation: Long)
 
 private fun SessionSnapshot.agyReviewOwner(): AgyReviewOwner? {
-    val agy = (nativeExt as? JsonObject)?.get("agyHub") as? JsonObject ?: return null
-    val runtimeId = (agy["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: return null
-    val generation = (agy["generation"] as? JsonPrimitive)?.longOrNull ?: return null
+    val runtimeId = canonicalMeta.runtimeId ?: return null
+    val generation = canonicalMeta.ownerGeneration?.toLongOrNull() ?: return null
     return AgyReviewOwner(key, bridgeEpoch, runtimeId, generation)
 }
 

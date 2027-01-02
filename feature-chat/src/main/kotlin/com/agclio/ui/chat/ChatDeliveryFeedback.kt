@@ -4,11 +4,6 @@ import com.agclio.domain.model.ChatMessage
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionSnapshot
 import com.agclio.domain.model.SupplementDelivery
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.longOrNull
 import com.agclio.domain.model.MessageDeliveryFeedback
 import com.agclio.domain.model.MessageRole
 
@@ -78,17 +73,7 @@ internal fun SessionSnapshot?.nativeQueuePresentation(): NativeQueuePresentation
     val queueIds = canonicalMeta.queuedItems.mapTo(hashSetOf()) { it.id }
     val clientIds = if (key.provider == ProviderId.AGY) {
         // The native AGY slot ID is the queue action target, not the client ID.
-        canonicalMeta.chatChrome?.let { chrome ->
-            chrome.agyQueuedClientIds?.toSet() ?: return null
-        } ?: run {
-            val ext = nativeExt as? JsonObject ?: return null
-            if ((ext["agyQueueObservedEpoch"] as? JsonPrimitive)?.longOrNull != bridgeEpoch) return null
-            (ext["agyQueuedSlots"] as? JsonArray).orEmpty().mapNotNullTo(hashSetOf()) { value ->
-                val slot = value as? JsonObject ?: return@mapNotNullTo null
-                fun text(name: String) = (slot[name] as? JsonPrimitive)?.contentOrNull
-                text("clientMessageId")?.takeIf { text("id") in queueIds }
-            }
-        }
+        canonicalMeta.chatChrome?.agyQueuedClientIds?.toSet() ?: return null
     } else queueIds
     return NativeQueuePresentation(key.conversationId, key.provider, clientIds)
 }

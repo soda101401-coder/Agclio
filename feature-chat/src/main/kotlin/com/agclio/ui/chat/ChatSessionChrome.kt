@@ -1,10 +1,6 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.session.ProviderId
-import com.agclio.data.session.RunPhase
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionSnapshot
 import com.agclio.data.session.toSubagentActivity
@@ -61,11 +57,7 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
         acpNotice = acpSessionNotice(),
         promptSuggestions = if (runState.phase.toAgentRunPhase().isActive) emptyList() else acpPromptSuggestions(),
         queuedMessages = queuedMessages,
-        canResumeDshQueue = canonicalMeta.chatChrome?.canResumeDshQueue
-            ?: (key.provider == ProviderId.DSH && runState.phase == RunPhase.IDLE &&
-                ((nativeExt as? JsonObject)?.get("dshQueue") as? JsonArray)?.any {
-                    (it as? JsonObject)?.get("placement") == JsonPrimitive("queued")
-                } == true),
+        canResumeDshQueue = canonicalMeta.chatChrome?.canResumeDshQueue == true,
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
         hasCanonicalPlan = canonicalMeta.planProjectionComplete || plans.isNotEmpty(),
         canonicalPlan = toCanonicalPlan(),

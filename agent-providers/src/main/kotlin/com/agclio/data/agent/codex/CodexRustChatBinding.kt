@@ -163,9 +163,9 @@ private suspend fun CodexSessionFacade.codexLaunchIntent(
                 ?: return@receipt
             // UI has not yet applied the new snapshot, so its sessionRuntimeId
             // cannot be the authority for promoting a scoped draft control.
-            val owner = (snapshot["nativeExt"] as? JsonObject)?.get("codexOwner") as? JsonObject
-            val ownerRuntime = (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
-            val generation = (owner?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            val meta = snapshot["canonicalMeta"] as? JsonObject
+            val ownerRuntime = (meta?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+            val generation = (meta?.get("ownerGeneration") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
             val confirmed = ownerRuntime?.takeIf { runtime == null || runtime == it }?.let {
                 RustCodexRuntime.existingBinding(application,it)
             }?.takeIf { generation != null && it.generation == generation && it.profile == profile }
@@ -265,15 +265,16 @@ private suspend fun CodexSessionFacade.prepareTeamRoot(
             runtime.revoke(enrollment)
             return@complete
         }
+        val meta = snapshot["canonicalMeta"] as? JsonObject
         val nativeExt = snapshot["nativeExt"] as? JsonObject
         val root = nativeExt?.get("codexTeamRoot") as? JsonObject
-        val owner = nativeExt?.get("codexOwner") as? JsonObject
-        val ownerRuntime = (owner?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+        val ownerRuntime = (meta?.get("runtimeId") as? JsonPrimitive)?.contentOrNull
+        val ownerGeneration = (meta?.get("ownerGeneration") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
         val generated = (root?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
         val actor = (root?.get("actor") as? JsonPrimitive)?.contentOrNull
         val thread = ((snapshot["key"] as? JsonObject)?.get("conversationId") as? JsonPrimitive)?.contentOrNull
         if (actor != enrollment.actor || generated == null || ownerRuntime.isNullOrBlank() ||
-            (owner?.get("generation") as? JsonPrimitive)?.contentOrNull?.toLongOrNull() != generated ||
+            ownerGeneration != generated ||
             (expectedRuntime != null && ownerRuntime != expectedRuntime) || thread.isNullOrBlank()) {
             runtime.revoke(enrollment)
             return@complete

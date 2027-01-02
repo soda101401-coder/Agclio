@@ -672,7 +672,7 @@ class DshNativeChat(
         val scopeProfile = profile()
         return client.snapshot(key(id), extraHeaders = header(runtime())).getOrNull()?.takeIf {
             it.key.profile == scopeProfile && profile() == scopeProfile &&
-                (remoteRoute?.configured() != true || (it.canonicalMeta.chatChrome?.let { c -> c.dshOwnerGeneration } ?: it.nativeExt.obj("dshOwner").str("generation")) == remoteRoute?.instance())
+                (remoteRoute?.configured() != true || (it.canonicalMeta.chatChrome?.dshOwnerGeneration ?: it.canonicalMeta.ownerGeneration) == remoteRoute?.instance())
         }
             ?.projectChatMessages().orEmpty()
     }

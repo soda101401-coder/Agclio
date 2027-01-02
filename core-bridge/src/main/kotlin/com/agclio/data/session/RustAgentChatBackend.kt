@@ -137,13 +137,13 @@ class RustAgentChatBackend(
     private data class ControlCatalogObservation(val route:Route,val key:SessionKey?,val authority:CatalogAuthority,val basis:CatalogSignature,val catalog:ProviderControlCatalogResponse)
     private var controlCatalogObservation: ControlCatalogObservation? = null
     @Volatile private var controlCatalogAttempt: Any? = null
-    private data class CatalogAuthority(val owner:Focus,val epoch:Long,val runtime:String?,val cwd:String?,val nativeOwners:List<JsonElement?>,val model:JsonElement?)
+    private data class CatalogAuthority(val owner:Focus,val epoch:Long,val runtime:String?,val cwd:String?,val ownerGeneration:String?,val executionId:String?,val acpProvider:String?,val model:JsonElement?)
     private fun catalogAuthority(snap:SessionSnapshot,owner:Focus):CatalogAuthority{
-        val ext=snap.nativeExt as? JsonObject
-        val model=(if(policy.useNativeExtSelectedModel)dshNativeSelectedModel(snap.canonicalMeta.providerPresentation?.dshControls)?.let(::JsonPrimitive) else null)
-            ?:snap.configOptions.firstOrNull{it.id=="model"||it.category=="model"}?.value?:ext?.get("modelId")
-        return CatalogAuthority(owner,snap.bridgeEpoch,snap.canonicalMeta.runtimeId,snap.canonicalMeta.cwd,
-            listOf("codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId","provider").map{ext?.get(it)},model)
+        val meta=snap.canonicalMeta
+        val model=(if(policy.useNativeExtSelectedModel)dshNativeSelectedModel(meta.providerPresentation?.dshControls)?.let(::JsonPrimitive) else null)
+            ?:snap.configOptions.firstOrNull{it.id=="model"||it.category=="model"}?.value
+        return CatalogAuthority(owner,snap.bridgeEpoch,meta.runtimeId,meta.cwd,
+            meta.ownerGeneration,meta.executionId,meta.providerPresentation?.acpProvider,model)
     }
     private data class CatalogSignature(val authority:CatalogAuthority,val options:List<ConfigOption>,val nativeSelection:List<Any?>)
     private var catalogRefreshSignature: CatalogSignature? = null
