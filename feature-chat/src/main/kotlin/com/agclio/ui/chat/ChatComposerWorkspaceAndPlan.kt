@@ -120,7 +120,7 @@ internal fun ChatComposerExecutionPlanSlot(
     val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    var processAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val processAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var processExpanded by remember(convId, autoExpandOnAttention) { mutableStateOf(false) }
     val processTransition = remember(convId, autoExpandOnAttention) { MutableTransitionState(false) }
     val processTrigger = rememberDsFluidPopupTrigger()
@@ -137,7 +137,7 @@ internal fun ChatComposerExecutionPlanSlot(
             subagents = subagents,
             expanded = processExpanded,
             modifier = Modifier
-                .dsReportButtonAnchor { processAnchor = it }
+                .dsReportButtonAnchor { processAnchorState.value = it }
                 .dsFluidPopupTrigger(processTrigger, fluid),
             onClick = {
                 if (imeInsets.getBottom(density) > 0) {
@@ -147,8 +147,9 @@ internal fun ChatComposerExecutionPlanSlot(
                 processExpanded = !processExpanded
             }
         )
-        val anchor = processAnchor
-        if (anchor != null && (processExpanded || processTransition.currentState || !processTransition.isIdle || processTrigger.retainsPopup)) {
+        if (processExpanded || processTransition.currentState || !processTransition.isIdle || processTrigger.retainsPopup) {
+            val anchor = processAnchorState.value
+            if (anchor != null) {
             DsButtonAnchoredPopup(
                 anchor = anchor,
                 onDismissRequest = { processExpanded = false },
@@ -185,6 +186,7 @@ internal fun ChatComposerExecutionPlanSlot(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -195,7 +197,7 @@ internal enum class WorkspacePopoverTab { PROJECTS, GIT, RUNTIME }
 internal fun ChatComposerWorkspaceControl(
     workspaceExpanded: Boolean,
     workspaceTab: WorkspacePopoverTab,
-    workspaceAnchor: IntRect?,
+    workspaceAnchorState: androidx.compose.runtime.State<IntRect?>,
     workspaceTransition: MutableTransitionState<Boolean>,
     showLocalRuntime: Boolean,
     workspaceRuntimeId: String?,
@@ -216,8 +218,8 @@ internal fun ChatComposerWorkspaceControl(
     val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    var dotBounds by remember { mutableStateOf<IntRect?>(null) }
-    var nameBounds by remember { mutableStateOf<IntRect?>(null) }
+    val dotBoundsRef = remember { androidx.compose.ui.node.Ref<IntRect>() }
+    val nameBoundsRef = remember { androidx.compose.ui.node.Ref<IntRect>() }
     var openedFromDot by remember { mutableStateOf(false) }
     val workspaceTrigger = rememberDsFluidPopupTrigger()
     val fluidAnimation = isJellyPopupMotionEnabled()
@@ -308,7 +310,7 @@ internal fun ChatComposerWorkspaceControl(
                         runtimeId = workspaceRuntimeId,
                         interactionSource = workspaceDotInteraction,
                         modifier = Modifier
-                            .dsReportButtonAnchor { dotBounds = it }
+                            .dsReportButtonAnchor { dotBoundsRef.value = it }
                     ) { openRuntime() }
                 }
                 val reducedMotion = AgclioDesign.reducedMotion
@@ -316,7 +318,7 @@ internal fun ChatComposerWorkspaceControl(
                 Row(
                     Modifier
                         .weight(1f, fill = false)
-                        .dsReportButtonAnchor { nameBounds = it }
+                        .dsReportButtonAnchor { nameBoundsRef.value = it }
                         .heightIn(min = 32.dp)
                         .animateContentSize(animationSpec = AppMotion.Springs.snappy(reducedMotion))
                         .clickable(
@@ -353,8 +355,9 @@ internal fun ChatComposerWorkspaceControl(
                 }
             }
         }
-        val anchor = workspaceAnchor
-        if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle || workspaceTrigger.retainsPopup)) {
+        if (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle || workspaceTrigger.retainsPopup) {
+            val anchor = workspaceAnchorState.value
+            if (anchor != null) {
             DsButtonAnchoredPopup(
                 anchor = anchor,
                 waitForFirstPlacement = true,
@@ -365,8 +368,8 @@ internal fun ChatComposerWorkspaceControl(
                 fluidExpanded = workspaceExpanded,
                 onFluidTriggerTap = { pointer ->
                     when {
-                        showLocalRuntime && dotBounds.hits(pointer) -> { openRuntime(); true }
-                        nameBounds.hits(pointer) -> { openProjects(); true }
+                        showLocalRuntime && dotBoundsRef.value.hits(pointer) -> { openRuntime(); true }
+                        nameBoundsRef.value.hits(pointer) -> { openProjects(); true }
                         else -> false
                     }
                 },
@@ -444,6 +447,7 @@ internal fun ChatComposerWorkspaceControl(
                         }
                     }
                 }
+            }
             }
         }
     }

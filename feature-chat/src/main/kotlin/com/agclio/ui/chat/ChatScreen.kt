@@ -529,7 +529,7 @@ fun ChatScreen(
         activeContextState = activeContextState,
         isAttachmentMenuOpen = dialogs.showAttachmentSelector,
         isTeamMentionOpen = dialogs.showTeamMention,
-        attachmentAnchor = dialogs.attachmentAnchor,
+        attachmentAnchorState = dialogs.attachmentAnchorState,
         attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         isModelPopoverOpen = modelAnchorOwnerActive && showModelPopover,
         isModelAnchorOwnerActive = modelAnchorOwnerActive,

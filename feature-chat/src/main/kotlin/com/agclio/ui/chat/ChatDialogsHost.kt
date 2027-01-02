@@ -197,7 +197,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     showRawPayloadDialog: String?,
     onDismissRawPayload: () -> Unit,
     showAttachmentSelector: Boolean,
-    attachmentAnchor: androidx.compose.ui.unit.IntRect?,
+    attachmentAnchorState: androidx.compose.runtime.State<androidx.compose.ui.unit.IntRect?>,
     attachmentMenuTrigger: DsPopupTriggerState,
     onDismissAttachmentSelector: () -> Unit,
     showAttachFromFiles: Boolean,
@@ -309,7 +309,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenDshSessionRef = onOpenDshSessionRef,
             onOpenDshTrajectory = onOpenDshTrajectory,
             onOpenDshGoal = onOpenDshGoal,
-            anchor = attachmentAnchor,
+            anchor = attachmentAnchorState.value,
             trigger = attachmentMenuTrigger,
         )
     }

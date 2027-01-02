@@ -498,7 +498,7 @@ fun ChatInputBar(
                     val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val modelPicker: @Composable () -> Unit = {
                         val haptic = LocalHapticFeedback.current
-                        var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val pillCoordsRef = remember { androidx.compose.ui.node.Ref<LayoutCoordinates>() }
                         var isPressingModel by remember { mutableStateOf(false) }
                         val modelInteraction = remember { MutableInteractionSource() }
                         val modelSurfacePressed by modelInteraction.collectIsPressedAsState()
@@ -515,7 +515,7 @@ fun ChatInputBar(
                             .dsReportButtonAnchor(onModelAnchorChanged)
                             .dsJellyPopupRebound(expanded = isModelMenuOpen, trigger = modelMenuTrigger)
                             .pressScaleFeedback(pressed = if (quickEnabled) isPressingModel else modelSurfacePressed)
-                            .onGloballyPositioned { pillCoords = it }
+                            .onGloballyPositioned { pillCoordsRef.value = it }
                             .then(
                                 if (!quickEnabled) Modifier
                                 else Modifier
@@ -551,7 +551,7 @@ fun ChatInputBar(
                                                         val change = event.changes.firstOrNull { it.id == down.id }
                                                             ?: break
                                                         if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                                                        val coords = pillCoords?.takeIf { it.isAttached } ?: break
+                                                        val coords = pillCoordsRef.value?.takeIf { it.isAttached } ?: break
                                                         // The popup has a separate window; both sides use screen pixels.
                                                         val position = coords.localToScreen(change.position)
                                                         if (!position.x.isFinite() || !position.y.isFinite()) break

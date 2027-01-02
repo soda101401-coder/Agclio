@@ -144,7 +144,7 @@ internal fun canUseChatTeamMention(conversation: com.agclio.domain.model.Convers
 
 @Composable
 internal fun ChatComposerMentionPopup(
-    anchor: IntRect?,
+    anchorState: androidx.compose.runtime.State<IntRect?>?,
     trigger: com.agclio.theme.DsPopupTriggerState?,
     expanded: Boolean,
     profiles: List<TeamMemberProfile>,
@@ -154,7 +154,8 @@ internal fun ChatComposerMentionPopup(
 ) {
     val transition = remember { MutableTransitionState(false) }
     LaunchedEffect(expanded) { transition.targetState = expanded }
-    if (anchor != null && (expanded || transition.currentState || !transition.isIdle)) {
+    if (expanded || transition.currentState || !transition.isIdle) {
+        val anchor = anchorState?.value ?: return
         DsButtonAnchoredPopup(
             anchor = anchor,
             onDismissRequest = { onExpandedChange(false) },

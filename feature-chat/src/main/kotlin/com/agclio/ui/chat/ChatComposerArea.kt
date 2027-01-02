@@ -98,7 +98,7 @@ internal data class ChatComposerUiState(
     val activeContextState: com.agclio.domain.model.ContextWindowState = com.agclio.domain.model.ContextWindowState.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
     val isTeamMentionOpen: Boolean = false,
-    val attachmentAnchor: IntRect? = null,
+    val attachmentAnchorState: State<IntRect?>? = null,
     val attachmentMenuTrigger: DsPopupTriggerState? = null,
     val isModelPopoverOpen: Boolean = false,
     val isModelAnchorOwnerActive: Boolean = true,
@@ -175,9 +175,9 @@ internal fun ChatComposerArea(
     val context = LocalContext.current
     var workspaceExpanded by remember { mutableStateOf(false) }
     var workspaceTab by remember { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
-    var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val workspaceAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
-    var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val modelAnchorState = remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { mutableStateOf(false) }
     val quickDrag = remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { QuickModelDragState() }
     val modelMenuTrigger = rememberDsPopupTriggerState()
@@ -597,7 +597,7 @@ internal fun ChatComposerArea(
         }
     } else null
     if (canUseLocalTeamMention) ChatComposerMentionPopup(
-        anchor = state.attachmentAnchor,
+        anchorState = state.attachmentAnchorState,
         trigger = state.attachmentMenuTrigger,
         expanded = mentionExpanded,
         profiles = mentionProfiles,
@@ -634,15 +634,16 @@ internal fun ChatComposerArea(
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
         onModelAnchorChanged = { bounds ->
-            modelAnchor = bounds.takeIf { it.width > 0 && it.height > 0 }
-            if (modelAnchor == null) {
+            val validBounds = bounds.takeIf { it.width > 0 && it.height > 0 }
+            modelAnchorState.value = validBounds
+            if (validBounds == null) {
                 callbacks.onSetModelPopoverOpen(false)
                 quickModelOpen = false
                 quickDrag.clear()
             }
         },
         onModelAnchorDetached = {
-            modelAnchor = null
+            modelAnchorState.value = null
             callbacks.onSetModelPopoverOpen(false)
             quickModelOpen = false
             quickDrag.clear()
@@ -718,7 +719,7 @@ internal fun ChatComposerArea(
                 ChatComposerWorkspaceControl(
                     workspaceExpanded = workspaceExpanded,
                     workspaceTab = workspaceTab,
-                    workspaceAnchor = workspaceAnchor,
+                    workspaceAnchorState = workspaceAnchorState,
                     workspaceTransition = workspaceTransition,
                     showLocalRuntime = showLocalRuntime && state.currentConv?.isCloud != true,
                     workspaceRuntimeId = workspaceRuntimeId,
@@ -729,7 +730,7 @@ internal fun ChatComposerArea(
                     panelHeight = panelHeight,
                     onExpandedChange = { workspaceExpanded = it },
                     onTabChange = { workspaceTab = it },
-                    onAnchorChange = { workspaceAnchor = it },
+                    onAnchorChange = { workspaceAnchorState.value = it },
                     onOpenTerminal = callbacks.onOpenTerminal,
                     onSelectWorktree = { path, name ->
                         viewModel.selectChatGitWorktree(state.currentConv, activeLocalWsPath.orEmpty(), path, name)
@@ -953,7 +954,7 @@ internal fun ChatComposerArea(
         state = state,
         callbacks = callbacks,
         composerSpan = composerSpan,
-        activeModelAnchor = modelAnchor,
+        activeModelAnchorState = modelAnchorState,
         modelMenuTrigger = modelMenuTrigger,
         activeControls = activeControls,
         unifiedControls = unifiedControls,
@@ -970,7 +971,7 @@ internal fun ChatComposerArea(
         quickModelOpen = state.isModelAnchorOwnerActive && quickModelOpen,
         quickModels = quickModels,
         activeQuickModelId = activeQuickModelId,
-        quickAnchor = modelAnchor,
+        quickAnchorState = modelAnchorState,
         quickDrag = quickDrag,
         onFinishQuickModel = ::finishQuickModel,
         modelMenuTrigger = modelMenuTrigger,
