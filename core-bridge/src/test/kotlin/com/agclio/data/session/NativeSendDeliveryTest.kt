@@ -184,4 +184,27 @@ class NativeSendDeliveryTest {
             )
         }
     }
+
+    @Test fun restorationUsesOnlyConfirmedEchoForExactCurrentOwner() {
+        var active = route
+        val feedback = NativeSendDelivery { it === active }
+        val source = draft.copy(agent = AgentKind.AGY, acpProvider = "agy", id = "old")
+        val current = source.copy(id = "native")
+        feedback.stage(route, source, txn, "hello", emptyList())
+        feedback.bind(txn, source, current.id)
+        assertFalse(feedback.hasConfirmedEcho(txn, current))
+        feedback.finish(txn, MessageDeliveryFeedback.Unconfirmed)
+        assertFalse(feedback.hasConfirmedEcho(txn, current))
+        feedback.finish(txn, MessageDeliveryFeedback.Accepted)
+        assertFalse(feedback.hasConfirmedEcho(txn, current))
+        feedback.finish(txn, MessageDeliveryFeedback.Echoed)
+        assertTrue(feedback.hasConfirmedEcho(txn, current))
+        assertFalse(feedback.hasConfirmedEcho("other-txn", current))
+        assertFalse(feedback.hasConfirmedEcho(txn, current.copy(id = "other-thread")))
+        assertFalse(feedback.hasConfirmedEcho(txn, current.copy(acpProvider = "another-provider")))
+        active = RustAgentChatBackend.Route("different", "local", "two")
+        assertFalse(feedback.hasConfirmedEcho(txn, current))
+        active = route
+        assertTrue(feedback.hasConfirmedEcho(txn, current))
+    }
 }

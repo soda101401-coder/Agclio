@@ -63,4 +63,49 @@ class PendingComposerInputTest {
         val store = ChatDraftStore(persistPending = { _,_ -> false })
         assertTrue(runCatching { store.stagePending("scope", "must retain editor") }.isFailure)
     }
+
+    @Test fun conversationRestoreIsSilentAndOnlyExactEchoSettlesOriginal() {
+        val disk = mutableMapOf<String, String>()
+        fun reopen() = ChatDraftStore({ disk.toMap() }, { id, raw ->
+            if (raw == null) disk.remove(id) else disk[id] = raw
+            true
+        })
+        val source = reopen()
+        val file = com.agclio.domain.model.ChatAttachment(id = "file", name = "video", path = "/fixture/video")
+        val confirmed = source.stagePending("profile-A/session", "same", listOf(file))
+        assertTrue(source.markDispatching(confirmed, listOf(file)))
+        source.unsettlePending(confirmed)
+        val unknown = source.stagePending("profile-A/session", "same")
+        assertTrue(source.markDispatching(unknown, emptyList()))
+        source.unsettlePending(unknown)
+        val knownUnsent = source.stagePending("profile-A/session", "editing")
+        source.releasePending(knownUnsent)
+        val restored = reopen()
+        var settlementCalls = 0
+        val observed = mutableListOf<String>()
+        var nativeEcho: String? = null
+        fun restore(scope: String) = restored.restoreUnconfirmedDeliveries(scope, { pending ->
+            observed += pending.id
+            if (pending.id == confirmed) assertEquals(listOf(file), pending.attachments)
+            pending.id == nativeEcho
+        }) { id ->
+            settlementCalls++
+            assertTrue(restored.confirmEchoed(id, scope))
+        }
+        repeat(2) { restore("profile-A/session"); restore("profile-B/session") }
+        assertEquals(0, settlementCalls)
+        assertEquals(setOf(confirmed, unknown), observed.toSet())
+        assertTrue(disk.keys.containsAll(listOf(confirmed, unknown, knownUnsent)))
+        assertEquals("editing", restored.recoverPending("profile-A/session", TextFieldValue("")).text)
+        nativeEcho = confirmed
+        restore("profile-B/session")
+        assertEquals(0, settlementCalls)
+        restore("profile-A/session")
+        restore("profile-B/session")
+        restore("profile-A/session")
+        assertEquals(1, settlementCalls)
+        assertFalse(disk.containsKey(confirmed))
+        assertTrue(disk.containsKey(unknown))
+        assertTrue(disk.containsKey(knownUnsent))
+    }
 }
