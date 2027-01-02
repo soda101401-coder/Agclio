@@ -474,21 +474,7 @@ impl ProviderDriver for CodexDriver {
                 {
                     continue;
                 }
-                let raw_title = snap
-                    .canonical_meta
-                    .title
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| {
-                        snap.messages.iter().find_map(|m| {
-                            if m.role == "user" && !m.text.trim().is_empty() {
-                                Some(m.text.as_str())
-                            } else {
-                                None
-                            }
-                        })
-                    })
-                    .unwrap_or("Codex");
+                let raw_title = crate::session_runtime::native_history::summary_title_source(&snap, "Codex");
                 let cleaned = crate::session_runtime::sync::clean_history_title(raw_title);
                 let title = if cleaned.is_empty() { "Codex".to_owned() } else { cleaned };
                 let (created,updated)=crate::session_runtime::native_history::snapshot_times(&snap);
