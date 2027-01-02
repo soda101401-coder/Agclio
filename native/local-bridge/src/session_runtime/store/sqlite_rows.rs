@@ -129,10 +129,9 @@ pub(super) fn commit_batch(conn:&mut Connection,batch:&Checkpoint)->io::Result<W
     schema(conn)?;
     commit_existing(conn,batch)
 }
-pub(super) fn commit_existing(conn:&mut Connection,batch:&Checkpoint)->io::Result<Writes>{
+fn apply_checkpoint_in_tx(tx:&rusqlite::Transaction<'_>,batch:&Checkpoint)->io::Result<Writes>{
     let Checkpoint{key,revision:next,expected,count,header,recovery,rows}=batch;
-    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
-    let old=revision(&tx,key)?;
+    let old=revision(tx,key)?;
     if old.map(|(rev,_)|rev)!=*expected||expected.is_some_and(|rev|*next<=rev){return Err(invalid("runtime SQL stale checkpoint"));}
     let old_count=old.map_or(0,|(_,count)|count);
     // A missing new ordinal would corrupt an otherwise valid snapshot. Rows
@@ -140,7 +139,7 @@ pub(super) fn commit_existing(conn:&mut Connection,batch:&Checkpoint)->io::Resul
     if *count>old_count && rows.iter().rev().take(*count-old_count)
         .map(|(i,_)|*i).ne((old_count..*count).rev()) {return Err(invalid("runtime SQL uncaptured appended rows"));}
     let mut writes=Writes::default();
-    {
+    if !rows.is_empty() {
         let mut stmt=tx.prepare("INSERT INTO runtime_message(profile,provider,conversation,ordinal,payload) VALUES(?1,?2,?3,?4,?5)
           ON CONFLICT(profile,provider,conversation,ordinal) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload").map_err(sql)?;
         for (i,payload) in rows {
@@ -155,8 +154,23 @@ pub(super) fn commit_existing(conn:&mut Connection,batch:&Checkpoint)->io::Resul
     tx.execute("INSERT INTO runtime_snapshot(profile,provider,conversation,revision,message_count,header,recovery) VALUES(?1,?2,?3,?4,?5,?6,?7)
         ON CONFLICT(profile,provider,conversation) DO UPDATE SET revision=excluded.revision,message_count=excluded.message_count,header=excluded.header,recovery=excluded.recovery",
         params![&key.profile,key.provider.as_str(),&key.conversation_id,&next.to_be_bytes()[..],*count as i64,header,recovery]).map_err(sql)?;
+    Ok(writes)
+}
+pub(super) fn commit_existing(conn:&mut Connection,batch:&Checkpoint)->io::Result<Writes>{
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+    let writes=apply_checkpoint_in_tx(&tx,batch)?;
     tx.commit().map_err(sql)?;
     Ok(writes)
+}
+/// Commit multiple ready checkpoints for the same profile in one immediate
+/// transaction. If any checkpoint in the batch fails, callers fall back to
+/// per-session commits so one invalid session cannot block healthy ones.
+pub(super) fn commit_existing_many(conn:&mut Connection,batches:&[&Checkpoint])->io::Result<()>{
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
+    for batch in batches {
+        apply_checkpoint_in_tx(&tx,batch)?;
+    }
+    tx.commit().map_err(sql)
 }
 
 pub(super) fn read(conn:&Connection,key:&SessionKey)->io::Result<Option<SessionSnapshot>>{

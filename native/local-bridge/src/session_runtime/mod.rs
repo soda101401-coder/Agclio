@@ -178,10 +178,21 @@ impl SessionRuntime {
     }
 
     pub fn builder_with_home(home_dir: std::path::PathBuf) -> SessionRuntimeBuilder {
+        Self::builder_with_home_mode(home_dir, false)
+    }
+
+    pub fn builder_with_home_async(home_dir: std::path::PathBuf) -> SessionRuntimeBuilder {
+        Self::builder_with_home_mode(home_dir, true)
+    }
+
+    fn builder_with_home_mode(home_dir: std::path::PathBuf, async_persistence: bool) -> SessionRuntimeBuilder {
         let auth = auth_catalog::AuthCatalog::with_home_dir(home_dir.clone());
         let pricing = crate::services::pricing_catalog::PricingService::new(home_dir.clone());
-        let store = SessionStore::with_home_dir(home_dir.clone())
-            .with_telemetry_services(Some(pricing), Some(auth.clone()));
+        let mut store = SessionStore::with_home_dir(home_dir.clone());
+        if async_persistence {
+            store = store.with_async_persistence();
+        }
+        let store = store.with_telemetry_services(Some(pricing), Some(auth.clone()));
         SessionRuntimeBuilder {
             store,
             drivers: HashMap::new(),

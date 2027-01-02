@@ -1,9 +1,219 @@
 //! App-owned SQLite storage. Provider-native databases are never opened here.
 use rusqlite::{Connection, OpenFlags};
-use std::{fs, io, os::unix::fs::OpenOptionsExt, path::{Path, PathBuf}, time::Duration};
+use std::{
+    fs, io,
+    ops::{Deref, DerefMut},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Condvar, LazyLock, Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+const WRITE_POOL_CAPACITY: usize = 8;
+const WRITE_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) fn path(dir: &Path) -> PathBuf {
     dir.join("app.sqlite3")
+}
+
+fn file_inode(file: &Path) -> Option<(u64, u64)> {
+    fs::symlink_metadata(file).ok().map(|m| (m.dev(), m.ino()))
+}
+
+struct PoolEntry {
+    dir: PathBuf,
+    force_full_sync: bool,
+    inode: (u64, u64),
+    conn: Connection,
+    last_used: Instant,
+}
+
+struct WritePool {
+    entries: Mutex<Vec<PoolEntry>>,
+    wake: Condvar,
+    reaper_started: AtomicBool,
+}
+
+static WRITE_POOL: LazyLock<WritePool> = LazyLock::new(|| WritePool {
+    entries: Mutex::new(Vec::new()),
+    wake: Condvar::new(),
+    reaper_started: AtomicBool::new(false),
+});
+
+impl WritePool {
+    fn ensure_reaper(&self) {
+        if !self.reaper_started.swap(true, Ordering::AcqRel) {
+            let _ = std::thread::Builder::new()
+                .name("agclio-sqlite-reaper".to_owned())
+                .spawn(|| WRITE_POOL.reaper_loop());
+        }
+    }
+
+    fn reaper_loop(&self) {
+        loop {
+            let mut expired = Vec::new();
+            {
+                let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+                if entries.is_empty() {
+                    drop(self.wake.wait(entries).unwrap_or_else(|e| e.into_inner()));
+                    continue;
+                }
+                let now = Instant::now();
+                let mut idx = 0;
+                let mut next_expiry: Option<Instant> = None;
+                while idx < entries.len() {
+                    let expiry = entries[idx].last_used + WRITE_POOL_IDLE_TIMEOUT;
+                    if expiry <= now {
+                        expired.push(entries.swap_remove(idx));
+                    } else {
+                        next_expiry = Some(match next_expiry {
+                            Some(prev) => prev.min(expiry),
+                            None => expiry,
+                        });
+                        idx += 1;
+                    }
+                }
+                if expired.is_empty() {
+                    if let Some(deadline) = next_expiry {
+                        let wait = deadline.saturating_duration_since(now);
+                        drop(
+                            self.wake
+                                .wait_timeout(entries, wait)
+                                .unwrap_or_else(|e| e.into_inner()),
+                        );
+                    }
+                }
+            }
+            // Drop expired connections outside the pool lock so WAL close checkpoints
+            // never stall checkouts for unrelated profiles.
+            drop(expired);
+        }
+    }
+
+    fn take(&self, dir: &Path, force_full_sync: bool) -> Option<PoolEntry> {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let pos = entries
+            .iter()
+            .position(|entry| entry.dir == dir && entry.force_full_sync == force_full_sync)?;
+        Some(entries.swap_remove(pos))
+    }
+
+    fn put(&self, entry: PoolEntry) {
+        let mut evicted = Vec::new();
+        {
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let was_empty = entries.is_empty();
+            if let Some(pos) = entries
+                .iter()
+                .position(|e| e.dir == entry.dir && e.force_full_sync == entry.force_full_sync)
+            {
+                evicted.push(entries.swap_remove(pos));
+            }
+            while entries.len() >= WRITE_POOL_CAPACITY {
+                if let Some((oldest, _)) = entries
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, e)| e.last_used)
+                {
+                    evicted.push(entries.swap_remove(oldest));
+                } else {
+                    break;
+                }
+            }
+            entries.push(entry);
+            if was_empty {
+                self.wake.notify_one();
+            }
+        }
+        self.ensure_reaper();
+        drop(evicted);
+    }
+
+    fn evict_dir(&self, dir: &Path) {
+        let mut evicted = Vec::new();
+        {
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut idx = 0;
+            while idx < entries.len() {
+                if entries[idx].dir == dir {
+                    evicted.push(entries.swap_remove(idx));
+                } else {
+                    idx += 1;
+                }
+            }
+        }
+        drop(evicted);
+    }
+}
+
+/// Long-lived pooled SQLite write connection returned to the per-profile pool on drop.
+/// Avoids repeated `open` + `PRAGMA` + implicit WAL close-checkpoint on every commit,
+/// while closing idle connections after 30s to reclaim page cache memory.
+pub(crate) struct PooledWriteConn {
+    dir: PathBuf,
+    force_full_sync: bool,
+    inode: Option<(u64, u64)>,
+    conn: Option<Connection>,
+}
+
+impl Deref for PooledWriteConn {
+    type Target = Connection;
+    fn deref(&self) -> &Self::Target {
+        self.conn.as_ref().expect("pooled sqlite connection active")
+    }
+}
+
+impl DerefMut for PooledWriteConn {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.conn.as_mut().expect("pooled sqlite connection active")
+    }
+}
+
+impl Drop for PooledWriteConn {
+    fn drop(&mut self) {
+        if let (Some(conn), Some(inode)) = (self.conn.take(), self.inode) {
+            if conn.is_autocommit() {
+                WRITE_POOL.put(PoolEntry {
+                    dir: std::mem::take(&mut self.dir),
+                    force_full_sync: self.force_full_sync,
+                    inode,
+                    conn,
+                    last_used: Instant::now(),
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn checkout_write(dir: &Path) -> io::Result<PooledWriteConn> {
+    let file = path(dir);
+    let current_inode = file_inode(&file);
+    if let Some(entry) = WRITE_POOL.take(dir, false) {
+        if current_inode == Some(entry.inode) {
+            return Ok(PooledWriteConn {
+                dir: entry.dir,
+                force_full_sync: false,
+                inode: Some(entry.inode),
+                conn: Some(entry.conn),
+            });
+        }
+        drop(entry);
+    }
+    let conn = open_write_with_sync(dir, false)?;
+    let inode = file_inode(&file);
+    Ok(PooledWriteConn {
+        dir: dir.to_path_buf(),
+        force_full_sync: false,
+        inode,
+        conn: Some(conn),
+    })
+}
+
+pub(crate) fn evict_cached(dir: &Path) {
+    WRITE_POOL.evict_dir(dir);
 }
 
 fn io_error(error: rusqlite::Error) -> io::Error {
@@ -115,5 +325,27 @@ mod tests {
         assert_eq!(fs::metadata(path(&one)).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(open_read(&two).unwrap().is_none());
         assert!(!two.exists());
+    }
+
+    #[test]
+    fn checkout_write_reuses_connection_and_invalidates_on_unlink() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("pooled");
+        {
+            let conn = checkout_write(&dir).unwrap();
+            conn.execute_batch("CREATE TEMP TABLE _pool_probe(n INTEGER); INSERT INTO _pool_probe VALUES(42);").unwrap();
+        }
+        {
+            let conn = checkout_write(&dir).unwrap();
+            let val: i64 = conn.query_row("SELECT n FROM _pool_probe", [], |r| r.get(0)).unwrap();
+            assert_eq!(val, 42, "pooled checkout should reuse the same SQLite connection");
+        }
+        fs::remove_file(path(&dir)).unwrap();
+        {
+            let conn = checkout_write(&dir).unwrap();
+            let reused = conn.query_row("SELECT n FROM _pool_probe", [], |r| r.get::<_, i64>(0));
+            assert!(reused.is_err(), "unlinked database must invalidate cached inode connection");
+        }
+        evict_cached(&dir);
     }
 }

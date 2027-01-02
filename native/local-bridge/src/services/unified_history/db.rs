@@ -96,8 +96,8 @@ fn open(root: &Path) -> io::Result<Option<Connection>> {
     setup(&mut conn,root)?;
     Ok(Some(conn))
 }
-fn writable(root: &Path) -> io::Result<Connection> {
-    let mut conn=app_db::open_write(dir(root)?)?;
+fn writable(root: &Path) -> io::Result<app_db::PooledWriteConn> {
+    let mut conn=app_db::checkout_write(dir(root)?)?;
     setup(&mut conn,root)?;
     Ok(conn)
 }
@@ -244,6 +244,7 @@ pub(super) fn cleanup(root: &Path, cutoff: Option<u64>) -> io::Result<u64> {
         read
     };
     drop(read);
+    app_db::evict_cached(dir(root)?);
     let mut conn=writable(root)?;
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     let cutoff=cutoff.and_then(|c|i64::try_from(c).ok()).unwrap_or(i64::MAX);

@@ -586,7 +586,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             agy_hub_cleanup=Some(cleanup);
             capabilities.push("agy-hub-remote-v1");
         }
-        let mut session_builder = session_runtime::SessionRuntime::builder_with_home(home_dir.clone()).with_workspace_root(projects_dir.clone())
+        let mut session_builder = session_runtime::SessionRuntime::builder_with_home_async(home_dir.clone()).with_workspace_root(projects_dir.clone())
             .with_shutdown(shutdown_requested.subscribe());
         if let Some(path)=bootstrap::host_control_file() {
             let secret=std::fs::read_to_string(&path)?;
