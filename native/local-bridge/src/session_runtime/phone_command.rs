@@ -2,7 +2,7 @@
 //! No shell, environment token, temporary screenshot or separate listener.
 use serde_json::{Value, json};
 
-pub(super) const HELP: &str = "Use argv strings: display status|start|stop, tree [--filter text] [--since token] [--profile hybrid|siblings|important], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. Use action=call for full schemas.";
+pub(super) const HELP: &str = "Use argv strings: display status|start|stop, tree [--filter text] [--since token] [--profile hybrid|siblings|important], status, apps [filter], launch package|name, tap id|x y [--long|--double], type text [--id id] [--append] [--submit], scroll direction [--id id], swipe x1 y1 x2 y2 [--ms n], key name, wait text [--gone] [--ms n], shot [--width n] [--region x y w h], batch JSON [--snapshot token] [--final], drag JSON, annotate JSON, functions [package], execute JSON. For tap/type/scroll/swipe/launch/key use --expect text to verify without a tree, --final to require fresh IDs, or --no-tree for dispatch only. Use action=call for full schemas.";
 
 fn number(s: &str) -> Option<i32> {
     s.parse::<i32>().ok().filter(|v| *v >= 0)
@@ -57,14 +57,18 @@ pub(super) fn parse(argv: &Value) -> Option<(&'static str, Value)> {
             tail = options;
             "android_batch"
         }
-        ("key", [key]) => return Some(("android_press_key", json!({"key":key}))),
+        ("key", [key, options @ ..]) => {
+            args["key"] = json!(key);
+            tail = options;
+            "android_press_key"
+        }
         ("apps", []) => "android_list_apps",
         ("apps", [q]) => return Some(("android_list_apps", json!({"filter":q}))),
-        ("launch", [target]) => return Some(("android_launch_app", if target.contains('.') {
-            json!({"package":target})
-        } else {
-            json!({"name":target})
-        })),
+        ("launch", [target, options @ ..]) => {
+            args[if target.contains('.') { "package" } else { "name" }] = json!(target);
+            tail = options;
+            "android_launch_app"
+        }
         ("drag", [raw]) => return Some(("android_drag", object(raw)?)),
         ("annotate", [raw]) => return Some(("android_annotate", object(raw)?)),
         ("functions", []) => "app_functions_list",
@@ -98,7 +102,13 @@ pub(super) fn parse(argv: &Value) -> Option<(&'static str, Value)> {
                 ("region", json!(rect))
             }
             ("batch", "--snapshot") => ("snapshot", json!(flags.next()?)),
-            ("batch", "--final") => ("include_final_snapshot", json!(true)),
+            ("tap" | "type" | "scroll" | "swipe" | "launch" | "key", "--expect") => {
+                let text = flags.next()?;
+                if text.trim().is_empty() { return None; }
+                ("expected_text", json!(text))
+            }
+            ("tap" | "type" | "scroll" | "swipe" | "launch" | "key" | "batch", "--final" | "--no-tree") =>
+                ("include_final_snapshot", json!(flag == "--final")),
             _ => return None,
         };
         if args.get(key).is_some() || (key == "element_id" && value.as_str()?.trim().is_empty()) {
@@ -125,6 +135,17 @@ mod tests {
             Some(("android_type_text", json!({"text":"a b $c","element_id":"e9","append":true}))));
         assert_eq!(parse(&json!(["shot","--region","7","8","300","200"])),
             Some(("android_screenshot", json!({"region":[7,8,300,200]}))));
+    }
+
+    #[test]
+    fn request_only_the_feedback_needed() {
+        assert_eq!(parse(&json!(["launch","org.example","--expect","Ready"])),
+            Some(("android_launch_app",json!({"package":"org.example","expected_text":"Ready"}))));
+        assert_eq!(parse(&json!(["swipe","8","9","8","1","--ms","90","--no-tree"])),
+            Some(("android_swipe",json!({"x1":8,"y1":9,"x2":8,"y2":1,"duration_ms":90,"include_final_snapshot":false}))));
+        assert!(parse(&json!(["tap","e9","--final","--no-tree"])).is_none());
+        assert!(parse(&json!(["scroll","down","--expect"," "])).is_none());
+        assert!(parse(&json!(["tree","--no-tree"])).is_none());
     }
 
     #[test]

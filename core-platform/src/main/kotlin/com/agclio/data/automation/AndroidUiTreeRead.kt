@@ -116,26 +116,33 @@ internal inline fun <W, T> withDisplayWindowScope(
     windows.forEach(release)
 }
 
-// Called under AutomationControl's call mutex. Limit the service-wide change to the
-// synchronous root fetch and walk. Android invalidates its cache on service updates.
-internal fun <T> withTreeProfile(service: AutomationAccessibilityService, args: JSONObject, read: () -> T): T {
-    if (args.optString("tree_profile") != "important") return read()
-    require((args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank()) &&
-        !args.optBoolean("include_bounds") && !args.optBoolean("all_windows") && args.optString("filter").isBlank()) {
-        "The important profile requires an unfiltered compact tree."
-    }
+// Keep the frequent path on the XML default. Updating serviceInfo flushes Android's node cache.
+internal fun needsFullViews(args: JSONObject): Boolean {
+    val compact = args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank()
+    val plain = compact && !args.optBoolean("include_bounds") && !args.optBoolean("all_windows") &&
+        args.optString("filter").isBlank()
+    val profile = args.optString("tree_profile")
+    require(profile != "important" || plain) { "The important profile requires an unfiltered compact tree." }
+    return !plain || profile == "hybrid" || profile == "siblings"
+}
+
+internal fun <T> withTreeProfile(service: AutomationAccessibilityService, args: JSONObject, read: () -> T): T =
+    if (needsFullViews(args)) withFullViews(service, read) else read()
+
+// AutomationControl serializes both displays. Restore on errors, disconnect and cancellation.
+internal inline fun <T> withFullViews(service: AutomationAccessibilityService, read: () -> T): T {
     val info = checkNotNull(service.serviceInfo) { "Accessibility service disconnected." }
-    return withImportantViews(info.flags, { flags ->
+    return withExpandedFlags(info.flags, { flags ->
         info.flags = flags
         service.serviceInfo = info
     }, read)
 }
 
-internal fun <T> withImportantViews(flags: Int, update: (Int) -> Unit, read: () -> T): T {
-    val reduced = flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
-    if (reduced == flags) return read()
+internal inline fun <T> withExpandedFlags(flags: Int, update: (Int) -> Unit, read: () -> T): T {
+    val expanded = flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+    if (expanded == flags) return read()
     return try {
-        update(reduced)
+        update(expanded)
         read()
     } finally {
         update(flags)

@@ -45,7 +45,7 @@ internal class AndroidUiBatch(
     private val origin = activeRoot()
     private val pkg = origin.packageName?.toString().orEmpty()
     private val window = origin.windowId
-    private val readRequested = args.optBoolean("include_final_snapshot", true)
+    private val readRequested: Boolean
     private val steps: List<Step>
 
     private fun sameScreen(root: AccessibilityNodeInfo) =
@@ -147,6 +147,7 @@ internal class AndroidUiBatch(
             require(timeout in 100..5000)
             Step(tool, id, text, direction, timeout, expected, a.optBoolean("append"), a.optBoolean("submit"))
         }
+        readRequested = args.optBoolean("include_final_snapshot", steps.last().tool != "android_wait_for")
         // Preflight every requested capability but refresh each distinct target only once.
         val targets = mutableMapOf<String, AccessibilityNodeInfo>()
         for (step in steps) {
@@ -157,10 +158,12 @@ internal class AndroidUiBatch(
     private suspend fun perform(step: Step) {
         val query = if (step.tool == "android_wait_for") step.text else step.expected
         if (query.isNotEmpty()) {
-            val found = awaitGuiCondition(changes, step.timeout, ::checkAccess) {
-                checkedRoot().findAccessibilityNodeInfosByText(query).any { node ->
-                    node.isVisibleToUser && !node.isPassword && node.windowId == window &&
-                        display?.ownsSafeNode(node) != false && node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
+            val found = withFullViews(service) {
+                awaitGuiCondition(changes, step.timeout, ::checkAccess) {
+                    checkedRoot().findAccessibilityNodeInfosByText(query).any { node ->
+                        node.isVisibleToUser && !node.isPassword && node.windowId == window &&
+                            display?.ownsSafeNode(node) != false && node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
+                    }
                 }
             }
             if (!found) throw GuiBatchStop("Condition timed out.")

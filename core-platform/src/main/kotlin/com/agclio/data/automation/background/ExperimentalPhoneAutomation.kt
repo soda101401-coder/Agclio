@@ -9,6 +9,8 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.withTreeProfile
+import com.agclio.data.automation.withFullViews
+import com.agclio.data.automation.wantsActionTree
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
@@ -146,11 +148,7 @@ internal object ExperimentalPhoneAutomation {
                 suspend fun finish(result: JSONObject, settleFrom: Long? = null): JSONObject {
                     checkActive()
                     val wantScreenshot = args.optBoolean("include_final_screenshot", false)
-                    val wantSnapshot = if (args.has("include_final_snapshot")) {
-                        args.optBoolean("include_final_snapshot", true)
-                    } else {
-                        !wantScreenshot
-                    }
+                    val wantSnapshot = wantsActionTree(args)
                     val expected = args.optString("expected_text")
                     if (expected.isNotBlank()) {
                         val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
@@ -464,11 +462,13 @@ internal object ExperimentalPhoneAutomation {
         if (wanted.isBlank()) return error("Pass text to wait for on the secondary display.")
         val gone = args.optBoolean("gone")
         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
-        val observed = awaitGuiCondition(service.secondaryUiChanges, timeout, checkActive) {
-            val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
-                ?: return@awaitGuiCondition false
-            val found = root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser && !sensitive(it) }
-            ExperimentalPhoneWindows.owns(root, scope.displayId) && found != gone
+        val observed = withFullViews(service) {
+            awaitGuiCondition(service.secondaryUiChanges, timeout, checkActive) {
+                val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
+                    ?: return@awaitGuiCondition false
+                val found = root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser && !sensitive(it) }
+                ExperimentalPhoneWindows.owns(root, scope.displayId) && found != gone
+            }
         }
         return if (observed) text("Expected target text condition observed.") else error("Target text condition timed out.")
     }

@@ -29,16 +29,39 @@ class PhoneControlOptimizationTest {
     }
 
     @Test
-    fun importantProfileRestoresFlagsAfterSuccessAndFailure() {
+    fun defaultCompactAndDiffStayOnTheServiceFastPath() {
+        assertFalse(needsFullViews(JSONObject().put("since_snapshot", "s1")))
+        val compact = JSONObject().put("compact", true)
+        assertFalse(needsFullViews(compact))
+        assertTrue(needsFullViews(JSONObject()))
+        for ((key, value) in listOf("filter" to "name", "include_bounds" to true, "all_windows" to true,
+            "tree_profile" to "hybrid", "tree_profile" to "siblings")) {
+            assertTrue(needsFullViews(JSONObject().put("compact", true).put(key, value)))
+        }
+    }
+
+    @Test
+    fun finalVerificationSkipsTreeUnlessRequested() {
+        val args = JSONObject()
+        assertTrue(wantsActionTree(args))
+        assertFalse(wantsActionTree(args.put("expected_text", "done")))
+        assertTrue(wantsActionTree(args.put("since_snapshot", "s1")))
+        assertFalse(wantsActionTree(args.put("include_final_screenshot", true)))
+        assertTrue(wantsActionTree(args.put("include_final_snapshot", true)))
+        assertFalse(wantsActionTree(args.put("include_final_snapshot", false)))
+    }
+
+    @Test
+    fun expandedReadRestoresFlagsAfterSuccessAndFailure() {
         val keep = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         val all = keep or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         val writes = mutableListOf<Int>()
-        assertEquals("tree", withImportantViews(all, { writes.add(it) }) { "tree" })
-        assertEquals(listOf(keep, all), writes)
+        assertEquals("tree", withExpandedFlags(keep, { writes.add(it) }) { "tree" })
+        assertEquals(listOf(all, keep), writes)
         writes.clear()
-        assertTrue(runCatching { withImportantViews(all, { writes.add(it) }) { error("lost window") } }.isFailure)
-        assertEquals(listOf(keep, all), writes)
-        withImportantViews(keep, { error("unnecessary update") }) { Unit }
+        assertTrue(runCatching { withExpandedFlags(keep, { writes.add(it) }) { error("lost window") } }.isFailure)
+        assertEquals(listOf(all, keep), writes)
+        withExpandedFlags(all, { error("unnecessary update") }) { Unit }
         assertEquals(AndroidUiTreeRead.PREFETCH, AndroidUiTreeRead("important").childPrefetch(0, 2))
     }
 

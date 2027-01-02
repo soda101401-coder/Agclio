@@ -171,11 +171,7 @@ object AndroidAutomation {
                     AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
                 } else null
                 val observeScreenshot = name in AutomationTools.verifiable && args.optBoolean("include_final_screenshot", false)
-                val observe = name in AutomationTools.verifiable && if (args.has("include_final_snapshot")) {
-                    args.optBoolean("include_final_snapshot", true)
-                } else {
-                    !observeScreenshot
-                }
+                val observe = name in AutomationTools.verifiable && wantsActionTree(args)
                 val expected = args.optString("expected_text")
                 val observeEpoch = if (observe || observeScreenshot) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
@@ -742,15 +738,17 @@ object AndroidAutomation {
             return text("The screen is idle. ${foreground(svc)}")
         }
         val gone = args.optBoolean("gone")
-        val matched = awaitGuiCondition(svc.uiChanges, timeout, checkActive) {
-            // Text search runs in the target app. Fetch roots lazily and skip descendant prefetch.
-            AndroidUiTreeRead.withMainWindows(svc) { windows ->
-                var observed = false
-                val found = windows.asSequence().mapNotNull { it.getRoot(0) }.any { root ->
-                    observed = true
-                    root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser }
+        val matched = withFullViews(svc) {
+            awaitGuiCondition(svc.uiChanges, timeout, checkActive) {
+                // Text search runs in the target app. Fetch roots lazily and skip descendant prefetch.
+                AndroidUiTreeRead.withMainWindows(svc) { windows ->
+                    var observed = false
+                    val found = windows.asSequence().mapNotNull { it.getRoot(0) }.any { root ->
+                        observed = true
+                        root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser }
+                    }
+                    observed && found != gone
                 }
-                observed && found != gone
             }
         }
         if (matched) return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")

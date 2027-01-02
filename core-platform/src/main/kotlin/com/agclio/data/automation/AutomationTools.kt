@@ -17,6 +17,12 @@ internal fun tapMode(args: JSONObject): TapMode {
     }
 }
 
+internal fun wantsActionTree(args: JSONObject): Boolean {
+    if (args.has("include_final_snapshot")) return args.optBoolean("include_final_snapshot", true)
+    return !args.optBoolean("include_final_screenshot") &&
+        (args.optString("expected_text").isBlank() || args.optString("since_snapshot").isNotBlank())
+}
+
 internal object AutomationTools {
     val verifiable = setOf("android_tap", "android_type_text", "android_scroll", "android_swipe",
         "android_launch_app", "android_open_intent", "android_global_action", "android_press_key")
@@ -38,7 +44,7 @@ internal object AutomationTools {
                     put("expected_text", prop("string",
                         "Wait up to five seconds for this text after the action."))
                     put("include_final_snapshot", prop("boolean",
-                        "Default true (or false when include_final_screenshot=true unless explicitly set). Use false with expected_text for final verification only."))
+                        "Default true except for screenshots or expected_text alone. Set true for fresh IDs. A since_snapshot token requests a tree unless taking a screenshot."))
                     put("include_final_screenshot", prop("boolean",
                         "Default false. When true, return a fresh screenshot + frame_id in the same turn after the action (skips UI tree unless include_final_snapshot=true)."))
                 }
@@ -90,7 +96,7 @@ internal object AutomationTools {
             "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
         ))
         put(tool("android_get_ui_tree",
-            "Read controls, centers and fresh element ids with compact=true. Use the full tree for hierarchy and all_windows=true for overlays.",
+            "Read controls, centers and fresh element ids with compact=true. Compact reads skip unimportant layouts. Use the full tree for missing labels, hierarchy and all_windows=true for overlays.",
             emptyList(),
             "filter" to prop("string", "Match elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app). Default false"),
@@ -108,7 +114,7 @@ internal object AutomationTools {
                 put("minItems", 1); put("maxItems", 20)
                 put("items", batchStep())
             },
-            "include_final_snapshot" to prop("boolean", "Default true. Use false when the final wait step verifies the goal. Keep true for fresh IDs.")
+            "include_final_snapshot" to prop("boolean", "Default true except when the last step is android_wait_for. Set true for fresh IDs.")
         ))
         put(tool("android_screenshot",
             "Screenshot of the selected display as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are display pixels; the result notes any scaling.",
