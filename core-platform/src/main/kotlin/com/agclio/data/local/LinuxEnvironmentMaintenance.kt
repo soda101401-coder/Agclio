@@ -442,9 +442,15 @@ private fun LinuxEnvironmentManager.recordedBindRoots(context: Context, distro: 
         .map(::File)
 }
 
+private val rememberedBindPathsCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
 /** Register every host directory that the guest mounted for this launch.
  *  Failure is not fatal: fixed project and Agent directories stay covered. */
 internal fun LinuxEnvironmentManager.rememberBindRoots(context: Context, distro: LinuxTerminalRuntime, dirs: Collection<File>) {
+    val rawPaths = dirs.map { it.absolutePath }
+    if (rawPaths.isEmpty()) return
+    val cached = rememberedBindPathsCache[distro.container]
+    if (cached != null && rawPaths.all { it in cached }) return
     val canonical = dirs.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         .filter { it.isDirectory }
     if (canonical.isEmpty()) return
@@ -453,15 +459,20 @@ internal fun LinuxEnvironmentManager.rememberBindRoots(context: Context, distro:
             val previous = recordedBindRoots(context, distro)
             val merged = (previous + canonical).distinctBy { it.absolutePath }
                 .takeLast(MAX_RECORDED_BINDS)
-            if (merged.map { it.absolutePath } == previous.map { it.absolutePath }) return
+            val mergedPaths = merged.map { it.absolutePath }
+            if (mergedPaths == previous.map { it.absolutePath }) {
+                rememberedBindPathsCache[distro.container] = (mergedPaths + rawPaths).toSet()
+                return
+            }
             val file = bindRegistryFile(context, distro)
             val directory = checkNotNull(file.parentFile).toPath()
             Files.createDirectories(directory)
             val stage = Files.createTempFile(directory, ".binds-", ".tmp")
             try {
-                Files.writeString(stage, merged.joinToString("\n") { it.absolutePath } + "\n")
+                Files.writeString(stage, mergedPaths.joinToString("\n") + "\n")
                 Files.move(stage, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                rememberedBindPathsCache[distro.container] = (mergedPaths + rawPaths).toSet()
             } finally {
                 Files.deleteIfExists(stage)
             }

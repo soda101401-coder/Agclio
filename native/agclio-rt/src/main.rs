@@ -7,14 +7,14 @@ use core::panic::PanicInfo;
 use agclio_rt::auxv::read_pagesz_from_stack;
 use agclio_rt::domain::{classify_bind_kind, MountKind};
 use agclio_rt::elf::loader::{capture_host_auxv, ul_exec};
-use agclio_rt::fmt::{cstr_eq, format_probe_status, format_u64};
+use agclio_rt::fmt::{cstr_eq, format_probe_status, format_u64, parse_octal_mode};
 use agclio_rt::startup_env::take_guest_env;
 use agclio_rt::path::{guest_to_host, normalize_guest_path, RuntimeConfig, PATH_MAX};
 use agclio_rt::sigsys::{agclio_sigsys_entry, install_seccomp_and_handler, RUNTIME_CFG};
 use agclio_rt::sys::{
     exit_group, syscall1, syscall2, syscall3, syscall4, syscall5, unblock_art_signals, write_all,
     AT_FDCWD, EEXIST, ENOENT, Kstat, MFD_CLOEXEC, O_CLOEXEC, O_DIRECTORY, O_NOFOLLOW, O_PATH, PR_SET_NO_NEW_PRIVS, SECCOMP_SET_MODE_FILTER, SYS_CHDIR,
-    SYS_CLOSE, SYS_MEMFD_CREATE, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_PRCTL, SYS_SECCOMP, S_IFDIR,
+    SYS_CLOSE, SYS_MEMFD_CREATE, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_PRCTL, SYS_SECCOMP, SYS_UMASK, S_IFDIR,
     S_IFMT, SockFilter, SockFprog,
 };
 
@@ -153,6 +153,7 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
     }
 
     let mut workdir: &[u8] = b"/";
+    let mut guest_umask: Option<usize> = None;
     let mut has_root = false;
     let mut cmd_idx: Option<usize> = None;
 
@@ -224,6 +225,20 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
             i += 2;
             continue;
         }
+        if s == b"--umask" {
+            if i + 1 >= argc {
+                write_all(2, b"agclio-rt: missing --umask value\n");
+                exit_group(2);
+            }
+            let val = unsafe { cstr_bytes(*argv.add(i + 1)) };
+            let Some(mask) = parse_octal_mode(val) else {
+                write_all(2, b"agclio-rt: invalid --umask value\n");
+                exit_group(2);
+            };
+            guest_umask = Some(mask);
+            i += 2;
+            continue;
+        }
         if (s == b"-b" || s == b"--bind") && i + 1 < argc {
             let val = unsafe { cstr_bytes(*argv.add(i + 1)) };
             let (h, g, k) = parse_bind_arg(val);
@@ -252,6 +267,9 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
     }
 
     unsafe {
+        if let Some(mask) = guest_umask {
+            let _ = syscall1(SYS_UMASK, mask);
+        }
         let cfg = &*(&raw const RUNTIME_CFG);
         ensure_bind_mountpoints(cfg);
         let mut norm_cwd = [0u8; PATH_MAX];

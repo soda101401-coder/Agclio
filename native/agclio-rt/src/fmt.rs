@@ -30,6 +30,24 @@ pub fn format_probe_status<'a>(ret: isize, out: &'a mut [u8; 32]) -> &'a [u8] {
     &out[..5 + d.len()]
 }
 
+/// Parse an octal file-creation mask (e.g. `"022"`, `"0022"`) in `[0, 0o777]`.
+pub fn parse_octal_mode(bytes: &[u8]) -> Option<usize> {
+    if bytes.is_empty() || bytes.len() > 6 {
+        return None;
+    }
+    let mut acc = 0usize;
+    for &b in bytes {
+        if !(b'0'..=b'7').contains(&b) {
+            return None;
+        }
+        acc = (acc << 3) | ((b - b'0') as usize);
+        if acc > 0o777 {
+            return None;
+        }
+    }
+    Some(acc)
+}
+
 /// Compare a NUL-terminated C string against a Rust byte slice.
 ///
 /// # Safety
@@ -80,5 +98,18 @@ mod tests {
             assert!(!cstr_eq(s.as_ptr(), b"--probe2"));
             assert!(!cstr_eq(core::ptr::null(), b""));
         }
+    }
+
+    #[test]
+    fn parses_octal_modes() {
+        assert_eq!(parse_octal_mode(b"0"), Some(0));
+        assert_eq!(parse_octal_mode(b"022"), Some(0o022));
+        assert_eq!(parse_octal_mode(b"0022"), Some(0o022));
+        assert_eq!(parse_octal_mode(b"077"), Some(0o077));
+        assert_eq!(parse_octal_mode(b"777"), Some(0o777));
+        assert_eq!(parse_octal_mode(b""), None);
+        assert_eq!(parse_octal_mode(b"088"), None);
+        assert_eq!(parse_octal_mode(b"1000"), None);
+        assert_eq!(parse_octal_mode(b"0000022"), None);
     }
 }

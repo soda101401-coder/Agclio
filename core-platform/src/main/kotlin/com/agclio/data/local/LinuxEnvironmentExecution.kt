@@ -42,10 +42,12 @@ internal fun LinuxEnvironmentManager.canLaunchExecutor(context: Context, distro:
 }
 
 private fun LinuxEnvironmentManager.claimExecutorFormat(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor) {
+    if (LinuxSystemBindings.isVerifiedExecutorFormatCached(root, executor)) return
     val owner = LinuxSystemBindings.executorOwner(root)
     val metadata = LinuxSystemBindings.hardlinkMetadata(root) { owner }.name
     if (owner == executor.name) {
         require(LinuxExecutorSelector.acceptsFormat(metadata, owner, executor)) { "Unsupported Linux hardlink format" }
+        LinuxSystemBindings.recordVerifiedExecutorFormat(root, executor)
         return
     }
     LinuxPreparationGate.withLock(context, distro) {
@@ -54,6 +56,7 @@ private fun LinuxEnvironmentManager.claimExecutorFormat(context: Context, distro
             "Linux filesystem is bound to another executor; change it in settings while idle"
         }
         if (owner == null) LinuxSystemBindings.writeExecutorOwner(root, executor)
+        LinuxSystemBindings.recordVerifiedExecutorFormat(root, executor)
     }
 }
 
@@ -66,16 +69,9 @@ internal fun LinuxEnvironmentManager.sharedProjects(context: Context): String {
     return expected.absolutePath
 }
 
-// Crest bootstraps its first program with an ELF-only loader. The guest shell's
-// exec uses Crest's shebang-aware path, retaining argv, stdin and exit status.
-internal fun LinuxEnvironmentManager.guestArgv(argv: List<String>): List<String> =
-    if (argv.first() == "/bin/sh") argv
-    else listOf("/bin/sh", "-c", "exec \"${'$'}@\"", "sh") + argv
-
-// Shared Node.js and Python are mounted read-only under Crest (or live in
-// versioned portable directories). Redirect global/user installs into the
-// writable home prefixes already on GUEST_PATH without setting PIP_USER=1,
-// which would break pip inside Python virtualenvs.
+// Shared Node.js and Python live in read-only or versioned portable directories.
+// Redirect global/user installs into writable home prefixes already on GUEST_PATH
+// without setting PIP_USER=1, which would break pip inside Python virtualenvs.
 internal fun LinuxEnvironmentManager.sharedToolUserEnv(tools: SharedTools.Binding, guestHome: String = "/root"): Map<String, String> = buildMap {
     if (tools.guestRoot(SharedTool.NODE).isNotEmpty()) {
         put("NPM_CONFIG_PREFIX", "$guestHome/.npm-global")
