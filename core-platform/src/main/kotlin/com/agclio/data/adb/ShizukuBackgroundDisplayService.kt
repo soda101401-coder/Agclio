@@ -1,7 +1,6 @@
 package com.agclio.data.adb
 
 import android.app.ActivityManager
-import android.app.ActivityOptions
 import android.app.AppOpsManager
 import android.app.KeyguardManager
 import android.content.ComponentName
@@ -13,7 +12,6 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.input.InputManager
 import android.os.Binder
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -63,8 +61,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val host: Context,
         @Volatile var muteEnabled: Boolean,
     ) {
-        // A lookup hint only. Task ids and display membership can change between launches.
-        val launched = mutableSetOf<ComponentName>()
         val audioOwner = Any()
         val foregroundPending = mutableSetOf<String>()
     }
@@ -75,7 +71,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             synchronized(lock) { releaseLocked(syncRestoreAudio = true) }
             exitProcess(0)
         }
-        if (code !in CREATE..RECOVER) return super.onTransact(code, data, reply, flags)
+        if (code !in CREATE..RESUME || code == CREATE + 1) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         checkNotNull(reply)
         if (getCallingUid() != appUid || Process.myUid() != SHELL_UID) {
@@ -97,15 +93,14 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                             reply.writeNoException()
                             reply.writeInt(id)
                         }
-                        LAUNCH -> {
-                            val displayId = data.readInt()
+                        RESUME -> {
+                            val current = requireOwned(owner, data.readInt())
                             val target = requireNotNull(data.readTypedObject(ComponentName.CREATOR))
-                            val current = requireOwned(owner, displayId)
-                            val eligibleMute = data.dataAvail() >= 4 && data.readInt() != 0
-                            if (!eligibleMute && current.muteEnabled) updateMuteAsync(current, false, "")
-                            current.muteEnabled = eligibleMute
-                            launch(current, target)
+                            verifyOwnerUnlocked(owner)
+                            check(current.display.display.isValid) { "Android removed the independent display." }
+                            val resumed = resumeOnDisplay(current.host, current.display.display.displayId, target)
                             reply.writeNoException()
+                            reply.writeInt(if (resumed) 1 else 0)
                         }
                         CLOSE -> {
                             check(active == null || active?.owner == owner) { "Independent display ownership changed." }
@@ -238,30 +233,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
 
     private fun verifyOwnerUnlocked(owner: IBinder) {
         verifyDisplayOwnerUnlocked({ owner.isBinderAlive }) { DisplayAudioJournal.readUnlocked(owner) }
-    }
-
-    private fun launch(current: OwnedDisplay, target: ComponentName) {
-        val context = current.host
-        verifyOwnerUnlocked(current.owner)
-        check(current.display.display.isValid) { "Android removed the independent display." }
-        val id = current.display.display.displayId
-        val start = SystemClock.elapsedRealtime()
-        if (target in current.launched && resumeOnDisplay(context, id, target)) {
-            if (current.muteEnabled) audioExecutor.execute { muteIfNotOnMain(current, target.packageName) }
-            Log.d("AndroidPhoneHost", "display=$id resumeDispatchMs=${SystemClock.elapsedRealtime() - start}")
-            return
-        }
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            .setComponent(target)
-            .addFlags(INDEPENDENT_TASK_FLAGS)
-        val canRequireNewTask = Build.VERSION.SDK_INT >= 37 &&
-            context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED
-        val options = ActivityOptions.makeBasic().setLaunchDisplayId(id)
-        if (canRequireNewTask) options.setMovableTaskRequired(true)
-        context.startActivity(intent, options.toBundle())
-        current.launched.add(target)
-        if (current.muteEnabled) audioExecutor.execute { muteIfNotOnMain(current, target.packageName) }
-        Log.d("AndroidPhoneHost", "display=$id launchDispatchMs=${SystemClock.elapsedRealtime() - start}")
     }
 
     private fun injectKey(current: OwnedDisplay, keyCode: Int) {
@@ -492,12 +463,13 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
         const val DESCRIPTOR = "com.agclio.data.adb.ShizukuBackgroundDisplayService"
         const val CREATE = IBinder.FIRST_CALL_TRANSACTION
-        const val LAUNCH = CREATE + 1
+        // CREATE + 1 was the old shell launch transaction. Never reuse it.
         const val CLOSE = CREATE + 2
         const val KEY = CREATE + 3
         const val MUTE = CREATE + 4
         const val FOREGROUND = CREATE + 5
         const val RECOVER = CREATE + 6
+        const val RESUME = CREATE + 7
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000
         private const val SHELL_PACKAGE = "com.android.shell"

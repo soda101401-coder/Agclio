@@ -14,7 +14,7 @@ internal class ShizukuBackgroundDisplayClient(
     context: Context,
     private val onLost: () -> Unit,
 ) {
-    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display", serviceVersion = 3)
+    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display", serviceVersion = 4)
     private val owner = DisplayAudioJournal(context)
     private val death = IBinder.DeathRecipient { onLost() }
     @Volatile private var remote: IBinder? = null
@@ -34,14 +34,15 @@ internal class ShizukuBackgroundDisplayClient(
             }) { readInt() }
         }
 
-    suspend fun launch(displayId: Int, target: ComponentName, muteAudio: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun resumeTask(displayId: Int, target: ComponentName): Boolean = withContext(Dispatchers.IO) {
         check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
         val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
-        call(binder, ShizukuBackgroundDisplayService.LAUNCH, {
+        call(binder, ShizukuBackgroundDisplayService.RESUME, {
             writeInt(displayId)
             writeTypedObject(target, 0)
-            writeInt(if (muteAudio) 1 else 0)
-        }) { Unit }
+        }) {
+            taskResumeReceipt(if (dataAvail() == Int.SIZE_BYTES) readInt() else null)
+        }
     }
 
     suspend fun key(displayId: Int, keyCode: Int) = withContext(Dispatchers.IO) {
@@ -103,4 +104,11 @@ internal class ShizukuBackgroundDisplayClient(
             reply.recycle()
         }
     }
+}
+
+/** Only an explicit miss permits a fresh dispatch. */
+internal fun taskResumeReceipt(value: Int?): Boolean = when (value) {
+    0 -> false
+    1 -> true
+    else -> error("Missing or invalid task resume receipt. Do not replay.")
 }

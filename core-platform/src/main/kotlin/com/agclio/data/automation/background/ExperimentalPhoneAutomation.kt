@@ -8,6 +8,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.automation.AndroidUiTreeRead
+import com.agclio.data.automation.withTreeProfile
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
@@ -209,10 +210,11 @@ internal object ExperimentalPhoneAutomation {
                     return@execute elements.batch(service, args) { selected() && validDisplay() }.execute()
                 }
                 if (name == "android_get_ui_tree") {
-                    val timing = AndroidUiTreeRead(args.optString("tree_profile"), service.secondaryDisplayChanges)
-                    val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
-                    val pkg = roots.firstOrNull()?.packageName?.toString()
-                    val tree = elements.read(roots, args, timing)
+                    val (pkg, tree) = withTreeProfile(service, args) {
+                        val timing = AndroidUiTreeRead(args.optString("tree_profile"), service.secondaryDisplayChanges)
+                        val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
+                        roots.firstOrNull()?.packageName?.toString() to elements.read(roots, args, timing)
+                    }
                     checkActive()
                     return@execute text(PhoneAppMemory.withNotes(context, pkg, owner.toString(), tree))
                 }

@@ -9,6 +9,15 @@ import org.junit.Test
 
 class ExperimentalPhoneTaskPolicyTest {
     @Test
+    fun onlyExplicitTaskMissPermitsNewLaunch() {
+        assertEquals(false, taskResumeReceipt(0))
+        assertEquals(true, taskResumeReceipt(1))
+        for (invalid in listOf(null, -1, 2)) {
+            org.junit.Assert.assertTrue(runCatching { taskResumeReceipt(invalid) }.isFailure)
+        }
+    }
+
+    @Test
     fun displaySpecMatchesMainAspectRatioAndLogicalDensity() {
         assertEquals(DisplaySpec(720, 1566, 306), independentDisplaySpec(1220, 2656, 520))
         assertEquals(DisplaySpec(720, 1566, 306), independentDisplaySpec(2656, 1220, 520))

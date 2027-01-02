@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -105,6 +106,8 @@ object ExperimentalPhoneSession {
         val bridge: ShizukuBackgroundDisplayClient,
         val manager: DisplayManager,
     ) {
+        // A lookup hint only. The service verifies current task and display membership.
+        val launched = mutableSetOf<ComponentName>()
         val noticeToken = UUID.randomUUID().toString()
         val closed = AtomicBoolean()
         val frames = BackgroundDisplayFrames()
@@ -354,15 +357,28 @@ object ExperimentalPhoneSession {
                 mutableState.value = State.Starting
             }
             val start = SystemClock.elapsedRealtime()
-            if (page == null) {
-                run.bridge.launch(scope.displayId, target, mutableMuteAudio.value && AutomationControl.accessibilityRunning.value)
-            } else {
-                // Keep the caller's ordinary app permissions for links and settings actions.
-                val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
-                run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
-                if (mutableMuteAudio.value && AutomationControl.accessibilityRunning.value) {
-                    lifecycle.launch { runCatching { run.bridge.setMute(scope.displayId, true, target.packageName) } }
+            val resumed = page == null && target in run.launched && run.bridge.resumeTask(scope.displayId, target)
+            if (!resumed) {
+                // Both launcher and page intents must originate from the actual app UID.
+                // Revalidate after the suspending task lookup. Never retry a dispatched intent.
+                ensureActive(run)
+                check(authorized(run) && run.display?.displayId == scope.displayId && scope.displayId != Display.DEFAULT_DISPLAY) {
+                    "Independent display changed before launch."
                 }
+                check(run.context.packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)) {
+                    "Android cannot target activities to an independent display."
+                }
+                val intent = page ?: Intent.makeMainActivity(target)
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
+                if (Build.VERSION.SDK_INT >= 37 &&
+                    run.context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED) {
+                    options.setMovableTaskRequired(true)
+                }
+                run.context.startActivity(intent.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
+            }
+            lifecycle.launch {
+                val mute = mutableMuteAudio.value && AutomationControl.accessibilityRunning.value
+                runCatching { run.bridge.setMute(scope.displayId, mute, target.packageName) }
             }
             val dispatched = SystemClock.elapsedRealtime()
             val confirmedWindow = withContext(Dispatchers.IO) {
@@ -371,6 +387,7 @@ object ExperimentalPhoneSession {
             Log.d("AndroidPhoneHost", "display=${scope.displayId} dispatchMs=${dispatched - start} " +
                 "windowMs=${SystemClock.elapsedRealtime() - dispatched} confirmed=$confirmedWindow")
             check(confirmedWindow) { "Android did not confirm the target app on the independent display." }
+            if (page == null) run.launched.add(target)
             publishReady(run, confirmed)
             Result.success(confirmed)
         } catch (cancelled: CancellationException) {

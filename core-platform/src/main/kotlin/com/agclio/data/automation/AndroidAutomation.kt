@@ -179,7 +179,7 @@ object AndroidAutomation {
                 val expected = args.optString("expected_text")
                 val observeEpoch = if (observe || observeScreenshot) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
-                    text(uiTree(svc, args, compact))
+                    text(withTreeProfile(svc, args) { uiTree(svc, args, compact) })
                 } else if (name == "android_wait_for") {
                     waitFor(svc, args, checkActive)
                 } else if (name == "android_screenshot") {

@@ -1,7 +1,9 @@
 
 package com.agclio.data.automation
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.util.Log
+import org.json.JSONObject
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -13,7 +15,7 @@ internal class AndroidUiTreeRead(
     private val changes: StateFlow<Long>? = null,
 ) {
     init {
-        require(profile.isEmpty() || profile == "hybrid" || profile == "siblings") { "Unknown tree profile." }
+        require(profile.isEmpty() || profile == "hybrid" || profile == "siblings" || profile == "important") { "Unknown tree profile." }
     }
 
     private val compareSiblings = profile == "siblings"
@@ -112,4 +114,30 @@ internal inline fun <W, T> withDisplayWindowScope(
     block(windows.filter { displayOf(it) == display })
 } finally {
     windows.forEach(release)
+}
+
+// Called under AutomationControl's call mutex. Limit the service-wide change to the
+// synchronous root fetch and walk. Android invalidates its cache on service updates.
+internal fun <T> withTreeProfile(service: AutomationAccessibilityService, args: JSONObject, read: () -> T): T {
+    if (args.optString("tree_profile") != "important") return read()
+    require((args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank()) &&
+        !args.optBoolean("include_bounds") && !args.optBoolean("all_windows") && args.optString("filter").isBlank()) {
+        "The important profile requires an unfiltered compact tree."
+    }
+    val info = checkNotNull(service.serviceInfo) { "Accessibility service disconnected." }
+    return withImportantViews(info.flags, { flags ->
+        info.flags = flags
+        service.serviceInfo = info
+    }, read)
+}
+
+internal fun <T> withImportantViews(flags: Int, update: (Int) -> Unit, read: () -> T): T {
+    val reduced = flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+    if (reduced == flags) return read()
+    return try {
+        update(reduced)
+        read()
+    } finally {
+        update(flags)
+    }
 }

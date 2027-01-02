@@ -1,5 +1,6 @@
 package com.agclio.data.automation
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,20 @@ class PhoneControlOptimizationTest {
         assertEquals("Snapshot id\n", ordinary.receipt("Snapshot id\n", "treeMs=10"))
         assertEquals("Snapshot id\nTreeProfile hybrid treeMs=10\n", hybrid.receipt("Snapshot id\n", "treeMs=10"))
         assertTrue(runCatching { AndroidUiTreeRead("unknown") }.isFailure)
+    }
+
+    @Test
+    fun importantProfileRestoresFlagsAfterSuccessAndFailure() {
+        val keep = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        val all = keep or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        val writes = mutableListOf<Int>()
+        assertEquals("tree", withImportantViews(all, { writes.add(it) }) { "tree" })
+        assertEquals(listOf(keep, all), writes)
+        writes.clear()
+        assertTrue(runCatching { withImportantViews(all, { writes.add(it) }) { error("lost window") } }.isFailure)
+        assertEquals(listOf(keep, all), writes)
+        withImportantViews(keep, { error("unnecessary update") }) { Unit }
+        assertEquals(AndroidUiTreeRead.PREFETCH, AndroidUiTreeRead("important").childPrefetch(0, 2))
     }
 
     @Test
