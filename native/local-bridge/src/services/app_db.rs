@@ -17,7 +17,7 @@ fn configure(connection: &Connection) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn open_write(dir: &Path) -> io::Result<Connection> {
+fn open_write_with_sync(dir: &Path, force_full_sync: bool) -> io::Result<Connection> {
     fs::create_dir_all(dir)?;
     let file = path(dir);
     // SQLite creates WAL/SHM with the database file mode. Precreate only new
@@ -36,13 +36,25 @@ pub(crate) fn open_write(dir: &Path) -> io::Result<Connection> {
         let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).map_err(io_error)?;
     }
     // On Android (battery-backed mobile flash, matching AOSP/Room WAL default),
-    // NORMAL avoids per-commit fsync overhead while preserving crash safety.
-    // Desktop retains FULL for strict power-loss durability.
-    #[cfg(target_os = "android")]
-    conn.pragma_update(None, "synchronous", "NORMAL").map_err(io_error)?;
-    #[cfg(not(target_os = "android"))]
-    conn.pragma_update(None, "synchronous", "FULL").map_err(io_error)?;
+    // NORMAL avoids per-commit fsync overhead for high-frequency snapshots/caches
+    // while preserving crash safety. Critical low-frequency receipts/task state
+    // opt into FULL via `open_write_durable`, which fsyncs the shared WAL file.
+    if force_full_sync || !cfg!(target_os = "android") {
+        conn.pragma_update(None, "synchronous", "FULL").map_err(io_error)?;
+    } else {
+        conn.pragma_update(None, "synchronous", "NORMAL").map_err(io_error)?;
+    }
     Ok(conn)
+}
+
+pub(crate) fn open_write(dir: &Path) -> io::Result<Connection> {
+    open_write_with_sync(dir, false)
+}
+
+/// Opens a write connection with `PRAGMA synchronous=FULL` on all platforms
+/// (including Android) for low-frequency critical receipts and task recovery state.
+pub(crate) fn open_write_durable(dir: &Path) -> io::Result<Connection> {
+    open_write_with_sync(dir, true)
 }
 
 pub(crate) fn open_read(dir: &Path) -> io::Result<Option<Connection>> {

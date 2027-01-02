@@ -70,7 +70,7 @@ impl TurnReceiptStore {
                 if migration_ready(&db)?{return Ok(Some(db))}
             }
         }
-        let mut db=app_db::open_write(&dir)?;
+        let mut db=app_db::open_write_durable(&dir)?;
         if !migration_ready(&db)?{
             let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(io::Error::other)?;
             if !migration_ready(&tx)?{

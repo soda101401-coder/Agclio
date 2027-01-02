@@ -95,7 +95,7 @@ fn save_ordered<T:Serialize>(db:&Connection,table:&str,values:&[T])->io::Result<
 }
 
 pub(super) fn save(dir:&Path,state:&PersistedControlState)->io::Result<()> {
-    let mut db=app_db::open_write(dir)?;
+    let mut db=app_db::open_write_durable(dir)?;
     let tx=db.transaction().map_err(io::Error::other)?;
     schema(&tx)?;
     save_map(&tx,"team_nodes",&state.nodes)?;

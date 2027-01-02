@@ -90,7 +90,7 @@ pub(super) fn document_exists(path: &Path) -> io::Result<bool> {
 
 pub(super) fn save_document(path: &Path, doc: &HistoryDocument) -> io::Result<()> {
     let (dir, scope) = location(path)?;
-    let mut db = app_db::open_write(&dir)?;
+    let mut db = app_db::open_write_durable(&dir)?;
     create_schema(&db)?;
     let tx = db.transaction().map_err(io::Error::other)?;
     let rows = doc.value.as_array();
@@ -119,7 +119,7 @@ pub(super) fn save_document(path: &Path, doc: &HistoryDocument) -> io::Result<()
 // Only called after the existing, user-requested room-deletion tombstone.
 pub(super) fn delete_document(path: &Path) -> io::Result<()> {
     let (dir,scope)=location(path)?;
-    let mut db=app_db::open_write(&dir)?;
+    let mut db=app_db::open_write_durable(&dir)?;
     create_schema(&db)?;
     let tx=db.transaction().map_err(io::Error::other)?;
     tx.execute("INSERT INTO dot_documents(scope,scalar_json,queue_json,deleted) VALUES(?1,NULL,?2,1)

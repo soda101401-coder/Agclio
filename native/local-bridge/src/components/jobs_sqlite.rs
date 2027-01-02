@@ -102,7 +102,7 @@ fn write_deployment(conn:&Connection,r:&DeploymentReceipt)->io::Result<()>{
     Ok(())
 }
 fn with_write<T>(store:&Store,write:impl FnOnce(&Connection)->io::Result<T>)->io::Result<T>{
-    let mut conn=app_db::open_write(&store.root)?;
+    let mut conn=app_db::open_write_durable(&store.root)?;
     let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
     initialize(&tx,store)?;
     let result=write(&tx)?;
