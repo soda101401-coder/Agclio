@@ -564,6 +564,12 @@ impl Instance {
             projector:Default::default(),
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None, phone: Arc::new(phone::State::default()) };
         let owner = instance.clone();
+        let (usage_tx, mut usage_rx) = tokio::sync::mpsc::unbounded_channel::<usage_owner::Accepted>();
+        let usage_task = tokio::spawn(async move {
+            while let Some(usage) = usage_rx.recv().await {
+                let _ = tokio::task::spawn_blocking(move || usage.persist()).await;
+            }
+        });
         tokio::spawn(async move {
             // Own the private provider settings for exactly this process lifetime.
             let _overlay=overlay;
@@ -598,10 +604,10 @@ impl Instance {
                                 if let Some(frame)=frame {
                                     crate::session_runtime::native_projection::NativeProjectionQueue::send(sender,frame).await;
                                 }
-                                if let Some(usage)=usage{
-                                    // Reap/rebind cannot complete ahead of this original
-                                    // generation's accepted native terminal receipt.
-                                    let _=tokio::task::spawn_blocking(move||usage.persist()).await;
+                                if let Some(usage) = usage {
+                                    // Persist usage in FIFO order off the live stdout reader loop;
+                                    // `usage_task` is drained before `done` signals reap/rebind.
+                                    let _ = usage_tx.send(usage);
                                 }
                             }
                             _ => break "invalid_stream_json",
@@ -641,6 +647,10 @@ impl Instance {
             }
             owner.writer.lock().await.take();
             drop(_overlay);
+            // Reap/rebind cannot complete ahead of this original
+            // generation's accepted native terminal receipt.
+            drop(usage_tx);
+            let _ = usage_task.await;
             if let Ok(status) = result {
                 let mut stream=owner.stream.lock().await;
                 stream.exit_code=status.code();

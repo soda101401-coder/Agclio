@@ -17,8 +17,8 @@ fn replay_requires_a_cursor_in_the_retained_sequence_range() {
     state.next_seq = 5;
     assert!(!state.can_replay(4));
     assert!(state.can_replay(5));
-    state.events.push_back((3, Utf8Bytes::from_static("three")));
-    state.events.push_back((4, Utf8Bytes::from_static("four")));
+    state.events.push_back((3, ReplayFrame::Wire(Utf8Bytes::from_static("three"))));
+    state.events.push_back((4, ReplayFrame::Wire(Utf8Bytes::from_static("four"))));
     assert!(!state.can_replay(2));
     assert!(state.can_replay(3));
     assert!(state.can_replay(5));
@@ -359,13 +359,12 @@ async fn authoritative_projection_backpressures_without_holding_native_mutex_or_
     // Projector's native pending-approval/account access must never wait behind a full queue's sender.
     assert!(tokio::time::timeout(Duration::from_secs(1), codex.inner.lock()).await.is_ok());
     for expected in 0..EVENT_BROADCAST_CAPACITY {
-        let NativeProjectionEvent::Frame(raw) = receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
-        let frame:Value=serde_json::from_str(raw.as_str()).unwrap();
+        let NativeProjectionEvent::Frame(frame) = receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
         assert_eq!(frame["seq"], expected as u64);
     }
     writer.await.unwrap();
-    let NativeProjectionEvent::Frame(raw)=receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
-    assert_eq!(serde_json::from_str::<Value>(raw.as_str()).unwrap()["data"]["method"],"turn/completed");
+    let NativeProjectionEvent::Frame(frame)=receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
+    assert_eq!(frame["data"]["method"],"turn/completed");
     codex.finish_projector("native exit".into());
     let NativeProjectionEvent::Exited(reason)=receiver.recv().await.unwrap() else {panic!("missing EOF")};
     assert_eq!(reason,"native exit");

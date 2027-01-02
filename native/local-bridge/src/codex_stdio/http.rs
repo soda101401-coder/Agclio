@@ -166,7 +166,7 @@ async fn websocket(
             // An expired or future cursor cannot be repaired by replaying a suffix.
             // The attached snapshot exposes the gap so the client reloads history.
             if let Some(since) = since.filter(|since| session.can_replay(*since)) {
-                frames.extend(session.events.iter().filter(|(seq, _)| *seq >= since).map(|(_, frame)| frame.clone()));
+                frames.extend(session.events.iter().filter(|(seq, _)| *seq >= since).map(|(_, frame)| frame.to_utf8()));
             }
             (live, frames)
         };

@@ -82,7 +82,7 @@ pub(crate) struct Codex {
     events: broadcast::Sender<Utf8Bytes>,
     // The authoritative in-process projection has one lossless, bounded
     // consumer. Socket/inspection subscribers retain the existing replay ring.
-    projector: NativeProjectionQueue<Utf8Bytes>,
+    projector: NativeProjectionQueue<Arc<Value>>,
     binding: Arc<Binding>,
     model_instructions_gate: Arc<Mutex<()>>,
     generation: u64,
@@ -150,13 +150,35 @@ fn exit_diagnostic_preserves_only_observed_status() {
     assert_eq!(exit_diagnostic(reason, None), reason);
 }
 
+#[derive(Clone)]
+enum ReplayFrame {
+    Wire(Utf8Bytes),
+    Json(usize, Arc<Value>),
+}
+
+impl ReplayFrame {
+    fn approx_len(&self) -> usize {
+        match self {
+            Self::Wire(bytes) => bytes.len(),
+            Self::Json(bytes, _) => *bytes,
+        }
+    }
+
+    fn to_utf8(&self) -> Utf8Bytes {
+        match self {
+            Self::Wire(bytes) => bytes.clone(),
+            Self::Json(_, value) => value.to_string().into(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Session {
     running: bool,
     exit_reason: Option<String>,
     next_id: u64,
     next_seq: u64,
-    events: VecDeque<(u64, Utf8Bytes)>,
+    events: VecDeque<(u64, ReplayFrame)>,
     event_bytes: usize,
     calls: BTreeMap<u64, (String, Option<String>, oneshot::Sender<Value>)>,
     pending: BTreeMap<String, requests::NativeRequest>,
@@ -486,7 +508,7 @@ impl Codex {
                     Ok(n) if n > 0 && n <= limit && line.iter().all(u8::is_ascii_whitespace) => continue,
                     Ok(n) if n > 0 && n <= limit => {
                         match serde_json::from_slice::<Value>(&line) {
-                            Ok(value) if value.is_object() => receiver.receive(value).await,
+                            Ok(value) if value.is_object() => receiver.receive_with_len(value, n).await,
                             // Do not silently skip a corrupted protocol frame,
                             // which could have carried a completion or approval.
                             _ => break Some("Invalid Codex JSON-RPC frame"),
@@ -692,7 +714,12 @@ impl Codex {
         result
     }
 
-    async fn receive(&self, mut value: Value) {
+    #[cfg(test)]
+    async fn receive(&self, value: Value) {
+        self.receive_with_len(value, 256).await;
+    }
+
+    async fn receive_with_len(&self, mut value: Value, raw_line_len: usize) {
         self.touch_activity();
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
@@ -794,17 +821,23 @@ impl Codex {
         session.observe_account_event(method, &value["params"], &mut frame);
         frame["data"] = value;
         session.next_seq += 1;
-        let frame: Utf8Bytes = frame.to_string().into();
-        session.event_bytes += frame.len();
-        session.events.push_back((seq, frame.clone()));
+        let frame = Arc::new(frame);
+        let replay_entry = if self.events.receiver_count() > 0 {
+            let wire: Utf8Bytes = frame.to_string().into();
+            let _ = self.events.send(wire.clone());
+            ReplayFrame::Wire(wire)
+        } else {
+            ReplayFrame::Json(raw_line_len.saturating_add(64), frame.clone())
+        };
+        session.event_bytes += replay_entry.approx_len();
+        session.events.push_back((seq, replay_entry));
         let max_ev = max_events();
         let max_bytes = event_bytes();
         while session.events.len() > 1 && (session.events.len() > max_ev || session.event_bytes > max_bytes) {
             if let Some((_, old)) = session.events.pop_front() {
-                session.event_bytes -= old.len();
+                session.event_bytes -= old.approx_len();
             }
         }
-        let _ = self.events.send(frame.clone());
         drop(session);
         // Do not hold the native session mutex across bounded backpressure:
         // the projector may need to inspect its pending requests and account.
@@ -831,11 +864,11 @@ impl Codex {
 
     /// Exactly one authoritative projector per native generation; observers
     /// must keep using the broadcast/replay contract.
-    pub(crate) fn subscribe_projector(&self) -> Option<mpsc::Receiver<NativeProjectionEvent<Utf8Bytes>>> {
+    pub(crate) fn subscribe_projector(&self) -> Option<mpsc::Receiver<NativeProjectionEvent<Arc<Value>>>> {
         self.projector.subscribe(event_broadcast_capacity(),||self.is_running_fast())
     }
 
-    async fn publish_to_projector(&self, frame: Utf8Bytes) {
+    async fn publish_to_projector(&self, frame: Arc<Value>) {
         NativeProjectionQueue::send(self.projector.sender(),frame).await;
     }
 

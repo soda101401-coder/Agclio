@@ -1086,6 +1086,67 @@ fn flush_dirty_persists_unflushed_streaming_deltas_on_shutdown() {
 }
 
 #[test]
+fn in_flight_tool_upsert_coalesces_until_completion_or_flush() {
+    let dir = std::env::temp_dir().join(format!(
+        "agclio_inflight_tool_test_{}_{}",
+        std::process::id(),
+        super::types::now_ms()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let key = SessionKey::validated("work", ProviderId::Codex, "thr-tool-coalesce").unwrap();
+    {
+        let store = SessionStore::with_home_dir(dir.clone());
+        store.apply_delta(
+            &key,
+            SessionDelta::ToolRecordUpsert {
+                message_id: "m-tool".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                tool: super::types::ToolRecord {
+                    id: "call-1".to_owned(),
+                    kind: "bash".to_owned(),
+                    name: "shell".to_owned(),
+                    status: "running".to_owned(),
+                    command: Some("git status".to_owned()),
+                    output: String::new(),
+                    exit_code: None,
+                    meta: Value::Null,
+                },
+            },
+        );
+        // Running update stays dirty in memory without blocking on an immediate SQLite write.
+        assert_eq!(store.flush_dirty(), 1);
+        assert_eq!(store.flush_dirty(), 0);
+
+        // Terminal tool update persists immediately (no pending dirty flush left behind).
+        store.apply_delta(
+            &key,
+            SessionDelta::ToolRecordUpsert {
+                message_id: "m-tool".to_owned(),
+                turn_id: Some("t1".to_owned()),
+                tool: super::types::ToolRecord {
+                    id: "call-1".to_owned(),
+                    kind: "bash".to_owned(),
+                    name: "shell".to_owned(),
+                    status: "completed".to_owned(),
+                    command: Some("git status".to_owned()),
+                    output: "clean".to_owned(),
+                    exit_code: Some(0),
+                    meta: Value::Null,
+                },
+            },
+        );
+        assert_eq!(store.flush_dirty(), 0);
+    }
+    let reopened = SessionStore::with_home_dir(dir.clone());
+    let snap = reopened.snapshot(&key).expect("completed tool snapshot should survive restart");
+    assert_eq!(snap.messages.len(), 1);
+    assert_eq!(snap.messages[0].tool_calls.len(), 1);
+    assert_eq!(snap.messages[0].tool_calls[0].status, "completed");
+    assert_eq!(snap.messages[0].tool_calls[0].exit_code, Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn session_runtime_initializes_lock_shards_and_tracks_shutdown_flag() {
     let (tx, rx) = tokio::sync::watch::channel(false);
     let rt = SessionRuntime::builder().with_shutdown(rx).build();
