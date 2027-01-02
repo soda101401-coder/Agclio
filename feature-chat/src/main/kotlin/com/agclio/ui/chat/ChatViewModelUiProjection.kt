@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -54,13 +53,23 @@ internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnap
         conversation?.let { it.toProviderId() to it.id }
     }.distinctUntilChanged()
     val profiles = com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>())
-    return combine(target, endpointChanges, profiles, authPreferences.observeRemoteRequestHeaders()) { selected, _, _, _ -> selected }
-        .flatMapLatest { selected ->
-            val backend = selected?.first?.let(backendRegistry::rustBackend)
-            if (selected == null || backend == null) flowOf(null)
-            else backend.observeFocusedSnapshot(selected.second).onStart { emit(null) }
-        }.buffer(0).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+    return observeSelectedNativeSnapshots(
+        combine(target, endpointChanges, profiles, authPreferences.observeRemoteRequestHeaders()) { selected, _, _, _ -> selected },
+    ) { selected ->
+        backendRegistry.rustBackend(selected.first)?.observeFocusedSnapshot(selected.second)
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
 }
+
+/** The backend observes the exact current focus and already emits a real null
+ * when its key/route is unavailable. Re-subscribing to that StateFlow must
+ * not insert an invented empty snapshot before the confirmed current value. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun observeSelectedNativeSnapshots(
+    selections: Flow<Pair<com.agclio.data.session.ProviderId, String>?>,
+    observe: (Pair<com.agclio.data.session.ProviderId, String>) -> Flow<SessionSnapshot?>?,
+): Flow<SessionSnapshot?> = selections.flatMapLatest { selected ->
+    selected?.let(observe) ?: flowOf(null)
+}.buffer(0)
 
 internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = selectedModelId
 
