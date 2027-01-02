@@ -29,7 +29,7 @@ use crate::sys::{
     SYS_GETEUID, SYS_GETGID, SYS_GETRESGID, SYS_GETRESUID, SYS_SETFSGID, SYS_SETFSUID,
     SYS_SETGID, SYS_SETGROUPS, SYS_SETREGID, SYS_SETRESGID, SYS_SETRESUID, SYS_SETREUID,
     SYS_SETUID,
-    SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
+    SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_IOCTL, SYS_LINKAT,
     SYS_MKDIRAT, SYS_MKNODAT, SYS_NEWFSTATAT, SYS_OPENAT, SYS_OPENAT2, SYS_PRCTL, SYS_READ, SYS_READLINKAT,
     SYS_RECVFROM, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_SENDTO,
     SYS_MMAP, SYS_MUNMAP, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_SECCOMP, SYS_SIGALTSTACK, SYS_STATFS, SYS_STATX, SYS_SYMLINKAT,
@@ -598,6 +598,12 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RT_SIGACTION as u32 };
     i += 1;
 
+    // Special-case SYS_IOCTL: keep at tail of special-case checks; trap only termios2/TCSETSF
+    // commands so Android SELinux allowxperm rejections fall back to TCGETS/TCSETS* cleanly.
+    let ioctl_j_idx = i;
+    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_IOCTL as u32 };
+    i += 1;
+
     // Default fast path: allow untrapped syscalls without ever reading instruction_pointer.
     prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
     i += 1;
@@ -698,6 +704,19 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
     i += 1;
 
+    // ioctl_check: load args[1] lo32 (offset 24); trap only termios2 + TCSETSF commands.
+    let ioctl_check_idx = i;
+    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 24 };
+    i += 1;
+    let ioctl_j_start = i;
+    for &cmd in crate::tty::TRAPPED_TTY_IOCTLS {
+        prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: cmd };
+        i += 1;
+    }
+    let ioctl_j_end = i;
+    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
+    i += 1;
+
     // Trap tail: patch all JEQ/JSET jumps to land at their targets.
     let trap_idx = i;
     for j in enosys_jump_start..enosys_jump_end {
@@ -713,6 +732,7 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[sigmask_j_idx].jt = (sigmask_check_idx - sigmask_j_idx - 1) as u8;
     prog[utimensat_j_idx].jt = (arg1_check_idx - utimensat_j_idx - 1) as u8;
     prog[sigaction_j_idx].jt = (sigaction_check_idx - sigaction_j_idx - 1) as u8;
+    prog[ioctl_j_idx].jt = (ioctl_check_idx - ioctl_j_idx - 1) as u8;
     prog[clone_trap_j].jt = (trap_idx - clone_trap_j - 1) as u8;
     prog[arg4_lo_j].jf = (trap_idx - arg4_lo_j - 1) as u8;
     prog[arg4_hi_j].jf = (trap_idx - arg4_hi_j - 1) as u8;
@@ -725,6 +745,9 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[sigaction_sigsys_j].jt = (trap_idx - sigaction_sigsys_j - 1) as u8;
     prog[sigaction_lo_j].jf = (trap_idx - sigaction_lo_j - 1) as u8;
     prog[sigaction_hi_j].jf = (trap_idx - sigaction_hi_j - 1) as u8;
+    for j in ioctl_j_start..ioctl_j_end {
+        prog[j].jt = (trap_idx - j - 1) as u8;
+    }
 
     // Whitelist calls originating from our own `agclio_syscall_gadget` and
     // `agclio_bounce_wait` (`svc #0` -> PC = ret). Both live 8 bytes apart in `.text`.
@@ -3146,6 +3169,7 @@ fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
         SYS_SENDTO | SYS_RECVFROM => x[4] != 0,
         SYS_UTIMENSAT => x[1] != 0,
         SYS_RT_SIGACTION => (x[0] as usize) == SIGSYS || x[1] != 0,
+        SYS_IOCTL => crate::tty::is_trapped_tty_ioctl(x[1] as u32),
         SYS_PRCTL => (x[0] as usize) == PR_GET_AUXV,
         SYS_RT_SIGPROCMASK => {
             let how = x[0] as usize;
@@ -3199,6 +3223,7 @@ pub unsafe extern "C" fn agclio_sigsys_dispatch(
     match nr {
         SYS_CLONE3 => -ENOSYS,
         SYS_OPENAT2 => handle_openat2(cfg,x),
+        SYS_IOCTL => crate::tty::handle_tty_ioctl(x[0] as usize, x[1] as u32, x[2] as usize),
 
         crate::exec_reclaim::SYS_RSEQ => {
             crate::exec_reclaim::begin_pointer_registration();

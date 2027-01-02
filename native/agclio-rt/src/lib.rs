@@ -10,6 +10,7 @@ mod guest_memory;
 pub mod fmt;
 pub mod path;
 pub mod procfs_fallback;
+pub mod tty;
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 pub mod rewrite;
