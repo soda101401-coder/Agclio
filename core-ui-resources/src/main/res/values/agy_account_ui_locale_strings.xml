@@ -12,7 +12,6 @@
     <string name="agclio_agy_account_not_installed">Not installed here</string>
     <string name="agclio_agy_account_installed">Installed</string>
     <string name="agclio_agy_account_unchecked">Not checked</string>
-    <string name="agclio_agy_account_update_cli">Update AGY CLI</string>
     <string name="agclio_agy_account_install_cli">Install AGY CLI</string>
     <string name="agclio_agy_account_job_busy">Another component task is running. Try again shortly.</string>
     <string name="agclio_agy_account_running">Running</string>

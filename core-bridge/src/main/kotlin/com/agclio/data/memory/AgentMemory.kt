@@ -2,7 +2,6 @@ package com.agclio.data.memory
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.agclio.data.local.KeystoreSecretPrefs
 import com.agclio.domain.model.AgentKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +19,7 @@ import org.json.JSONObject
  * - Syncs top-level ```agclio-memory blocks from assistant replies to /api/memory/sync.
  *
  * Phase 2 (Optional Background Auto-Extraction):
- * - When enabled and configured with a lightweight OpenAI/Anthropic-compatible model,
- *   distills durable preferences, corrections, and project rules after turns that did not
- *   already write an explicit memory block.
+ * - Optional local OpenCode extraction is owned by Rust after a completed native turn.
  */
 object AgentMemory {
     private const val MAX_REMEMBERED_CHATS = 400
@@ -49,7 +46,7 @@ object AgentMemory {
     /** Bumps when memories changed (a reply saved one, auto-extractor saved one, or settings edited): lists reload. */
     val changes: StateFlow<Int> = _changes.asStateFlow()
 
-    // ----- Phase 2: Background Memory Extraction Mode ("off" | "opencode" | "cloud" | "local") -----
+    // ----- Background Memory Extraction Mode ("off" | "opencode" | "local") -----
     private val _extractMode = MutableStateFlow("off")
     val extractMode: StateFlow<String> = _extractMode.asStateFlow()
 
@@ -68,19 +65,6 @@ object AgentMemory {
 
     private val _extractIntervalTurns = MutableStateFlow(1)
     val extractIntervalTurns: StateFlow<Int> = _extractIntervalTurns.asStateFlow()
-
-    /** "openai" (OpenAI-compatible /chat/completions) | "anthropic" (/messages) */
-    private val _extractFormat = MutableStateFlow("openai")
-    val extractFormat: StateFlow<String> = _extractFormat.asStateFlow()
-
-    private val _extractBaseUrl = MutableStateFlow("https://api.openai.com/v1")
-    val extractBaseUrl: StateFlow<String> = _extractBaseUrl.asStateFlow()
-
-    private val _extractApiKey = MutableStateFlow("")
-    val extractApiKey: StateFlow<String> = _extractApiKey.asStateFlow()
-
-    private val _extractModel = MutableStateFlow("gpt-4o-mini")
-    val extractModel: StateFlow<String> = _extractModel.asStateFlow()
 
     private val _lastExtractStatus = MutableStateFlow("")
     val lastExtractStatus: StateFlow<String> = _lastExtractStatus.asStateFlow()
@@ -120,24 +104,13 @@ object AgentMemory {
             }
         }.getOrDefault(DEFAULT_AGENTS)
 
-        val legacyAuto = p.getBoolean("auto_extract_enabled", false)
-        val savedMode = p.getString("extract_mode", null)?.takeIf { it in setOf("off", "opencode", "cloud", "local") }
-            ?: if (legacyAuto) "cloud" else "off"
-        _extractMode.value = savedMode
+        // Old cloud selection (including the legacy auto_extract_enabled flag)
+        // now means off. Leave retired model/endpoint/secret settings untouched.
+        _extractMode.value = normalizeMemoryExtractionMode(p.getString("extract_mode", null))
         _opencodeModel.value = p.getString("opencode_model", "deepseek-v4.1-flash-free")
             .orEmpty().ifBlank { "deepseek-v4.1-flash-free" }
         _opencodeFallback.value = p.getBoolean("opencode_fallback", true)
         _extractIntervalTurns.value = p.getInt("extract_interval_turns", 1).coerceIn(1, 10)
-        _extractFormat.value = p.getString("extract_format", "openai")?.takeIf { it in setOf("openai", "anthropic") } ?: "openai"
-        _extractBaseUrl.value = p.getString("extract_base_url", "https://api.openai.com/v1").orEmpty().ifBlank { "https://api.openai.com/v1" }
-        _extractApiKey.value = KeystoreSecretPrefs.getOrMigratePlaintext(
-            context.applicationContext,
-            legacyPrefs = p,
-            legacyKey = "extract_api_key",
-            namespace = "agent_memory",
-            key = "extract_api_key",
-        )
-        _extractModel.value = p.getString("extract_model", "gpt-4o-mini").orEmpty().ifBlank { "gpt-4o-mini" }
 
         sp = p
     }
@@ -264,7 +237,7 @@ object AgentMemory {
     }
 
     fun setExtractMode(mode: String) {
-        val clean = if (mode in setOf("off", "opencode", "cloud", "local")) mode else "off"
+        val clean = normalizeMemoryExtractionMode(mode)
         _extractMode.value = clean
         sp?.edit()?.putString("extract_mode", clean)?.apply()
     }
@@ -284,31 +257,6 @@ object AgentMemory {
         val clamped = turns.coerceIn(1, 10)
         _extractIntervalTurns.value = clamped
         sp?.edit()?.putInt("extract_interval_turns", clamped)?.apply()
-    }
-
-    fun setExtractFormat(format: String) {
-        val clean = if (format == "anthropic") "anthropic" else "openai"
-        _extractFormat.value = clean
-        sp?.edit()?.putString("extract_format", clean)?.apply()
-    }
-
-    fun setExtractBaseUrl(url: String) {
-        val clean = url.trim()
-        _extractBaseUrl.value = clean
-        sp?.edit()?.putString("extract_base_url", clean)?.apply()
-    }
-
-    fun setExtractApiKey(key: String) {
-        val clean = key.trim()
-        _extractApiKey.value = clean
-        appCtx?.let { KeystoreSecretPrefs.set(it, "agent_memory", "extract_api_key", clean) }
-        sp?.edit()?.remove("extract_api_key")?.apply()
-    }
-
-    fun setExtractModel(model: String) {
-        val clean = model.trim()
-        _extractModel.value = clean
-        sp?.edit()?.putString("extract_model", clean)?.apply()
     }
 
     fun setLastExtractStatus(status: String) {

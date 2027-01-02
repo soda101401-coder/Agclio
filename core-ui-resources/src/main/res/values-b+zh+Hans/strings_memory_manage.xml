@@ -20,8 +20,6 @@
     <string name="memory_manage_extract_detail">对话结束后，仅有写权限的智能体可保存提炼出的偏好和规则。</string>
     <string name="memory_manage_extract_off">基础模式</string>
     <string name="memory_manage_extract_opencode">OpenCode 免费模型</string>
-    <string name="memory_manage_extract_cloud">云端模型</string>
-    <string name="memory_manage_extract_cloud_model">云端模型：%1$s</string>
     <string name="memory_manage_extract_local">本地 GPU（规划中）</string>
     <string name="memory_manage_api_key">API 密钥</string>
     <string name="memory_manage_api_key_optional">本机 127.0.0.1 服务可留空。</string>

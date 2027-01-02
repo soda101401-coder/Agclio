@@ -100,7 +100,6 @@
     <string name="linux_settings_package_history">Package transactions</string>
     <string name="linux_catalog_installed">Installed</string>
     <string name="linux_catalog_available">Available to download</string>
-    <string name="linux_catalog_current">Current runtime</string>
     <string name="linux_catalog_unsupported">ARM64 is required to install this distribution</string>
     <string name="linux_executor_title">Linux executor</string>
     <string name="linux_executor_agclio_rt_description">Native AArch64 seccomp-SIGSYS runtime with 16 KB page support and isolated .agclio-l2s hardlink store.</string>

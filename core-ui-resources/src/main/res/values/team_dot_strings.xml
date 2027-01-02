@@ -61,7 +61,6 @@
     <string name="team_dot_memory_title">Dot Memory</string>
     <string name="team_dot_memory_subtitle">Stored separately from workspace dev memories</string>
     <string name="team_dot_novel_memory_subtitle">Novel memory is separate from chat and work memory</string>
-    <string name="team_dot_memory_sheet_subtitle">Isolated personal memories used only in Dot solo and group chats</string>
     <string name="team_dot_style_section">Reply Style</string>
     <string name="team_dot_style_natural">Natural Chat</string>
     <string name="team_dot_style_natural_subtitle">Warm, conversational 1-to-3 sentence IM replies</string>
@@ -113,7 +112,6 @@
     <string name="team_dot_identity_nickname_label">Display name</string>
     <string name="team_dot_identity_nickname_hint">Leave blank to show active model</string>
     <string name="team_dot_identity_avatar_label">Avatar label</string>
-    <string name="team_dot_identity_avatar_hint">Leave blank to show model logo</string>
     <string name="team_dot_avatar_picker_title">Choose Avatar</string>
     <string name="team_dot_avatar_picker_crop_title">Crop Avatar</string>
     <string name="team_dot_avatar_picker_crop_hint">Drag and pinch to position inside the circle</string>
@@ -154,16 +152,9 @@
     <string name="team_dot_models_provider_selected">Active</string>
     <string name="team_dot_models_provider_group_selected">%1$d/%2$d selected</string>
     <string name="team_dot_models_provider_current_prefix">Active: %1$s</string>
-    <string name="team_dot_models_provider_merged_hint">Reasoning variants are automatically grouped by base model</string>
-    <string name="team_dot_models_variants_merged">%1$d reasoning tiers merged</string>
     <string name="team_dot_models_pin_cd">Pin model</string>
     <string name="team_dot_models_unpin_cd">Unpin model</string>
     <string name="team_dot_models_group_current_section">Current Members</string>
-    <string name="team_dot_provider_subtitle_agy">Antigravity native · Gemini &amp; hosted models</string>
-    <string name="team_dot_provider_subtitle_dsh">DeepSeek Harness · Fast chat &amp; reasoning</string>
-    <string name="team_dot_provider_subtitle_claude">Claude Code native · Long-form &amp; coding</string>
-    <string name="team_dot_provider_subtitle_codex">Codex CLI native · Engineering &amp; reasoning</string>
-    <string name="team_dot_provider_subtitle_opencode">OpenCode multi-upstream catalog</string>
     <string name="team_dot_mention_header">Mention member</string>
     <string name="team_dot_mention_count">%1$d options</string>
     <string name="team_dot_mention_all">Everyone</string>
@@ -208,8 +199,6 @@
     <string name="team_dot_group_avatar_label">Group Avatar Symbol</string>
     <string name="team_dot_owner_nickname_label">My Group Nickname</string>
     <string name="team_dot_owner_avatar_label">My Avatar Symbol</string>
-    <string name="team_dot_avatar_symbol_label">Avatar</string>
-    <string name="team_dot_avatar_symbol_placeholder">1-2 chars (optional)</string>
     <string name="team_dot_group_announcement_label">Group Announcement</string>
     <string name="team_dot_group_announcement_empty">Set global context or rules for all members</string>
     <string name="team_dot_announcement_save_failed">Could not save the group announcement. Try again.</string>
@@ -341,7 +330,6 @@
     <string name="team_dot_group_preset_no_models">Enable at least one supported model before applying the Novel Team preset.</string>
     <string name="team_dot_notice_preset_novel_applied">Applied Novel Team preset (Upstream &amp; Downstream Leads, WORK mode).</string>
     <string name="team_dot_notice_preset_general_applied">Switched to General Group preset.</string>
-    <string name="team_dot_execution_plan_title">Team Progress</string>
     <string name="team_dot_group_preset_video_title">Video Editing Team</string>
     <string name="team_dot_group_preset_video_subtitle">Lead Editor owns timeline writes; lurker Gemini assists on @mention for audio and frame inspection.</string>
     <string name="team_dot_group_preset_video_no_models">Enable at least one supported model before applying the Video Editing Team preset.</string>
@@ -356,9 +344,6 @@
     <string name="team_dot_room_video_subtitle">Lead Editor + lurker Gemini helper</string>
     <string name="team_dot_room_novel_subtitle">Dual-lead · novel-memory managed</string>
     <string name="team_dot_room_general_subtitle">%1$d members</string>
-    <string name="team_dot_video_context_title">Video Editing Draft</string>
-    <string name="team_dot_video_context_subtitle">Managed in local video studio · tap to preview</string>
-    <string name="team_dot_video_open_studio">Studio Preview</string>
     <string name="team_dot_tool_video_inspect">Inspecting video frames</string>
     <string name="team_dot_tool_video_listen_audio">Listening to audio clip</string>
     <string name="team_dot_tool_video_transcribe">Transcribing speech</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_opencode_setup_permissions_extensions">权限与扩展</string>
-    <string name="agclio_opencode_setup_connected_count">已连接 %1$d 个</string>
     <string name="agclio_opencode_setup_read_custom_failed">无法读取自定义提供方。</string>
     <string name="agclio_opencode_setup_compatible">兼容 %1$s</string>
     <string name="agclio_opencode_setup_key_hint">密钥：%1$s</string>

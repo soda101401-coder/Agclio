@@ -30,7 +30,6 @@
     <string name="main_ui_custom_commands">"自定义命令"</string>
     <string name="main_ui_d">"%1$s 天前"</string>
     <string name="main_ui_don_t_ask_again_anywhere">"在任何位置都不再询问"</string>
-    <string name="main_ui_don_t_ask_again_in_this_chat">"本次聊天中不再询问"</string>
     <string name="main_ui_don_t_ask_again_in_this_project">"此项目中不再询问"</string>
     <string name="main_ui_edit_a_file">"要编辑文件吗？"</string>
     <string name="main_ui_everywhere">"在所有位置"</string>
@@ -43,7 +42,6 @@
     <string name="main_ui_finish_signing_in_in_your_browser">"请在浏览器中完成登录。"</string>
     <string name="main_ui_finish_signing_in_with_google_in_your">"请在浏览器中完成 Google 登录。"</string>
     <string name="main_ui_finished_exit">"已结束（退出码 %1$s）"</string>
-    <string name="main_ui_for_this_conversation">"在本次聊天中"</string>
     <string name="main_ui_generate_an_image">"要生成图片吗？"</string>
     <string name="main_ui_getting_a_session_token_from_the_hub">"正在从 hub 获取会话 Token。"</string>
     <string name="main_ui_h">"%1$s 小时前"</string>
@@ -51,13 +49,10 @@
     <string name="main_ui_in_this_workspace">"在此工作区中"</string>
     <string name="main_ui_installed_version_unknown">"已安装（版本未知）"</string>
     <string name="main_ui_loaded_shared_chat">"已加载分享的聊天：%1$s"</string>
-    <string name="main_ui_loading_models">"正在加载模型…"</string>
     <string name="main_ui_looking_for_the_claude_code_cli_and">"正在检查 Claude Code CLI 及其登录状态。"</string>
     <string name="main_ui_m">"%1$s 分钟前"</string>
     <string name="main_ui_mo">"%1$s 个月前"</string>
     <string name="main_ui_models">"%1$s 个模型"</string>
-    <string name="main_ui_models_unavailable">"模型不可用"</string>
-    <string name="main_ui_no_models">"没有可用的模型"</string>
     <string name="main_ui_no_models_loaded">"尚未加载模型"</string>
     <string name="main_ui_not_signed_in">"未登录"</string>
     <string name="main_ui_now">"刚刚"</string>
@@ -108,7 +103,6 @@
     <string name="main_ui_the_server_is_not_running">"服务器未运行。"</string>
     <string name="main_ui_the_server_was_started_with_codex_off">"服务器启动时未启用 Codex。"</string>
     <string name="main_ui_the_server_was_started_with_opencode_off">"服务器启动时未启用 OpenCode。"</string>
-    <string name="main_ui_this_conversation">"此聊天"</string>
     <string name="main_ui_this_conversation_doesn_t_exist">"此聊天不存在"</string>
     <string name="main_ui_this_device">"此设备"</string>
     <string name="main_ui_this_server_has_no_codex_support_yet">"当前服务器尚不支持 Codex，请更新服务器。"</string>

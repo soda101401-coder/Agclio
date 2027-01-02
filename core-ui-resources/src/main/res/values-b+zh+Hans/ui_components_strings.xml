@@ -12,7 +12,6 @@
     <string name="agent_tool_call_card_download_image">"下载图片"</string>
     <string name="agent_tool_call_card_copy_output">"复制输出"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
-    <string name="app_permissions_dialog_allowed">"允许"</string>
     <string name="app_permissions_dialog_allow">"允许"</string>
     <string name="chat_audio_player_pause">"暂停"</string>
     <string name="chat_audio_player_play">"播放"</string>
@@ -173,8 +172,6 @@
     <string name="interactive_ui_view_more_actions">"更多操作"</string>
     <string name="interactive_ui_view_tab_preview">"预览"</string>
     <string name="interactive_ui_view_tab_source">"源码"</string>
-    <string name="interactive_ui_view_view_source">"查看源码"</string>
-    <string name="interactive_ui_view_back_to_preview">"返回预览"</string>
     <string name="interactive_ui_view_copy_code">"复制代码"</string>
     <string name="interactive_ui_view_copied_code">"已复制代码"</string>
     <string name="interactive_ui_view_expand_full">"展开完整内容"</string>
@@ -281,9 +278,7 @@
     <string name="message_bubble_the_same_message_is_sent_again_and">再次发送相同的消息，这条回复将被新回复替换。</string>
     <string name="message_bubble_context_compacted_history_summarized">"上下文压缩（历史总结）"</string>
     <string name="connection_status_connected">"已连接"</string>
-    <string name="queued_messages_card_1_queued_message">"1 条待发送"</string>
     <string name="queued_messages_card_queued_messages">"%1$s 条待发送"</string>
-    <string name="queued_messages_card_sends_when_the_agent_is_done">"任务结束后发送"</string>
     <string name="queued_messages_card_delete">"删除：%1$s"</string>
     <string name="raw_payload_dialog_raw_request_payload">"原始请求负载"</string>
     <string name="raw_payload_dialog_wrap_on">"环绕：开"</string>

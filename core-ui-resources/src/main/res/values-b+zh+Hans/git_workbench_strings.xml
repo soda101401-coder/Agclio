@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_git_workbench_title">Git 工作台</string>
-    <string name="agclio_git_workbench_refresh">刷新 Git 状态</string>
     <string name="agclio_git_workbench_loading_status">正在读取 Git 仓库状态…</string>
     <string name="agclio_git_workbench_discard_title">丢弃文件改动？</string>
     <string name="agclio_git_workbench_discard">丢弃</string>
@@ -16,8 +15,6 @@
     <string name="agclio_git_workbench_main_repo">主仓</string>
     <string name="agclio_git_workbench_isolated">隔离</string>
     <string name="agclio_git_workbench_current">当前</string>
-    <string name="agclio_git_workbench_switch">切换</string>
-    <string name="agclio_git_workbench_create_title">新建并行分支</string>
     <string name="agclio_git_workbench_branch">新分支名（或已有分支）</string>
     <string name="agclio_git_workbench_branch_hint">例如 feat/git-workbench</string>
     <string name="agclio_git_workbench_create_switch">创建并切换工作区</string>

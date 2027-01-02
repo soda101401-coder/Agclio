@@ -13,7 +13,6 @@
     <string name="settings_section_shared_mcp_title">MCP</string>
     <string name="settings_section_shared_mcp_subtitle">Manage MCP servers shared across agents</string>
     <string name="settings_section_shared_skills_subtitle">Install and manage skills shared across agents</string>
-    <string name="settings_section_extensions_subtitle">Discover MCP servers, skills and plugins</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">Data cards &amp; charts, flowcharts, interactive demos and chemical equations</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>

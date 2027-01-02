@@ -12,7 +12,6 @@
     <string name="agent_tool_call_card_download_image">"Download Image"</string>
     <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
-    <string name="app_permissions_dialog_allowed">"Allowed"</string>
     <string name="app_permissions_dialog_allow">"Allow"</string>
     <string name="chat_audio_player_pause">"Pause"</string>
     <string name="chat_audio_player_play">"Play"</string>
@@ -173,8 +172,6 @@
     <string name="interactive_ui_view_more_actions">"More actions"</string>
     <string name="interactive_ui_view_tab_preview">"Preview"</string>
     <string name="interactive_ui_view_tab_source">"Source"</string>
-    <string name="interactive_ui_view_view_source">"View source"</string>
-    <string name="interactive_ui_view_back_to_preview">"Back to preview"</string>
     <string name="interactive_ui_view_copy_code">"Copy HTML"</string>
     <string name="interactive_ui_view_copied_code">"HTML copied"</string>
     <string name="interactive_ui_view_expand_full">"Expand full preview"</string>
@@ -281,9 +278,7 @@
     <string name="message_bubble_the_same_message_is_sent_again_and">"The same message is sent again and this reply is replaced by a new one."</string>
     <string name="message_bubble_context_compacted_history_summarized">"Context Compacted (History Summarized)"</string>
     <string name="connection_status_connected">"Connected"</string>
-    <string name="queued_messages_card_1_queued_message">"1 queued message"</string>
     <string name="queued_messages_card_queued_messages">"%1$s queued messages"</string>
-    <string name="queued_messages_card_sends_when_the_agent_is_done">"Sends when the agent is done"</string>
     <string name="queued_messages_card_delete">"Delete: %1$s"</string>
     <string name="raw_payload_dialog_raw_request_payload">"Raw Request Payload"</string>
     <string name="raw_payload_dialog_wrap_on">"Wrap: ON"</string>
