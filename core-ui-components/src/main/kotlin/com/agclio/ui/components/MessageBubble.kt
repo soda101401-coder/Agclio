@@ -52,6 +52,7 @@ fun MessageBubble(
     modifier: Modifier = Modifier,
     canRetry: Boolean = true,
     isSpeaking: Boolean = false,
+    linkedReadOnlyBlocks: List<MarkdownBlock>? = null,
     onToggleSpeak: ((ChatMessage, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -212,17 +213,19 @@ fun MessageBubble(
         } else {
             // Assistant response
             Column(modifier = Modifier.fillMaxWidth()) {
-                val diagnosticText = remember(message.content, message.isStreaming, message.toolCalls) {
+                val diagnosticText = remember(message.content, message.isStreaming, message.toolCalls, linkedReadOnlyBlocks) {
                     if (!message.isStreaming && message.content.contains("error", ignoreCase = true)) {
-                        val diagnostics = MarkdownBlockCache.getOrParse(message.content, message.toolCalls, "default")
+                        val diagnostics = (linkedReadOnlyBlocks ?: MarkdownBlockCache.getOrParse(message.content, message.toolCalls, "default"))
                             .filterIsInstance<MarkdownBlock.AgentError>()
                         diagnosticOnlyFooterText(message, diagnostics.singleOrNull()?.diagnosticText())
                     } else null
                 }
-                if (message.content.isNotEmpty() || message.toolCalls.isNotEmpty()) {
+                if (message.content.isNotEmpty() || message.toolCalls.isNotEmpty() || !linkedReadOnlyBlocks.isNullOrEmpty()) {
                     SelectionContainer {
                         CompositionLocalProvider(LocalDiagnosticActionsInFooter provides (diagnosticText != null)) {
-                            MarkdownContent(
+                            if (linkedReadOnlyBlocks != null) {
+                                MarkdownBlocksContent(linkedReadOnlyBlocks)
+                            } else MarkdownContent(
                                 content = message.content,
                                 toolCalls = message.toolCalls,
                                 onApproveTool = if (onApproveTool != null) { toolCall -> onApproveTool(toolCall, message.id) } else null,

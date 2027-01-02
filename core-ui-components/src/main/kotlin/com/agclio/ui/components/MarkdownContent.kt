@@ -490,6 +490,20 @@ fun MarkdownContent(
         }
     }
 
+    MarkdownBlocksContent(blocks, modifier, onApproveTool, onRejectTool, onTerminateTool, onSubmitChoices, onSkipChoices)
+}
+
+/** Rendering only; a native caller already owns the block projection. */
+@Composable
+internal fun MarkdownBlocksContent(
+    blocks: List<MarkdownBlock>,
+    modifier: Modifier = Modifier,
+    onApproveTool: ((com.agclio.domain.model.ToolCall) -> Unit)? = null,
+    onRejectTool: ((com.agclio.domain.model.ToolCall) -> Unit)? = null,
+    onTerminateTool: ((com.agclio.domain.model.ToolCall) -> Unit)? = null,
+    onSubmitChoices: ((com.agclio.domain.model.ToolCall, List<com.agclio.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
+    onSkipChoices: ((com.agclio.domain.model.ToolCall, List<com.agclio.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null,
+) {
     Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEachIndexed { index, block ->
             key(index, block::class, (block as? MarkdownBlock.AgentTool)?.toolCall?.id) {

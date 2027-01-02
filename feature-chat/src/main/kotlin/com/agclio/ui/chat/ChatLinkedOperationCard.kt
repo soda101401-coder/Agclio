@@ -169,7 +169,10 @@ internal fun ChatLinkedOperationCard(viewModel: ChatViewModel, operation: Linked
                         key(record.id) {
                             if (record.role == com.agclio.domain.model.MessageRole.USER) {
                                 SelectionContainer { Text(record.content, style = MaterialTheme.typography.bodyMedium) }
-                            } else MessageBubble(record, canRetry = false)
+                            } else {
+                                val blocks = remember(record) { linkedCanonicalMarkdownBlocks(record) }
+                                MessageBubble(record, canRetry = false, linkedReadOnlyBlocks = blocks)
+                            }
                         }
                     }
                 }
