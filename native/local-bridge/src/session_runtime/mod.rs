@@ -330,6 +330,7 @@ impl SessionRuntime {
                 Router::new()
                     .route("/api/v2/sessions/ws", get(stream::serve_ws))
                     .with_state(stream::StreamState {
+                        runtime: self.clone(),
                         store,
                         auth: auth.clone(),
                         shutdown: self.shutdown.clone(),
@@ -1049,6 +1050,90 @@ fn find_executable_in_path(name: &str) -> Option<String> {
     None
 }
 
+impl SessionRuntime {
+    /// Builds a fast, zero-subprocess read-only environment + CLI + auth preflight report
+    /// shared by both `/api/v2/preflight` and the unified `authCatalog` WebSocket stream.
+    pub(super) fn preflight_report(&self, profile: &str, runtime_id: Option<&str>) -> serde_json::Value {
+        let lifecycle = *self.lifecycle.read().unwrap_or_else(|e| e.into_inner());
+        let android_rootfs_view = runtime_id.and_then(|rid| {
+            crate::bootstrap::android()
+                .and_then(|cfg| crate::components::environment::AndroidRuntimePreflightView::open(&cfg.files_dir, rid))
+        });
+        let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "dsh", "agy", "gh"];
+        let mut tools = serde_json::Map::new();
+        for tool in tool_names {
+            let resolved = if let Some(view) = android_rootfs_view.as_ref() {
+                view.tool_path(tool)
+            } else if cfg!(target_os = "android") {
+                None
+            } else {
+                find_executable_in_path(tool)
+            };
+            tools.insert(
+                tool.to_owned(),
+                json!({
+                    "installed": resolved.is_some(),
+                    "path": resolved,
+                }),
+            );
+        }
+        let mut provider_rows = Vec::new();
+        for cap in self.provider_capabilities(None) {
+            let auth = runtime_id
+                .and_then(|rid| self.auth.get_for_runtime(profile, cap.provider, Some(rid)))
+                .unwrap_or_else(|| self.auth.get_or_unknown(profile, cap.provider));
+            let cli_bin = match cap.provider {
+                ProviderId::Codex => Some("codex"),
+                ProviderId::Claude => Some("claude"),
+                ProviderId::Opencode => Some("opencode"),
+                ProviderId::Dsh => Some("dsh"),
+                ProviderId::Agy => Some("agy"),
+                ProviderId::Acp => None,
+            };
+            // On Android, inspect the requested Linux rootfs directly via zero-subprocess stat;
+            // when no installed rootfs is scoped, return null so host container setup stays authoritative.
+            let binary_installed = if let Some(view) = android_rootfs_view.as_ref() {
+                cli_bin.map(|b| view.cli_installed(b))
+            } else if cfg!(target_os = "android") {
+                None
+            } else {
+                cli_bin.map(|b| find_executable_in_path(b).is_some())
+            };
+            let next_action = if binary_installed == Some(false) {
+                "install_cli"
+            } else {
+                match auth.phase {
+                    auth_catalog::AuthPhase::SignedIn => "ready",
+                    auth_catalog::AuthPhase::SignedOut | auth_catalog::AuthPhase::Expired => "login",
+                    auth_catalog::AuthPhase::SigningIn => "complete_login",
+                    auth_catalog::AuthPhase::Error => "repair_auth",
+                    auth_catalog::AuthPhase::Unknown => "probe_or_login",
+                }
+            };
+            provider_rows.push(json!({
+                "provider": cap.provider.as_str(),
+                "protocol": cap.protocol,
+                "binaryInstalled": binary_installed,
+                "authPhase": auth.phase,
+                "authError": auth.error,
+                "nextAction": next_action,
+            }));
+        }
+        json!({
+            "success": true,
+            "profile": profile,
+            "runtimeId": runtime_id,
+            "lifecycle": lifecycle,
+            "environment": {
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "tools": tools,
+            },
+            "providers": provider_rows,
+        })
+    }
+}
+
 /// Fast, zero-subprocess read-only environment + CLI + auth preflight report for guided setup.
 async fn get_preflight(
     State(runtime): State<SessionRuntime>,
@@ -1059,86 +1144,7 @@ async fn get_preflight(
         Ok(c) => c,
         Err(e) => return err_response(e),
     };
-    let lifecycle = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
-    let android_rootfs_view = ctx.runtime_id.as_deref().and_then(|rid| {
-        crate::bootstrap::android()
-            .and_then(|cfg| crate::components::environment::AndroidRuntimePreflightView::open(&cfg.files_dir, rid))
-    });
-    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "dsh", "agy", "gh"];
-    let mut tools = serde_json::Map::new();
-    for tool in tool_names {
-        let resolved = if let Some(view) = android_rootfs_view.as_ref() {
-            view.tool_path(tool)
-        } else if cfg!(target_os = "android") {
-            None
-        } else {
-            find_executable_in_path(tool)
-        };
-        tools.insert(
-            tool.to_owned(),
-            json!({
-                "installed": resolved.is_some(),
-                "path": resolved,
-            }),
-        );
-    }
-    let mut provider_rows = Vec::new();
-    for cap in runtime.provider_capabilities(None) {
-        let auth = ctx
-            .runtime_id
-            .as_deref()
-            .and_then(|rid| runtime.auth.get_for_runtime(&ctx.profile, cap.provider, Some(rid)))
-            .unwrap_or_else(|| runtime.auth.get_or_unknown(&ctx.profile, cap.provider));
-        let cli_bin = match cap.provider {
-            ProviderId::Codex => Some("codex"),
-            ProviderId::Claude => Some("claude"),
-            ProviderId::Opencode => Some("opencode"),
-            ProviderId::Dsh => Some("dsh"),
-            ProviderId::Agy => Some("agy"),
-            ProviderId::Acp => None,
-        };
-        // On Android, inspect the requested Linux rootfs directly via zero-subprocess stat;
-        // when no installed rootfs is scoped, return null so host container setup stays authoritative.
-        let binary_installed = if let Some(view) = android_rootfs_view.as_ref() {
-            cli_bin.map(|b| view.cli_installed(b))
-        } else if cfg!(target_os = "android") {
-            None
-        } else {
-            cli_bin.map(|b| find_executable_in_path(b).is_some())
-        };
-        let next_action = if binary_installed == Some(false) {
-            "install_cli"
-        } else {
-            match auth.phase {
-                auth_catalog::AuthPhase::SignedIn => "ready",
-                auth_catalog::AuthPhase::SignedOut | auth_catalog::AuthPhase::Expired => "login",
-                auth_catalog::AuthPhase::SigningIn => "complete_login",
-                auth_catalog::AuthPhase::Error => "repair_auth",
-                auth_catalog::AuthPhase::Unknown => "probe_or_login",
-            }
-        };
-        provider_rows.push(json!({
-            "provider": cap.provider.as_str(),
-            "protocol": cap.protocol,
-            "binaryInstalled": binary_installed,
-            "authPhase": auth.phase,
-            "authError": auth.error,
-            "nextAction": next_action,
-        }));
-    }
-    Json(json!({
-        "success": true,
-        "profile": ctx.profile,
-        "runtimeId": ctx.runtime_id,
-        "lifecycle": lifecycle,
-        "environment": {
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-            "tools": tools,
-        },
-        "providers": provider_rows,
-    }))
-    .into_response()
+    Json(runtime.preflight_report(&ctx.profile, ctx.runtime_id.as_deref())).into_response()
 }
 
 #[derive(Deserialize)]

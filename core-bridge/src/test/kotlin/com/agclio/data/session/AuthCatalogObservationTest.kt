@@ -46,4 +46,20 @@ class AuthCatalogObservationTest {
         assertEquals(nativeRead,restored.runtimeRows[key])
         assertTrue(restored.failedNativeRows.isEmpty())
     }
+
+    @Test fun authCatalogFrameDecodesOptionalEmbeddedPreflightSnapshot() {
+        val withPreflight = SessionRuntimeJson.decodeFromString(
+            AuthCatalogFrame.serializer(),
+            """{"profile":"work","bridgeEpoch":7,"revision":2,"statuses":[],"preflight":{"success":true,"profile":"work","runtimeId":"rt-ubuntu","providers":[{"provider":"dsh","protocol":"dsh-native","binaryInstalled":true,"authPhase":"signedIn","nextAction":"ready"}]}}""",
+        )
+        assertEquals("work", withPreflight.profile)
+        assertEquals("rt-ubuntu", withPreflight.preflight?.runtimeId)
+        assertEquals(true, withPreflight.preflight?.providers?.single()?.binaryInstalled)
+
+        val legacyWithoutPreflight = SessionRuntimeJson.decodeFromString(
+            AuthCatalogFrame.serializer(),
+            """{"profile":"work","bridgeEpoch":7,"revision":1,"statuses":[]}""",
+        )
+        assertNull(legacyWithoutPreflight.preflight)
+    }
 }

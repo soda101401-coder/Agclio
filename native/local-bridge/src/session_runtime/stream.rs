@@ -37,6 +37,7 @@ const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct StreamState {
+    pub(super) runtime: super::SessionRuntime,
     pub(super) store: SessionStore,
     pub(super) auth: super::auth_catalog::AuthCatalog,
     pub(super) shutdown: Option<watch::Receiver<bool>>,
@@ -53,6 +54,7 @@ pub(super) struct WsQuery {
     #[serde(default)]
     pub auth_catalog: bool,
     pub runtime_id: Option<String>,
+    pub preflight_runtime_id: Option<String>,
     pub since_revision: Option<u64>,
     pub since_epoch: Option<u64>,
     #[serde(default)]
@@ -73,8 +75,24 @@ pub(super) async fn serve_ws(
     let profile = ctx.profile;
     if query.auth_catalog {
         let epoch = state.store.bridge_epoch();
+        let preflight_runtime = query
+            .preflight_runtime_id
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .or_else(|| ctx.runtime_id.clone());
         return ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE)
-            .on_upgrade(move |socket| super::auth_catalog::stream::serve(state.auth,state.shutdown,socket,profile,ctx.runtime_id,epoch));
+            .on_upgrade(move |socket| {
+                super::auth_catalog::stream::serve(
+                    state.runtime,
+                    state.auth,
+                    state.shutdown,
+                    socket,
+                    profile,
+                    ctx.runtime_id,
+                    preflight_runtime,
+                    epoch,
+                )
+            });
     }
     if query.run_directory {
         return ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE)

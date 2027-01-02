@@ -23,7 +23,9 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.catch
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableSharedFlow
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.LocalCliJobs
 import com.agclio.data.local.DshLocalRuntime
@@ -96,6 +98,7 @@ object RustBridgeControlStore {
     @Volatile private var authObservationStarted = false
     private val _scopedAuthCatalog = MutableStateFlow(ScopedRustAuthCatalog())
     val scopedAuthCatalog: StateFlow<ScopedRustAuthCatalog> = _scopedAuthCatalog.asStateFlow()
+    private val preflightRefreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** One application-owned observation, shared by all settings/chat surfaces.
      * It runs only while the existing host is available and the app is visible.
@@ -108,6 +111,9 @@ object RustBridgeControlStore {
         val app = context.applicationContext
         appContext = app
         val prefs = AuthPreferences.getInstance(app)
+        val runtimeIdFlow = RuntimeEnvironments.observeCurrent(app)
+            .map { it.id }
+            .distinctUntilChanged()
         authObserverScope.launch {
             val routeSignals = combine(
                 AgentPersistentStorage.observeActiveProfile(app),
@@ -119,9 +125,10 @@ object RustBridgeControlStore {
                 val profile = if (AuthPreferences.isRemoteEndpoint()) "default" else localProfile
                 AuthCatalogOwner(captureScope(), profile)
             }
-            combine(routeSignals, LocalAgentLifecycleSignal.window) { owner, window ->
-                owner to (window.foreground && canQueryBridgeNow())
-            }.distinctUntilChanged().collectLatest { (owner, available) ->
+            combine(routeSignals, runtimeIdFlow, LocalAgentLifecycleSignal.window) { owner, runtimeId, window ->
+                val preflightRuntime = if (AuthPreferences.isRemoteEndpoint()) null else runtimeId
+                Triple(owner, preflightRuntime, window.foreground && canQueryBridgeNow())
+            }.distinctUntilChanged().collectLatest { (owner, preflightRuntime, available) ->
                 prepareAuthObservation(owner)
                 val profile = owner.profile ?: return@collectLatest
                 if (!available) return@collectLatest
@@ -134,7 +141,11 @@ object RustBridgeControlStore {
                     }
                 })
                 try {
-                    observer.observeAuthCatalog(profile).retryWhen { failure, _ ->
+                    observer.observeAuthCatalog(
+                        profile = profile,
+                        preflightRuntimeId = preflightRuntime,
+                        refreshPreflightTrigger = preflightRefreshSignal,
+                    ).retryWhen { failure, _ ->
                         if (failure is CancellationException) throw failure
                         markAuthObservationDisconnected(owner)
                         if (!isCurrentAuthOwner(owner) || failure is AuthCatalogDisconnected && !failure.retryable) false
@@ -153,12 +164,9 @@ object RustBridgeControlStore {
                 }
             }
         }
-        // Event-driven zero-subprocess preflight sync: fires on bridge readiness, runtime
-        // switch, and local CLI install/uninstall completion without spawning any CLI.
+        // Event-driven CLI install/uninstall watcher: nudges the already-open authCatalog WS
+        // to re-stat rootfs binaries in place (falling back to HTTP only if WS is not live).
         authObserverScope.launch {
-            val runtimeIdFlow = RuntimeEnvironments.observeCurrent(app)
-                .map { it.id }
-                .distinctUntilChanged()
             val cliInventoryFlow = LocalCliJobs.observe(app)
                 .map { jobs ->
                     jobs.entries
@@ -169,22 +177,17 @@ object RustBridgeControlStore {
             val dshInstallFlow = DshLocalRuntime.status
                 .map { "${it.runtimeId}:${it.installed}:${it.missingExecutable}:${it.phase}" }
                 .distinctUntilChanged()
-            val preflightTrigger = combine(
-                AgentPersistentStorage.observeActiveProfile(app),
-                runtimeIdFlow,
-                LocalServerManager.rustHostStatus.map { it is LocalServerStatus.Running }.distinctUntilChanged(),
-                prefs.observeRemoteMode(),
-                LocalAgentLifecycleSignal.window.map { it.foreground }.distinctUntilChanged(),
-            ) { localProfile, runtimeId, rustRunning, remote, foreground ->
-                val profile = if (remote) "default" else localProfile
-                val activeRuntime = if (remote) null else runtimeId
-                val ready = foreground && (remote || rustRunning) && canQueryBridgeNow()
-                Triple(profile, activeRuntime, ready)
-            }.distinctUntilChanged()
-            combine(preflightTrigger, cliInventoryFlow, dshInstallFlow) { trigger, _, _ -> trigger }
-                .collectLatest { (profile, runtimeId, ready) ->
-                    if (!ready || profile.isNullOrBlank()) return@collectLatest
-                    refreshPreflight(profile = profile, runtimeId = runtimeId)
+            combine(cliInventoryFlow, dshInstallFlow) { cli, dsh -> "$cli|$dsh" }
+                .distinctUntilChanged()
+                .drop(1)
+                .collectLatest {
+                    if (!canQueryBridgeNow()) return@collectLatest
+                    if (_scopedAuthCatalog.value.liveTransport) {
+                        preflightRefreshSignal.tryEmit(Unit)
+                    } else {
+                        val profile = if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(app)
+                        refreshPreflight(profile = profile, runtimeId = activeLocalRuntimeId())
+                    }
                 }
         }
     }
@@ -208,6 +211,11 @@ object RustBridgeControlStore {
         if (!isCurrentAuthOwner(owner)) return
         val previous = _scopedAuthCatalog.value
         reduceAuthCatalogFrame(previous, owner, frame)?.let(::publishAuthCatalog)
+        frame.preflight?.let { incoming ->
+            if (incoming.profile == owner.profile && _preflight.value != incoming) {
+                _preflight.value = incoming
+            }
+        }
     }
 
     @Synchronized

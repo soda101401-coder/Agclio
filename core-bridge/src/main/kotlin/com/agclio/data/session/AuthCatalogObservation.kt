@@ -46,6 +46,7 @@ internal data class AuthCatalogFrame(
     val bridgeEpoch: Long,
     val revision: Long,
     val statuses: List<ProviderAuthStatus>,
+    val preflight: PreflightResponse? = null,
 )
 
 internal class AuthCatalogDisconnected(val retryable: Boolean) : IOException()

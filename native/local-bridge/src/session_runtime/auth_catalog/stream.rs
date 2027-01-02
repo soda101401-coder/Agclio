@@ -12,32 +12,62 @@ fn same_rows(left: &[ProviderAuthStatus], right: &[ProviderAuthStatus]) -> bool 
     left == right
 }
 
-async fn send(socket: &mut WebSocket, profile: &str, epoch: u64, revision: u64, rows: &[ProviderAuthStatus]) -> bool {
+fn is_refresh_preflight_frame(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|value| value.get("type").and_then(|t| t.as_str()).map(|t| t == "refreshPreflight"))
+        .unwrap_or(false)
+}
+
+async fn send(
+    socket: &mut WebSocket,
+    profile: &str,
+    epoch: u64,
+    revision: u64,
+    rows: &[ProviderAuthStatus],
+    preflight: &serde_json::Value,
+) -> bool {
     matches!(timeout(Duration::from_secs(30),socket.send(Message::Text(json!({
-        "profile":profile,"bridgeEpoch":epoch,"revision":revision,"statuses":rows
+        "profile":profile,"bridgeEpoch":epoch,"revision":revision,"statuses":rows,"preflight":preflight
     }).to_string().into()))).await,Ok(Ok(())))
 }
 
-pub(in crate::session_runtime) async fn serve(catalog: AuthCatalog, shutdown: Option<watch::Receiver<bool>>,
-    mut socket: WebSocket, profile: String, runtime: Option<String>, epoch: u64) {
+pub(in crate::session_runtime) async fn serve(
+    session_runtime: crate::session_runtime::SessionRuntime,
+    catalog: AuthCatalog,
+    shutdown: Option<watch::Receiver<bool>>,
+    mut socket: WebSocket,
+    profile: String,
+    runtime: Option<String>,
+    preflight_runtime: Option<String>,
+    epoch: u64,
+) {
     let mut changes = catalog.subscribe_changes();
-    let revision = *changes.borrow_and_update();
+    let mut revision = *changes.borrow_and_update();
     let mut last = catalog.stream_rows(&profile,runtime.as_deref());
-    if !send(&mut socket,&profile,epoch,revision,&last).await { return }
+    let mut last_preflight = session_runtime.preflight_report(&profile, preflight_runtime.as_deref());
+    if !send(&mut socket,&profile,epoch,revision,&last,&last_preflight).await { return }
     loop {
         tokio::select! {
             _=crate::session_runtime::stream::wait_optional_shutdown(shutdown.clone())=>return,
             input=socket.recv()=>match input {
                 None|Some(Err(_))|Some(Ok(Message::Close(_)))=>return,
+                Some(Ok(Message::Text(text))) if is_refresh_preflight_frame(&text)=>{
+                    let preflight = session_runtime.preflight_report(&profile, preflight_runtime.as_deref());
+                    if !send(&mut socket,&profile,epoch,revision,&last,&preflight).await{return}
+                    last_preflight = preflight;
+                }
                 _=>{}
             },
             changed=changes.changed()=>{
                 if changed.is_err(){return}
-                let revision=*changes.borrow_and_update();
+                revision=*changes.borrow_and_update();
                 let rows=catalog.stream_rows(&profile,runtime.as_deref());
-                if same_rows(&last,&rows){continue}
-                if !send(&mut socket,&profile,epoch,revision,&rows).await{return}
+                let preflight=session_runtime.preflight_report(&profile, preflight_runtime.as_deref());
+                if same_rows(&last,&rows) && last_preflight == preflight {continue}
+                if !send(&mut socket,&profile,epoch,revision,&rows,&preflight).await{return}
                 last=rows;
+                last_preflight=preflight;
             }
         }
     }
@@ -70,6 +100,9 @@ mod tests {
         let first=timeout(Duration::from_secs(3),ws.next()).await.unwrap().unwrap().unwrap();
         let first:serde_json::Value=serde_json::from_str(first.to_text().unwrap()).unwrap();
         assert_eq!(first["statuses"],json!([]));
+        assert_eq!(first["preflight"]["success"],json!(true));
+        assert_eq!(first["preflight"]["profile"],json!("work"));
+        assert!(first["preflight"]["providers"].is_array());
         let mut status=ProviderAuthStatus::unknown("work",ProviderId::Codex);
         status.runtime_id=Some("rt-one".into());
         status.phase=AuthPhase::SignedIn;
@@ -93,6 +126,12 @@ mod tests {
         let frame:serde_json::Value=serde_json::from_str(frame.to_text().unwrap()).unwrap();
         assert_eq!(frame["statuses"][0]["phase"],"signedOut");
         assert_eq!(frame["statuses"].as_array().unwrap().len(),1);
+        use futures_util::SinkExt;
+        ws.send(tokio_tungstenite::tungstenite::Message::Text(r#"{"type":"refreshPreflight"}"#.into())).await.unwrap();
+        let refreshed=timeout(Duration::from_secs(3),ws.next()).await.unwrap().unwrap().unwrap();
+        let refreshed:serde_json::Value=serde_json::from_str(refreshed.to_text().unwrap()).unwrap();
+        assert_eq!(refreshed["preflight"]["success"],json!(true));
+        assert_eq!(refreshed["preflight"]["profile"],json!("work"));
         let _=ws.close(None).await;
         server.abort();
     }

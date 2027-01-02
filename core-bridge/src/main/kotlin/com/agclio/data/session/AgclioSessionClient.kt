@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -674,12 +676,20 @@ class AgclioSessionClient(
     private data class RunDirectoryFrame(val profile: String, val runs: List<SessionSnapshot>)
     private class RunDirectoryDisconnected(val retryable: Boolean) : IOException()
 
-    /** Passive Rust auth catalog on the existing authenticated session socket. */
+    /** Passive Rust auth catalog + preflight snapshot on the existing authenticated session socket. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal fun observeAuthCatalog(profile: String): Flow<AuthCatalogFrame> = callbackFlow {
-        val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
-            .addQueryParameter("profile", profile).addQueryParameter("authCatalog", "true")
-            .build().toString().replaceFirst("http", "ws")
+    internal fun observeAuthCatalog(
+        profile: String,
+        preflightRuntimeId: String? = null,
+        refreshPreflightTrigger: Flow<Unit> = emptyFlow(),
+    ): Flow<AuthCatalogFrame> = callbackFlow {
+        val urlBuilder = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
+            .addQueryParameter("profile", profile)
+            .addQueryParameter("authCatalog", "true")
+        preflightRuntimeId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            urlBuilder.addQueryParameter("preflightRuntimeId", it)
+        }
+        val url = urlBuilder.build().toString().replaceFirst("http", "ws")
         val raw = Request.Builder().url(url).applyHeaders(profile, emptyMap()).build()
         val request = withContext(Dispatchers.IO) { requestAuthorizer?.invoke(raw) ?: raw }
         val socket = wsHttp.newWebSocket(request, object : WebSocketListener() {
@@ -695,7 +705,15 @@ class AgclioSessionClient(
                 close(AuthCatalogDisconnected(response?.code !in setOf(400, 401, 403, 404, 422)))
             }
         })
-        awaitClose { socket.cancel() }
+        val refreshJob = launch {
+            refreshPreflightTrigger.collect {
+                socket.send("""{"type":"refreshPreflight"}""")
+            }
+        }
+        awaitClose {
+            refreshJob.cancel()
+            socket.cancel()
+        }
     }.conflate()
 
     private suspend fun postCommand(
