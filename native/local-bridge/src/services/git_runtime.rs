@@ -141,6 +141,9 @@ impl GitRuntime {
                         Err(e)=>eprintln!("[agclio:git] checkpoint maintenance worker: {e}"),
                     }
                 }
+                #[cfg(target_os = "android")]
+                tokio::time::sleep(Duration::from_secs(1800)).await;
+                #[cfg(not(target_os = "android"))]
                 tokio::time::sleep(Duration::from_secs(600)).await;
             }
         });

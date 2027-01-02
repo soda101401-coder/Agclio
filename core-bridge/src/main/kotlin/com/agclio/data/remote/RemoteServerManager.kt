@@ -108,9 +108,10 @@ object RemoteServerManager {
             while (isActive && isRemote) {
                 val s = control
                 if (s != null && s.isConnected) {
+                    val isForeground = com.agclio.data.local.LocalAgentLifecycleSignal.window.value.foreground
                     appContext?.let { ctx -> runCatching { AdbTunnel.sync(ctx, s) } }
                     if (++tick % 3 == 0) runCatching { reconcileStatus() }
-                    delay(4_000)
+                    delay(if (isForeground) 4_000L else 30_000L)
                     attempt = 0
                     continue
                 }

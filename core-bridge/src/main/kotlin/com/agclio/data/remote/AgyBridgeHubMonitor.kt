@@ -132,8 +132,12 @@ internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -
     })
     activeSocket.compareAndSet(null, socket)
     // The configured endpoint can change while a healthy socket is idle.
+    // Avoid 1s timer wakes while the app is parked in the background.
     val selection = launch {
-        while (selected()) kotlinx.coroutines.delay(1_000)
+        while (selected()) {
+            val intervalMs = if (com.agclio.data.local.LocalAgentLifecycleSignal.window.value.foreground) 2_000L else 15_000L
+            kotlinx.coroutines.delay(intervalMs)
+        }
         finishOnce()
     }
     awaitClose {
