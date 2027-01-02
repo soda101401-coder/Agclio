@@ -6,7 +6,11 @@ import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.MarkdownContent
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsAnimatedSelectionCheck
+import androidx.activity.compose.BackHandler
+import com.agclio.ui.designsystem.DsChoiceRow
 import com.agclio.ui.designsystem.DsCircleIconButton
+import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
@@ -76,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private const val MAX_DOT_CUSTOM_INSTRUCTIONS_CHARS = 1_200
+
 @Composable
 internal fun DotPersonaPage(
     state: TeamDotUiState,
@@ -87,157 +93,249 @@ internal fun DotPersonaPage(
     onOpenBuiltInPrompt: () -> Unit,
     onUpdateCustomInstructions: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-    DsSheetHeader(
-        title = stringResource(R.string.team_dot_profile_persona_title),
-        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-        leading = {
-            DsIconButton(
-                icon = DsRoundedIcons.Back,
-                label = stringResource(R.string.team_dot_hub_back_cd),
-                onClick = onBack,
-            )
-        },
-    )
-
-    val styleOptions = listOf(
-        Triple(
-            DotChatStyle.NATURAL_CHAT,
-            stringResource(R.string.team_dot_style_natural),
-            stringResource(R.string.team_dot_style_natural_subtitle),
-        ),
-        Triple(
-            DotChatStyle.CONCISE_DIRECT,
-            stringResource(R.string.team_dot_style_concise),
-            stringResource(R.string.team_dot_style_concise_subtitle),
-        ),
-        Triple(
-            DotChatStyle.PLAYFUL_BUDDY,
-            stringResource(R.string.team_dot_style_playful),
-            stringResource(R.string.team_dot_style_playful_subtitle),
-        ),
-    )
-
-    DsSheetScrollColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
-        contentPadding = PaddingValues(
-            horizontal = AgclioDesign.spacing.screenHorizontal,
-            vertical = AgclioDesign.spacing.sm,
-        ),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-    ) {
-        var nicknameDraft by remember(state.dotNickname) { mutableStateOf(state.dotNickname) }
-        var avatarDraft by remember(state.dotAvatarEmoji) { mutableStateOf(state.dotAvatarEmoji) }
-        var showAvatarPicker by remember { mutableStateOf(false) }
-        DsSectionHeader(title = stringResource(R.string.team_dot_identity_section))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            TeamDotAvatarTrigger(
-                avatarValue = avatarDraft,
-                agentKind = state.coordinatorAgent,
-                onClick = { showAvatarPicker = true },
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                DsTextField(
-                    value = nicknameDraft,
-                    onValueChange = { next ->
-                        nicknameDraft = next.take(TeamDotPreferences.MAX_GROUP_NAME_CHARS)
-                        onUpdateDotProfile(nicknameDraft, avatarDraft)
-                    },
-                    placeholder = stringResource(R.string.team_dot_identity_nickname_hint),
-                    label = stringResource(R.string.team_dot_identity_nickname_label),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        if (showAvatarPicker) {
-            TeamDotAvatarPickerSheet(
-                currentAvatar = avatarDraft,
-                agentKind = state.coordinatorAgent,
-                onDismiss = { showAvatarPicker = false },
-                onSelectAvatar = { selected ->
-                    avatarDraft = selected.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS)
-                    onUpdateDotProfile(nicknameDraft, avatarDraft)
-                },
-            )
-        }
-        DsSectionHeader(title = stringResource(R.string.team_dot_style_section))
-        Column(modifier = Modifier.fillMaxWidth()) {
-            styleOptions.forEachIndexed { index, (style, title, subtitle) ->
-                DotFlatSelectableRow(
-                    title = title,
-                    subtitle = subtitle,
-                    selected = state.dotChatStyle == style,
-                    showDivider = index < styleOptions.lastIndex,
-                    horizontalPadding = 4.dp,
-                    dividerStartIndent = 4.dp,
-                    onClick = { onSelectChatStyle(style) },
-                )
-            }
-        }
-
-        DsSectionHeader(title = stringResource(R.string.team_dot_context_memory_section))
-        val memoryRowCount = if (state.dotBuiltInEnabled) 3 else 2
-        DsSettingsGroup(count = memoryRowCount, dividerStartIndent = 54.dp) { index ->
-            when (index) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.settings_section_agent_memory_title),
-                    subtitle = stringResource(when (state.currentMemoryDomain()) {
-                        com.agclio.data.agent.team.DotMemoryDomain.CHAT -> R.string.team_dot_memory_subtitle
-                        com.agclio.data.agent.team.DotMemoryDomain.WORK -> R.string.settings_section_agent_memory_subtitle
-                        null -> R.string.team_dot_novel_memory_subtitle
-                    }),
-                    icon = DsRoundedIcons.Memory,
-                    showChevron = true,
-                    onClick = onOpenDotMemory,
-                )
-                1 -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_builtin_prompt_title),
-                    subtitle = stringResource(
-                        if (state.dotBuiltInTemplate == null) R.string.team_dot_builtin_prompt_default_badge
-                        else R.string.team_dot_builtin_prompt_custom_badge
-                    ),
-                    icon = DsRoundedIcons.Context,
-                    trailing = { DsSwitch(state.dotBuiltInEnabled, onSetBuiltInEnabled) },
-                )
-                else -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_builtin_prompt_view_edit),
-                    subtitle = stringResource(R.string.team_dot_builtin_prompt_view_edit_subtitle),
-                    icon = DsRoundedIcons.File,
-                    showChevron = true,
-                    onClick = onOpenBuiltInPrompt,
-                )
-            }
-        }
-
-        var customContextDraft by remember(state.dotCustomInstructions) {
-            mutableStateOf(state.dotCustomInstructions)
-        }
-        DsTextField(
-            value = customContextDraft,
-            onValueChange = { next ->
-                customContextDraft = next
-                onUpdateCustomInstructions(next)
-            },
-            label = stringResource(R.string.team_dot_custom_context_label),
-            placeholder = stringResource(R.string.team_dot_custom_context_placeholder),
-            singleLine = false,
-            minLines = 3,
-            maxLines = 6,
-            modifier = Modifier.fillMaxWidth(),
-            colors = dsTextFieldColors(dsGroupedCardColor()),
-        )
-        Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+    val enableCasualPersonaPresets = state.dotWorkProfile == DotWorkProfile.PURE_CHAT
+    var choosingPersonaPreset by remember { mutableStateOf(false) }
+    var pendingPersonaReplacement by remember { mutableStateOf<String?>(null) }
+    val pickingPersona = enableCasualPersonaPresets && choosingPersonaPreset
+    val personaTemplates = if (enableCasualPersonaPresets) {
+        DotPersonaPreset.entries.associateWith { stringResource(it.instructions) }
+    } else emptyMap()
+    var customContextDraft by remember(state.dotCustomInstructions) {
+        mutableStateOf(state.dotCustomInstructions)
     }
+
+    BackHandler(enabled = pickingPersona) { choosingPersonaPreset = false }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        DsSheetHeader(
+            title = stringResource(
+                if (pickingPersona) R.string.team_dot_persona_presets_title
+                else R.string.team_dot_profile_persona_title
+            ),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+            leading = {
+                DsIconButton(
+                    icon = DsRoundedIcons.Back,
+                    label = stringResource(R.string.team_dot_hub_back_cd),
+                    onClick = {
+                        if (pickingPersona) choosingPersonaPreset = false else onBack()
+                    },
+                )
+            },
+        )
+
+        val styleOptions = listOf(
+            Triple(
+                DotChatStyle.NATURAL_CHAT,
+                stringResource(R.string.team_dot_style_natural),
+                stringResource(R.string.team_dot_style_natural_subtitle),
+            ),
+            Triple(
+                DotChatStyle.CONCISE_DIRECT,
+                stringResource(R.string.team_dot_style_concise),
+                stringResource(R.string.team_dot_style_concise_subtitle),
+            ),
+            Triple(
+                DotChatStyle.PLAYFUL_BUDDY,
+                stringResource(R.string.team_dot_style_playful),
+                stringResource(R.string.team_dot_style_playful_subtitle),
+            ),
+        )
+
+        DsMorphingContent(
+            targetState = pickingPersona,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            direction = { _, to -> if (to) 1 else -1 },
+            label = "dot_persona_preset_route",
+        ) { choosing ->
+            if (choosing) {
+                DsSheetScrollColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        horizontal = AgclioDesign.spacing.screenHorizontal,
+                        vertical = AgclioDesign.spacing.sm,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    DsSectionFooter(text = stringResource(R.string.team_dot_persona_presets_hint))
+                    DsSettingsGroup(count = personaTemplates.size) { index ->
+                        val preset = DotPersonaPreset.entries[index]
+                        val template = personaTemplates.getValue(preset)
+                        DsChoiceRow(
+                            title = stringResource(preset.title),
+                            subtitle = template,
+                            subtitleMaxLines = 4,
+                            selected = customContextDraft.trim() == template,
+                            onClick = {
+                                if (pickingPersona) {
+                                    val next = personaDraftWithPreset(
+                                        current = customContextDraft,
+                                        preset = template,
+                                        knownTemplates = personaTemplates.values,
+                                        maxChars = MAX_DOT_CUSTOM_INSTRUCTIONS_CHARS,
+                                    )
+                                    if (next != null) {
+                                        customContextDraft = next
+                                        onUpdateCustomInstructions(next)
+                                        choosingPersonaPreset = false
+                                    } else {
+                                        pendingPersonaReplacement = template
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+                }
+            } else {
+                DsSheetScrollColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        horizontal = AgclioDesign.spacing.screenHorizontal,
+                        vertical = AgclioDesign.spacing.sm,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                ) {
+                    var nicknameDraft by remember(state.dotNickname) { mutableStateOf(state.dotNickname) }
+                    var avatarDraft by remember(state.dotAvatarEmoji) { mutableStateOf(state.dotAvatarEmoji) }
+                    var showAvatarPicker by remember { mutableStateOf(false) }
+                    DsSectionHeader(title = stringResource(R.string.team_dot_identity_section))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        TeamDotAvatarTrigger(
+                            avatarValue = avatarDraft,
+                            agentKind = state.coordinatorAgent,
+                            onClick = { showAvatarPicker = true },
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            DsTextField(
+                                value = nicknameDraft,
+                                onValueChange = { next ->
+                                    nicknameDraft = next.take(TeamDotPreferences.MAX_GROUP_NAME_CHARS)
+                                    onUpdateDotProfile(nicknameDraft, avatarDraft)
+                                },
+                                placeholder = stringResource(R.string.team_dot_identity_nickname_hint),
+                                label = stringResource(R.string.team_dot_identity_nickname_label),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (showAvatarPicker) {
+                        TeamDotAvatarPickerSheet(
+                            currentAvatar = avatarDraft,
+                            agentKind = state.coordinatorAgent,
+                            onDismiss = { showAvatarPicker = false },
+                            onSelectAvatar = { selected ->
+                                avatarDraft = selected.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS)
+                                onUpdateDotProfile(nicknameDraft, avatarDraft)
+                            },
+                        )
+                    }
+                    DsSectionHeader(title = stringResource(R.string.team_dot_style_section))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        styleOptions.forEachIndexed { index, (style, title, subtitle) ->
+                            DotFlatSelectableRow(
+                                title = title,
+                                subtitle = subtitle,
+                                selected = state.dotChatStyle == style,
+                                showDivider = index < styleOptions.lastIndex,
+                                horizontalPadding = 4.dp,
+                                dividerStartIndent = 4.dp,
+                                onClick = { onSelectChatStyle(style) },
+                            )
+                        }
+                    }
+
+                    DsSectionHeader(title = stringResource(R.string.team_dot_context_memory_section))
+                    val memoryRowCount = if (state.dotBuiltInEnabled) 3 else 2
+                    DsSettingsGroup(count = memoryRowCount, dividerStartIndent = 54.dp) { index ->
+                        when (index) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(R.string.settings_section_agent_memory_title),
+                                subtitle = stringResource(when (state.currentMemoryDomain()) {
+                                    com.agclio.data.agent.team.DotMemoryDomain.CHAT -> R.string.team_dot_memory_subtitle
+                                    com.agclio.data.agent.team.DotMemoryDomain.WORK -> R.string.settings_section_agent_memory_subtitle
+                                    null -> R.string.team_dot_novel_memory_subtitle
+                                }),
+                                icon = DsRoundedIcons.Memory,
+                                showChevron = true,
+                                onClick = onOpenDotMemory,
+                            )
+                            1 -> DsSettingsRow(
+                                title = stringResource(R.string.team_dot_builtin_prompt_title),
+                                subtitle = stringResource(
+                                    if (state.dotBuiltInTemplate == null) R.string.team_dot_builtin_prompt_default_badge
+                                    else R.string.team_dot_builtin_prompt_custom_badge
+                                ),
+                                icon = DsRoundedIcons.Context,
+                                trailing = { DsSwitch(state.dotBuiltInEnabled, onSetBuiltInEnabled) },
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.team_dot_builtin_prompt_view_edit),
+                                subtitle = stringResource(R.string.team_dot_builtin_prompt_view_edit_subtitle),
+                                icon = DsRoundedIcons.File,
+                                showChevron = true,
+                                onClick = onOpenBuiltInPrompt,
+                            )
+                        }
+                    }
+
+                    if (enableCasualPersonaPresets) {
+                        DsSettingsGroup(count = 1) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.team_dot_persona_presets_title),
+                                showChevron = true,
+                                onClick = { choosingPersonaPreset = true },
+                            )
+                        }
+                    }
+
+                    DsTextField(
+                        value = customContextDraft,
+                        onValueChange = { next ->
+                            val bounded = next.take(MAX_DOT_CUSTOM_INSTRUCTIONS_CHARS)
+                            customContextDraft = bounded
+                            onUpdateCustomInstructions(bounded)
+                        },
+                        label = stringResource(R.string.team_dot_custom_context_label),
+                        placeholder = stringResource(R.string.team_dot_custom_context_placeholder),
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = dsTextFieldColors(dsGroupedCardColor()),
+                    )
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+                }
+            }
+        }
+    }
+
+    pendingPersonaReplacement?.takeIf { pickingPersona }?.let { template ->
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_persona_preset_overflow_title),
+            message = stringResource(R.string.team_dot_persona_preset_overflow_body),
+            confirmLabel = stringResource(R.string.team_dot_persona_preset_replace),
+            dismissLabel = stringResource(R.string.team_dot_persona_preset_keep),
+            onConfirm = {
+                if (pickingPersona && template.length <= MAX_DOT_CUSTOM_INSTRUCTIONS_CHARS) {
+                    customContextDraft = template
+                    onUpdateCustomInstructions(template)
+                    choosingPersonaPreset = false
+                }
+                pendingPersonaReplacement = null
+            },
+            onDismiss = { pendingPersonaReplacement = null },
+        )
     }
 }
 
@@ -286,9 +384,16 @@ internal fun DotSettingsPage(
             DsSectionHeader(title = stringResource(R.string.team_dot_settings_section_model))
             val fastTarget = state.fastVoiceTarget?.takeIf { it.modelId.isNotBlank() }
             if (state.mode == TeamDotMode.GROUP_CHAT) {
-                val showMaxRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
-                    (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT)
-                val baseCount = if (showMaxRounds) 3 else 2
+                val showRoutingPolicy = state.dotWorkProfile == DotWorkProfile.PURE_CHAT
+                val showMaxRounds = showRoutingPolicy && (
+                    state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY ||
+                        state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS
+                    )
+                val baseCount = when {
+                    !showRoutingPolicy -> 1
+                    showMaxRounds -> 3
+                    else -> 2
+                }
                 DsSettingsGroup(count = if (fastTarget != null) baseCount + 1 else baseCount) { index ->
                     when {
                         index == 0 -> DsSettingsRow(
@@ -302,7 +407,7 @@ internal fun DotSettingsPage(
                             showChevron = true,
                             onClick = onOpenProviders,
                         )
-                        index == 1 -> DsOptionRow(
+                        showRoutingPolicy && index == 1 -> DsOptionRow(
                             title = stringResource(R.string.team_dot_group_routing_section),
                             options = listOf(
                                 DsSegmentOption(GroupRoutingPolicy.AUTONOMOUS, stringResource(R.string.team_dot_routing_autonomous)),
