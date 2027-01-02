@@ -667,7 +667,7 @@ internal fun ChatComposerArea(
             if (quickModelOpen) {
                 when (val release = quickDrag.release(committed)) {
                     QuickModelRelease.KeepOpen -> Unit
-                    is QuickModelRelease.Close -> if (animateQuickDragClose && modelAnchor != null && composerWidthPx > 0) {
+                    is QuickModelRelease.Close -> if (animateQuickDragClose && modelAnchorState.value != null && composerWidthPx > 0) {
                         quickDrag.deferClose(release)
                     } else {
                         finishQuickModel(release.picked)
