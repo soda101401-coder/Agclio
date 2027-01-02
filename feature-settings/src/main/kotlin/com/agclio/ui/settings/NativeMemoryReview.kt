@@ -6,6 +6,7 @@ import com.agclio.data.memory.NativeMemoryOrigin
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.*
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -148,15 +149,22 @@ private fun NativeMemoryReader(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState(title)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             header = {
                 DsTopBar(
                     title = title,
                     navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                     actions = actions,
                 )
             },

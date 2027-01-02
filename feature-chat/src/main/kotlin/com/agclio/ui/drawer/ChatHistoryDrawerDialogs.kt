@@ -18,6 +18,8 @@ import com.agclio.ui.designsystem.DsLoadingRow
 import com.agclio.data.session.toProviderId
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsIconKind
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -235,8 +237,16 @@ internal fun SearchChatsDialog(
         }
     }
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             header = {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -244,7 +254,7 @@ internal fun SearchChatsDialog(
                         title = stringResource(R.string.chat_history_drawer_search_conversations),
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = onDismiss,
+                        onNavigateBack = dismissWithMotion,
                         applyEdgeMaterial = false
                     )
                     Column(

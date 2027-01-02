@@ -7,6 +7,9 @@ import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsMetricBar
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsOptionRow
@@ -92,7 +95,9 @@ internal fun DshTrajectoryDialog(
     var selectedSeq by remember { mutableStateOf<Int?>(null) }
     val selectedRecord = selectedSeq?.let { seq -> snapshot.records.firstOrNull { it.seq == seq } }
     val showDetails = selectedRecord != null
-    val navigateBack: () -> Unit = { if (showDetails) selectedSeq = null else onDismiss() }
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val navigateBackAnimated: () -> Unit = { if (showDetails) selectedSeq = null else focusMotion.dismiss { latestDismiss() } }
     val saveableTabs = rememberSaveableStateHolder()
     val trajectoryLabel = stringResource(R.string.agclio_dsh_trajectory_trace)
     val timingLabel = stringResource(R.string.agclio_dsh_trajectory_timing)
@@ -100,8 +105,14 @@ internal fun DshTrajectoryDialog(
         listOf(DsSegmentOption("trajectory", trajectoryLabel), DsSegmentOption("ledger", timingLabel))
     }
 
-    DsFullScreenDialog(onDismissRequest = navigateBack) {
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        dismissOnBackPress = !showDetails,
+        focusOverlayMotion = focusMotion,
+    ) {
+        BackHandler(enabled = showDetails) { selectedSeq = null }
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             header = {
                 Column {
@@ -111,7 +122,7 @@ internal fun DshTrajectoryDialog(
                         navigationDescription = stringResource(
                             if (showDetails) R.string.chat_app_skill_back else R.string.accounts_ui_close
                         ),
-                        onNavigateBack = navigateBack,
+                        onNavigateBack = navigateBackAnimated,
                     )
                     if (!showDetails && !snapshot.isEmpty) {
                         DsAdaptiveSlidingSelector(

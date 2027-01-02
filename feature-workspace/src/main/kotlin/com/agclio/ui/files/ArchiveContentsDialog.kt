@@ -9,6 +9,8 @@ import com.agclio.data.files.FileKinds
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsLoadingRow
 import com.agclio.ui.designsystem.DsMorphingContent
@@ -70,15 +72,23 @@ internal fun ArchiveContentsDialog(
     val canExtract = FileKinds.isExtractable(entry.name) &&
         (side != ExplorerSide.PHONE || entry.name.endsWith(".zip", ignoreCase = true))
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState(entry.path)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             header = {
                 DsTopBar(
                     title = entry.name,
                     navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                 )
             },
         ) {

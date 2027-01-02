@@ -10,6 +10,7 @@ import com.agclio.ui.designsystem.LocalPageHeaderHeight
 
 import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsIconKind
@@ -441,9 +442,13 @@ fun CodeBlock(
     }
 
     if (isFullscreen) {
+        val focusMotion = rememberDsFocusOverlayState(code.hashCode() to language)
+        val latestClose by rememberUpdatedState(closeFullscreen)
+        val dismissWithMotion = { focusMotion.dismiss { latestClose() } }
         DsFullScreenDialog(
-            onDismissRequest = closeFullscreen,
-            systemBarSurfaceColor = MaterialTheme.colorScheme.background
+            onDismissRequest = { latestClose() },
+            systemBarSurfaceColor = MaterialTheme.colorScheme.background,
+            focusOverlayMotion = focusMotion,
         ) {
             val studioScope = rememberCoroutineScope()
             var showExportSheet by remember { mutableStateOf(false) }
@@ -456,6 +461,8 @@ fun CodeBlock(
             }
 
             DsPageFrame(
+                focusOverlayMotion = focusMotion,
+                focusOverlayBodyEnabled = !(isPreviewable && selectedTab == 1),
                 containerColor = MaterialTheme.colorScheme.background,
                 overlayHeader = !(isPreviewable && selectedTab == 1),
                 header = {
@@ -467,7 +474,7 @@ fun CodeBlock(
                         },
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = closeFullscreen,
+                        onNavigateBack = dismissWithMotion,
                         centerContent = if (isPreviewable) {
                             {
                                 CodePreviewSelector(

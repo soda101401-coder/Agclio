@@ -59,6 +59,10 @@ class DsFocusOverlayState internal constructor(
     internal var dismissalInFlight by mutableStateOf(false)
         private set
 
+    /** True once the BODY layer has settled open and is not dismissing; read inside derivedStateOf. */
+    val isBodySettled: Boolean
+        get() = !dismissalInFlight && floatProgress.value >= 0.985f
+
     internal suspend fun playEnter() {
         if (!lifecycle.beginEnter() || reducedMotion) return
         val fadeSpec = tween<Float>(

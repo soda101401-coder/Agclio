@@ -23,6 +23,7 @@ import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsLoadingRow
@@ -691,8 +692,15 @@ fun GitWorkbenchSheet(
 @Composable
 private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState(path)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             containerColor = dsGroupedCanvasColor(),
             header = {
@@ -700,7 +708,7 @@ private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit)
                     title = path,
                     navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                 ) {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Copy,

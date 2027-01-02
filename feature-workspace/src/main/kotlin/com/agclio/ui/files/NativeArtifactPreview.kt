@@ -27,6 +27,7 @@ import com.agclio.data.files.FileOpener
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.designsystem.*
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -37,8 +38,16 @@ internal data class NativeArtifactPreview(val file: File, val name: String, val 
 internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismiss: () -> Unit) {
     val context = LocalContext.current
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState(preview.name)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             containerColor = MaterialTheme.colorScheme.background,
             overlayHeader = true,
             header = {
@@ -46,7 +55,7 @@ internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismi
                     title = preview.name,
                     navigationIcon = DsIconKind.Close.vector,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                     containerColor = MaterialTheme.colorScheme.background
                 )
             },

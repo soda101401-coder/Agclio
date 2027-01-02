@@ -3,6 +3,7 @@ package com.agclio.ui.components
 import com.agclio.theme.AgclioDesign
 import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.ui.res.stringResource
@@ -48,11 +49,17 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
     val formattedScroll = rememberScrollState()
     val sourceScroll = rememberScrollState()
 
+    val focusMotion = rememberDsFocusOverlayState(content.hashCode())
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
     DsFullScreenDialog(
-        onDismissRequest = onDismiss,
-        systemBarSurfaceColor = MaterialTheme.colorScheme.background
+        onDismissRequest = { latestDismiss() },
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background,
+        focusOverlayMotion = focusMotion,
     ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             containerColor = MaterialTheme.colorScheme.background,
             overlayHeader = true,
             header = {
@@ -62,7 +69,7 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                     onSourceChange = { markdown = it },
                     renderedLabel = stringResource(R.string.agclio_reader_formatted),
                     copyLabel = stringResource(R.string.full_prompt_dialog_copy_all),
-                    onBack = onDismiss,
+                    onBack = dismissWithMotion,
                     onCopy = {
                         if (markdown) {
                             copyPlainTextToClipboard(context = context, label = "Markdown", text = content)

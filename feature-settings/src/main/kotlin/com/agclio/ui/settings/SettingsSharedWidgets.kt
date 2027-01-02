@@ -4,6 +4,8 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.QuotaGreen
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsGroupedCard
 import com.agclio.ui.designsystem.DsIconKind
 import com.agclio.ui.designsystem.DsInsetBlock
@@ -172,13 +174,18 @@ internal fun FeatureGuideDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val background = dsGroupedCanvasColor()
+    val focusMotion = rememberDsFocusOverlayState(title)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
     DsFullScreenDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { latestDismiss() },
         systemBarSurfaceColor = background,
+        focusOverlayMotion = focusMotion,
     ) {
         val scrollState = rememberScrollState()
         val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             containerColor = background,
             insets = WindowInsets.safeDrawing,
@@ -187,7 +194,7 @@ internal fun FeatureGuideDialog(
                     title = title,
                     navigationIcon = DsIconKind.Close.vector,
                     navigationDescription = stringResource(R.string.browser_screen_dismiss),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                     scrolled = scrolled,
                 )
             },

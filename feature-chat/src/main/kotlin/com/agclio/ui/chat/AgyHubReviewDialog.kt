@@ -11,6 +11,7 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.ui.components.FileDiffCard
 import com.agclio.ui.designsystem.*
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -136,8 +137,16 @@ internal fun AgyHubReviewDialog(conversationId: String, backend: RustAgentChatBa
     val allListState = rememberLazyListState()
     val turnListState = rememberLazyListState()
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             modifier = Modifier.imePadding(),
             overlayHeader = true,
             header = {
@@ -146,7 +155,7 @@ internal fun AgyHubReviewDialog(conversationId: String, backend: RustAgentChatBa
                         title = stringResource(R.string.agclio_agy_review_title),
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = onDismiss,
+                        onNavigateBack = dismissWithMotion,
                     )
                     if (!loading && allEntries.isNotEmpty()) {
                         Column(

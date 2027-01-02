@@ -150,6 +150,33 @@ class BackgroundWebPreviewHost(
         }
     }
 
+    /** Synchronous bounded-resolution snapshot of the active WebView for Animation A BODY transitions. */
+    fun captureQuickTransitionBitmap(): Bitmap? {
+        if (destroyed) return null
+        val view = activeTab()?.takeUnless { it.webView.rendererGone }?.webView ?: return null
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return null
+        val maxDim = 1080
+        val scale = if (width > maxDim || height > maxDim) {
+            minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
+        } else {
+            1f
+        }
+        val outW = (width * scale).roundToInt().coerceAtLeast(1)
+        val outH = (height * scale).roundToInt().coerceAtLeast(1)
+        val bitmap = runCatching { Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+        return runCatching {
+            val canvas = android.graphics.Canvas(bitmap)
+            if (scale < 1f) canvas.scale(scale, scale)
+            view.draw(canvas)
+            bitmap
+        }.getOrElse {
+            bitmap.recycle()
+            null
+        }
+    }
+
     fun destroy() {
         if (destroyed) return
         destroyed = true

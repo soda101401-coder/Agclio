@@ -74,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.data.agent.agy.AgyCloud
 import kotlinx.coroutines.launch
 import com.agclio.ui.designsystem.DsSegmentedContent
@@ -243,8 +245,16 @@ fun CloudProjectsDialog(
     LaunchedEffect(Unit) { AgyCloud.refreshProjects() }
 
     val background = dsGroupedCanvasColor()
-    DsFullScreenDialog(onDismissRequest = onDismiss, systemBarSurfaceColor = background) {
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        systemBarSurfaceColor = background,
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             containerColor = background,
             header = {
@@ -252,7 +262,7 @@ fun CloudProjectsDialog(
                     title = stringResource(R.string.agy_cloud_ui_cloud_agents),
                     navigationIcon = DsIconKind.Close.vector,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
-                    onNavigateBack = onDismiss,
+                    onNavigateBack = dismissWithMotion,
                     scrolled = false,
                     titleLeading = {
                         Icon(

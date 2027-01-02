@@ -24,6 +24,7 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.ui.checkpoint.FullDiffContent
 import com.agclio.ui.components.copyPlainTextToClipboard
 import com.agclio.ui.designsystem.*
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -101,14 +102,23 @@ internal fun GitEditableDiffDialog(
         pending = Pending(captured, action, hunk)
     }
 
-    DsFullScreenDialog(onDismissRequest = { if(!busy) onDismiss() }) {
+    val focusMotion = rememberDsFocusOverlayState(change.path)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { if (!busy) focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { if (!busy) latestDismiss() },
+        dismissOnBackPress = !busy,
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = true,
             containerColor = dsGroupedCanvasColor(),
             header = {
                 DsTopBar(title = change.path, navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                    onNavigateBack = { if(!busy) onDismiss() }) {
+                    onNavigateBack = dismissWithMotion) {
                     DsTopBarIconButton(icon = DsRoundedIcons.Copy,
                         contentDescription = stringResource(R.string.file_link_handler_copy_content),
                         onClick = { copyPlainTextToClipboard(context, change.path, shown?.diff ?: initialDiff) })

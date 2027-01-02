@@ -5,6 +5,7 @@ import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -219,8 +220,16 @@ fun MarkdownDocViewerModal(
     val blocks = remember(content) { parseMarkdownBlocks(content) }
     val listState = rememberLazyListState()
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState(filePath)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             containerColor = MaterialTheme.colorScheme.background,
             overlayHeader = true,
             header = {
@@ -231,7 +240,7 @@ fun MarkdownDocViewerModal(
                     onSourceChange = {},
                     renderedLabel = stringResource(R.string.agclio_reader_read),
                     copyLabel = stringResource(R.string.file_link_handler_copy_content),
-                    onBack = onDismiss,
+                    onBack = dismissWithMotion,
                     onCopy = {
                         copyPlainTextToClipboard(context, "Markdown Content", content, context.getString(R.string.code_block_copied))
                     },

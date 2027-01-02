@@ -7,6 +7,7 @@ import com.agclio.domain.model.ChatAttachment
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.theme.AgclioDesign
@@ -279,19 +280,24 @@ private fun ScreenshotAnnotationDialog(
         boxes.isNotEmpty() -> stringResource(R.string.screenshot_annotation_hint_marked, boxes.size, MAX_SCREENSHOT_BOXES)
         else -> stringResource(R.string.screenshot_annotation_hint)
     }
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { if (!saving) focusMotion.dismiss { latestDismiss() } }
     DsFullScreenDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = { if (!saving) latestDismiss() },
         dismissOnBackPress = !saving,
+        focusOverlayMotion = focusMotion,
     ) {
         // ui-native: 交互式截图标注画布
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             overlayHeader = false,
             header = {
                 DsTopBar(
                     title = stringResource(R.string.screenshot_annotation_title),
                     navigationIcon = DsRoundedIcons.Close,
                     navigationDescription = stringResource(R.string.accounts_ui_cancel),
-                    onNavigateBack = { if (!saving) onDismiss() },
+                    onNavigateBack = dismissWithMotion,
                     scrolled = false,
                     titleTrailing = if (boxes.isNotEmpty()) {
                         {

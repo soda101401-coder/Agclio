@@ -3,6 +3,8 @@ package com.agclio.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +59,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -376,7 +382,22 @@ private fun AgentBrowserTakeoverSheet(
 
     val focusMotion = rememberDsFocusOverlayState(host)
     val latestDismiss by rememberUpdatedState(onDismiss)
-    val dismissSheet = { focusMotion.dismiss { latestDismiss() } }
+    val reducedMotion = AgclioDesign.reducedMotion
+    var transitionSnapshot by remember(host) {
+        mutableStateOf<Bitmap?>(if (reducedMotion) null else host.captureQuickTransitionBitmap())
+    }
+    DisposableEffect(host) {
+        onDispose { transitionSnapshot = null }
+    }
+    val bodySettled by remember(focusMotion, reducedMotion) {
+        derivedStateOf { reducedMotion || focusMotion.isBodySettled }
+    }
+    val dismissSheet = {
+        if (!reducedMotion && !showTabGrid) {
+            host.captureQuickTransitionBitmap()?.let { transitionSnapshot = it }
+        }
+        focusMotion.dismiss { latestDismiss() }
+    }
 
     DsFullScreenDialog(
         onDismissRequest = { latestDismiss() },
@@ -501,7 +522,7 @@ private fun AgentBrowserTakeoverSheet(
             DsHairlineDivider()
                 }
 
-            // Main content: live interactive WebView (kept static per Animation A native-surface rule) or 2-column tab switcher grid.
+            // Main content: live interactive WebView (kept free of graphicsLayer alpha/scale) + Compose snapshot veil for full Animation A BODY motion, or 2-column tab switcher grid.
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -522,20 +543,51 @@ private fun AgentBrowserTakeoverSheet(
                             showTabGrid = false
                             scope.launch { session.manageTabs("new", byUser = true) }
                         },
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BODY),
                     )
                 } else {
                     AndroidView(
-                        factory = { sheetContainer },
+                        factory = {
+                            sheetContainer.apply {
+                                visibility = if (bodySettled) View.VISIBLE else View.INVISIBLE
+                            }
+                        },
+                        update = { container ->
+                            val targetVis = if (bodySettled) View.VISIBLE else View.INVISIBLE
+                            if (container.visibility != targetVis) container.visibility = targetVis
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    AgentBrowserEmptyAddress(state.url, state.loading, host.storageIsolated == true, startAddressEdit)
-                    state.agentAction?.let { action ->
-                        if (!state.agentPaused && state.handoff == null) {
-                            AgentBrowserActionOverlay(
-                                action = action,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                    if (!bodySettled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BODY)
+                                .background(scheme.surface),
+                        ) {
+                            val snapshot = transitionSnapshot
+                            if (snapshot != null && !snapshot.isRecycled) {
+                                val imageBitmap = remember(snapshot) { snapshot.asImageBitmap() }
+                                Image(
+                                    bitmap = imageBitmap,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillWidth,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    } else {
+                        AgentBrowserEmptyAddress(state.url, state.loading, host.storageIsolated == true, startAddressEdit)
+                        state.agentAction?.let { action ->
+                            if (!state.agentPaused && state.handoff == null) {
+                                AgentBrowserActionOverlay(
+                                    action = action,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                 }

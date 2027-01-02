@@ -10,6 +10,8 @@ import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import androidx.compose.runtime.rememberUpdatedState
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsOptionRow
@@ -521,8 +523,16 @@ internal fun TeamDotBuiltInPromptSheet(
     val isDefault = draft == DEFAULT_DOT_BUILTIN_TEMPLATE
     val dirty = draft != original
 
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
+    val focusMotion = rememberDsFocusOverlayState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val dismissWithMotion = { focusMotion.dismiss { latestDismiss() } }
+
+    DsFullScreenDialog(
+        onDismissRequest = { latestDismiss() },
+        focusOverlayMotion = focusMotion,
+    ) {
         DsPageFrame(
+            focusOverlayMotion = focusMotion,
             modifier = Modifier.imePadding(),
             overlayHeader = true,
             header = {
@@ -531,7 +541,7 @@ internal fun TeamDotBuiltInPromptSheet(
                         title = stringResource(R.string.team_dot_builtin_prompt_title),
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = onDismiss,
+                        onNavigateBack = dismissWithMotion,
                     ) {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Refresh,
