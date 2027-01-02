@@ -130,7 +130,7 @@ internal object MainDisplayActions {
         val swipe = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, w, h)
             ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
         val before = svc.mainDisplayChanges.value
-        val outcome = svc.gestureEngine.swipeAwait(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, 350L)
+        val outcome = svc.gestureEngine.swipeAwait(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, scrollSwipeDurationMs(args))
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")
         if (settle) svc.awaitMotionIdle(before)
         return text("Scrolled $direction.")

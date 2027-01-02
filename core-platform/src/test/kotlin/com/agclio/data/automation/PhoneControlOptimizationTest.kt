@@ -298,4 +298,22 @@ class PhoneControlOptimizationTest {
         assertTrue(runCatching { com.agclio.data.adb.touchDispatchReceipt(null) }.isFailure)
         assertTrue(runCatching { com.agclio.data.adb.touchDispatchReceipt(2) }.isFailure)
     }
+
+    @Test
+    fun filterTextFastPathOnlyTriggersOnCompactSingleWindowWithoutBenchmarkProfile() {
+        assertTrue(canUseFilterTextFastPath("发布", "", true, false))
+        assertFalse(canUseFilterTextFastPath(null, "", true, false))
+        assertFalse(canUseFilterTextFastPath("   ", "", true, false))
+        assertFalse(canUseFilterTextFastPath("发布", "hybrid", true, false))
+        assertFalse(canUseFilterTextFastPath("发布", "", false, false))
+        assertFalse(canUseFilterTextFastPath("发布", "", true, true))
+    }
+
+    @Test
+    fun scrollSwipeDurationDefaultsFastAndClampsBounds() {
+        assertEquals(DEFAULT_SCROLL_SWIPE_DURATION_MS, scrollSwipeDurationMs(JSONObject()))
+        assertEquals(80L, scrollSwipeDurationMs(JSONObject().put("duration_ms", 10)))
+        assertEquals(180L, scrollSwipeDurationMs(JSONObject().put("duration_ms", 180)))
+        assertEquals(2_000L, scrollSwipeDurationMs(JSONObject().put("duration_ms", 9_999)))
+    }
 }

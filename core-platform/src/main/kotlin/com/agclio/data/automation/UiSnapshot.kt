@@ -123,3 +123,15 @@ internal fun canShortCircuitTreeRead(
     cachedDisplayChanges >= 0L &&
     cachedDisplayChanges == currentDisplayChanges &&
     cachedElementCount > 0
+
+/**
+ * Use Android's in-process findAccessibilityNodeInfosByText(filter) fast path on unfiltered
+ * compact active-window queries when no benchmark tree_profile is requested. If the text query
+ * returns no matches (e.g., filtering by resource-id or hint), callers fall back to full DFS.
+ */
+internal fun canUseFilterTextFastPath(
+    filter: String?,
+    treeProfile: String,
+    compact: Boolean,
+    allWindows: Boolean,
+): Boolean = !filter.isNullOrBlank() && treeProfile.isBlank() && compact && !allWindows

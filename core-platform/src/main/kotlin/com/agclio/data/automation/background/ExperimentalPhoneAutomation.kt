@@ -22,6 +22,7 @@ import com.agclio.data.automation.PhoneAppMemory
 import com.agclio.data.automation.PhoneRefusal
 import com.agclio.data.automation.ScrollClaim
 import com.agclio.data.automation.TapMode
+import com.agclio.data.automation.scrollSwipeDurationMs
 import com.agclio.data.automation.tapMode
 import com.agclio.data.automation.awaitGuiCondition
 import com.agclio.data.automation.awaitDisplaySettle
@@ -438,8 +439,9 @@ internal object ExperimentalPhoneAutomation {
         val originY = (scope.height / 2f) - dy / 2f
         val swipePts = AutomationFrameGuard.clampedScrollSwipe(originX, originY, dx, dy, scope.width, scope.height)
             ?: return error(refusalMessage(PhoneRefusal.OUT_OF_BOUNDS, "Unable to compute in-bounds scroll swipe."))
+        val durationMs = scrollSwipeDurationMs(args)
         checkActive()
-        when (ExperimentalPhoneSession.injectSwipe(scope, swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, 350L)) {
+        when (ExperimentalPhoneSession.injectSwipe(scope, swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, durationMs)) {
             ExperimentalPhoneSession.DirectTouchOutcome.COMPLETED ->
                 return text("Scrolled independent display $direction.")
             ExperimentalPhoneSession.DirectTouchOutcome.FAILED ->
@@ -447,7 +449,7 @@ internal object ExperimentalPhoneAutomation {
             ExperimentalPhoneSession.DirectTouchOutcome.FALLBACK -> Unit
         }
         checkActive()
-        val outcome = gestureEngineFor(service, scope).swipeAwait(swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, 350L)
+        val outcome = gestureEngineFor(service, scope).swipeAwait(swipePts.fromX, swipePts.fromY, swipePts.toX, swipePts.toY, durationMs)
         if (outcome != GestureOutcome.COMPLETED) return gestureFailure(outcome, "Scroll swipe")
         return text("Scrolled independent display $direction.")
     }
