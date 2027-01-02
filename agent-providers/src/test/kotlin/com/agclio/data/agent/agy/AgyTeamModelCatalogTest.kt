@@ -47,4 +47,51 @@ class AgyTeamModelCatalogTest {
         }
         assertNull(rows)
     }
+
+    @Test fun freshCacheMissingExactModelRefreshesSameOwner() = runBlocking {
+        val reads = mutableListOf<Boolean>()
+        val rows = readScopedAgyTeamModels("work", { true }, requiredModelId = "MODEL_PLACEHOLDER_M401") { cache ->
+            reads += cache
+            if (cache) partialReceipt("atRestCached") else receipt("native")
+        }
+        assertEquals(listOf(true, false), reads)
+        assertEquals("MODEL_PLACEHOLDER_M401", rows?.last()?.id)
+    }
+
+    @Test fun freshCacheExactHitDoesNotRefresh() = runBlocking {
+        val reads = mutableListOf<Boolean>()
+        val rows = readScopedAgyTeamModels("work", { true }, requiredModelId = "MODEL_PLACEHOLDER_M556") { cache ->
+            reads += cache
+            check(cache)
+            partialReceipt("atRestCached")
+        }
+        assertEquals(listOf(true), reads)
+        assertEquals("MODEL_PLACEHOLDER_M556", rows?.single()?.id)
+    }
+
+    @Test fun confirmedNativeAbsenceIsDistinctFromCatalogFailure() = runBlocking {
+        suspend fun readWith(live: ProviderControlCatalogResponse?) =
+            readScopedAgyTeamModels("work", { true }, requiredModelId = "MODEL_PLACEHOLDER_M401") { cache ->
+                if (cache) partialReceipt("atRestCached") else live ?: error("transport failure")
+            }
+        assertEquals(listOf("MODEL_PLACEHOLDER_M556"), readWith(partialReceipt("native"))?.map { it.id })
+        assertNull(readWith(partialReceipt("atRestCached").copy(catalogError = "transport failure")))
+        assertNull(readWith(null))
+    }
+
+    @Test fun ownerChangeDuringRequiredModelRefreshDiscardsNativeResult() = runBlocking {
+        var current = true
+        val reads = mutableListOf<Boolean>()
+        val rows = readScopedAgyTeamModels("work", { current }, requiredModelId = "MODEL_PLACEHOLDER_M401") { cache ->
+            reads += cache
+            if (cache) partialReceipt("atRestCached") else { current = false; receipt("native") }
+        }
+        assertEquals(listOf(true, false), reads)
+        assertNull(rows)
+    }
+
+    private fun partialReceipt(source: String) =
+        receipt(source).let { it.copy(catalog = it.catalog.copy(nativeExt = Json.parseToJsonElement(
+            """{"models":[{"id":"MODEL_PLACEHOLDER_M556","displayName":"Gemini Helium (High)"}]}"""
+        ))) }
 }

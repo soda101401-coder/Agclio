@@ -78,15 +78,25 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             !profile.id.startsWith("agy-acp") &&
             AcpPreferences.get(app).selection(AgentKind.AGY) != "acp"
 
-    override suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile> {
-        if (filter != null && filter != AgentKind.AGY) return emptyList()
-        if (!binding.isLive()) return emptyList()
-        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" || !enabled(AgentKind.AGY)) {
+    override suspend fun profiles(binding: TeamRuntimeBinding, filter: AgentKind?): List<TeamMemberProfile> =
+        readProfiles(binding, filter, requiredModelId = null)
+
+    internal suspend fun profilesForDot(binding: TeamRuntimeBinding, modelId: String): List<TeamMemberProfile> =
+        readProfiles(binding, AgentKind.AGY, modelId.trim().takeIf(String::isNotEmpty))
+
+    private suspend fun readProfiles(binding: TeamRuntimeBinding, filter: AgentKind?, requiredModelId: String?): List<TeamMemberProfile> {
+        fun unavailable(): List<TeamMemberProfile> {
+            if (requiredModelId != null) throw TeamDispatchRefused("AGY native model catalog is unavailable for the current account/runtime")
             return emptyList()
+        }
+        if (filter != null && filter != AgentKind.AGY) return emptyList()
+        if (!binding.isLive()) return unavailable()
+        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" || !enabled(AgentKind.AGY)) {
+            return unavailable()
         }
         val ownsLocal = LocalServerManager.ownsAgyHub()
         if (!ownsLocal && !AgyBridgeService.instance.systemConnectionState.value.canSend) {
-            return emptyList()
+            return unavailable()
         }
 
         val models = try {
@@ -107,7 +117,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                             binding.isLive() && currentHost() === host && host.isAlive &&
                                 LocalServerManager.isCurrentAgyHubRpcBinding(owner) &&
                                 account == RustBridgeControlStore.controlAccountBinding(binding.profile, ProviderId.AGY, owner.runtimeId)
-                        }) { cacheOnly ->
+                        }, requiredModelId = requiredModelId) { cacheOnly ->
                             client.providerControls(binding.profile, ProviderId.AGY, runtimeId = owner.runtimeId,
                                 allowWake = !cacheOnly, cacheOnly = cacheOnly).getOrThrow()
                         }
@@ -121,8 +131,8 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { null } ?: return emptyList()
-        if (!binding.isLive()) return emptyList()
+        catch (_: Exception) { null } ?: return unavailable()
+        if (!binding.isLive()) return unavailable()
         if (models.isNotEmpty()) {
             AgyHubClient.updateModelRegistry(models)
         }

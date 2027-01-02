@@ -2,6 +2,7 @@ package com.agclio.data.agent.team
 
 import android.app.Application
 import com.agclio.data.agent.acp.AcpPreferences
+import com.agclio.data.agent.agy.AgyHubTeamProvider
 import com.agclio.data.agent.codex.CodexTeamProvider
 import com.agclio.data.agent.claude.ClaudeTeamProvider
 import com.agclio.data.local.AgentPersistentStorage
@@ -488,7 +489,8 @@ class DotGroupRuntime internal constructor(
                     // ACP preparation resolves the exact selected registry provider on Rust.
                     // Do not enumerate other providers or substitute a cached model/identity.
                     val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
-                    else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName,
+                    else resolveGroupProfile((if (provider is AgyHubTeamProvider) provider.profilesForDot(binding, modelId)
+                        else provider.profiles(binding, kind)).filter { it.available }, modelId, displayName,
                         exactNativeAgy = kind == AgentKind.AGY)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
                     val prompt = dotWorkConversationPrompt(initialPrompt(), pureChat, firstNativeTurn = true)
