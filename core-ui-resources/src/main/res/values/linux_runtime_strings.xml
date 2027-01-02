@@ -175,4 +175,5 @@
     <string name="linux_root_mode_cap_auto_with_root">Unlocked with Root</string>
     <string name="linux_root_mode_cap_a11y_subtitle">Optional: enable Android Accessibility directly via Root without ADB</string>
     <string name="linux_root_mode_enable_a11y_action">Enable</string>
+    <string name="linux_executor_retired_legacy">The old Linux executor has been retired. Existing files have not been changed.</string>
 </resources>

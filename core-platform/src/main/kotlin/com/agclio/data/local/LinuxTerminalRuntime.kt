@@ -31,56 +31,19 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     fun legacyInstalled(context: Context): Boolean =
         File(LocalEnvironmentManager.getPrefixDir(context), "var/lib/proot-distro/containers/$container/rootfs").isDirectory
 
+    /** Retired Termux containers remain on disk, but cannot launch a legacy executor. */
     internal fun launchCommand(
         executor: LinuxExecutor = LinuxExecutor.CREST,
         crestExecutable: String? = null,
         argv: List<String> = emptyList()
-    ): String {
-        val prepare = """
-        export TERMUX__PREFIX="${'$'}PREFIX" TERMUX__HOME="${'$'}HOME"
-        export TERMUX_APP__PACKAGE_NAME="${'$'}TERMUX_MAIN_PACKAGE_NAME"
-        unset PD_DOCKER_AUTH
-        export PATH="${'$'}PREFIX/bin:/system/bin"
-        rootfs="${'$'}PREFIX/var/lib/proot-distro/containers/$container/rootfs"
-        if [ ! -d "${'$'}rootfs" ]; then
-            printf '%s\n' 'Legacy Linux container is missing. Install an independent Linux environment in Settings.'
-            exit 1
-        fi
-        """.trimIndent()
-        val commandArguments = argv.joinToString(" ", transform = ::quoteShellArgument)
-        val command = when (executor) {
-            LinuxExecutor.CREST -> crestCommand(
-                LinuxEnvironmentManager.guestArgv(argv.ifEmpty { listOf("/bin/sh", "-l") })
-                    .joinToString(" ", transform = ::quoteShellArgument)
-            )
-            LinuxExecutor.AGCLIO_RT -> error("Agclio-RT is available only for independent Linux environments")
-            LinuxExecutor.BURROW -> error("Burrow is available only for independent Linux environments")
-            LinuxExecutor.ROOT -> error("Root Chroot is available only for independent Linux environments")
-        }
-        val preflight = if (executor == LinuxExecutor.CREST) crestPreflight(requireNotNull(crestExecutable)) else ""
-        return listOf("set -e", preflight, prepare, command).filter(String::isNotEmpty).joinToString("\n")
-    }
+    ): String = error("Legacy Linux execution is retired. Existing files have not been changed")
 
     fun startStdio(
         context: Context,
         executor: LinuxExecutor,
         argv: List<String>,
         redirectErrorStream: Boolean = false
-    ): RuntimeStdioProcess {
-        require(argv.isNotEmpty() && argv.first().isNotBlank())
-        require(legacyInstalled(context)) { "Legacy Linux container does not exist" }
-        require(isLegacyExecutorAvailable(context, executor)) { "Legacy Linux executor is unavailable" }
-        val appRuntime = RuntimeEnvironments.appRuntime(context)
-        val command = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv))
-        return appRuntime.startStdioProcess(
-            argv = command,
-            workingDir = appRuntime.homePath,
-            redirectErrorStream = redirectErrorStream
-        )
-    }
-
-    internal fun crestExecutable(context: Context) =
-        File(context.applicationInfo.nativeLibraryDir, "libcrest_chroot.so")
+    ): RuntimeStdioProcess = error("Legacy Linux execution is retired. Existing files have not been changed")
 
     companion object {
         private val packagedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -112,34 +75,6 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             }
     }
 
-    private fun crestPreflight(executable: String): String = """
-        crest=${quoteShellArgument(executable)}
-        if [ ! -x "${'$'}crest" ]; then
-            printf '%s\n' 'Crest-Chroot executable is unavailable in this APK.' >&2
-            exit 126
-        fi
-        if ! probe=${'$'}(env -u LD_PRELOAD -u LD_LIBRARY_PATH "${'$'}crest" --probe 2>&1); then
-            printf '%s\n' "${'$'}probe" >&2
-            exit 125
-        fi
-        if ! printf '%s\n' "${'$'}probe" | grep -q 'primary in-process tier: LIKELY VIABLE' ||
-           ! printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS'; then
-            printf '%s\n' 'Crest-Chroot is incompatible with the current Android process.' "${'$'}probe" >&2
-            exit 125
-        fi
-    """.trimIndent()
-
-    private fun crestCommand(commandArguments: String): String = """
-        if [ -d "${'$'}rootfs/.l2s" ] &&
-           [ -n "${'$'}(find "${'$'}rootfs/.l2s" -mindepth 1 -print -quit)" ]; then
-            printf '%s\n' 'This legacy rootfs contains hardlink metadata and cannot be opened here. Existing files were not changed.' >&2
-            exit 125
-        fi
-        exec env -u LD_PRELOAD -u LD_LIBRARY_PATH "${'$'}crest" \
-            --fake-id=0:0 --work-dir /root --env HOME=/root \
-            --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            "${'$'}rootfs" $commandArguments
-    """.trimIndent()
 
 }
 
