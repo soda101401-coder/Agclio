@@ -68,8 +68,10 @@ internal data class TeamDotMessageMenuTarget(
     val sourceBubbleBounds: Rect? = null,
 )
 
+private val ReplySnippetWhitespaceRegex = Regex("\\s+")
+
 internal fun buildReplySnippet(raw: String, maxChars: Int = 80): String {
-    val normalized = raw.trim().replace(Regex("\\s+"), " ")
+    val normalized = raw.trim().replace(ReplySnippetWhitespaceRegex, " ")
     return if (normalized.length <= maxChars) normalized else normalized.take(maxChars - 1) + "…"
 }
 

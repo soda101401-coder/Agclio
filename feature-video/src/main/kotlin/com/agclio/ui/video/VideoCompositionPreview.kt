@@ -240,7 +240,7 @@ internal fun VideoCompositionPreviewStage(
             .dsSurfaceInnerRim(shape = stageShape, tier = DsSurfaceRimTier.TACTILE, enabled = true),
         contentAlignment = Alignment.Center,
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .aspectRatio(targetRatio, matchHeightConstraintsFirst = targetRatio < 1f)

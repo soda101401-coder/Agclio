@@ -90,9 +90,10 @@ internal class SlidingPillShadow {
     private var blurRadius = Float.NaN
 
     fun paintAt(radius: Float, color: Int): Paint {
-        if (radius != blurRadius) {
-            paint.maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
-            blurRadius = radius
+        val quantized = (radius * 2f).roundToInt().coerceAtLeast(1) * 0.5f
+        if (quantized != blurRadius) {
+            paint.maskFilter = BlurMaskFilter(quantized, BlurMaskFilter.Blur.NORMAL)
+            blurRadius = quantized
         }
         paint.color = color
         return paint

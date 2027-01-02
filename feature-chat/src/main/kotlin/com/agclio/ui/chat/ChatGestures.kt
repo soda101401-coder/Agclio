@@ -4,6 +4,9 @@ import com.agclio.core.resources.R
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.BrandLogoSizes
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.horizontalDrag
@@ -380,12 +383,16 @@ internal fun MessageAnchorScrubber(
             }
         }
     }
-    LaunchedEffect(listState.isScrollInProgress, dragging, panelOpen, interaction) {
-        if (listState.isScrollInProgress || dragging || panelOpen) visible = true
-        else {
-            delay(1600)
-            visible = false
-        }
+    LaunchedEffect(listState, dragging, panelOpen, interaction) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collectLatest { scrolling ->
+                if (scrolling || dragging || panelOpen) visible = true
+                else {
+                    delay(1600)
+                    visible = false
+                }
+            }
     }
     val haptic = LocalHapticFeedback.current
     val description = stringResource(R.string.agclio_gesture_timeline)
@@ -401,7 +408,9 @@ internal fun MessageAnchorScrubber(
         label = "message_anchor_expansion"
     )
     val preview = remember(listState) { MutableTransitionState(false) }
-    preview.targetState = dragging && !panelOpen
+    LaunchedEffect(preview, dragging, panelOpen) {
+        preview.targetState = dragging && !panelOpen
+    }
     // Release jumps immediately. Retain the exact prompt only until the visual exit is done.
     if (!dragging && preview.isIdle && !preview.currentState && dragAnchors.isNotEmpty()) {
         SideEffect { if (!dragging) dragAnchors = emptyList() }

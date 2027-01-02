@@ -93,7 +93,7 @@ internal fun IdeNavigationDrawerSheet(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .imePadding()
+                    .then(if (isVisible && drawerState.isOpen) Modifier.imePadding() else Modifier)
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

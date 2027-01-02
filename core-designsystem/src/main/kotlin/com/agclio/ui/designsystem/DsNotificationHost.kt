@@ -326,8 +326,9 @@ private fun DsNotificationContent(
     val maxDetailHeight = (screenHeightDp * 0.30f).dp.coerceIn(120.dp, 220.dp)
     val minDismissThresholdPx = with(density) { 28.dp.toPx() }
     val defaultCardHeightPx = with(density) { 52.dp.toPx() }
-    var cardHeightPx by remember(frame) { mutableFloatStateOf(defaultCardHeightPx) }
-    val dismissThresholdPx = (cardHeightPx * Ios27Motion.BannerDismissFraction).coerceAtLeast(minDismissThresholdPx)
+    val cardHeightPxRef = remember(frame) { androidx.compose.ui.node.Ref<Float>().apply { value = defaultCardHeightPx } }
+    fun currentDismissThresholdPx(): Float =
+        ((cardHeightPxRef.value ?: defaultCardHeightPx) * Ios27Motion.BannerDismissFraction).coerceAtLeast(minDismissThresholdPx)
     val maxPullPx = with(density) { Ios27Motion.BannerPullExtent.toPx() }
     val dismissVelocityPx = with(density) { Ios27Motion.BannerDismissVelocityDpPerSec.dp.toPx() }
     val data = frame.data
@@ -415,7 +416,7 @@ private fun DsNotificationContent(
                     maxDetailHeight = maxDetailHeight,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = if (windowMoves) DS_POPOVER_SHADOW_INSET else 4.dp)
-                        .onSizeChanged { if (it.height > 0) cardHeightPx = it.height.toFloat() }
+                        .onSizeChanged { if (it.height > 0) cardHeightPxRef.value = it.height.toFloat() }
                         .graphicsLayer {
                             val offset = frame.dragPx
                             if (!windowMoves) translationY = offset
@@ -426,14 +427,14 @@ private fun DsNotificationContent(
                             when {
                                 !interactive -> Modifier.clearAndSetSemantics {}
                                 expanded -> Modifier
-                                else -> Modifier.pointerInput(frame, dismissThresholdPx, maxPullPx, dismissVelocityPx) {
+                                else -> Modifier.pointerInput(frame, minDismissThresholdPx, defaultCardHeightPx, maxPullPx, dismissVelocityPx) {
                                     val velocityTracker = VelocityTracker()
-                                    val maxUpDragPx = -dismissThresholdPx * 2.4f
                                     var rawDragPx = 0f
                                     detectVerticalDragGestures(
                                         onDragStart = {
                                             dragging = true
                                             releaseVelocityPx = 0f
+                                            val maxUpDragPx = -currentDismissThresholdPx() * 2.4f
                                             rawDragPx = if (frame.dragPx > 0f) {
                                                 Ios27Motion.inverseRubberBand(frame.dragPx, maxPullPx)
                                             } else {
@@ -443,6 +444,7 @@ private fun DsNotificationContent(
                                         },
                                         onVerticalDrag = { change, amount ->
                                             if (frame.accepts(state.currentSnackbarData)) {
+                                                val maxUpDragPx = -currentDismissThresholdPx() * 2.4f
                                                 rawDragPx = (rawDragPx + amount).coerceAtLeast(maxUpDragPx)
                                                 velocityTracker.addPosition(change.uptimeMillis, Offset(0f, rawDragPx))
                                                 frame.dragPx = if (rawDragPx > 0f) {
@@ -454,7 +456,7 @@ private fun DsNotificationContent(
                                         },
                                         onDragEnd = {
                                             val vy = velocityTracker.calculateVelocity().y
-                                            if (frame.dragPx <= -dismissThresholdPx || vy <= -dismissVelocityPx) {
+                                            if (frame.dragPx <= -currentDismissThresholdPx() || vy <= -dismissVelocityPx) {
                                                 releaseVelocityPx = 0f
                                                 frame.finish(state.currentSnackbarData)
                                             } else {

@@ -340,7 +340,7 @@ private fun FileExplorerBody(config: FileExplorerConfig) {
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .displayCutoutPadding()
-                            .imePadding()
+                            .then(if (isVisible) Modifier.imePadding() else Modifier)
                     ) {
                         if (inDialog) {
                             com.agclio.ui.components.AppNotificationSnackbarHost(state = state.snackbar)

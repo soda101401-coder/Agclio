@@ -68,6 +68,7 @@ internal enum class CommandFilter(val label: String) { PROJECT("项目"), GLOBAL
 
 @Composable
 internal fun CommandsView(
+    isVisible: Boolean = true,
     folder: String,
     activeProjectPath: String?,
     ideProjects: List<String>,
@@ -95,7 +96,7 @@ internal fun CommandsView(
     val hiddenIdeOnly = projectConfigs.size - usableProject.size
     val suggestedCount = suggested.sumOf { it.templates.size }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding().displayCutoutPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().displayCutoutPadding().then(if (isVisible) Modifier.imePadding() else Modifier)) {
         FolderRow(folder, activeProjectPath, ideProjects, recent, onPickFolder, onBrowse)
 
         DsAdaptiveSlidingSelector(

@@ -12,12 +12,14 @@ internal fun confirmedAgyQuickSummary(status: ProviderAuthStatus?, generation: S
     return projectScopedAgyQuotaSummary(status, generation, null, null)
 }
 
+private val QuotaTokenSplitRegex = Regex("[^a-z0-9]+")
+
 /** This is a presentation preference, not a change to AGY native quota inventory. */
 internal fun agyQuickQuotaGroups(summary: QuotaSummaryResponse?): List<QuotaGroup> =
     AgyQuotaGroups.groups(summary).filterNot { group ->
         // Includes the native historical Claude/GPT shared bucket, not unrelated
         // groups merely mentioning Claude in descriptive text.
-        (group.id + " " + group.title).lowercase().split(Regex("[^a-z0-9]+")).contains("claude")
+        (group.id + " " + group.title).lowercase().split(QuotaTokenSplitRegex).contains("claude")
     }
 
 internal fun agyQuickModelWindows(

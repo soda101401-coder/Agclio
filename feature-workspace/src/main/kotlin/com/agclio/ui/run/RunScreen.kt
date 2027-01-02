@@ -297,6 +297,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                     )
                     RunScreenTab.PREVIEW -> DesignPreviewPanel(runs,isVisible,designTarget,designTargetStillSelected,onSendToChat)
                     RunScreenTab.COMMANDS -> CommandsView(
+                    isVisible = isVisible,
                     folder = folder,
                     activeProjectPath = activeProjectPath,
                     ideProjects = ideProjectPaths,

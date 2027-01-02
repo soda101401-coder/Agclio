@@ -250,17 +250,17 @@ internal fun LocalTerminalFloatingTabPill(
     val configuration = LocalConfiguration.current
     var dragOffsetX by dragOffsetXState
     var dragOffsetY by dragOffsetYState
-    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+    val pillSizeRef = remember { androidx.compose.ui.node.Ref<IntSize>() }
     var isTabsMenuExpanded by remember { mutableStateOf(false) }
     var showAdvancedTerminals by remember { mutableStateOf(false) }
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val horizontalMarginPx = with(density) { 20.dp.toPx() }
-    val verticalMarginPx = with(density) { 80.dp.toPx() }
-    val minX by rememberUpdatedState(-(screenWidthPx - pillSize.width - horizontalMarginPx).coerceAtLeast(0f))
+    val screenWidthPx by rememberUpdatedState(with(density) { configuration.screenWidthDp.dp.toPx() })
+    val screenHeightPx by rememberUpdatedState(with(density) { configuration.screenHeightDp.dp.toPx() })
+    val horizontalMarginPx by rememberUpdatedState(with(density) { 20.dp.toPx() })
+    val verticalMarginPx by rememberUpdatedState(with(density) { 80.dp.toPx() })
     val maxX = 0f
     val minY = 0f
-    val maxY by rememberUpdatedState((screenHeightPx - pillSize.height - verticalMarginPx).coerceAtLeast(0f))
+    fun currentMinX(): Float = -(screenWidthPx - (pillSizeRef.value?.width ?: 0) - horizontalMarginPx).coerceAtLeast(0f)
+    fun currentMaxY(): Float = (screenHeightPx - (pillSizeRef.value?.height ?: 0) - verticalMarginPx).coerceAtLeast(0f)
 
     val pillShape = RoundedCornerShape(AgclioDesign.radii.lg)
     val isDark = isAppInDarkTheme()
@@ -269,8 +269,8 @@ internal fun LocalTerminalFloatingTabPill(
             .statusBarsPadding()
             .displayCutoutPadding()
             .padding(top = 8.dp, end = 10.dp)
-            .onSizeChanged { pillSize = it }
-            .offset { IntOffset(dragOffsetX.coerceIn(minX, maxX).roundToInt(), dragOffsetY.coerceIn(minY, maxY).roundToInt()) }
+            .onSizeChanged { pillSizeRef.value = it }
+            .offset { IntOffset(dragOffsetX.coerceIn(currentMinX(), maxX).roundToInt(), dragOffsetY.coerceIn(minY, currentMaxY()).roundToInt()) }
             .dsElasticPress(highlightShape = pillShape)
             .dsFloatingControlElevation(shape = pillShape, isDark = isDark)
             .clip(pillShape)
@@ -279,8 +279,8 @@ internal fun LocalTerminalFloatingTabPill(
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(minX, maxX)
-                    dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minY, maxY)
+                    dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(currentMinX(), maxX)
+                    dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minY, currentMaxY())
                 }
             }
     ) {

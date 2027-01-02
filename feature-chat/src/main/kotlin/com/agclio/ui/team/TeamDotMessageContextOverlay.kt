@@ -433,19 +433,21 @@ private fun TeamDotLiftedBubblePart(
     onBoundsReady: (Rect) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    var bounds by remember(messageId) { mutableStateOf<Rect?>(null) }
+    val boundsRef = remember(messageId) { androidx.compose.ui.node.Ref<Rect>() }
     Box(
         modifier = Modifier.onGloballyPositioned { coords ->
             coords.gestureScreenBounds()?.let { measured ->
-                bounds = measured
-                onBoundsReady(measured)
+                if (boundsRef.value != measured) {
+                    boundsRef.value = measured
+                    onBoundsReady(measured)
+                }
             }
         },
     ) {
         Box(
             modifier = Modifier.graphicsLayer {
                 transformOrigin = pivot
-                val rect = bounds
+                val rect = boundsRef.value
                 val p = progressProvider().coerceIn(0f, 1f)
                 if (!reduced && rect != null) {
                     val uniformScale = 1f + 0.02f * p

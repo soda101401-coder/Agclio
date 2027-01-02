@@ -53,6 +53,8 @@ internal fun buildMentionTaskTitle(prompt: String): String {
     return if (firstLine.length <= 72) firstLine else firstLine.take(71).trimEnd() + "…"
 }
 
+private val MentionWhitespaceRegex = Regex("\\s+")
+
 internal fun buildMentionHandoffContext(messages: List<ChatMessage>): String? {
     val recent = messages
         .filter { (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && it.content.isNotBlank() }
@@ -61,7 +63,7 @@ internal fun buildMentionHandoffContext(messages: List<ChatMessage>): String? {
     val builder = StringBuilder("Recent conversation context:\n")
     for (msg in recent) {
         val speaker = if (msg.role == MessageRole.USER) "User" else "Assistant"
-        val cleaned = msg.content.trim().replace(Regex("\\s+"), " ")
+        val cleaned = msg.content.trim().replace(MentionWhitespaceRegex, " ")
         val snippet = if (cleaned.length <= 360) cleaned else cleaned.take(359).trimEnd() + "…"
         val line = "- $speaker: $snippet\n"
         if (builder.length + line.length > 1600) break
