@@ -144,7 +144,13 @@ internal fun ExecutionRecordDetails(
             block?.isVisibleInChat() != false
         }
     }
-    val mergedDiffs = remember(visibleRecords) { mergeTurnFileDiffs(visibleRecords) }
+    // CompletedTools.records have already passed the turn diff projection before folding.
+    // The Changes tab filters the same immutable records; do not merge them a second time.
+    val mergedDiffs = remember(visibleRecords) {
+        visibleRecords.filter { item ->
+            item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff
+        }
+    }
     val hasChanges = mergedDiffs.isNotEmpty()
     var selectedTab by remember(hasChanges) { mutableStateOf(ExecutionGhostTab.STEPS) }
     val activeTab = if (hasChanges) selectedTab else ExecutionGhostTab.STEPS
@@ -333,37 +339,3 @@ private fun ExecutionGhostTabItem(
     }
 }
 
-private fun mergeTurnFileDiffs(records: List<ChatFeedItem>): List<ChatFeedItem> {
-    val diffItems = records.mapNotNull { item ->
-        val structured = item as? ChatFeedItem.Structured ?: return@mapNotNull null
-        val diff = structured.block as? StructuredBlock.FileDiff ?: return@mapNotNull null
-        structured to diff
-    }
-    if (diffItems.isEmpty()) return emptyList()
-    if (diffItems.size == 1) return listOf(diffItems.single().first)
-    val grouped = LinkedHashMap<String, MutableList<com.agclio.domain.model.FileDiffEntry>>()
-    diffItems.forEach { (_, diff) ->
-        diff.entries.forEach { entry ->
-            val key = entry.path.trim().ifBlank { "未命名文件" }
-            grouped.getOrPut(key) { mutableListOf() }.add(entry)
-        }
-    }
-    val mergedEntries = mergeGroupedFileDiffEntries(grouped)
-    val firstItem = diffItems.first().first
-    val firstBlock = diffItems.first().second
-    val lastBlock = diffItems.last().second
-    val mergedStatus = when {
-        diffItems.any { it.second.status.isActive } -> com.agclio.domain.model.ExecutionState.RUNNING
-        diffItems.any { it.second.status == com.agclio.domain.model.ExecutionState.FAILED } -> com.agclio.domain.model.ExecutionState.FAILED
-        else -> lastBlock.status
-    }
-    val mergedBlock = StructuredBlock.FileDiff(
-        id = "merged_diff_${firstBlock.id}",
-        sequence = firstBlock.sequence,
-        timestampMs = lastBlock.timestampMs,
-        status = mergedStatus,
-        entries = mergedEntries,
-        summary = "本轮文件变更汇总（${mergedEntries.size} 个文件）"
-    )
-    return listOf(firstItem.copy(block = mergedBlock))
-}

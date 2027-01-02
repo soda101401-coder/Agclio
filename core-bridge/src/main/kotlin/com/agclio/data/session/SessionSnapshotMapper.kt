@@ -14,6 +14,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AiModel
 import com.agclio.domain.model.AgentRunPhase
 import com.agclio.domain.model.AgentRunSnapshot
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ChoiceOption
@@ -669,23 +670,35 @@ fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): Session
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
     val agyCloudPresentation = hasAgyCloudPresentation()
-    val turnSummariesByMsgId = canonicalMeta.turnSummaries
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { summaries ->
-            buildMap(summaries.size * 2) {
-                for (summary in summaries) {
-                    summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { put(it, summary) }
-                    if (summary.firstAssistantMessageId.isNotBlank()) put(summary.firstAssistantMessageId, summary)
-                }
-            }
-        }
+    val turnSummariesByMsgId = canonicalMeta.turnSummaries.indexTurnFeedSummaries()
+    val turnFeedAuthority = canonicalMeta.turnSummaries.hasCompleteTurnFeedProjection()
     val projected = messages.map { msg ->
-        val mapped = msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation)
-        val summary = turnSummariesByMsgId?.get(msg.id)
-        if (summary != null) mapped.copy(turnFeedSummary = summary) else mapped
+        msg.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation)
+            .withTurnFeedSummary(turnSummariesByMsgId[msg.id], turnFeedAuthority)
     }
     return finalizeChatMessageRows(projected)
 }
+
+/** The same native receipt binding is used by full history and the incremental transcript. */
+internal fun List<CanonicalTurnFeedSummary>?.indexTurnFeedSummaries(): Map<String, CanonicalTurnFeedSummary> {
+    if (isNullOrEmpty()) return emptyMap()
+    return buildMap(size * 3) {
+        for (summary in this@indexTurnFeedSummaries) {
+            summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { put(it, summary) }
+            if (summary.firstAssistantMessageId.isNotBlank()) put(summary.firstAssistantMessageId, summary)
+            if (summary.lastAssistantMessageId.isNotBlank()) put(summary.lastAssistantMessageId, summary)
+        }
+    }
+}
+
+internal fun List<CanonicalTurnFeedSummary>?.hasCompleteTurnFeedProjection(): Boolean =
+    this != null && all { it.diffProjectionComplete }
+
+internal fun ChatMessage.withTurnFeedSummary(
+    summary: CanonicalTurnFeedSummary?,
+    authoritative: Boolean,
+): ChatMessage = if (turnFeedSummary == summary && nativeTurnFeedProjection == authoritative) this
+    else copy(turnFeedSummary = summary, nativeTurnFeedProjection = authoritative)
 
 internal fun SessionMessage.isRustFoldedClaudeChild(): Boolean =
     ((meta as? JsonObject)?.get("foldedIntoParentToolId") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true

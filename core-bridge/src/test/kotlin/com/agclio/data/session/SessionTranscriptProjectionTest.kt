@@ -2,6 +2,7 @@ package com.agclio.data.session
 
 import com.agclio.data.agent.ChatSessionStore
 import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.CanonicalTurnFeedSummary
 import com.agclio.domain.model.StructuredBlock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,53 @@ class SessionTranscriptProjectionTest {
             meta = buildJsonObject { put("inputRaw", "{\"command\":\"ls\"}"); put("durationMs", 24) }
         )), blocks = listOf(MessageBlock.Reasoning("Reasoned $i"), MessageBlock.ToolCall("tool-$i"), MessageBlock.Text("Completed step $i"))
     )
+
+    @Test fun canonicalTurnReceiptsReachTheIncrementalTranscriptAndInvalidateOnlyAnchors() {
+        val user = SessionMessage("prompt", "user", "go")
+        val first = toolMessage(1)
+        val tail = SessionMessage("tail", "assistant", "", turnId = "active", streaming = true)
+        val original = CanonicalTurnFeedSummary("prompt", first.id, tail.id, completedStepCount = 1,
+            diffProjectionComplete = true)
+        var snap = snapshot(ProviderId.CODEX, listOf(user, first, toolMessage(2), tail)).let {
+            it.copy(canonicalMeta = it.canonicalMeta.copy(turnSummaries = listOf(original)))
+        }
+        var mapped = 0
+        val projector = SessionTranscriptProjection { row, id, approvals, provider, cloud ->
+            mapped++
+            row.toChatMessage(id, approvals, provider, cloud)
+        }
+        val initial = projector.project(snap)
+        assertEquals(snap.projectChatMessages(), initial)
+        assertEquals(original, initial[0].turnFeedSummary)
+        assertEquals(original, initial[1].turnFeedSummary)
+        assertNull(initial[2].turnFeedSummary)
+        assertTrue(initial[2].nativeTurnFeedProjection)
+        assertEquals(original, initial[3].turnFeedSummary)
+        mapped = 0
+        snap = snap.applyEnvelope(SessionEventEnvelope(snap.key, snap.bridgeEpoch, snap.revision + 1, 21,
+            SessionDelta.MessageAppend("tail", "assistant", "active", "one")))
+        val streamed = projector.project(snap)
+        assertEquals(1, mapped)
+        assertSame(initial[0], streamed[0])
+        assertSame(initial[1], streamed[1])
+        assertSame(initial[2], streamed[2])
+        assertEquals(snap.projectChatMessages(), streamed)
+        mapped = 0
+        val next = original.copy(completedStepCount = 2)
+        snap = snap.copy(canonicalMeta = snap.canonicalMeta.copy(turnSummaries = listOf(next)))
+        val revised = projector.project(snap)
+        assertEquals(0, mapped)
+        assertEquals(next, revised[0].turnFeedSummary)
+        assertEquals(next, revised[1].turnFeedSummary)
+        assertSame(streamed[2], revised[2])
+        assertEquals(next, revised[3].turnFeedSummary)
+        assertEquals(snap.projectChatMessages(), revised)
+        val cleared = snap.copy(canonicalMeta = snap.canonicalMeta.copy(turnSummaries = emptyList()))
+        val clearedRows = projector.project(cleared)
+        assertTrue(clearedRows.all { it.nativeTurnFeedProjection && it.turnFeedSummary == null })
+        val oldRemote = cleared.copy(canonicalMeta = cleared.canonicalMeta.copy(turnSummaries = null))
+        assertTrue(projector.project(oldRemote).all { !it.nativeTurnFeedProjection && it.turnFeedSummary == null })
+    }
 
     @Test fun realReducerSingleRowUpdatesMapOnlyChangedHistoryAndRemainEquivalent() {
         val history = List(1200, ::toolMessage).toMutableList()

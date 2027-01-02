@@ -173,19 +173,28 @@ object ChatFeedCache {
             val policy: ChatDisplayPolicy,
             val expanded: Set<String>,
             val minimum: Int,
-            val turnSummaries: Map<String, CanonicalTurnFeedSummary>,
+            val turnSummaries: Map<String, CanonicalTurnFeedSummary?>,
             val items: List<ChatFeedItem>,
         )
 
-        private fun buildTurnSummaryIndex(): Map<String, CanonicalTurnFeedSummary> {
+        private fun buildTurnSummaryIndex(): Map<String, CanonicalTurnFeedSummary?> {
             val msgs = retainedMessages ?: return emptyMap()
-            var map: HashMap<String, CanonicalTurnFeedSummary>? = null
+            var map: HashMap<String, CanonicalTurnFeedSummary?>? = null
             for (msg in msgs) {
-                val summary = msg.turnFeedSummary ?: continue
-                val target = map ?: HashMap<String, CanonicalTurnFeedSummary>().also { map = it }
-                summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { target["user_$it"] = summary }
-                if (summary.firstAssistantMessageId.isNotBlank()) target[summary.firstAssistantMessageId] = summary
-                if (summary.lastAssistantMessageId.isNotBlank()) target[summary.lastAssistantMessageId] = summary
+                val summary = msg.turnFeedSummary
+                if (summary == null && !msg.nativeTurnFeedProjection) continue
+                val target = map ?: HashMap<String, CanonicalTurnFeedSummary?>().also { map = it }
+                if (msg.nativeTurnFeedProjection) {
+                    // Presence of a null value is a current-protocol receipt without
+                    // a turn summary, not permission to parse the tool JSON again.
+                    if (msg.id !in target) target[msg.id] = null
+                    if (msg.role == MessageRole.USER && "user_${msg.id}" !in target) target["user_${msg.id}"] = null
+                }
+                if (summary != null) {
+                    summary.turnAnchorMessageId?.takeIf(String::isNotBlank)?.let { target["user_$it"] = summary }
+                    if (summary.firstAssistantMessageId.isNotBlank()) target[summary.firstAssistantMessageId] = summary
+                    if (summary.lastAssistantMessageId.isNotBlank()) target[summary.lastAssistantMessageId] = summary
+                }
             }
             return map ?: emptyMap()
         }

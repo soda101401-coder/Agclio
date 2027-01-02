@@ -717,7 +717,7 @@ impl SessionStore {
                         | SessionDelta::ThoughtAppend { .. }
                 ) {
                     let derived_turns = feed_projection::derive_turn_summaries(&slot.snapshot);
-                    slot.snapshot.canonical_meta.turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
+                    slot.snapshot.canonical_meta.turn_summaries = Some(derived_turns);
                 }
             }
             if let Some(prices_complete) = usage_prices_complete {
@@ -1890,7 +1890,7 @@ fn apply_delta_to_snapshot_with_fold_rows(
                 canonical_owner_generation(snapshot.key.provider, &snapshot.native_ext);
             let execution_id = canonical_execution_id(&snapshot.native_ext);
             let derived_turns = feed_projection::derive_turn_summaries(snapshot);
-            let turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
+            let turn_summaries = Some(derived_turns);
             snapshot.canonical_meta = canonical_meta.clone();
             snapshot.canonical_meta.provider_presentation = presentation;
             snapshot.canonical_meta.run_projection = run_proj;
@@ -2084,7 +2084,7 @@ pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {
     let owner_generation = canonical_owner_generation(snapshot.key.provider, ext);
     let execution_id = canonical_execution_id(ext);
     let derived_turns = feed_projection::derive_turn_summaries(snapshot);
-    let turn_summaries = (!derived_turns.is_empty()).then_some(derived_turns);
+    let turn_summaries = Some(derived_turns);
 
     snapshot.canonical_meta = SessionCanonicalMeta {
         runtime_id,

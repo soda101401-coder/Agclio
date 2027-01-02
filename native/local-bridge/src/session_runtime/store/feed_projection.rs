@@ -51,6 +51,9 @@ pub struct CanonicalTurnFeedSummary {
     pub merged_file_diffs: Vec<CanonicalFileDiffEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_status: Option<String>,
+    /// True for the current wire contract. Older persisted/remote receipts default false.
+    #[serde(default)]
+    pub diff_projection_complete: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +260,12 @@ fn is_supplement_user_message(msg: &SessionMessage) -> bool {
         .get("isSupplement")
         .and_then(Value::as_bool)
         .unwrap_or(false)
+        || msg.meta["tags"].as_array().is_some_and(|tags|
+            tags.iter().any(|tag| tag.as_str() == Some("agclio:steer")))
+}
+
+fn is_turn_boundary(msg: &SessionMessage) -> bool {
+    msg.role == "summary" || (msg.role == "user" && !is_supplement_user_message(msg))
 }
 
 fn re_edit_line_range() -> &'static Regex {
@@ -290,9 +299,9 @@ fn json_raw_str<'a>(obj: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn json_i32(obj: &Value, key: &str) -> Option<i32> {
-    obj.get(key)
-        .and_then(Value::as_i64)
-        .and_then(|v| i32::try_from(v).ok())
+    obj.get(key).and_then(|v| {
+        v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok())
+    }).and_then(|v| i32::try_from(v).ok())
 }
 
 fn count_unified_diff_lines(diff: &str) -> Option<(i32, i32)> {
@@ -319,11 +328,8 @@ fn extract_native_file_diffs(tool: &ToolRecord) -> Vec<CanonicalFileDiffEntry> {
     let Some(meta) = tool.meta.as_object() else {
         return Vec::new();
     };
-    let raw_diffs = meta
-        .get("diffs")
-        .or_else(|| meta.get("fileChanges"))
-        .or_else(|| meta.get("changes"))
-        .and_then(Value::as_array);
+    let raw_diffs = ["diffs", "fileChanges", "changes"]
+        .into_iter().find_map(|key| meta.get(key).and_then(Value::as_array));
     if let Some(arr) = raw_diffs {
         return arr
             .iter()
@@ -509,10 +515,25 @@ fn extract_edit_tool_diffs(tool: &ToolRecord, state: ExecState) -> Vec<Canonical
         }
     }
 
+    // Native records also carry input/arguments as a structured object. Kotlin's
+    // legacy ToolCall mapper used to serialize that object back to JSON just to
+    // parse it for the diff. Read the same original fields directly here.
     let input_obj = input_raw
         .filter(|s| s.starts_with('{'))
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .filter(Value::is_object);
+    let input_obj = input_obj.as_ref().or_else(|| {
+        if input_raw.is_some() { return None; }
+        tool.meta.get("input").filter(|v| !v.is_null())
+            .or_else(|| tool.meta.get("arguments"))
+            .filter(|v| v.is_object())
+    });
+    if let Some(patch) = input_obj.and_then(|obj| obj.get("input").or_else(|| obj.get("patch")))
+        .and_then(Value::as_str).filter(|s| s.contains("*** Begin Patch"))
+    {
+        let entries = parse_apply_patch_entries(patch);
+        if !entries.is_empty() { return entries; }
+    }
     let lower_name = tool.name.to_ascii_lowercase();
     let is_write = matches!(
         lower_name.as_str(),
@@ -520,7 +541,7 @@ fn extract_edit_tool_diffs(tool: &ToolRecord, state: ExecState) -> Vec<Canonical
     );
     let path = extract_meta_first_path(&tool.meta)
         .or_else(|| {
-            input_obj.as_ref().and_then(|obj| {
+            input_obj.and_then(|obj| {
                 [
                     "file_path",
                     "notebook_path",
@@ -556,7 +577,7 @@ fn extract_edit_tool_diffs(tool: &ToolRecord, state: ExecState) -> Vec<Canonical
 
     let mut from_input: Option<(&'static str, i32, i32, String)> = None;
     if unified.is_none() && inline.is_none() {
-        if let Some(obj) = input_obj.as_ref() {
+        if let Some(obj) = input_obj {
             if is_write {
                 if let Some(content) = obj
                     .get("content")
@@ -579,6 +600,7 @@ fn extract_edit_tool_diffs(tool: &ToolRecord, state: ExecState) -> Vec<Canonical
                     .get("edits")
                     .or_else(|| obj.get("ReplacementChunks"))
                     .and_then(Value::as_array)
+                    .filter(|arr| !arr.is_empty())
                 {
                     for elem in arr {
                         if let (Some(old), Some(new)) = (
@@ -725,6 +747,10 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
     let msgs = &snapshot.messages;
 
     while idx < msgs.len() {
+        if msgs[idx].role == "summary" {
+            idx += 1;
+            continue;
+        }
         let mut turn_anchor: Option<String> = None;
         if msgs[idx].role == "user" && !is_supplement_user_message(&msgs[idx]) {
             turn_anchor = Some(msgs[idx].id.clone());
@@ -732,7 +758,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
         }
         let start = idx;
         while idx < msgs.len() {
-            if msgs[idx].role == "user" && !is_supplement_user_message(&msgs[idx]) {
+            if is_turn_boundary(&msgs[idx]) {
                 break;
             }
             idx += 1;
@@ -746,6 +772,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
         let mut notice_count = 0u32;
         let mut failure_count = 0u32;
         let mut is_running = false;
+        let mut saw_tool_record = false;
 
         let mut cat_order: Vec<&'static str> = Vec::new();
         let mut cat_counts: HashMap<&'static str, u32> = HashMap::new();
@@ -758,7 +785,9 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
         let mut diff_has_failed = false;
 
         for msg in turn_slice {
-            if msg.role != "assistant" {
+            if msg.role != "assistant" ||
+                (snapshot.key.provider == crate::session_runtime::types::ProviderId::Claude &&
+                    msg.meta["foldedIntoParentToolId"].as_str().is_some_and(|id| !id.trim().is_empty())) {
                 continue;
             }
             if first_assistant_id.is_none() {
@@ -801,6 +830,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
 
             // Process tool calls & diffs
             for tool in &msg.tool_calls {
+                saw_tool_record = true;
                 let state = ExecState::from_status(&tool.status);
                 if state.is_active() {
                     is_running = true;
@@ -891,7 +921,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
             .collect();
 
         if let (Some(first_id), Some(last_id)) = (first_assistant_id, last_assistant_id) {
-            if completed_step_count > 0 || !merged_file_diffs.is_empty() || is_running {
+            if completed_step_count > 0 || !merged_file_diffs.is_empty() || is_running || saw_tool_record {
                 summaries.push(CanonicalTurnFeedSummary {
                     turn_anchor_message_id: turn_anchor,
                     first_assistant_message_id: first_id,
@@ -904,6 +934,7 @@ pub(crate) fn derive_turn_summaries(snapshot: &SessionSnapshot) -> Vec<Canonical
                     category_counts,
                     merged_file_diffs,
                     diff_status,
+                    diff_projection_complete: true,
                 });
             }
         }
@@ -1036,6 +1067,40 @@ mod tests {
         assert_eq!(s.merged_file_diffs[1].added_lines, Some(4));
         assert_eq!(s.merged_file_diffs[1].removed_lines, Some(2));
         assert_eq!(s.diff_status.as_deref(), Some("SUCCESS"));
+    }
+
+    #[test]
+    fn current_projection_handles_structured_input_and_native_turn_boundaries() {
+        let key = SessionKey::validated("default", ProviderId::Claude, "c-typed").unwrap();
+        let mut snap = SessionSnapshot::empty(key);
+        snap.messages = vec![
+            mk_msg("u1", "user", None, vec![], Value::Null),
+            mk_msg("a1", "assistant", None, vec![mk_tool("t1", "edit_file", "write", "SUCCESS",
+                None, "", json!({"input":{"file_path":"first.kt","content":"line1\nline2"}}))], Value::Null),
+            mk_msg("child", "assistant", None, vec![mk_tool("duplicate", "edit_file", "write", "SUCCESS",
+                None, "", json!({"input":{"file_path":"child.kt","content":"child"}}))],
+                json!({"foldedIntoParentToolId":"parent"})),
+            mk_msg("steer", "user", None, vec![], json!({"tags":["agclio:steer"]})),
+            mk_msg("a2", "assistant", None, vec![mk_tool("t2", "edit_file", "edit", "SUCCESS",
+                None, "", json!({"arguments":{"file_path":"first.kt","edits":[],
+                 "old_string":"line1","new_string":"changed"}}))], Value::Null),
+            mk_msg("summary", "summary", None, vec![], Value::Null),
+            mk_msg("a3", "assistant", None, vec![mk_tool("question", "ask_choice", "ask_choice",
+                "WAITING_INPUT", None, "", Value::Null)], Value::Null),
+        ];
+        let turns = derive_turn_summaries(&snap);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].turn_anchor_message_id.as_deref(), Some("u1"));
+        assert_eq!(turns[0].first_assistant_message_id, "a1");
+        assert_eq!(turns[0].last_assistant_message_id, "a2");
+        assert_eq!(turns[0].merged_file_diffs.len(), 1);
+        assert_eq!(turns[0].merged_file_diffs[0].path, "first.kt");
+        assert_eq!(turns[0].merged_file_diffs[0].added_lines, Some(3));
+        assert_eq!(turns[0].merged_file_diffs[0].removed_lines, Some(1));
+        assert!(turns.iter().all(|turn| turn.diff_projection_complete));
+        assert_eq!(turns[1].first_assistant_message_id, "a3");
+        assert!(turns[1].merged_file_diffs.is_empty());
+        assert!(turns[1].category_counts.is_empty());
     }
 
     #[test]

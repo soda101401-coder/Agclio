@@ -29,7 +29,7 @@ internal fun applyDisplayPolicyAndFolding(
     policy: ChatDisplayPolicy,
     expandedKeys: Set<String>,
     foldMinimum: Int = 1,
-    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?> = emptyMap(),
 ): List<ChatFeedItem> {
     // Apply the independent visibility preferences in every mode; critical and
     // currently active operations remain accessible.
@@ -223,8 +223,8 @@ private fun ChatFeedItem.sourceMessageIdOrNull(): String? = when (this) {
     is ChatFeedItem.AssistantBlock -> messageId
     is ChatFeedItem.AssistantThinking -> messageId
     is ChatFeedItem.Structured -> messageId
-    is ChatFeedItem.AssistantFooter -> messageId
-    is ChatFeedItem.StreamingMessage -> messageId
+    is ChatFeedItem.AssistantFooter -> message.id
+    is ChatFeedItem.StreamingMessage -> message.id
     else -> null
 }
 
@@ -232,7 +232,7 @@ private fun resolveTurnSummary(
     items: List<ChatFeedItem>,
     start: Int,
     end: Int,
-    turnSummaries: Map<String, CanonicalTurnFeedSummary>,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?>,
 ): CanonicalTurnFeedSummary? {
     if (turnSummaries.isEmpty()) return null
     val first = items.getOrNull(start)
@@ -250,10 +250,30 @@ private fun resolveTurnSummary(
     return null
 }
 
+/** A null value is a current Rust wire receipt for a row without an execution turn.
+ * Absence from the index alone denotes an older remote or non-Rust transcript. */
+private fun hasAuthoritativeTurnDiffProjection(
+    items: List<ChatFeedItem>,
+    start: Int,
+    end: Int,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?>,
+): Boolean {
+    fun marker(key: String): Boolean = key in turnSummaries &&
+        (turnSummaries[key]?.diffProjectionComplete != false)
+    val previous = items.getOrNull(start - 1) as? ChatFeedItem.User
+    if (previous != null && !previous.message.isSupplement && marker(previous.key)) return true
+    for (i in start until end) {
+        val item = items[i]
+        if (item is ChatFeedItem.User && !item.message.isSupplement && marker(item.key)) return true
+        if (item.sourceMessageIdOrNull()?.let(::marker) == true) return true
+    }
+    return false
+}
+
 private fun resolveTurnSummaryForSlice(
     firstKey: String,
     slice: List<ChatFeedItem>,
-    turnSummaries: Map<String, CanonicalTurnFeedSummary>,
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?>,
 ): CanonicalTurnFeedSummary? {
     if (turnSummaries.isEmpty()) return null
     turnSummaries[firstKey]?.let { return it }
@@ -269,16 +289,16 @@ internal fun foldCompletedTools(
     expandedKeys: Set<String>,
     minimum: Int,
     omitPureThinking: Boolean = false,
-    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?> = emptyMap(),
     useRustSummary: Boolean = false,
 ): List<ChatFeedItem> = buildList {
     forEachFoldRun(items, minimum, omitPureThinking = omitPureThinking, onPlain = { addAll(it) }) { firstKey, slice ->
         val completed = slice.filterNot { it.isLiveProcess() }
         val rustSummary = if (useRustSummary) resolveTurnSummaryForSlice(firstKey, slice, turnSummaries) else null
         val rustCategories = rustSummary?.categoryCounts?.mapNotNull(CanonicalOperationCount::toOperationSummaryCount)
-        val useRustCategories = rustSummary != null && (
-            !rustCategories.isNullOrEmpty() || completed.none { !it.isThinkingStep() && !it.isSystemNotice() }
-        )
+        // A present canonical category list, including empty, describes native operations.
+        // Custom visibility is handled from the already typed visible records instead.
+        val useRustCategories = rustSummary != null
         val group = ChatFeedItem.CompletedTools(
             firstBlockKey = firstKey,
             count = completed.size,
@@ -418,7 +438,7 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
 internal fun mergeTurnFileDiffsInFeed(
     items: List<ChatFeedItem>,
     emitCompletedTurnSummary: Boolean = false,
-    turnSummaries: Map<String, CanonicalTurnFeedSummary> = emptyMap(),
+    turnSummaries: Map<String, CanonicalTurnFeedSummary?> = emptyMap(),
 ): List<ChatFeedItem> {
     val hasAnyDiffOrEdit = items.any { item ->
         (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) ||
@@ -446,6 +466,8 @@ internal fun mergeTurnFileDiffsInFeed(
         }
         val rustSummary = resolveTurnSummary(items, index, end, turnSummaries)
         val rustMergedDiffs = rustSummary?.mergedFileDiffs?.takeIf { it.isNotEmpty() }
+        val authoritative = rustSummary?.diffProjectionComplete == true ||
+            (rustSummary == null && hasAuthoritativeTurnDiffProjection(items, index, end, turnSummaries))
         val summaryItem: ChatFeedItem? = if (rustMergedDiffs != null && (diffIndices.isNotEmpty() || editToolItems.isNotEmpty())) {
             val mergedEntries = rustMergedDiffs.map(CanonicalFileDiffEntry::toFileDiffEntry)
             val rustStatus = rustSummary.diffStatus?.let(ExecutionState::fromLegacyStatus) ?: ExecutionState.SUCCESS
@@ -453,7 +475,8 @@ internal fun mergeTurnFileDiffsInFeed(
                 val firstItem = items[diffIndices.first()] as ChatFeedItem.Structured
                 val firstBlock = firstItem.block as StructuredBlock.FileDiff
                 val lastBlock = (items[diffIndices.last()] as ChatFeedItem.Structured).block as StructuredBlock.FileDiff
-                if (diffIndices.size == 1 && editToolItems.isEmpty() && firstBlock.entries == mergedEntries) {
+                if (diffIndices.size == 1 && editToolItems.isEmpty() && firstBlock.entries == mergedEntries &&
+                    firstBlock.status == rustStatus) {
                     firstItem
                 } else {
                     firstItem.copy(
@@ -480,7 +503,13 @@ internal fun mergeTurnFileDiffsInFeed(
                     )
                 )
             }
+        } else if (authoritative) {
+            // The embedded Rust protocol owns the entire turn diff, including empty.
+            // A missing summary is not a licence to re-interpret provider tool JSON.
+            null
         } else {
+            // Only historical/non-Rust or an explicitly older remote protocol lacks
+            // the current Rust receipt. It still needs its original display semantics.
             val toolDiffEntries = editToolItems.flatMap { (item, tool) ->
                 editToolDiffEntries(tool).map { entry -> Triple(item, tool, entry) }
             }
@@ -551,7 +580,9 @@ internal fun mergeTurnFileDiffsInFeed(
             }
         }
         if (summaryItem == null) {
-            for (i in index until end) out.add(items[i])
+            for (i in index until end) {
+                if (!authoritative || i !in diffIndices) out.add(items[i])
+            }
         } else {
             val diffIndexSet = diffIndices.toHashSet()
             val firstEditIdx = (index until end).firstOrNull { i ->

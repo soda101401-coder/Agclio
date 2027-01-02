@@ -57,4 +57,6 @@ data class CanonicalTurnFeedSummary(
     val categoryCounts: List<CanonicalOperationCount> = emptyList(),
     val mergedFileDiffs: List<CanonicalFileDiffEntry> = emptyList(),
     val diffStatus: String? = null,
+    /** Old remote implementations omitted this; current Rust empty results are authoritative. */
+    val diffProjectionComplete: Boolean = false,
 )
