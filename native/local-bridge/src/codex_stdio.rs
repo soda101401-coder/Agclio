@@ -388,6 +388,8 @@ fn unknown_outcome(message: &str) -> Value {
     json!({"success": false, "error": message, "outcome": "unknown"})
 }
 
+#[path = "codex_stdio/text_batch.rs"]
+mod text_batch;
 #[path = "codex_stdio/team.rs"]
 mod team;
 #[path = "codex_stdio/account_observation.rs"]
@@ -508,7 +510,7 @@ impl Codex {
                     Ok(n) if n > 0 && n <= limit && line.iter().all(u8::is_ascii_whitespace) => continue,
                     Ok(n) if n > 0 && n <= limit => {
                         match serde_json::from_slice::<Value>(&line) {
-                            Ok(value) if value.is_object() => receiver.receive_with_len(value, n).await,
+                            Ok(value) if value.is_object() => receiver.receive_read_line(value, n, &mut reader, limit, &stopping).await,
                             // Do not silently skip a corrupted protocol frame,
                             // which could have carried a completion or approval.
                             _ => break Some("Invalid Codex JSON-RPC frame"),
@@ -712,6 +714,28 @@ impl Codex {
         };
         self.inner.lock().await.calls.remove(&id);
         result
+    }
+
+    // The first eligible visible frame always uses the ordinary receiver. Only
+    // complete adjacent lines already held by BufReader may enter a second,
+    // combined notification, before any native sequence or store revision exists.
+    async fn receive_read_line<R: tokio::io::AsyncRead + Unpin>(
+        &self, value: Value, n: usize, reader: &mut tokio::io::BufReader<R>,
+        limit: usize, stopping: &watch::Receiver<bool>,
+    ) {
+        let owner = if !reader.buffer().is_empty() && self.events.receiver_count() == 0 {
+            text_batch::TextOwner::after_visible_text(&value)
+        } else { None };
+        self.receive_with_len(value, n).await;
+        // Keep active legacy raw observers on their ordinary frame path.
+        if let Some(owner) = owner {
+            if !*stopping.borrow() && self.events.receiver_count() == 0 {
+                if let Some((value, consumed)) = text_batch::next_batch(&owner, reader.buffer(), limit) {
+                    reader.consume(consumed);
+                    self.receive_with_len(value, consumed).await;
+                }
+            }
+        }
     }
 
     #[cfg(test)]

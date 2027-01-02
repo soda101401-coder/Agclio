@@ -725,26 +725,29 @@ impl ProviderDriver for AcpDriver {
                 }
             }
             for key in self.store.list_keys_for(&ctx.profile, Some(ProviderId::Acp)) {
-                let Some(snapshot) = self.store.snapshot(&key) else { continue };
-                let Some(provider_id) = snapshot.native_ext["acpProvider"].as_str() else { continue };
-                let cwd = snapshot.native_ext["cwd"].as_str().map(str::to_owned);
-                let title = snapshot.native_ext["title"].as_str().filter(|title| !title.is_empty())
-                    .or_else(|| snapshot.messages.iter().find(|msg| msg.role == "user" && !msg.text.is_empty()).map(|msg| msg.text.as_str()))
-                    .unwrap_or(provider_id).chars().take(80).collect::<String>();
-                by_id.entry(key.conversation_id.clone())
-                    .and_modify(|row| {
-                        if let Some(ext) = snapshot.native_ext.as_object() {
-                            if let Some(row_ext) = row.native_ext.as_object_mut() {
-                                row_ext.extend(ext.clone());
+                let _ = self.store.inspect_snapshot(&key, |snapshot| {
+                    let Some(provider_id) = snapshot.native_ext["acpProvider"].as_str() else { return };
+                    by_id.entry(key.conversation_id.clone())
+                        .and_modify(|row| {
+                            if let Some(ext) = snapshot.native_ext.as_object() {
+                                if let Some(row_ext) = row.native_ext.as_object_mut() {
+                                    row_ext.extend(ext.clone());
+                                }
                             }
-                        }
-                    })
-                    .or_insert(SessionSummary {
-                        key, title, cwd, updated_at_ms: snapshot.updated_at_ms,
-                        phase: snapshot.run_state.phase, native_ext: snapshot.native_ext.clone(),
-                        pending_approval_count: 0,
-                        canonical_meta: Default::default(),
-                    });
+                        })
+                        .or_insert_with(|| {
+                            let cwd = snapshot.native_ext["cwd"].as_str().map(str::to_owned);
+                            let title = snapshot.native_ext["title"].as_str().filter(|title| !title.is_empty())
+                                .or_else(|| snapshot.messages.iter().find(|msg| msg.role == "user" && !msg.text.is_empty()).map(|msg| msg.text.as_str()))
+                                .unwrap_or(provider_id).chars().take(80).collect::<String>();
+                            SessionSummary {
+                                key: key.clone(), title, cwd, updated_at_ms: snapshot.updated_at_ms,
+                                phase: snapshot.run_state.phase, native_ext: snapshot.native_ext.clone(),
+                                pending_approval_count: 0,
+                                canonical_meta: Default::default(),
+                            }
+                        });
+                });
             }
             // Filter after merging native inventory, transcript metadata and
             // canonical snapshots: empty native drafts must not escape by a secondary list path.
