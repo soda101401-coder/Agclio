@@ -11,6 +11,9 @@ pub mod fmt;
 pub mod path;
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
+pub mod rewrite;
+
+#[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]
 pub mod sigsys;
 
 #[cfg(all(target_arch = "aarch64", feature = "freestanding-aarch64"))]

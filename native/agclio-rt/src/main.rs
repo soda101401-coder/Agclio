@@ -142,6 +142,14 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
         capture_host_auxv(sp);
         let cfg = &mut *(&raw mut RUNTIME_CFG);
         cfg.pagesz = if pagesz >= 4096 { pagesz } else { 4096 };
+        let mut ep = envp;
+        while !(*ep).is_null() {
+            let e = cstr_bytes(*ep);
+            if e == b"AGCLIO_RT_NO_REWRITE=1" || e == b"AGCLIO_RT_NO_REWRITE=true" {
+                cfg.lazy_rewrite = false;
+            }
+            ep = ep.add(1);
+        }
     }
 
     let mut workdir: &[u8] = b"/";
@@ -192,6 +200,13 @@ extern "C" fn agclio_rt_entry(sp: *const usize) -> ! {
         if s == b"--test-deny-linkat" {
             unsafe {
                 (*(&raw mut RUNTIME_CFG)).deny_linkat_for_test = true;
+            }
+            i += 1;
+            continue;
+        }
+        if s == b"--no-rewrite" {
+            unsafe {
+                (*(&raw mut RUNTIME_CFG)).lazy_rewrite = false;
             }
             i += 1;
             continue;

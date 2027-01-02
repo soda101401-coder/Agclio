@@ -34,6 +34,7 @@ pub const SYS_LSEEK: usize = 62;
 pub const SYS_READ: usize = 63;
 pub const SYS_WRITE: usize = 64;
 pub const SYS_PREAD64: usize = 67;
+pub const SYS_PWRITE64: usize = 68;
 pub const SYS_READLINKAT: usize = 78;
 pub const SYS_NEWFSTATAT: usize = 79;
 pub const SYS_FSTAT: usize = 80;
@@ -123,6 +124,7 @@ pub const PROT_EXEC: usize = 4;
 
 pub const MAP_PRIVATE: usize = 0x02;
 pub const MAP_FIXED: usize = 0x10;
+pub const MAP_FIXED_NOREPLACE: usize = 0x10_0000;
 pub const MAP_ANONYMOUS: usize = 0x20;
 
 pub const RENAME_NOREPLACE: usize = 1;

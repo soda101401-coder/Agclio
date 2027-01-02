@@ -75,7 +75,7 @@ impl ScratchSlot {
 const SCRATCH_SLOTS: usize = 32;
 static SCRATCH_BUSY: AtomicU32 = AtomicU32::new(0);
 // Called only after successful exec on its new stack with exclusive mm.
-pub(crate) fn reset_scratch_after_exec(){SCRATCH_BUSY.store(0,Ordering::Release);}
+pub(crate) fn reset_scratch_after_exec(){SCRATCH_BUSY.store(0,Ordering::Release); unsafe { crate::rewrite::reset_after_exec(); }}
 static mut SCRATCH_POOL: [ScratchSlot; SCRATCH_SLOTS] = [const { ScratchSlot::zeroed() }; SCRATCH_SLOTS];
 
 struct ScratchGuard {
@@ -3000,6 +3000,81 @@ pub unsafe extern "C" fn agclio_sigsys_entry(
         return;
     }
     mctx.regs[0] = agclio_sigsys_dispatch(nr, &mut mctx.regs, &mut mctx.sp) as u64;
+    if si.call_addr >= 4 {
+        crate::rewrite::try_lazy_rewrite_site(si.call_addr - 4, nr);
+    }
+}}
+
+#[inline]
+fn is_trapped_by_filter(cfg: &RuntimeConfig, nr: usize, x: &[u64; 31]) -> bool {
+    let nr32 = nr as u32;
+    let mut i = 0usize;
+    while i < TRAPPED_SYSCALLS.len() {
+        if TRAPPED_SYSCALLS[i] == nr32 {
+            return true;
+        }
+        i += 1;
+    }
+    if cfg.fake_root {
+        if matches!(
+            nr,
+            SYS_FSTAT
+                | SYS_GETUID
+                | SYS_GETEUID
+                | SYS_GETGID
+                | SYS_GETEGID
+                | SYS_GETRESUID
+                | SYS_GETRESGID
+                | SYS_FCHOWN
+                | SYS_SETUID
+                | SYS_SETGID
+                | SYS_SETREUID
+                | SYS_SETREGID
+                | SYS_SETRESUID
+                | SYS_SETRESGID
+                | SYS_SETFSUID
+                | SYS_SETFSGID
+                | SYS_SETGROUPS
+        ) {
+            return true;
+        }
+    }
+    match nr {
+        SYS_CLONE => (x[0] as usize & CLONE_VFORK) != 0,
+        SYS_SENDTO | SYS_RECVFROM => x[4] != 0,
+        SYS_PRCTL => (x[0] as usize) == PR_GET_AUXV,
+        SYS_RT_SIGPROCMASK => {
+            let how = x[0] as usize;
+            x[1] != 0 && (how == SIG_BLOCK || how == SIG_SETMASK)
+        }
+        _ => false,
+    }
+}
+
+#[inline(never)]
+unsafe extern "C" fn agclio_tramp_dispatch_inner(regs: *mut u64, user_sp: *mut u64) -> isize { unsafe {
+    let x = &mut *(regs as *mut [u64; 31]);
+    let sp = &mut *user_sp;
+    let nr = x[8] as usize;
+    let cfg = &*(&raw const RUNTIME_CFG);
+    if is_trapped_by_filter(cfg, nr, x) {
+        agclio_sigsys_dispatch(nr, x, sp)
+    } else {
+        syscall6(
+            nr,
+            x[0] as usize,
+            x[1] as usize,
+            x[2] as usize,
+            x[3] as usize,
+            x[4] as usize,
+            x[5] as usize,
+        )
+    }
+}}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agclio_tramp_dispatch(regs: *mut u64, user_sp: *mut u64) -> isize { unsafe {
+    crate::rewrite::run_on_tramp_stack(agclio_tramp_dispatch_inner, regs, user_sp)
 }}
 
 #[unsafe(no_mangle)]

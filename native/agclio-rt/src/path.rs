@@ -42,6 +42,7 @@ pub struct RuntimeConfig {
     pub bind_count: usize,
     pub fake_root: bool,
     pub deny_linkat_for_test: bool,
+    pub lazy_rewrite: bool,
     pub pagesz: u64,
 }
 
@@ -54,6 +55,7 @@ impl RuntimeConfig {
             bind_count: 0,
             fake_root: false,
             deny_linkat_for_test: false,
+            lazy_rewrite: true,
             pagesz: 4096,
         }
     }
