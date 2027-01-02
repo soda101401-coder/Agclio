@@ -21,7 +21,7 @@ use crate::sys::{
     MAP_ANONYMOUS, MAP_PRIVATE, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_PATH, O_RDONLY, O_TMPFILE_BIT,
     O_WRONLY, PROT_READ, PROT_WRITE, PR_GET_AUXV, PR_SET_NO_NEW_PRIVS, RENAME_NOREPLACE,
     SA_NODEFER, SA_ONSTACK, SA_RESTORER, SA_SIGINFO,
-    CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SIG_UNBLOCK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
+    CLONE_THREAD, CLONE_VFORK, CLONE_VM, SECCOMP_SET_MODE_FILTER, SIGSYS, SIG_BLOCK, SIG_SETMASK, SYS_ACCEPT, SYS_ACCEPT4, SYS_BIND, SYS_CHDIR, SYS_CLONE, SYS_CLONE3,
     SYS_CLOSE, SYS_CONNECT, SYS_FCHDIR, SYS_EXECVE, SYS_EXECVEAT, SYS_FACCESSAT, SYS_FACCESSAT2, SYS_FCHMODAT, SYS_FSTAT, SYS_FLOCK,
     SYS_FCHMODAT2, SYS_FCHOWNAT, SYS_GETCWD, SYS_GETDENTS64, SYS_GETEGID, SYS_GETEUID, SYS_GETGID,
     SYS_GETPEERNAME, SYS_GETPID, SYS_GETSOCKNAME, SYS_GETUID, SYS_INOTIFY_ADD_WATCH, SYS_LINKAT,
@@ -421,7 +421,13 @@ const TRAPPED_SYSCALLS: &[u32] = &[
     SYS_CONNECT as u32,
     SYS_GETSOCKNAME as u32,
     SYS_GETPEERNAME as u32,
+    SYS_PRCTL as u32,
     SYS_RT_SIGACTION as u32,
+    SYS_RT_SIGPROCMASK as u32,
+    SYS_GETUID as u32,
+    SYS_GETEUID as u32,
+    SYS_GETGID as u32,
+    SYS_GETEGID as u32,
     SYS_CLONE3 as u32,
     SYS_ACCEPT as u32,
     crate::exec_reclaim::SYS_RSEQ as u32,
@@ -501,14 +507,6 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
         prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
         i += 1;
     }
-    // Only trap get*id syscalls when fake_root is enabled; otherwise leave them on SECCOMP_CACHE.
-    if (&*(&raw const RUNTIME_CFG)).fake_root {
-        for &nr in &[SYS_GETUID as u32, SYS_GETEUID as u32, SYS_GETGID as u32, SYS_GETEGID as u32] {
-            prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: nr };
-            i += 1;
-        }
-    }
-    let trap_jump_end = i;
 
     // Special-case SYS_CLONE: only trap when CLONE_VFORK is set (posix_spawn/vfork),
     // leaving pthread_create (CLONE_THREAD without CLONE_VFORK) on the kernel fast path.
@@ -523,16 +521,6 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     i += 1;
     let recvfrom_j_idx = i;
     prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RECVFROM as u32 };
-    i += 1;
-
-    // Special-case SYS_PRCTL: only trap PR_GET_AUXV; leave PR_SET_NAME/PR_SET_VMA/etc. on kernel fast path.
-    let prctl_j_idx = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_PRCTL as u32 };
-    i += 1;
-
-    // Special-case SYS_RT_SIGPROCMASK: allow SIG_UNBLOCK and NULL-set queries on kernel fast path.
-    let sigmask_j_idx = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SYS_RT_SIGPROCMASK as u32 };
     i += 1;
 
     // Default fast path: allow untrapped syscalls without ever reading instruction_pointer.
@@ -564,54 +552,17 @@ pub unsafe fn install_seccomp_and_handler() -> Result<(), isize> { unsafe {
     prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
     i += 1;
 
-    // prctl_check: load args[0] (offset 16); trap iff PR_GET_AUXV.
-    let prctl_check_idx = i;
-    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 16 };
-    i += 1;
-    let prctl_trap_j = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: PR_GET_AUXV as u32 };
-    i += 1;
-    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
-    i += 1;
-
-    // sigmask_check: allow SIG_UNBLOCK (how == 1) and query-only calls (set_ptr == NULL).
-    let sigmask_check_idx = i;
-    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 16 };
-    i += 1;
-    let sigmask_unblock_j = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: SIG_UNBLOCK as u32 };
-    i += 1;
-    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 24 };
-    i += 1;
-    let sigmask_lo_j = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
-    i += 1;
-    prog[i] = SockFilter { code: LD_ABS, jt: 0, jf: 0, k: 28 };
-    i += 1;
-    let sigmask_hi_j = i;
-    prog[i] = SockFilter { code: JEQ, jt: 0, jf: 0, k: 0 };
-    i += 1;
-    let sigmask_allow_idx = i;
-    prog[i] = SockFilter { code: RET, jt: 0, jf: 0, k: RET_ALLOW };
-    i += 1;
-
     // Trap tail: patch all JEQ/JSET jumps to land at their targets.
     let trap_idx = i;
-    for j in trap_jump_start..trap_jump_end {
+    for j in trap_jump_start..(trap_jump_start + TRAPPED_SYSCALLS.len()) {
         prog[j].jt = (trap_idx - j - 1) as u8;
     }
     prog[clone_j_idx].jt = (clone_check_idx - clone_j_idx - 1) as u8;
     prog[sendto_j_idx].jt = (arg4_check_idx - sendto_j_idx - 1) as u8;
     prog[recvfrom_j_idx].jt = (arg4_check_idx - recvfrom_j_idx - 1) as u8;
-    prog[prctl_j_idx].jt = (prctl_check_idx - prctl_j_idx - 1) as u8;
-    prog[sigmask_j_idx].jt = (sigmask_check_idx - sigmask_j_idx - 1) as u8;
     prog[clone_trap_j].jt = (trap_idx - clone_trap_j - 1) as u8;
     prog[arg4_lo_j].jf = (trap_idx - arg4_lo_j - 1) as u8;
     prog[arg4_hi_j].jf = (trap_idx - arg4_hi_j - 1) as u8;
-    prog[prctl_trap_j].jt = (trap_idx - prctl_trap_j - 1) as u8;
-    prog[sigmask_unblock_j].jt = (sigmask_allow_idx - sigmask_unblock_j - 1) as u8;
-    prog[sigmask_lo_j].jf = (trap_idx - sigmask_lo_j - 1) as u8;
-    prog[sigmask_hi_j].jf = (trap_idx - sigmask_hi_j - 1) as u8;
 
     // Whitelist calls originating from our own `agclio_syscall_gadget` (`svc #0` -> PC = ret).
     let gadget_ret = (&agclio_syscall_gadget_ret as *const u8) as u64;
