@@ -1,7 +1,5 @@
 package com.agclio.ui.chat
 
-import com.agclio.core.resources.R
-import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.components.AppToastHelper
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -66,7 +64,6 @@ internal fun rememberChatDraftState(
     var activeConversationKey by remember { mutableStateOf(conversationId ?: "new") }
     val requestedScope = viewModel.composerDraftScope(conversationId ?: "new")
     var activeStorageScope by remember { mutableStateOf(requestedScope) }
-    val warningContext = LocalContext.current
     val inputState = remember {
         viewModel.getDraft(conversationId ?: "new", requestedScope).let { TextFieldState(it.text, it.selection) }
     }
@@ -91,7 +88,6 @@ internal fun rememberChatDraftState(
     // after composition, under the same editor owner, not while the field is being mounted.
     LaunchedEffect(activeConversationKey, activeStorageScope) {
         viewModel.restoreDraftDelivery(activeConversationKey, activeStorageScope)
-        if (viewModel.hasUnconfirmedEditorInput(activeStorageScope)) AppToastHelper.showToast(warningContext.getString(R.string.chat_send_pending_unknown), ChatToastType.INFO)
     }
     LaunchedEffect(inputState) {
         snapshotFlow {

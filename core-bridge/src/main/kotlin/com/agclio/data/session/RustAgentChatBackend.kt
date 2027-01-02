@@ -2350,13 +2350,16 @@ class RustAgentChatBackend(
         }
     }
 
-    fun restoreUnconfirmedLocalDelivery(conversation: Conversation, transaction: String, text: String, files: List<ChatAttachment>) {
+    /** True only when the exact owner already observed a native echo before restoration. */
+    fun restoreUnconfirmedLocalDelivery(conversation: Conversation, transaction: String, text: String, files: List<ChatAttachment>): Boolean {
         if (conversation !== currentConversation.value || conversation.readOnly || conversation.isCloud ||
-            conversation.toProviderId() != provider || text.trimStart().startsWith("/")) return
+            conversation.toProviderId() != provider || text.trimStart().startsWith("/")) return false
+        if (localDelivery.hasConfirmedEcho(transaction, conversation)) return true
         if (localDelivery.owner(transaction, conversation) == null) {
             localDelivery.stage(currentRoute(), conversation, transaction, text, files)
         }
         localDelivery.finish(transaction, MessageDeliveryFeedback.Unconfirmed, ifPending = true)
+        return false
     }
 
     fun rejectLocalDelivery(transaction: String) =

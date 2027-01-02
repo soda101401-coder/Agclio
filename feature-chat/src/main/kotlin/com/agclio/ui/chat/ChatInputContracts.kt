@@ -128,6 +128,13 @@ internal class ChatDraftStore(
     @Synchronized fun unconfirmedPending(scope: String): List<PendingInput> =
         pending.values.filter { it.scope == scope && it.unconfirmed && it.id !in inFlight }.sortedBy { it.id }
 
+    /** Silent restore of retained intents; only an already confirmed native echo may settle one. */
+    fun restoreUnconfirmedDeliveries(scope: String, restore: (PendingInput) -> Boolean, settleEchoed: (String) -> Unit) {
+        unconfirmedPending(scope).forEach { pending ->
+            if (restore(pending)) settleEchoed(pending.id)
+        }
+    }
+
     /** A known-unsent intent recovers real copies once; never turn Unknown into editable chips. */
     @Synchronized fun claimRestorableAttachments(scope: String): List<PendingInput> =
         pending.values.filter { it.scope == scope && !it.unconfirmed && it.id !in inFlight &&
