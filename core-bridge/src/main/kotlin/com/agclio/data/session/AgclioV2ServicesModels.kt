@@ -631,6 +631,7 @@ data class PreflightProviderStatus(
 data class PreflightResponse(
     val success: Boolean = false,
     val profile: String = "default",
+    val runtimeId: String? = null,
     val lifecycle: RuntimeLifecyclePolicy = RuntimeLifecyclePolicy(),
     val environment: PreflightEnvironment = PreflightEnvironment(),
     val providers: List<PreflightProviderStatus> = emptyList(),

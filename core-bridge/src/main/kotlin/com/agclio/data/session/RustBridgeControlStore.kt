@@ -23,6 +23,10 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.catch
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
+import kotlinx.coroutines.flow.map
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.LocalCliJobs
+import com.agclio.data.local.DshLocalRuntime
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,6 +92,7 @@ object RustBridgeControlStore {
     @Volatile private var lastRefreshScope: String = ""
 
     private val authObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var appContext: Context? = null
     @Volatile private var authObservationStarted = false
     private val _scopedAuthCatalog = MutableStateFlow(ScopedRustAuthCatalog())
     val scopedAuthCatalog: StateFlow<ScopedRustAuthCatalog> = _scopedAuthCatalog.asStateFlow()
@@ -101,6 +106,7 @@ object RustBridgeControlStore {
         if (authObservationStarted) return
         authObservationStarted = true
         val app = context.applicationContext
+        appContext = app
         val prefs = AuthPreferences.getInstance(app)
         authObserverScope.launch {
             val routeSignals = combine(
@@ -146,6 +152,40 @@ object RustBridgeControlStore {
                     markAuthObservationDisconnected(owner)
                 }
             }
+        }
+        // Event-driven zero-subprocess preflight sync: fires on bridge readiness, runtime
+        // switch, and local CLI install/uninstall completion without spawning any CLI.
+        authObserverScope.launch {
+            val runtimeIdFlow = RuntimeEnvironments.observeCurrent(app)
+                .map { it.id }
+                .distinctUntilChanged()
+            val cliInventoryFlow = LocalCliJobs.observe(app)
+                .map { jobs ->
+                    jobs.entries
+                        .sortedBy { it.key }
+                        .joinToString(",") { (agent, state) -> "$agent:${state.inventoryRevision}:${state.running}" }
+                }
+                .distinctUntilChanged()
+            val dshInstallFlow = DshLocalRuntime.status
+                .map { "${it.runtimeId}:${it.installed}:${it.missingExecutable}:${it.phase}" }
+                .distinctUntilChanged()
+            val preflightTrigger = combine(
+                AgentPersistentStorage.observeActiveProfile(app),
+                runtimeIdFlow,
+                LocalServerManager.rustHostStatus.map { it is LocalServerStatus.Running }.distinctUntilChanged(),
+                prefs.observeRemoteMode(),
+                LocalAgentLifecycleSignal.window.map { it.foreground }.distinctUntilChanged(),
+            ) { localProfile, runtimeId, rustRunning, remote, foreground ->
+                val profile = if (remote) "default" else localProfile
+                val activeRuntime = if (remote) null else runtimeId
+                val ready = foreground && (remote || rustRunning) && canQueryBridgeNow()
+                Triple(profile, activeRuntime, ready)
+            }.distinctUntilChanged()
+            combine(preflightTrigger, cliInventoryFlow, dshInstallFlow) { trigger, _, _ -> trigger }
+                .collectLatest { (profile, runtimeId, ready) ->
+                    if (!ready || profile.isNullOrBlank()) return@collectLatest
+                    refreshPreflight(profile = profile, runtimeId = runtimeId)
+                }
         }
     }
 
@@ -313,12 +353,30 @@ object RustBridgeControlStore {
         return LocalServerManager.rustHostStatus.value is LocalServerStatus.Running
     }
 
+    private fun activeLocalRuntimeId(): String? =
+        if (AuthPreferences.isRemoteEndpoint()) null
+        else appContext?.let { RuntimeEnvironments.current(it).id }
+
     private fun currentScopeKey(profile: String? = null): String {
         val base = if (AuthPreferences.isRemoteEndpoint()) "remote:${AuthPreferences.currentBridgeHttpUrl}"
         else "local:${LocalServerManager.rustHostConnection().generation}"
         val scopedProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
             ?: RustPublicServices.sharedBridgeScope().trim().takeIf { it.isNotEmpty() }
         return if (scopedProfile != null) "$base|profile:$scopedProfile" else base
+    }
+
+    /** Fast, zero-subprocess preflight refresh scoped to the active profile and local runtime. */
+    suspend fun refreshPreflight(
+        profile: String? = null,
+        runtimeId: String? = activeLocalRuntimeId(),
+    ): Result<PreflightResponse> {
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust bridge offline"))
+        val captured = captureScope()
+        return client.getPreflight(profile = profile, runtimeId = runtimeId).onSuccess { resp ->
+            if (isSameScope(captured) && _preflight.value != resp) {
+                _preflight.value = resp
+            }
+        }
     }
 
     /**
@@ -384,7 +442,7 @@ object RustBridgeControlStore {
             try {
                 withContext(Dispatchers.IO) {
                     coroutineScope {
-                        val preflightDef = async { client.getPreflight(profile = profile) }
+                        val preflightDef = async { client.getPreflight(profile = profile, runtimeId = activeLocalRuntimeId()) }
                         val authDef = async { refreshAuthStatuses(profile) }
                         val lifecycleDef = async { client.getRuntimeLifecycleWithStatus() }
                         val dshPricingDef = async { client.dshPricing() }

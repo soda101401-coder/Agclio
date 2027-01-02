@@ -766,11 +766,13 @@ class AgclioV2ServicesClient(
 
     suspend fun getPreflight(
         profile: String? = null,
+        runtimeId: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<PreflightResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val urlBuilder = "${baseUrl()}/api/v2/preflight".toHttpUrl().newBuilder()
             if (!profile.isNullOrBlank()) urlBuilder.addQueryParameter("profile", profile)
+            if (!runtimeId.isNullOrBlank()) urlBuilder.addQueryParameter("runtimeId", runtimeId)
             val req = Request.Builder()
                 .url(urlBuilder.build())
                 .applyHeaders(profile = profile, extraHeaders = extraHeaders)

@@ -3,7 +3,7 @@ pub mod extract;
 mod http;
 mod import;
 mod jobs;
-mod environment;
+pub(crate) mod environment;
 pub mod sources;
 pub mod store;
 pub mod workspace;

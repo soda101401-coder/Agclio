@@ -179,11 +179,14 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
     if (isAgyEnabled && (shouldRestore(AgentKind.AGY) || agyWaitingAuth)) agyBackend.onAppForegrounded()
     if (isClaudeEnabled && shouldRestore(AgentKind.CLAUDE)) {
         claudeBackend.onAppForegrounded()
-        // the CLI may have been installed or signed in from a terminal meanwhile
-        if (claudeAccount.state.value != com.agclio.data.agent.claude.ClaudeStatus.READY) claudeAccount.refreshStatus()
-        // back after a while: the login may have expired meanwhile, which `auth status` alone does not notice
-        else if (System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L)
+        // On local Android, Rust WS AuthCatalog + zero-subprocess preflight own readiness;
+        // only fall back to imperative legacy status checks on remote bridges.
+        if (AuthPreferences.isRemoteEndpoint() && claudeAccount.state.value != com.agclio.data.agent.claude.ClaudeStatus.READY) {
+            claudeAccount.refreshStatus()
+        } else if (claudeAccount.state.value == com.agclio.data.agent.claude.ClaudeStatus.READY &&
+            System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L) {
             claudeAccount.refreshUsage(force = true, recheckSignIn = true)
+        }
     }
     if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) openCodeBackend.onAppForegrounded()
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
@@ -391,8 +394,15 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     claudeConfig.onCliChanged = {
         claudeAccount.refreshStatus()
         claudeBackend.refreshInfo(force = true)
+        viewModelScope.launch {
+            com.agclio.data.session.RustBridgeControlStore.refreshPreflight(
+                profile = rustSessionHub.chatStorageProfile(),
+            )
+        }
     }
-    if (isClaudeEnabled && focusedClaudeId(store.currentConversation.value) != null) claudeAccount.refreshStatus()
+    if (AuthPreferences.isRemoteEndpoint() && isClaudeEnabled && focusedClaudeId(store.currentConversation.value) != null) {
+        claudeAccount.refreshStatus()
+    }
     // Remote Agents still share the legacy bridge. Local Agents recover from
     // the authenticated Rust host, independently of AGY Hub availability.
     val remoteConnection = endpointChanges.distinctUntilChanged()
@@ -463,7 +473,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 codexBackend.retryConnections()
             if (isClaudeEnabled) {
                 val defaultAvailable = com.agclio.data.local.RustClaudeRuntime.managesLocal()
-                if (defaultAvailable && focused?.agent == AgentKind.CLAUDE) claudeAccount.refreshStatus()
                 // Keep cold startup lightweight: only connect Claude automatically when Claude is focused or recovering.
                 if (rust == null && focused?.agent == AgentKind.CLAUDE && (defaultAvailable || claudeBackend.nativeRuntimeId(focused.id) != null))
                     claudeBackend.retryConnections()
@@ -492,7 +501,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             if (isCodexEnabled) codexBackend.onDefaultRuntimeChanged()
             if (isOpenCodeEnabled) openCodeBackend.onDefaultRuntimeChanged()
             if (isClaudeEnabled) {
-                claudeAccount.refreshStatus()
+                if (AuthPreferences.isRemoteEndpoint()) claudeAccount.refreshStatus()
                 launch(Dispatchers.IO) { claudeBackend.refreshSessions() }
             }
         }

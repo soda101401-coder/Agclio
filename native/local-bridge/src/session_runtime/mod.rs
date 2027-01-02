@@ -1060,10 +1060,20 @@ async fn get_preflight(
         Err(e) => return err_response(e),
     };
     let lifecycle = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
-    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "dsh", "gh"];
+    let android_rootfs_view = ctx.runtime_id.as_deref().and_then(|rid| {
+        crate::bootstrap::android()
+            .and_then(|cfg| crate::components::environment::AndroidRuntimePreflightView::open(&cfg.files_dir, rid))
+    });
+    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "dsh", "agy", "gh"];
     let mut tools = serde_json::Map::new();
     for tool in tool_names {
-        let resolved = find_executable_in_path(tool);
+        let resolved = if let Some(view) = android_rootfs_view.as_ref() {
+            view.tool_path(tool)
+        } else if cfg!(target_os = "android") {
+            None
+        } else {
+            find_executable_in_path(tool)
+        };
         tools.insert(
             tool.to_owned(),
             json!({
@@ -1074,17 +1084,24 @@ async fn get_preflight(
     }
     let mut provider_rows = Vec::new();
     for cap in runtime.provider_capabilities(None) {
-        let auth = runtime.auth.get_or_unknown(&ctx.profile, cap.provider);
+        let auth = ctx
+            .runtime_id
+            .as_deref()
+            .and_then(|rid| runtime.auth.get_for_runtime(&ctx.profile, cap.provider, Some(rid)))
+            .unwrap_or_else(|| runtime.auth.get_or_unknown(&ctx.profile, cap.provider));
         let cli_bin = match cap.provider {
             ProviderId::Codex => Some("codex"),
             ProviderId::Claude => Some("claude"),
             ProviderId::Opencode => Some("opencode"),
             ProviderId::Dsh => Some("dsh"),
-            ProviderId::Acp | ProviderId::Agy => None,
+            ProviderId::Agy => Some("agy"),
+            ProviderId::Acp => None,
         };
-        // On Android the bridge runs in the Android host process whose PATH does not contain
-        // Linux rootfs CLIs; return null (unknown) so Android runtime inventory remains authoritative.
-        let binary_installed = if cfg!(target_os = "android") {
+        // On Android, inspect the requested Linux rootfs directly via zero-subprocess stat;
+        // when no installed rootfs is scoped, return null so host container setup stays authoritative.
+        let binary_installed = if let Some(view) = android_rootfs_view.as_ref() {
+            cli_bin.map(|b| view.cli_installed(b))
+        } else if cfg!(target_os = "android") {
             None
         } else {
             cli_bin.map(|b| find_executable_in_path(b).is_some())
@@ -1112,6 +1129,7 @@ async fn get_preflight(
     Json(json!({
         "success": true,
         "profile": ctx.profile,
+        "runtimeId": ctx.runtime_id,
         "lifecycle": lifecycle,
         "environment": {
             "os": std::env::consts::OS,

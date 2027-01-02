@@ -308,6 +308,118 @@ pub(super) fn inspect(req:Request)->io::Result<Value>{
  }).collect();
  Ok(json!({"runtimeId":req.runtime_id,"tools":statuses,"executables":executables,"portablePaths":portable_paths,"nativePaths":native_paths,"path":prefixes.join(":"),"sdk":sdk}))
 }
+/// Lightweight, zero-subprocess read-only view of an installed Android Linux rootfs
+/// used by `/api/v2/preflight` to report authoritative CLI and tool presence without
+/// spawning any guest process.
+pub(crate) struct AndroidRuntimePreflightView {
+    root: PathBuf,
+    components: Option<PathBuf>,
+    req: Request,
+    prefixes: Vec<String>,
+}
+
+impl AndroidRuntimePreflightView {
+    pub(crate) fn open(files_dir: &Path, runtime_id: &str) -> Option<Self> {
+        let distro = runtime_id.strip_prefix("app:linux:")?;
+        if !distro.starts_with("agclio-")
+            || distro.len() > 80
+            || !distro
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return None;
+        }
+        let root = files_dir
+            .join("linux-runtimes")
+            .join(distro)
+            .join("rootfs")
+            .canonicalize()
+            .ok()?;
+        if !root.is_dir() {
+            return None;
+        }
+        let components = files_dir
+            .join("components")
+            .canonicalize()
+            .ok()
+            .filter(|p| p.is_dir());
+        let crest_backing = root.join(".l2s").is_dir();
+        let abi = if cfg!(target_arch = "x86_64") {
+            "x86_64"
+        } else {
+            "arm64-v8a"
+        };
+        let libc = if distro.contains("alpine")
+            || root.join("lib/ld-musl-aarch64.so.1").exists()
+            || root.join("lib/ld-musl-x86_64.so.1").exists()
+        {
+            "musl"
+        } else {
+            "glibc"
+        };
+        let req = Request {
+            runtime_id: runtime_id.to_owned(),
+            root: root.clone(),
+            abi: abi.to_owned(),
+            libc: libc.to_owned(),
+            crest_backing,
+            exact: None,
+            activation: None,
+            commands: Vec::new(),
+            agent_data_root: None,
+            components_root: components.clone(),
+        };
+        let mut prefixes = Vec::new();
+        for &tool in ALL_SHARED_TOOLS {
+            if let Some((_, guest_root, _)) =
+                portable(&root, tool, &req, components.as_deref())
+            {
+                prefixes.push(format!("{guest_root}/bin"));
+            }
+        }
+        prefixes.extend(HOME_BINS.iter().map(|dir| format!("/root/{dir}")));
+        prefixes.extend(SYSTEM.iter().map(|s| (*s).to_owned()));
+        Some(Self {
+            root,
+            components,
+            req,
+            prefixes,
+        })
+    }
+
+    pub(crate) fn cli_installed(&self, tool: &str) -> bool {
+        let st = cli(
+            &self.root,
+            &self.req,
+            self.components.as_deref(),
+            tool,
+            &self.prefixes,
+        );
+        st.installed && st.compatible
+    }
+
+    pub(crate) fn tool_path(&self, tool: &str) -> Option<String> {
+        if ALL_CLI_TOOLS.contains(&tool) {
+            let st = cli(
+                &self.root,
+                &self.req,
+                self.components.as_deref(),
+                tool,
+                &self.prefixes,
+            );
+            return (st.installed && st.compatible).then_some(st.path).flatten();
+        }
+        executable_on_path(
+            &self.root,
+            &self.prefixes,
+            tool,
+            self.req.crest_backing,
+            None,
+            self.components.as_deref(),
+        )
+    }
+}
+
 // Pure registry route selection from official ACP distribution data. The host performs actual native extraction/npm/uv, never silently installs a different architecture.
 pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str().ok_or_else(||invalid("Missing ACP target libc"))?;let abi=v["abi"].as_str().unwrap_or("");let platforms=match (abi,libc){("arm64-v8a","musl")=>vec!["linux-aarch64-musl"],("arm64-v8a","glibc")=>vec!["linux-aarch64","linux-aarch64-musl"],("x86_64","musl")=>vec!["linux-x86_64-musl"],("x86_64","glibc")=>vec!["linux-x86_64","linux-x86_64-musl"],_=>vec![]};
  if let Some(rows)=v["binaries"].as_array(){for platform in platforms{if let Some((index,_))=rows.iter().enumerate().find(|(_,r)|r["platform"]==platform&&r["archiveUrl"].as_str().is_some_and(|s|s.starts_with("https://"))){return Ok(json!({"kind":"binary","index":index,"bucket":platform}));}}}
@@ -515,6 +627,23 @@ pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str()
          path: format!("/root/.local/share/agclio/cli/agy/1.6.5/{gen_id}/package/agy"),
      });
      assert_eq!(inspect(exact_query).unwrap()["version"], "1.6.5");
+ }
+ #[test]
+ fn android_preflight_view_reports_exact_cli_presence_without_subprocess() {
+     let files = tempfile::tempdir().unwrap();
+     assert!(AndroidRuntimePreflightView::open(files.path(), "app:linux:agclio-ubuntu").is_none());
+     let rootfs = files.path().join("linux-runtimes/agclio-ubuntu/rootfs");
+     fs::create_dir_all(rootfs.join("root/.local/bin")).unwrap();
+     let empty_view = AndroidRuntimePreflightView::open(files.path(), "app:linux:agclio-ubuntu").unwrap();
+     assert!(!empty_view.cli_installed("dsh"));
+     assert!(!empty_view.cli_installed("codex"));
+     assert_eq!(empty_view.tool_path("dsh"), None);
+
+     executable_fixture(&rootfs.join("root/.local/bin/dsh"));
+     let installed_view = AndroidRuntimePreflightView::open(files.path(), "app:linux:agclio-ubuntu").unwrap();
+     assert!(installed_view.cli_installed("dsh"));
+     assert!(!installed_view.cli_installed("codex"));
+     assert_eq!(installed_view.tool_path("dsh").as_deref(), Some("/root/.local/bin/dsh"));
  }
  #[test]fn acp_route_never_falls_back_to_wrong_arch(){let v=json!({"libc":"musl","abi":"arm64-v8a","binaries":[{"platform":"linux-x86_64","archiveUrl":"https://example.com/x"},{"platform":"linux-aarch64","archiveUrl":"https://example.com/a"}],"npx":true});assert_eq!(acp_route(&v).unwrap()["kind"],"npx");let mut no=v;no["npx"]=json!(false);assert!(acp_route(&no).is_err());}
 }

@@ -3,7 +3,10 @@ package com.agclio.ui.chat
 import com.agclio.data.session.AuthPhase
 import com.agclio.data.agent.claude.ClaudeStatus
 import com.agclio.data.session.ProviderAuthStatus
+import androidx.compose.ui.graphics.Color
 import com.agclio.data.session.ProviderId
+import com.agclio.domain.model.AgentKind
+import com.agclio.ui.agents.AgentStatusEntry
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
@@ -43,5 +46,43 @@ class ChatVisibleProviderAuthTest {
         assertEquals(ClaudeStatus.ERROR, projectClaudeOwnerState(ClaudeStatus.ERROR,signedIn,false))
         assertEquals(ClaudeStatus.SIGNED_OUT, projectClaudeOwnerState(ClaudeStatus.READY,signedIn.copy(phase=AuthPhase.EXPIRED),false))
         assertEquals(ClaudeStatus.READY, projectClaudeOwnerState(ClaudeStatus.SIGNED_OUT,signedIn,false))
+    }
+
+    @Test fun rustBinaryPreflightIsAuthoritativeOverStaleInstallFlags() {
+        val staleNotInstalled = AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "Not installed",
+            color = Color.Unspecified,
+            needsInstall = true,
+        )
+        val offline = AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "Offline",
+            color = Color.Unspecified,
+        )
+        val installing = AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "Installing",
+            color = Color.Unspecified,
+            pending = true,
+        )
+        val rustFallback = AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "Not installed (Rust)",
+            color = Color.Unspecified,
+            needsInstall = true,
+        )
+
+        // Rust confirms binary is installed -> stale needsInstall is suppressed
+        assertNull(staleNotInstalled.applyRustBinaryPreflight(true, rustFallback))
+        assertEquals(offline, offline.applyRustBinaryPreflight(true, rustFallback))
+
+        // Rust confirms binary is missing -> surface rustFallback unless actively installing
+        assertEquals(rustFallback, offline.applyRustBinaryPreflight(false, rustFallback))
+        assertEquals(rustFallback, null.applyRustBinaryPreflight(false, rustFallback))
+        assertEquals(installing, installing.applyRustBinaryPreflight(false, rustFallback))
+
+        // Preflight unknown (null) -> keep existing entry untouched
+        assertEquals(offline, offline.applyRustBinaryPreflight(null, rustFallback))
     }
 }

@@ -164,6 +164,7 @@ internal data class ChatAgentStatuses(
     val focusedRustAuth: ProviderAuthStatus? = null,
     val focusedRustSignedIn: Boolean = false,
     val focusedRustPreflight: com.agclio.data.session.PreflightProviderStatus? = null,
+    val focusedRustNotInstalledEntry: com.agclio.ui.agents.AgentStatusEntry? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(com.agclio.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
@@ -180,12 +181,15 @@ internal data class ChatAgentStatuses(
             AgentKind.CODEX -> codexSessionEntry
             AgentKind.DSH -> dshEntry
             null -> null
-        } ?: return null
-        val filtered = raw.suppressStaleSignedOut(focusedRustSignedIn || focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null
+        }
+        val reconciled = raw
+            .applyRustBinaryPreflight(focusedRustPreflight?.binaryInstalled, focusedRustNotInstalledEntry)
+            .suppressStaleSignedOut(focusedRustSignedIn || focusedRustAuth?.phase == AuthPhase.SIGNED_IN)
+            ?: return null
         // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
         // screen with manual "offline / start server / restart" prompts. Only surface
         // actionable setup or login prompts (needsInstall, isSignedOut, or active sign-in).
-        return if (isRemote || filtered.requiresSetup || (filtered.pending && filtered.action != null)) filtered else null
+        return if (isRemote || reconciled.requiresSetup || (reconciled.pending && reconciled.action != null)) reconciled else null
     }
 }
 
@@ -207,6 +211,20 @@ internal fun projectCodexAccountState(
 /** Single-source Rust-auth precedence rule: suppresses stale legacy sign-in prompts once Rust confirms SIGNED_IN. */
 internal fun AgentStatusEntry?.suppressStaleSignedOut(rustSignedIn: Boolean): AgentStatusEntry? =
     this?.takeUnless { rustSignedIn && it.isSignedOut && !it.needsInstall }
+
+/** Single-source Rust binary-preflight rule: Rust's zero-subprocess rootfs stat overrides stale install flags. */
+internal fun AgentStatusEntry?.applyRustBinaryPreflight(
+    binaryInstalled: Boolean?,
+    notInstalledFallback: AgentStatusEntry?,
+): AgentStatusEntry? = when (binaryInstalled) {
+    true -> this?.takeUnless { it.needsInstall }
+    false -> when {
+        this?.pending == true -> this
+        this?.needsInstall == true -> this
+        else -> notInstalledFallback ?: this
+    }
+    null -> this
+}
 
 @Composable
 internal fun rememberChatAgentStatuses(
@@ -282,7 +300,7 @@ internal fun rememberChatAgentStatuses(
     val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
         ?: com.agclio.data.local.DshLocalRuntime.Status()
     val observedDshAccount by viewModel.dshChatAccountState.collectAsStateWithLifecycle()
-    val dshRustAuth = authFor(ProviderId.DSH, !localEndpoint && !dshRemote)
+    val dshRustAuth = authFor(ProviderId.DSH, !dshRemote)
     val dshAccountState = when (dshRustAuth.authBlock()) {
         ChatAuthBlock.SIGNING_IN -> observedDshAccount.copy(phase = com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN, profile = null)
         ChatAuthBlock.SIGN_IN -> observedDshAccount.copy(phase = com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT, profile = null)
@@ -328,7 +346,7 @@ internal fun rememberChatAgentStatuses(
     // The profile catalog may describe a different native CLI home. The local
     // composer uses the account observation from its actual Claude runtime.
     val claudeChatAuth = claudeRustAuth.takeUnless {
-        localEndpoint || usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id
+        usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id
     }
     val claudeChatState = projectClaudeOwnerState(claudeOwnerState, claudeChatAuth, usesClaudeByok)
     val openClaudeChatLogin = {
@@ -422,7 +440,7 @@ internal fun rememberChatAgentStatuses(
         onResetNativeChildren()
     }
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
-    val codexRustAuth = authFor(ProviderId.CODEX, !localEndpoint)
+    val codexRustAuth = authFor(ProviderId.CODEX, true)
     val openCodeOwner = currentConv?.id?.takeIf { mode.isOpenCode }?.let(viewModel::openCodeNativeRuntimeId)
     val historicalOpenCode = localEndpoint && mode.isOpenCode && currentConv?.id?.takeIf { it.isNotBlank() }?.let {
         !viewModel.openCodeBackend.rustBackend.isDraft(it)
@@ -455,13 +473,16 @@ internal fun rememberChatAgentStatuses(
     val chatAvailableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val hostPreflightOnAndroid = localEndpoint &&
         rustPreflight?.environment?.os.equals("android", ignoreCase = true)
-    val expectedProfile = if (localEndpoint) activeProfile else "default"
-    fun preflightFor(provider: ProviderId) = rustPreflight?.takeIf {
-        expectedProfile != null && it.profile == expectedProfile
+    val expectedProfile = if (localEndpoint) activeProfile?.removePrefix("shared:") else "default"
+    fun preflightFor(provider: ProviderId) = rustPreflight?.takeIf { resp ->
+        expectedProfile != null && resp.profile == expectedProfile &&
+            (!localEndpoint || resp.runtimeId == null || resp.runtimeId == runtimeSelection.id)
     }?.providers?.firstOrNull {
         it.provider.equals(provider.wire, ignoreCase = true)
     }?.let { row ->
-        if (hostPreflightOnAndroid && row.binaryInstalled == false) row.copy(binaryInstalled = null) else row
+        if (hostPreflightOnAndroid && rustPreflight?.runtimeId == null && row.binaryInstalled == false) {
+            row.copy(binaryInstalled = null)
+        } else row
     }
     val preflights = ProviderId.entries.associateWith(::preflightFor)
     val focusedPreflightProvider = if (currentConv?.acpProvider != null) null else when {
@@ -702,11 +723,66 @@ internal fun rememberChatAgentStatuses(
         action = AgentStatusAction(stringResource(R.string.agent_management_open)) { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGENTS)) },
         isReady = false
     ) else null
+    val focusedRustNotInstalledEntry: com.agclio.ui.agents.AgentStatusEntry? =
+        if (focusedRustPreflight?.binaryInstalled == false) {
+            when (focusedPreflightProvider) {
+                ProviderId.DSH -> com.agclio.ui.agents.AgentStatusEntry(
+                    agent = AgentKind.DSH,
+                    label = stringResource(R.string.android_dev_screen_not_installed),
+                    color = AppColors.warning,
+                    detail = stringResource(R.string.agclio_setup_install_detail, "DeepSeek"),
+                    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), openDshServerSettings),
+                    needsInstall = true,
+                )
+                ProviderId.CODEX -> com.agclio.ui.agents.AgentStatusEntry(
+                    agent = AgentKind.CODEX,
+                    label = stringResource(R.string.android_dev_screen_not_installed),
+                    color = AppColors.warning,
+                    detail = stringResource(R.string.agclio_setup_install_detail, "Codex"),
+                    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
+                        onOpenSettings(ChatSettingsRequest(codexPage = com.agclio.ui.codex.CodexSettingsPage.SERVER))
+                    },
+                    needsInstall = true,
+                )
+                ProviderId.OPENCODE -> com.agclio.ui.agents.AgentStatusEntry(
+                    agent = AgentKind.OPENCODE,
+                    label = stringResource(R.string.android_dev_screen_not_installed),
+                    color = AppColors.warning,
+                    detail = stringResource(R.string.agclio_setup_install_detail, "OpenCode"),
+                    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
+                        onOpenSettings(ChatSettingsRequest(openCodePage = com.agclio.ui.opencode.OpenCodeSettingsPage.SERVER))
+                    },
+                    needsInstall = true,
+                )
+                ProviderId.CLAUDE -> com.agclio.ui.agents.AgentStatusEntry(
+                    agent = AgentKind.CLAUDE,
+                    label = stringResource(R.string.android_dev_screen_not_installed),
+                    color = AppColors.warning,
+                    detail = stringResource(R.string.agclio_setup_install_detail, "Claude Code"),
+                    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
+                        openClaudeSettings(com.agclio.ui.claude.ClaudeSettingsPage.ACCOUNT)
+                    },
+                    needsInstall = true,
+                )
+                ProviderId.AGY -> com.agclio.ui.agents.AgentStatusEntry(
+                    agent = AgentKind.AGY,
+                    label = stringResource(R.string.upgrade_201_agy_not_installed),
+                    color = AppColors.warning,
+                    detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"),
+                    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
+                        onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false))
+                    },
+                    needsInstall = true,
+                )
+                else -> null
+            }
+        } else null
     return ChatAgentStatuses(
         agentChoiceEntry = agentChoiceEntry,
         focusedRustAuth = focusedRustAuth,
         focusedRustSignedIn = focusedRustSignedIn,
         focusedRustPreflight = focusedRustPreflight,
+        focusedRustNotInstalledEntry = focusedRustNotInstalledEntry,
         dshRemote = dshRemote,
         ownerSetup = ownerSetup,
         runtimeSelection = runtimeSelection,
